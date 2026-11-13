@@ -1,0 +1,60 @@
+# Build outputs
+build/
+out/
+dist/
+target/
+node_modules/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android / Gradle
+local.properties
+.gradle/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Web
+web/console/node_modules/
+web/console/dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Runtime data - must never enter Git (spec 10.16: all runtime data lives in OCH_DATA_DIR)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Secrets - must never enter Git (spec: no real credentials in repo)
+secrets/
+*.pem
+*.p12
+*.env
+!.env.example
+config/*.local.yaml
+config/*.local.yml
+
+# Backups (CFG-10: backup output dir is outside data root, still not in Git)
+backups/
+*.backup
+*.bak
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
+logs/
