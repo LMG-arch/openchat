@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M010 批次）
+# openchat 数据库列清单（M001—M011 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -147,6 +147,20 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | result | TEXT | CHECK ∈ {accepted, rejected} |
 | occurred_at | TEXT | NOT NULL，RFC 3339 毫秒 |
 | created_at / updated_at / row_version | — | 通用审计列 |
+
+
+## M011 · password_credential（规格 11 / FR-ACC-001：真人账号用户名密码凭据，一账号一份）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| account_id | TEXT | PK，UUID v7；FK → account(account_id) |
+| username | TEXT | NOT NULL UNIQUE；服务器实例内唯一（FR-ACC-008：跨服同名由服务器 ID 区分） |
+| password_hash | TEXT | NOT NULL；PBKDF2 哈希 Base64（H23：口令本体绝不入库） |
+| password_salt | TEXT | NOT NULL；每账号随机盐，注册 / 改密时重新生成 |
+| hash_params | TEXT | NOT NULL；json_valid 且 json_type = object（CFG-06 参数显式记录，供校验与渐进升级） |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(username)` 唯一。
 
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
