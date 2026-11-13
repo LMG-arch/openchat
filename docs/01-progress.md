@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P0-07（环境变量示例与文档骨架：附录 I 只含变量名与说明、隐私分类清单与脱敏字典模板）
-- **当前分支**：develop（下一任务在 `feature/T-P0-07-config-example` 上进行）
+- **下一任务编号**：T-P0-08（编写第 13 节进度跟踪表初始状态——本表已建立，按计划书 12.2 / 13 节完成 P0 收尾核对）
+- **当前分支**：develop（下一任务在 `feature/T-P0-08-progress` 上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
@@ -19,7 +19,7 @@
 | T-P0-04 | P0 | 已完成 | c56dbbc（合并 067a852） | M001—M004 / 10.11 | 全新库启动通过；迁移版本表 M001—M004 连续且哈希核对；37 项 Kotlin 测试全过（含校验值漂移 / 降级 / WAL 拒绝 / 快照越界守卫）；备份一致性快照 VACUUM INTO + 完整性复验可用 | — |
 | T-P0-05 | P0 | 已完成 | 537f09e（合并 8ffe118） | CK-01—14 | `dev check` 13 阶段全绿（含 Gradle 全模块 + CK-13 全量扫描 + CK-14 合规检查）；Python 单元 21 + 故障注入 8 + 契约回归 23 全过；守卫失效用例证明退出码 4 真实触发 | — |
 | T-P0-06 | P0 | 已完成 | 2b28562（合并 d7dcc6d） | 手册 CLI 章 | 命令注册表 14 条真实命令；未知命令 / 未登记 help 退出码 2；config check（CFG-01—64 字典）与 dev trace 实测；Python 单元 39 项 + dev check 13 阶段全绿 | — |
-| T-P0-07 | P0 | 未开始 | — | 附录 I / H23 | — | — |
+| T-P0-07 | P0 | 已完成 | 0543842（合并 22f49be） | 附录 I / H23 | 10 个示例文件覆盖 64 变量全过 `docs check`；contracts/privacy.yaml 四道共用规则源；publish-check 7 类清单 + 机械门全过；CK-13 扫描 114 文件零命中；Python 单元 50 项全过 | — |
 | T-P0-08 | P0 | 未开始 | — | 第 13 节 | — | — |
 | T-P1-01 | P1 | 未开始 | — | H02 / FR-ACC | — | — |
 | T-P1-02 | P1 | 未开始 | — | FR-ACC-001 / 017 | — | — |
