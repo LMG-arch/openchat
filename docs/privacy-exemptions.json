@@ -1,0 +1,72 @@
+[
+  {
+    "file": "AGENTS.md",
+    "rule": "内部工作区路径",
+    "reason": "工程规则文档必须登记只读冻结基线与迁移备份的机器绝对路径（开发环境事实，非用户隐私内容，R63 内部绝对路径类别）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "AGENTS.md",
+    "rule": "用户目录绝对路径",
+    "reason": "工程规则文档指明规划文档原件存放位置（开发环境事实，非用户隐私内容）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "CLAUDE.md",
+    "rule": "内部工作区路径",
+    "reason": "工程规则文档登记迁移来源与文件写入边界（开发环境事实，非用户隐私内容）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "CLAUDE.md",
+    "rule": "用户目录绝对路径",
+    "reason": "工程规则禁止事项需指明只读的用户配置目录（开发环境事实，非用户隐私内容）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "docs/00-freeze-checklist.md",
+    "rule": "内部工作区路径",
+    "reason": "开工检查记录冻结基线只读副本位置（开发环境事实，非用户隐私内容）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "docs/decisions-auto.md",
+    "rule": "用户目录绝对路径",
+    "reason": "决策记录说明测试临时目录规避系统临时目录的原因（开发环境事实，非用户隐私内容）",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "tests/unit/test_privacy_release.py",
+    "rule": "PEM 私钥块",
+    "reason": "T-P0-05 守卫失效用例的合成假数据（R66 允许的合成形式，非真实凭证/号码/路径）；扫描器检测能力本身必须由含已知样例的单元测试验证",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "tests/unit/test_privacy_release.py",
+    "rule": "手机号",
+    "reason": "T-P0-05 守卫失效用例的合成假数据（R66 允许的合成形式，非真实凭证/号码/路径）；扫描器检测能力本身必须由含已知样例的单元测试验证",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "tests/unit/test_privacy_release.py",
+    "rule": "用户目录绝对路径",
+    "reason": "T-P0-05 守卫失效用例的合成假数据（R66 允许的合成形式，非真实凭证/号码/路径）；扫描器检测能力本身必须由含已知样例的单元测试验证",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  },
+  {
+    "file": "tests/unit/test_privacy_release.py",
+    "rule": "密钥形赋值",
+    "reason": "T-P0-05 守卫失效用例的合成假数据（R66 允许的合成形式，非真实凭证/号码/路径）；扫描器检测能力本身必须由含已知样例的单元测试验证",
+    "expires": "2027-11-13",
+    "reviewer": "openchat-impl-agent"
+  }
+]
