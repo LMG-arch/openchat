@@ -18,6 +18,7 @@ from . import check_deps
 from . import configcmd
 from . import devcmd
 from . import devtrace
+from . import docscmd
 from . import privacy
 from . import release_check
 from .ck_checks import run_docs_sync
@@ -73,9 +74,15 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
     ("dev trace", "dev trace <commit> [--json]",
      "可回溯链查询：commit → T → 编号引用 → 进度表 → CHANGELOG → tag（R73，断链退出码 4）",
      "R73 / 手册 12.6", devtrace.run_trace),
+    ("docs check", "docs check",
+     "示例配置与附录 I 字典逐项一致校验（DQ-11 / DQ-12：全覆盖 / 无废弃名 / 无真实值）",
+     "DQ-11 / DQ-12 / 手册 3.5", docscmd.run_docs_check),
     ("privacy scan", "privacy scan [--json]",
      "CK-13：全 tracked 文件脱敏扫描，R67 逐条豁免（docs/privacy-exemptions.json）",
      "CK-13 / R63—R68 / 12.1—12.4", privacy.run_scan),
+    ("privacy publish-check", "privacy publish-check [--json]",
+     "CK-13 第四道：发布前人工逐项确认清单 + 扫描 / 豁免有效期机械检查（R64 / 12.3）",
+     "CK-13 / R64 / 12.3", privacy.run_publish_check),
 ]
 
 COMMAND_NAMES = [c[0] for c in COMMANDS]

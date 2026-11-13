@@ -13,38 +13,40 @@ sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
 from openchatctl import privacy, release_check  # noqa: E402
 
+RULES = privacy.load_rules(REPO_ROOT)
+
 
 class PrivacyScanRuleTest(unittest.TestCase):
     def test_planted_private_key_is_detected(self):
-        hits = privacy.scan_text("line1\n-----BEGIN RSA PRIVATE KEY-----\n")
+        hits = privacy.scan_text("line1\n-----BEGIN RSA PRIVATE KEY-----\n", RULES)
         self.assertEqual(1, len(hits))
         rule, line_no, _ = hits[0]
         self.assertEqual("PEM 私钥块", rule)
         self.assertEqual(2, line_no)
 
     def test_planted_phone_number_is_detected(self):
-        hits = privacy.scan_text("contact 13812345678 end")
+        hits = privacy.scan_text("contact 13812345678 end", RULES)
         self.assertEqual(1, len(hits))
         self.assertEqual("手机号", hits[0][0])
 
     def test_user_profile_path_is_detected(self):
-        hits = privacy.scan_text(r"logged in C:\Users\Admin\.zcode")
+        hits = privacy.scan_text(r"logged in C:\Users\Admin\.zcode", RULES)
         self.assertEqual(1, len(hits))
         self.assertEqual("用户目录绝对路径", hits[0][0])
 
     def test_clean_text_passes(self):
-        self.assertEqual([], privacy.scan_text("openchat persistence module, no hits"))
-        self.assertEqual([], privacy.scan_text("路径示例 <OCH_DATA_DIR>/db/openchat.sqlite3"))
+        self.assertEqual([], privacy.scan_text("openchat persistence module, no hits", RULES))
+        self.assertEqual([], privacy.scan_text("路径示例 <OCH_DATA_DIR>/db/openchat.sqlite3", RULES))
 
     def test_key_shaped_assignment_is_detected(self):
-        hits = privacy.scan_text('api_key = "AbCdEf1234567890abcdef1234567890"')
+        hits = privacy.scan_text('api_key = "AbCdEf1234567890abcdef1234567890"', RULES)
         self.assertEqual(1, len(hits))
         self.assertEqual("密钥形赋值", hits[0][0])
 
     def test_placeholder_redaction_passes(self):
         # R66: placeholders / synthetic fakes are the allowed redaction forms.
-        self.assertEqual([], privacy.scan_text('api_key = "<REDACTED>"'))
-        self.assertEqual([], privacy.scan_text("token: ${OCH_CREDENTIAL}"))
+        self.assertEqual([], privacy.scan_text('api_key = "<REDACTED>"', RULES))
+        self.assertEqual([], privacy.scan_text("token: ${OCH_CREDENTIAL}", RULES))
 
 
 class PrivacyExemptionTest(unittest.TestCase):

@@ -1,41 +1,33 @@
 """Privacy / de-identification scan (CK-13, manual 12.1-12.4, R63-R68).
 
-Second gate of the four-gate chain: full-tree scan before every commit.
-The rule list below is the value-shaped pattern set taken from the manual
-12.1 privacy classification (credentials, tokens, private keys, phone
-numbers, internal absolute paths). T-P0-07 ships the full privacy
-classification list and redaction dictionary template; this scanner is the
-engine both gates share and its rules only ever tighten.
+Single rule set, single redaction dictionary: both live in
+contracts/privacy.yaml and every gate (pre-commit hook, privacy scan, CI
+re-check, publish-check) loads them from there — no gate may ship its own
+rules or loosen thresholds (manual 12.2). Rules only ever tighten.
 
 Exemptions follow R67 / 12.4: per-item, each carrying reason, scope,
 validity date and reviewer, stored in docs/privacy-exemptions.json.
 Global ignore switches do not exist and must never be added.
 
-Exit codes: 0 clean, 4 hits (CK-13 hard gate).
+Exit codes: 0 clean, 4 hits (CK-13 hard gate), 2 usage.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
+import yaml
+
 EXIT_CHECK_FAILED = 4
+EXIT_USAGE = 2
 
+PRIVACY_YAML = Path("contracts/privacy.yaml")
 EXEMPTIONS_PATH = Path("docs/privacy-exemptions.json")
-
-# Manual 12.1 privacy categories that are value-shaped and detectable:
-# credentials / tokens / private keys / phone numbers / internal absolute paths.
-RULES: list[tuple[str, re.Pattern[str]]] = [
-    ("PEM 私钥块", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA |PKCS8 )?PRIVATE KEY-----")),
-    ("手机号", re.compile(r"(?<![0-9])1[3-9][0-9]{9}(?![0-9])")),
-    ("用户目录绝对路径", re.compile(r"[Cc]:\\Users\\[^\\\s\"']+")),
-    ("内部工作区路径", re.compile(r"[Cc]:\\work\\[^\s\"']+")),
-    ("密钥形赋值", re.compile(
-        r"(?i)(api[_-]?key|secret|token|password|passwd|passwd\w*|access[_-]?key)"
-        r"[\"']?\s*[:=]\s*[\"'][A-Za-z0-9+/_\-]{20,}[\"']")),
-]
 
 # File classes the scan must never silently skip (R63: 示例数据不是免检区).
 SCAN_EXTENSIONS = {
@@ -47,6 +39,25 @@ SCAN_NAMES = {
     "Dockerfile", ".gitignore", ".gitattributes", ".env.example",
     ".editorconfig", "CHANGELOG.md", "README.md",
 }
+
+
+def load_dictionary(root: Path) -> dict:
+    """The shared classification list + redaction dictionary + value rules."""
+    path = root / PRIVACY_YAML
+    if not path.exists():
+        raise FileNotFoundError(
+            f"脱敏字典缺失: {PRIVACY_YAML}（四道校验共用同一规则集，缺文件即 CK-13 失败）")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for section in ("classification", "redaction", "rules"):
+        if section not in data:
+            raise ValueError(f"脱敏字典缺少 {section} 段: {path}")
+    return data
+
+
+def load_rules(root: Path) -> list[tuple[str, re.Pattern[str]]]:
+    """(label, compiled pattern) pairs; labels are the exemption rule keys."""
+    return [(r["label"], re.compile(r["regex"]))
+            for r in load_dictionary(root)["rules"]]
 
 
 def load_exemptions(root: Path) -> list[dict]:
@@ -64,10 +75,10 @@ def load_exemptions(root: Path) -> list[dict]:
     return entries
 
 
-def scan_text(text: str) -> list[tuple[str, int, str]]:
+def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple[str, int, str]]:
     hits: list[tuple[str, int, str]] = []
     for line_no, line in enumerate(text.splitlines(), start=1):
-        for rule_name, pattern in RULES:
+        for rule_name, pattern in rules:
             if pattern.search(line):
                 hits.append((rule_name, line_no, line.strip()))
     return hits
@@ -75,8 +86,6 @@ def scan_text(text: str) -> list[tuple[str, int, str]]:
 
 def iter_scannable_files(root: Path) -> list[Path]:
     """All tracked, text-shaped files; generated/ is scanned too (R63: no exemptions by directory)."""
-    import subprocess
-
     tracked = subprocess.run(
         ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True,
     ).stdout.decode("utf-8", "replace").split("\0")
@@ -94,37 +103,51 @@ def iter_scannable_files(root: Path) -> list[Path]:
 
 def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     """Returns (file, rule, line, snippet) for every hit not covered by a valid exemption."""
-    exemptions = load_exemptions(root)
-    exempt_keys = {(e["file"], e["rule"]) for e in exemptions}
+    rules = load_rules(root)
+    exempt_keys = {(e["file"], e["rule"]) for e in load_exemptions(root)}
     results: list[tuple[str, str, int, str]] = []
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
-            continue  # binary asset; byte-level scan joins the T-P0-07 dictionary work
-        for rule_name, line_no, snippet in scan_text(text):
+            continue  # binary asset; byte-level scan joins the dictionary work
+        for rule_name, line_no, snippet in scan_text(text, rules):
             if (rel, rule_name) in exempt_keys:
                 continue
             results.append((rel, rule_name, line_no, snippet))
     return results
 
 
-def run_scan(argv: list[str], root: Path | None = None) -> int:
-    repo = root or Path.cwd()
-    as_json = "--json" in argv
-    hits = scan_tree(repo)
+def expired_exemptions(root: Path) -> list[str]:
+    """R67 / 12.4: 过期豁免自动失效，须重新复核；过期即报告。"""
+    problems: list[str] = []
+    today = date.today()
+    for entry in load_exemptions(root):
+        try:
+            expires = date.fromisoformat(entry["expires"])
+        except ValueError:
+            problems.append(f"豁免有效期格式非法（应为 YYYY-MM-DD）: {entry['file']} / {entry['rule']}")
+            continue
+        if expires < today:
+            problems.append(
+                f"豁免已过期需重新复核（R67）: {entry['file']} / {entry['rule']} / 至 {entry['expires']}")
+    return problems
+
+
+def _scan_report(root: Path, as_json: bool) -> tuple[int, int]:
+    files = len(iter_scannable_files(root))
+    hits = scan_tree(root)
     if as_json:
         print(json.dumps({
             "ck": "CK-13",
-            "files_scanned": len(iter_scannable_files(repo)),
+            "files_scanned": files,
             "hits": [
                 {"file": f, "rule": r, "line": n, "snippet": s[:120]}
                 for f, r, n, s in hits
             ],
         }, ensure_ascii=False, indent=2))
     else:
-        files = len(iter_scannable_files(repo))
         print(f"privacy scan (CK-13): scanned {files} tracked files")
         if hits:
             print(f"privacy scan: FAILED, {len(hits)} hit(s), exit 4")
@@ -133,7 +156,64 @@ def run_scan(argv: list[str], root: Path | None = None) -> int:
             print("R65: 未脱密内容禁止进入提交，禁止先上传再删除。")
         else:
             print("privacy scan: OK (no unredacted privacy content found)")
-    return EXIT_CHECK_FAILED if hits else 0
+    return files, len(hits)
+
+
+def run_scan(argv: list[str], root: Path | None = None) -> int:
+    repo = root or Path.cwd()
+    _files, hit_count = _scan_report(repo, "--json" in argv)
+    return EXIT_CHECK_FAILED if hit_count else 0
+
+
+def run_publish_check(argv: list[str], root: Path | None = None) -> int:
+    """Fourth gate: publish checklist for manual confirmation (R64 / 12.3).
+
+    Real mechanical parts: full scan must be clean, exemption register must
+    be structurally valid and unexpired; then it emits the per-category
+    human confirmation checklist (which the human answers before upload).
+    """
+    repo = root or Path.cwd()
+    as_json = "--json" in argv
+    try:
+        dictionary = load_dictionary(repo)
+        expired = expired_exemptions(repo)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"publish check: FAILED, exit 4: {exc}")
+        return EXIT_CHECK_FAILED
+    hits = scan_tree(repo)
+    categories = [c["label"] for c in dictionary["classification"]]
+    checklist = [
+        {"category": label, "human_confirmed": None, "question":
+         "待发布内容中该类别是否只以脱敏后形式出现？（逐类人工确认，R64 第四道）"}
+        for label in categories
+    ]
+    verdict_ok = not hits and not expired
+    if as_json:
+        print(json.dumps({
+            "ck": "CK-13 fourth gate",
+            "scan_hits": [
+                {"file": f, "rule": r, "line": n, "snippet": s[:120]}
+                for f, r, n, s in hits
+            ],
+            "expired_exemptions": expired,
+            "human_confirmation_checklist": checklist,
+            "ready_for_human_review": verdict_ok,
+        }, ensure_ascii=False, indent=2))
+    else:
+        print(f"publish check (CK-13 第四道): {len(categories)} 个隐私类别清单")
+        print(f"  扫描命中: {len(hits)}；过期豁免: {len(expired)}")
+        for f, r, n, s in hits:
+            print(f"  - [{r}] {f}:{n}: {s[:120]}")
+        for e in expired:
+            print(f"  - {e}")
+        print("  人工逐项确认清单（上传公开仓库前必须逐类勾选，R64 / 12.3）:")
+        for item in checklist:
+            print(f"    [ ] {item['category']}：仅脱敏后形式出现")
+        if not verdict_ok:
+            print("publish check: NOT READY, exit 4（先清理命中 / 复核过期豁免）")
+        else:
+            print("publish check: mechanical gates clean; awaiting human confirmation")
+    return EXIT_CHECK_FAILED if not verdict_ok else 0
 
 
 def main(argv: list[str]) -> int:  # pragma: no cover - wiring helper

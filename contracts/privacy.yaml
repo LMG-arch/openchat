@@ -1,0 +1,85 @@
+# 契约级脱敏字典与隐私分类清单（CK-13 / R63—R68 / 手册 12.1—12.4）
+#
+# 本文件是四道脱敏校验共用的同一规则集与同一脱敏字典的唯一登记处：
+# 预提交钩子（第一道）、openchatctl privacy scan（第二道）、CI 复核（第三道）、
+# privacy publish-check 人工确认清单（第四道）全部从本文件加载，禁止任何一道
+# 自带另一份规则或放宽阈值（手册 12.2）。
+#
+# 结构：
+#   classification —— 手册 12.1 隐私分类清单（R63），登记类别、是否允许入仓与脱敏方式
+#   redaction      —— 脱敏字典（R66）：允许的脱敏形式与禁止形式
+#   rules          —— 值形态检测规则（privacy.py 扫描引擎加载；规则只收紧不放松）
+#   exemptions_ref —— 误报豁免登记文件（R67 / 12.4，逐条登记，禁止目录级豁免）
+
+classification:
+  # 类别 / 举例 / 是否允许入仓 / 脱敏方式 —— 逐条对应手册 12.1 分类清单
+  - id: identity
+    label: 身份与账号
+    examples: 真实姓名、用户名、手机号、账号 ID、好友与群关系
+    allowed: false
+    redaction: 合成假账号 ID 与占位符，不含可定位个体
+  - id: credential
+    label: 凭证与密钥
+    examples: 密码、令牌、Agent 凭证、私钥、推送 / 中继 / 备份口令
+    allowed: false
+    redaction: 只保留环境变量名或凭据文件路径；疑似泄露按手册 12.8 轮换
+  - id: communication
+    label: 通信内容
+    examples: 消息正文、语音、图片、头像、签名、动态正文与配图、评论
+    allowed: false
+    redaction: 生成器产出的脱敏样本，禁止打码一半 / 截断
+  - id: behavior
+    label: 行为与关系
+    examples: 谁给谁发消息、点赞、举报、封禁明细、审计明细
+    allowed: false
+    redaction: 合成关系图或聚合统计，不得还原到具体账号
+  - id: environment
+    label: 环境与拓扑
+    examples: 内部绝对路径、服务器 ID 与拓扑、IP、设备 ID、稳定服务器 ID 映射
+    allowed: false
+    redaction: 占位路径（规格 10.16.2 写法），不写真实用户目录
+  - id: runtime_artifact
+    label: 运行产物
+    examples: 备份包、崩溃报告、日志样例、CI 输出、截图录屏
+    allowed: false
+    redaction: 脱敏样本；备份包只在私有加密通道流转（规格 10.16.5）
+  - id: metadata_carrier
+    label: 元数据载体
+    examples: commit 文本、PR / issue 描述、代码注释、示例配置、文档、测试夹具
+    allowed: redacted_only
+    redaction: 变量名与占位符，无真实值（DQ-07 / DQ-13 / H23）
+
+redaction:
+  # R66：只允许以下三种脱敏形式
+  allowed_forms:
+    - 占位符（如 <REDACTED>、${OCH_变量名}）
+    - 合成假数据（可辨识的假样例，不含可定位个体）
+    - 字段名 / 变量名本身
+  # R66：以下形式不构成脱敏，出现即 CK-13 失败
+  forbidden_forms:
+    - 打码一半（保留部分真实字符）
+    - 截断（真实值前缀 / 后缀）
+    - 替换部分字符
+  # H23 / R19：真实密钥 / 令牌 / 口令永不入仓
+  secrets_never_in_repo: true
+
+rules:
+  # 值形态检测规则（privacy.py 加载本表执行；随任务推进只增不减）。
+  # 名称即豁免登记（docs/privacy-exemptions.json）引用的 rule 键，改名的改动视为规则变更。
+  - id: pem_private_key
+    label: PEM 私钥块
+    regex: "-----BEGIN (RSA |EC |OPENSSH |DSA |PKCS8 )?PRIVATE KEY-----"
+  - id: phone_number
+    label: 手机号
+    regex: "(?<![0-9])1[3-9][0-9]{9}(?![0-9])"
+  - id: user_profile_path
+    label: 用户目录绝对路径
+    regex: "[Cc]:\\\\Users\\\\[^\\\\\\s\"']+"
+  - id: internal_workspace_path
+    label: 内部工作区路径
+    regex: "[Cc]:\\\\work\\\\[^\\s\"']+"
+  - id: key_shaped_assignment
+    label: 密钥形赋值
+    regex: "(?i)(api[_-]?key|secret|token|password|passwd|passwd\\w*|access[_-]?key)[\"']?\\s*[:=]\\s*[\"'][A-Za-z0-9+/_\\-]{20,}[\"']"
+
+exemptions_ref: docs/privacy-exemptions.json
