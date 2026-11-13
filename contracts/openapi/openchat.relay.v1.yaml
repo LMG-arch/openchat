@@ -1,0 +1,69 @@
+# openchat Relay 接口契约（contracts/openapi/openchat.relay.v1.yaml）
+# /api/relay/v1：注册、连接、端点、心跳、流量状态（规格附录 C）。不承载业务明文；
+# 中继凭证与业务凭证完全分离，不能读取消息或冒充服务器（H13）。
+openapi: 3.1.0
+info:
+  title: openchat Relay API
+  version: "0.1.0"
+  description: >-
+    公网中继接口。中继只转发端到端加密流量，不读取业务明文；稳定服务器 ID 不随中继地址变化。
+    中继凭证独立于业务凭证体系。
+servers:
+  - url: /api/relay/v1
+tags:
+  - name: relay
+    description: 中继注册、连接、端点与流量状态（FG-19 / CT-19）
+security:
+  - relayCredential: []
+components:
+  securitySchemes:
+    relayCredential:
+      type: http
+      scheme: bearer
+      description: 中继凭证；与业务凭证完全分离（OCH-2006 中继凭证无效）
+  parameters:
+    apiVersion:
+      name: X-Openchat-Api-Version
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/ApiVersion" }
+      description: 契约主版本，与路径版本不一致时返回 OCH-4003
+    requestId:
+      name: X-Openchat-Request-Id
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 调用方追踪 ID；缺失时服务端生成并在 meta.request_id 回填
+    idempotencyKey:
+      name: X-Openchat-Idempotency-Key
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/IdempotencyKey" }
+      description: 调用方唯一幂等键；全部写接口必填（手册 2.7）
+  schemas:
+    ResponseEnvelope:
+      $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+    ErrorBody:
+      $ref: "../schemas/error.schema.json#/$defs/ErrorBody"
+  responses:
+    badRequest:
+      description: 输入错误（OCH-1xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    unauthorized:
+      description: 认证错误（OCH-2xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    conflict:
+      description: 冲突错误（OCH-4xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    capacity:
+      description: 容量与资源保护错误（OCH-5xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+paths: {}

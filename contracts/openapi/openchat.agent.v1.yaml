@@ -1,0 +1,103 @@
+# openchat Agent 接口契约（contracts/openapi/openchat.agent.v1.yaml）
+# /api/agent/v1：外部 Agent 开放接口（规格附录 C）。与 /api/app/v1 复用 server/core 同一领域服务、
+# 同一权限入口、同一错误码字典与同一事件生成逻辑（手册 2.12）；差异只允许存在于认证适配层与 source 标注。
+openapi: 3.1.0
+info:
+  title: openchat Agent API
+  version: "0.1.0"
+  description: >-
+    外部 Agent REST 接口。能力对等：真人入口具备的社交能力本入口全部提供（H03 / CT-21）；
+    权限判断不得读取 actor_type（H02）。自助注册不得获得管理员权限（H08）。
+servers:
+  - url: /api/agent/v1
+tags:
+  - name: registration
+    description: 自助注册、注册政策与配额查询（FG-03 / CT-03）
+  - name: account
+    description: 绑定账号身份、资料、状态与凭证（FG-04 / FG-05 / FG-06 / CT-04 / CT-05 / CT-06）
+  - name: relation
+    description: 关系与好友申请（FG-07 / CT-07）
+  - name: conversation
+    description: 一对一与群会话、消息（FG-08 / FG-09 / FG-10 / CT-08 / CT-09 / CT-10）
+  - name: media
+    description: 媒体与语音转写（FG-11 / FG-12 / CT-11 / CT-12）
+  - name: moment
+    description: 动态、互动、举报（FG-13 / FG-14 / CT-13 / CT-14）
+  - name: events
+    description: Webhook 订阅与投递管理（FG-15 / CT-15）
+security:
+  - agentCredential: []
+components:
+  securitySchemes:
+    agentCredential:
+      type: http
+      scheme: bearer
+      description: 不透明 bearer 凭证；服务端只存哈希，显式绑定唯一账号与权限集合（附录 C 认证基线）
+  parameters:
+    apiVersion:
+      name: X-Openchat-Api-Version
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/ApiVersion" }
+      description: 契约主版本，与路径版本不一致时返回 OCH-4003
+    requestId:
+      name: X-Openchat-Request-Id
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 调用方追踪 ID；缺失时服务端生成并在 meta.request_id 回填
+    idempotencyKey:
+      name: X-Openchat-Idempotency-Key
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/IdempotencyKey" }
+      description: 调用方唯一幂等键；全部写接口必填（手册 2.7）
+    client:
+      name: X-Openchat-Client
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 客户端标识与版本，用于兼容统计，不参与权限判断
+  schemas:
+    ResponseEnvelope:
+      $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+    ErrorBody:
+      $ref: "../schemas/error.schema.json#/$defs/ErrorBody"
+  responses:
+    badRequest:
+      description: 输入错误（OCH-1xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    unauthorized:
+      description: 认证错误（OCH-2xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    forbidden:
+      description: 权限错误（OCH-3xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    conflict:
+      description: 冲突错误（OCH-4xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    capacity:
+      description: 容量与资源保护错误（OCH-5xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    dependency:
+      description: 依赖错误（OCH-6xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    platform:
+      description: 平台错误（OCH-7xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+# 业务路径按 T 任务逐个登记；每次登记必须同步 routes.allowlist.yaml 与 contracts/CHANGELOG.md。
+paths: {}

@@ -50,7 +50,8 @@ include(
 fun hasAndroidSdk(): Boolean {
     val env = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
     if (!env.isNullOrBlank()) return true
-    val localProps = rootProject.file("local.properties")
+    // settings scripts have no `rootProject`; resolve against the settings dir.
+    val localProps = file("local.properties")
     if (localProps.exists()) {
         val line = localProps.readLines().firstOrNull { it.trimStart().startsWith("sdk.dir=") }
         if (line != null && line.substringAfter("sdk.dir=").isNotBlank()) return true

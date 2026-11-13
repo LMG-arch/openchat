@@ -1,0 +1,8 @@
+# openchat 契约版本登记（contracts/version.yaml）
+# 契约版本与 contracts/CHANGELOG.md、contracts/compat.baseline.json、语义化 tag 对齐（R72）。
+# 破坏性变更必须升主版本并双跑（R15 / 手册 2.14）；生成器读取本文件产出 ApiVersions 常量与基线。
+contract_version: "0.1.0"
+
+# 事件契约版本：事件信封结构版本；载荷变化只允许新增可选字段（附录 D）。
+# 新增事件类型走手册 9.4；改变既有事件类型 / 版本 / 序号语义属破坏性变更。
+event_contract_version: 1

@@ -1,0 +1,103 @@
+# openchat App 接口契约（contracts/openapi/openchat.app.v1.yaml）
+# /api/app/v1：Android 客户端与 Web 真人入口（规格附录 C）。
+# paths 由所属 T 任务按「契约先行」逐个登记（R01 / CK-10 禁止登记未实现接口），本文件当前承载
+# 共享组件与统一封装；登记路由时必须同步登记 contracts/routes.allowlist.yaml。
+openapi: 3.1.0
+info:
+  title: openchat App API
+  version: "0.1.0"
+  description: >-
+    真人入口 REST 接口。所有响应使用统一三段封装 data / meta / error（手册 2.4）；
+    所有写接口必须携带 X-Openchat-Idempotency-Key；错误码必须是 contracts/errors.yaml
+    登记的 OCH- 错误码。主版本写在路径中，禁止用请求头或查询参数选主版本（手册 2.1）。
+servers:
+  - url: /api/app/v1
+tags:
+  - name: registration
+    description: 真人注册、登录、刷新、退出、设备会话（FG-02 / CT-02）
+  - name: account
+    description: 资料与状态、凭证管理、注销（FG-04 / FG-05 / FG-06 / CT-04 / CT-05 / CT-06）
+  - name: relation
+    description: 好友申请与关系（FG-07 / CT-07）
+  - name: conversation
+    description: 一对一会话与消息（FG-08 / FG-09 / CT-08 / CT-09）
+  - name: media
+    description: 媒体上传与受控读取、语音转写（FG-11 / FG-12 / CT-11 / CT-12）
+  - name: moment
+    description: 空间动态、互动与举报入口（FG-13 / FG-14 / CT-13 / CT-14）
+security:
+  - deviceSession: []
+components:
+  securitySchemes:
+    deviceSession:
+      type: http
+      scheme: bearer
+      description: 真人设备会话访问令牌（可撤销）；刷新令牌经登记的刷新接口使用
+  parameters:
+    apiVersion:
+      name: X-Openchat-Api-Version
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/ApiVersion" }
+      description: 契约主版本，与路径版本不一致时返回 OCH-4003（手册 2.3）
+    requestId:
+      name: X-Openchat-Request-Id
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 调用方追踪 ID；缺失时服务端生成并在 meta.request_id 回填
+    idempotencyKey:
+      name: X-Openchat-Idempotency-Key
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/IdempotencyKey" }
+      description: 调用方唯一幂等键；全部写接口必填，缺失拒绝且不自动兜底（手册 2.7）
+    client:
+      name: X-Openchat-Client
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 客户端标识与版本，用于兼容统计，不参与权限判断
+  schemas:
+    ResponseEnvelope:
+      $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+    ErrorBody:
+      $ref: "../schemas/error.schema.json#/$defs/ErrorBody"
+  responses:
+    badRequest:
+      description: 输入错误（OCH-1xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    unauthorized:
+      description: 认证错误（OCH-2xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    forbidden:
+      description: 权限错误（OCH-3xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    conflict:
+      description: 冲突错误（OCH-4xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    capacity:
+      description: 容量与资源保护错误（OCH-5xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    dependency:
+      description: 依赖错误（OCH-6xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    platform:
+      description: 平台错误（OCH-7xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+# 业务路径按 T 任务逐个登记；每次登记必须同步 routes.allowlist.yaml 与 contracts/CHANGELOG.md。
+paths: {}

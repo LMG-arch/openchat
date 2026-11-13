@@ -1,0 +1,105 @@
+# openchat 事件类型字典（contracts/events.yaml）
+# 唯一登记处：只有本文件登记的事件类型才允许在契约、实现、事件与文档中出现（CK-04）。
+# 分组与清单来自规格 v1.1.3 附录 D；新增事件类型走手册 9.4：先登记本文件，再进契约测试与文档。
+# 载荷引用 payload_ref 指向 contracts/schemas/ 下的 JSON Schema；未登记具体载荷前为 null，
+# 表示沿用统一信封的开式载荷（允许未知字段，附录 D 兼容规则），由登记该事件实现的任务补充具体 schema。
+version: 1
+envelope_ref: schemas/event-envelope.schema.json#/$defs/EventEnvelope
+
+groups:
+  account:
+    summary: 账号（附录 D 账号组）
+    events:
+      - { id: account.registered,             version: 1, summary: 注册完成（真人 / 自助） }
+      - { id: account.profile_updated,        version: 1, summary: 资料变更 }
+      - { id: account.type_changed,           version: 1, summary: 账号类型变更（仅展示与风控标识，H02） }
+      - { id: account.status_changed,         version: 1, summary: 状态变化（在线 / 离线 / 隐身） }
+      - { id: account.credential_issued,      version: 1, summary: 凭证签发 }
+      - { id: account.credential_rotated,     version: 1, summary: 凭证轮换 }
+      - { id: account.credential_deactivated, version: 1, summary: 凭证停用 }
+      - { id: account.credential_revoked,     version: 1, summary: 凭证吊销（吊销即断 WebSocket、停 Webhook、拒绝新写，H07） }
+      - { id: account.deletion_started,       version: 1, summary: 注销开始（进入冷却） }
+      - { id: account.deletion_completed,     version: 1, summary: 注销完成 }
+  relation:
+    summary: 关系（附录 D 关系组）
+    events:
+      - { id: relation.request_created,  version: 1, summary: 好友申请创建 }
+      - { id: relation.request_accepted, version: 1, summary: 好友申请接受 }
+      - { id: relation.request_rejected, version: 1, summary: 好友申请拒绝 }
+      - { id: relation.request_cancelled, version: 1, summary: 好友申请取消 }
+      - { id: relation.removed,          version: 1, summary: 关系解除 }
+      - { id: relation.blocked,          version: 1, summary: 屏蔽 }
+      - { id: relation.reported,         version: 1, summary: 举报 }
+  conversation:
+    summary: 会话（附录 D 会话组）
+    events:
+      - { id: conversation.direct_created,    version: 1, summary: 一对一会话创建 }
+      - { id: conversation.group_created,     version: 1, summary: 群创建 }
+      - { id: conversation.group_updated,     version: 1, summary: 群资料变更 }
+      - { id: conversation.member_invited,    version: 1, summary: 成员邀请 }
+      - { id: conversation.member_joined,     version: 1, summary: 成员加入 }
+      - { id: conversation.member_left,       version: 1, summary: 成员退出 }
+      - { id: conversation.member_removed,    version: 1, summary: 成员移除（移除后立即停止投递，H09） }
+      - { id: conversation.group_dissolved,   version: 1, summary: 群解散 }
+  message:
+    summary: 消息（附录 D 消息组）
+    events:
+      - { id: message.created,               version: 1, summary: 消息创建 }
+      - { id: message.media_processed,       version: 1, summary: 媒体处理完成 }
+      - { id: message.transcription_completed, version: 1, summary: 转写完成 }
+      - { id: message.transcription_failed,  version: 1, summary: 转写失败 }
+      - { id: message.recalled,              version: 1, summary: 撤回（2 分钟内对双方生效，H19） }
+      - { id: message.quoted,                version: 1, summary: 引用 }
+      - { id: message.forwarded,             version: 1, summary: 转发 }
+      - { id: message.read,                  version: 1, summary: 已读 }
+      - { id: message.self_deleted,          version: 1, summary: 仅自己删除（不影响其他成员，H19） }
+  agent:
+    summary: Agent（附录 D Agent 组）
+    events:
+      - { id: agent.webhook_status_changed,   version: 1, summary: Webhook 状态变化 }
+      - { id: agent.websocket_status_changed, version: 1, summary: WebSocket 状态变化 }
+      - { id: agent.interface_failed,         version: 1, summary: 接口失败 }
+      - { id: agent.offline,                  version: 1, summary: Agent 离线 }
+      - { id: agent.recovered,                version: 1, summary: Agent 恢复 }
+      - { id: agent.source_tag_changed,       version: 1, summary: 来源标注变更 }
+  moment:
+    summary: 动态（附录 D 动态组）
+    events:
+      - { id: moment.created,          version: 1, summary: 动态创建 }
+      - { id: moment.audience_changed, version: 1, summary: 受众变更（保存新版本快照并重新鉴权，H18） }
+      - { id: moment.deleted,          version: 1, summary: 动态删除 }
+      - { id: moment.liked,            version: 1, summary: 点赞 }
+      - { id: moment.unliked,          version: 1, summary: 取消点赞 }
+      - { id: moment.commented,        version: 1, summary: 评论 }
+      - { id: moment.comment_deleted,  version: 1, summary: 评论删除 }
+      - { id: moment.report_moderated, version: 1, summary: 举报处置 }
+  media:
+    summary: 媒体（附录 D 媒体组）
+    events:
+      - { id: media.upload_completed,  version: 1, summary: 上传完成 }
+      - { id: media.processing_failed, version: 1, summary: 处理失败（不破坏原媒体） }
+      - { id: media.access_revoked,    version: 1, summary: 访问授权撤销 }
+  server:
+    summary: 服务器（附录 D 服务器组）
+    events:
+      - { id: server.capability_changed,         version: 1, summary: 能力变更 }
+      - { id: server.registration_switch_changed, version: 1, summary: 自助注册开关变更 }
+      - { id: server.banned,                     version: 1, summary: 封禁 }
+      - { id: server.backup_started,             version: 1, summary: 备份开始 }
+      - { id: server.backup_completed,           version: 1, summary: 备份完成 }
+      - { id: server.restore_completed,          version: 1, summary: 恢复完成 }
+      - { id: server.migration_offline,          version: 1, summary: 迁移下线（身份迁移要求原实例永久停用，H22） }
+  relay:
+    summary: 中继（附录 D 中继组）
+    events:
+      - { id: relay.endpoint_changed,  version: 1, summary: 端点变化 }
+      - { id: relay.connection_lost,   version: 1, summary: 连接断开 }
+      - { id: relay.reconnected,       version: 1, summary: 重连成功 }
+      - { id: relay.quota_warning,     version: 1, summary: 额度告警 }
+  error:
+    summary: 错误（附录 D 错误组）
+    events:
+      - { id: error.federation_unsupported,        version: 1, summary: 跨服不支持（H12） }
+      - { id: error.resource_protection_triggered, version: 1, summary: 资源保护触发（返回可重试错误与建议退避，不静默丢弃） }
+      - { id: error.deletion_cooldown_active,      version: 1, summary: 注销冷却中（CFG-29 24 小时冻结值） }
+      - { id: error.credential_conflict,           version: 1, summary: 凭证冲突 }

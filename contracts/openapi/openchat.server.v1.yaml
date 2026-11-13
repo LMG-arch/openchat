@@ -1,0 +1,58 @@
+# openchat Server 元信息契约（contracts/openapi/openchat.server.v1.yaml）
+# /api/server/v1：服务器身份、版本、能力、自助注册开关、联邦未启用声明、TLS 指纹与中继端点
+# （规格附录 C）。可匿名读；实现归属 T-P1-07（FG-01 / CT-01）。
+openapi: 3.1.0
+info:
+  title: openchat Server Metadata API
+  version: "0.1.0"
+  description: >-
+    服务器元信息与能力协商。元信息接口必须显式声明联邦未启用（H12），字段可机读。
+    本文件当前承载共享组件；元信息路径由 T-P1-07 契约先行登记并实现。
+servers:
+  - url: /api/server/v1
+tags:
+  - name: server
+    description: 服务器元信息与能力协商（FG-01 / CT-01）
+security: []
+components:
+  parameters:
+    apiVersion:
+      name: X-Openchat-Api-Version
+      in: header
+      required: true
+      schema: { $ref: "../schemas/common.schema.json#/$defs/ApiVersion" }
+      description: 契约主版本，与路径版本不一致时返回 OCH-4003
+    requestId:
+      name: X-Openchat-Request-Id
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 调用方追踪 ID；缺失时服务端生成并在 meta.request_id 回填
+    client:
+      name: X-Openchat-Client
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: 客户端标识与版本，用于兼容统计，不参与权限判断
+  schemas:
+    ResponseEnvelope:
+      $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+    ErrorBody:
+      $ref: "../schemas/error.schema.json#/$defs/ErrorBody"
+  responses:
+    badRequest:
+      description: 输入错误（OCH-1xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    conflict:
+      description: 冲突错误（OCH-4xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+    platform:
+      description: 平台错误（OCH-7xxx）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+paths: {}
