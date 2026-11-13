@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P1-01（`Account` / `AccountProfile` / `AccountPresence` 领域服务与 M005—M010 迁移）
-- **当前分支**：develop（下一任务在 `feature/T-P1-01-account-core` 上进行）
+- **下一任务编号**：T-P1-02（账号凭证与会话：device_session / agent_credential 服务与令牌哈希）
+- **当前分支**：develop（下一任务在 `feature/T-P1-02-*` 分支上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
@@ -35,7 +35,7 @@
 | 退出条件：规格核对表 / 契约源与只读生成物 / 迁移基线 / CLI 与 CK 基线 / 进度表齐备 | 通过（五项齐备） |
 | 无任何业务伪实现 | 通过（白名单 0 路由，无聊天 / 好友 / 群聊 / 动态代码） |
 | 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server 骨架可构建运行；Python 50 + Kotlin 37 + 契约 23 测试；docs/api 生成物；known-issues KI-001；本表） |
-| T-P1-01 | P1 | 未开始 | — | H02 / FR-ACC | — | — |
+| T-P1-01 | P1 | 已完成 | f4efd78（合并 9ae3056） | H02 / FR-ACC | M005—M010 迁移 + UuidV7 + server/core 账号领域服务；58 项 Kotlin 测试全过（含枚举 / FK / UUID 格式守卫失效用例）；dev check 13 阶段全绿 | — |
 | T-P1-02 | P1 | 未开始 | — | FR-ACC-001 / 017 | — | — |
 | T-P1-03 | P1 | 未开始 | — | H05—H07 | — | — |
 | T-P1-04 | P1 | 未开始 | — | H04 / H08 | — | — |
