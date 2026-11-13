@@ -1,0 +1,716 @@
+{
+  "comment": "已发布兼容性基线快照（手册 3.6）。仅生成器更新，禁止人工编辑；`openchatctl contract diff` 与本文件比对，破坏性变更需登记 contracts/CHANGELOG.md 并升主版本。",
+  "contract_version": "0.1.0",
+  "error_codes": {
+    "OCH-1001": {
+      "class": "input",
+      "http_status": 422,
+      "retryable": false,
+      "summary": "缺失必填字段"
+    },
+    "OCH-1002": {
+      "class": "input",
+      "http_status": 400,
+      "retryable": false,
+      "summary": "幂等键缺失"
+    },
+    "OCH-1003": {
+      "class": "input",
+      "http_status": 422,
+      "retryable": false,
+      "summary": "受众无效"
+    },
+    "OCH-1004": {
+      "class": "input",
+      "http_status": 400,
+      "retryable": false,
+      "summary": "分页 limit 超限"
+    },
+    "OCH-1005": {
+      "class": "input",
+      "http_status": 400,
+      "retryable": false,
+      "summary": "过滤字段未登记"
+    },
+    "OCH-1006": {
+      "class": "input",
+      "http_status": 415,
+      "retryable": false,
+      "summary": "媒体类型不支持"
+    },
+    "OCH-1007": {
+      "class": "input",
+      "http_status": 422,
+      "retryable": false,
+      "summary": "字段值超限或类型不符"
+    },
+    "OCH-2001": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "未认证"
+    },
+    "OCH-2002": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "凭证过期"
+    },
+    "OCH-2003": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "凭证已吊销"
+    },
+    "OCH-2004": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "凭证已停用"
+    },
+    "OCH-2005": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "邀请或验证信息无效"
+    },
+    "OCH-2006": {
+      "class": "auth",
+      "http_status": 401,
+      "retryable": false,
+      "summary": "中继凭证无效"
+    },
+    "OCH-3001": {
+      "class": "permission",
+      "http_status": 403,
+      "retryable": false,
+      "summary": "非本账号资源"
+    },
+    "OCH-3002": {
+      "class": "permission",
+      "http_status": 404,
+      "retryable": false,
+      "summary": "受众不可见"
+    },
+    "OCH-3003": {
+      "class": "permission",
+      "http_status": 403,
+      "retryable": false,
+      "summary": "跨服不支持"
+    },
+    "OCH-3004": {
+      "class": "permission",
+      "http_status": 403,
+      "retryable": false,
+      "summary": "无关系或群成员资格"
+    },
+    "OCH-3005": {
+      "class": "permission",
+      "http_status": 403,
+      "retryable": false,
+      "summary": "凭证越权"
+    },
+    "OCH-4001": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "幂等键参数冲突"
+    },
+    "OCH-4002": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "注销冷却中"
+    },
+    "OCH-4003": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "接口版本不兼容"
+    },
+    "OCH-4004": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "游标无效或已过期"
+    },
+    "OCH-4005": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "重复关系申请"
+    },
+    "OCH-4006": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "服务器 ID 冲突"
+    },
+    "OCH-5001": {
+      "class": "capacity",
+      "http_status": 429,
+      "retryable": true,
+      "summary": "请求速率过高"
+    },
+    "OCH-5002": {
+      "class": "capacity",
+      "http_status": 413,
+      "retryable": false,
+      "summary": "媒体过大"
+    },
+    "OCH-5003": {
+      "class": "capacity",
+      "http_status": 429,
+      "retryable": true,
+      "summary": "连接数超限"
+    },
+    "OCH-5004": {
+      "class": "capacity",
+      "http_status": 413,
+      "retryable": false,
+      "summary": "存储上限"
+    },
+    "OCH-5005": {
+      "class": "capacity",
+      "http_status": 429,
+      "retryable": true,
+      "summary": "事件补拉超限"
+    },
+    "OCH-6001": {
+      "class": "dependency",
+      "http_status": 504,
+      "retryable": true,
+      "summary": "Webhook 投递超时"
+    },
+    "OCH-6002": {
+      "class": "dependency",
+      "http_status": 503,
+      "retryable": true,
+      "summary": "中继不可达"
+    },
+    "OCH-6003": {
+      "class": "dependency",
+      "http_status": 503,
+      "retryable": true,
+      "summary": "转写服务失败"
+    },
+    "OCH-6004": {
+      "class": "dependency",
+      "http_status": 503,
+      "retryable": true,
+      "summary": "Agent 离线"
+    },
+    "OCH-7001": {
+      "class": "platform",
+      "http_status": 503,
+      "retryable": true,
+      "summary": "数据库快照失败"
+    },
+    "OCH-7002": {
+      "class": "platform",
+      "http_status": 503,
+      "retryable": false,
+      "summary": "迁移失败"
+    },
+    "OCH-7003": {
+      "class": "platform",
+      "http_status": 503,
+      "retryable": false,
+      "summary": "备份校验失败"
+    },
+    "OCH-7004": {
+      "class": "platform",
+      "http_status": 503,
+      "retryable": true,
+      "summary": "队列满"
+    }
+  },
+  "event_contract_version": 1,
+  "event_types": {
+    "account.credential_deactivated": {
+      "group": "account",
+      "summary": "凭证停用",
+      "version": 1
+    },
+    "account.credential_issued": {
+      "group": "account",
+      "summary": "凭证签发",
+      "version": 1
+    },
+    "account.credential_revoked": {
+      "group": "account",
+      "summary": "凭证吊销（吊销即断 WebSocket、停 Webhook、拒绝新写，H07）",
+      "version": 1
+    },
+    "account.credential_rotated": {
+      "group": "account",
+      "summary": "凭证轮换",
+      "version": 1
+    },
+    "account.deletion_completed": {
+      "group": "account",
+      "summary": "注销完成",
+      "version": 1
+    },
+    "account.deletion_started": {
+      "group": "account",
+      "summary": "注销开始（进入冷却）",
+      "version": 1
+    },
+    "account.profile_updated": {
+      "group": "account",
+      "summary": "资料变更",
+      "version": 1
+    },
+    "account.registered": {
+      "group": "account",
+      "summary": "注册完成（真人 / 自助）",
+      "version": 1
+    },
+    "account.status_changed": {
+      "group": "account",
+      "summary": "状态变化（在线 / 离线 / 隐身）",
+      "version": 1
+    },
+    "account.type_changed": {
+      "group": "account",
+      "summary": "账号类型变更（仅展示与风控标识，H02）",
+      "version": 1
+    },
+    "agent.interface_failed": {
+      "group": "agent",
+      "summary": "接口失败",
+      "version": 1
+    },
+    "agent.offline": {
+      "group": "agent",
+      "summary": "Agent 离线",
+      "version": 1
+    },
+    "agent.recovered": {
+      "group": "agent",
+      "summary": "Agent 恢复",
+      "version": 1
+    },
+    "agent.source_tag_changed": {
+      "group": "agent",
+      "summary": "来源标注变更",
+      "version": 1
+    },
+    "agent.webhook_status_changed": {
+      "group": "agent",
+      "summary": "Webhook 状态变化",
+      "version": 1
+    },
+    "agent.websocket_status_changed": {
+      "group": "agent",
+      "summary": "WebSocket 状态变化",
+      "version": 1
+    },
+    "conversation.direct_created": {
+      "group": "conversation",
+      "summary": "一对一会话创建",
+      "version": 1
+    },
+    "conversation.group_created": {
+      "group": "conversation",
+      "summary": "群创建",
+      "version": 1
+    },
+    "conversation.group_dissolved": {
+      "group": "conversation",
+      "summary": "群解散",
+      "version": 1
+    },
+    "conversation.group_updated": {
+      "group": "conversation",
+      "summary": "群资料变更",
+      "version": 1
+    },
+    "conversation.member_invited": {
+      "group": "conversation",
+      "summary": "成员邀请",
+      "version": 1
+    },
+    "conversation.member_joined": {
+      "group": "conversation",
+      "summary": "成员加入",
+      "version": 1
+    },
+    "conversation.member_left": {
+      "group": "conversation",
+      "summary": "成员退出",
+      "version": 1
+    },
+    "conversation.member_removed": {
+      "group": "conversation",
+      "summary": "成员移除（移除后立即停止投递，H09）",
+      "version": 1
+    },
+    "error.credential_conflict": {
+      "group": "error",
+      "summary": "凭证冲突",
+      "version": 1
+    },
+    "error.deletion_cooldown_active": {
+      "group": "error",
+      "summary": "注销冷却中（CFG-29 24 小时冻结值）",
+      "version": 1
+    },
+    "error.federation_unsupported": {
+      "group": "error",
+      "summary": "跨服不支持（H12）",
+      "version": 1
+    },
+    "error.resource_protection_triggered": {
+      "group": "error",
+      "summary": "资源保护触发（返回可重试错误与建议退避，不静默丢弃）",
+      "version": 1
+    },
+    "media.access_revoked": {
+      "group": "media",
+      "summary": "访问授权撤销",
+      "version": 1
+    },
+    "media.processing_failed": {
+      "group": "media",
+      "summary": "处理失败（不破坏原媒体）",
+      "version": 1
+    },
+    "media.upload_completed": {
+      "group": "media",
+      "summary": "上传完成",
+      "version": 1
+    },
+    "message.created": {
+      "group": "message",
+      "summary": "消息创建",
+      "version": 1
+    },
+    "message.forwarded": {
+      "group": "message",
+      "summary": "转发",
+      "version": 1
+    },
+    "message.media_processed": {
+      "group": "message",
+      "summary": "媒体处理完成",
+      "version": 1
+    },
+    "message.quoted": {
+      "group": "message",
+      "summary": "引用",
+      "version": 1
+    },
+    "message.read": {
+      "group": "message",
+      "summary": "已读",
+      "version": 1
+    },
+    "message.recalled": {
+      "group": "message",
+      "summary": "撤回（2 分钟内对双方生效，H19）",
+      "version": 1
+    },
+    "message.self_deleted": {
+      "group": "message",
+      "summary": "仅自己删除（不影响其他成员，H19）",
+      "version": 1
+    },
+    "message.transcription_completed": {
+      "group": "message",
+      "summary": "转写完成",
+      "version": 1
+    },
+    "message.transcription_failed": {
+      "group": "message",
+      "summary": "转写失败",
+      "version": 1
+    },
+    "moment.audience_changed": {
+      "group": "moment",
+      "summary": "受众变更（保存新版本快照并重新鉴权，H18）",
+      "version": 1
+    },
+    "moment.comment_deleted": {
+      "group": "moment",
+      "summary": "评论删除",
+      "version": 1
+    },
+    "moment.commented": {
+      "group": "moment",
+      "summary": "评论",
+      "version": 1
+    },
+    "moment.created": {
+      "group": "moment",
+      "summary": "动态创建",
+      "version": 1
+    },
+    "moment.deleted": {
+      "group": "moment",
+      "summary": "动态删除",
+      "version": 1
+    },
+    "moment.liked": {
+      "group": "moment",
+      "summary": "点赞",
+      "version": 1
+    },
+    "moment.report_moderated": {
+      "group": "moment",
+      "summary": "举报处置",
+      "version": 1
+    },
+    "moment.unliked": {
+      "group": "moment",
+      "summary": "取消点赞",
+      "version": 1
+    },
+    "relation.blocked": {
+      "group": "relation",
+      "summary": "屏蔽",
+      "version": 1
+    },
+    "relation.removed": {
+      "group": "relation",
+      "summary": "关系解除",
+      "version": 1
+    },
+    "relation.reported": {
+      "group": "relation",
+      "summary": "举报",
+      "version": 1
+    },
+    "relation.request_accepted": {
+      "group": "relation",
+      "summary": "好友申请接受",
+      "version": 1
+    },
+    "relation.request_cancelled": {
+      "group": "relation",
+      "summary": "好友申请取消",
+      "version": 1
+    },
+    "relation.request_created": {
+      "group": "relation",
+      "summary": "好友申请创建",
+      "version": 1
+    },
+    "relation.request_rejected": {
+      "group": "relation",
+      "summary": "好友申请拒绝",
+      "version": 1
+    },
+    "relay.connection_lost": {
+      "group": "relay",
+      "summary": "连接断开",
+      "version": 1
+    },
+    "relay.endpoint_changed": {
+      "group": "relay",
+      "summary": "端点变化",
+      "version": 1
+    },
+    "relay.quota_warning": {
+      "group": "relay",
+      "summary": "额度告警",
+      "version": 1
+    },
+    "relay.reconnected": {
+      "group": "relay",
+      "summary": "重连成功",
+      "version": 1
+    },
+    "server.backup_completed": {
+      "group": "server",
+      "summary": "备份完成",
+      "version": 1
+    },
+    "server.backup_started": {
+      "group": "server",
+      "summary": "备份开始",
+      "version": 1
+    },
+    "server.banned": {
+      "group": "server",
+      "summary": "封禁",
+      "version": 1
+    },
+    "server.capability_changed": {
+      "group": "server",
+      "summary": "能力变更",
+      "version": 1
+    },
+    "server.migration_offline": {
+      "group": "server",
+      "summary": "迁移下线（身份迁移要求原实例永久停用，H22）",
+      "version": 1
+    },
+    "server.registration_switch_changed": {
+      "group": "server",
+      "summary": "自助注册开关变更",
+      "version": 1
+    },
+    "server.restore_completed": {
+      "group": "server",
+      "summary": "恢复完成",
+      "version": 1
+    }
+  },
+  "generated_from_contract_version": "0.1.0",
+  "prefixes": [
+    "/api/admin/v1",
+    "/api/agent/v1",
+    "/api/app/v1",
+    "/api/group/v1",
+    "/api/relay/v1",
+    "/api/server/v1",
+    "/ws/agent/v1"
+  ],
+  "routes": {},
+  "schema_defs": {
+    "common.schema.json#/$defs/AccountDisplayName": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/ApiVersion": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/Cursor": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/IdempotencyKey": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/ServerId": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/ServerSeq": {
+      "kind": "integer"
+    },
+    "common.schema.json#/$defs/Source": {
+      "enum_values": [
+        "app",
+        "agent",
+        "web",
+        "admin"
+      ],
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/Timestamp": {
+      "kind": "string"
+    },
+    "common.schema.json#/$defs/UuidV7": {
+      "kind": "string"
+    },
+    "envelope.schema.json#/$defs/Meta": {
+      "fields": {
+        "api_version": "common.schema.json#/$defs/ApiVersion",
+        "cursor": "common.schema.json#/$defs/Cursor|null",
+        "has_more": "boolean",
+        "next_cursor": "common.schema.json#/$defs/Cursor|null",
+        "rate_limit": "#/$defs/RateLimitInfo",
+        "request_id": "string",
+        "server_id": "common.schema.json#/$defs/ServerId",
+        "server_seq": "common.schema.json#/$defs/ServerSeq"
+      },
+      "kind": "object",
+      "required": [
+        "api_version",
+        "request_id"
+      ]
+    },
+    "envelope.schema.json#/$defs/RateLimitInfo": {
+      "fields": {
+        "limit": "integer",
+        "remaining": "integer",
+        "reset_after_seconds": "integer",
+        "retry_after_seconds": "integer"
+      },
+      "kind": "object",
+      "required": [
+        "limit",
+        "remaining"
+      ]
+    },
+    "envelope.schema.json#/$defs/ResponseEnvelope": {
+      "fields": {
+        "data": "unknown",
+        "error": "error.schema.json#/$defs/ErrorBody|null",
+        "meta": "#/$defs/Meta"
+      },
+      "kind": "object",
+      "required": [
+        "data",
+        "error",
+        "meta"
+      ]
+    },
+    "error.schema.json#/$defs/ErrorBody": {
+      "fields": {
+        "code": "#/$defs/ErrorCode",
+        "details": "#/$defs/ErrorDetails",
+        "doc_url": "string",
+        "message": "string",
+        "retry_after_seconds": "integer",
+        "retryable": "boolean"
+      },
+      "kind": "object",
+      "required": [
+        "code",
+        "doc_url",
+        "message",
+        "retryable"
+      ]
+    },
+    "error.schema.json#/$defs/ErrorCode": {
+      "kind": "string"
+    },
+    "error.schema.json#/$defs/ErrorDetails": {
+      "kind": "object"
+    },
+    "event-envelope.schema.json#/$defs/EventEnvelope": {
+      "fields": {
+        "actor_account_id": "common.schema.json#/$defs/UuidV7",
+        "event_id": "common.schema.json#/$defs/UuidV7",
+        "event_type": "#/$defs/EventType",
+        "event_version": "integer",
+        "occurred_at": "common.schema.json#/$defs/Timestamp",
+        "payload": "#/$defs/EventPayload",
+        "recipient_account_id": "common.schema.json#/$defs/UuidV7",
+        "resource_id": "common.schema.json#/$defs/UuidV7",
+        "resource_type": "#/$defs/ResourceType",
+        "server_cursor": "common.schema.json#/$defs/ServerSeq",
+        "server_id": "common.schema.json#/$defs/ServerId",
+        "signature": "string",
+        "source": "common.schema.json#/$defs/Source",
+        "trace_id": "string"
+      },
+      "kind": "object",
+      "required": [
+        "actor_account_id",
+        "event_id",
+        "event_type",
+        "event_version",
+        "occurred_at",
+        "recipient_account_id",
+        "resource_id",
+        "resource_type",
+        "server_cursor",
+        "server_id",
+        "signature",
+        "source",
+        "trace_id"
+      ]
+    },
+    "event-envelope.schema.json#/$defs/EventPayload": {
+      "kind": "object"
+    },
+    "event-envelope.schema.json#/$defs/EventType": {
+      "kind": "string"
+    },
+    "event-envelope.schema.json#/$defs/ResourceType": {
+      "kind": "string"
+    }
+  }
+}

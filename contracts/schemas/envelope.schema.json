@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/envelope.schema.json",
+  "title": "openchat 统一响应封装",
+  "description": "成功与失败使用同一三段结构 data / meta / error（手册 2.4）。失败时 data 恒为 null；成功时 error 恒为 null；集合必须放在 data.items；禁止把集合直接放在 data 顶层数组。",
+  "$defs": {
+    "RateLimitInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "remaining"],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前资源保护限额（每分钟请求数等）；来源 OCH_LIMIT_REQUESTS_PER_MINUTE（CFG-31）等，阈值对所有账号一致（H11）"
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "本窗口剩余可用量"
+        },
+        "reset_after_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "窗口重置剩余秒数"
+        },
+        "retry_after_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "建议退避秒数；来源 OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS（CFG-35）"
+        }
+      }
+    },
+    "Meta": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["request_id", "api_version"],
+      "description": "响应元信息段；字段缺失时省略而不是填假值（手册 2.4）。允许未知字段，向前兼容",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "追踪 ID；调用方经 X-Openchat-Request-Id 传入，缺失时服务端生成并在此回填（手册 2.3）"
+        },
+        "api_version": { "$ref": "common.schema.json#/$defs/ApiVersion" },
+        "server_id": { "$ref": "common.schema.json#/$defs/ServerId" },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq" },
+        "cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "本页游标；集合响应携带"
+        },
+        "has_more": {
+          "type": "boolean",
+          "description": "集合响应统一字段（手册 2.4）"
+        },
+        "next_cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "下一页游标；has_more=true 时必须存在"
+        },
+        "rate_limit": { "$ref": "#/$defs/RateLimitInfo" }
+      }
+    },
+    "ResponseEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data", "meta", "error"],
+      "description": "统一响应外壳；T 泛型承载资源对象或集合对象，由各接口契约具体化",
+      "properties": {
+        "data": {
+          "description": "成功时的资源对象或集合对象；失败时恒为 null。集合响应必须是含 items 字段的对象"
+        },
+        "meta": { "$ref": "#/$defs/Meta" },
+        "error": {
+          "anyOf": [
+            { "$ref": "error.schema.json#/$defs/ErrorBody" },
+            { "type": "null" }
+          ],
+          "description": "失败时的错误体；成功时恒为 null"
+        }
+      }
+    }
+  }
+}

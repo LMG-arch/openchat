@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/error.schema.json",
+  "title": "openchat 统一错误模型",
+  "description": "统一错误模型（手册 2.4 / 2.5）。code 必须是 contracts/errors.yaml 登记的 OCH- 错误码；message 可本地化但 code 永不改变；禁止把内部堆栈、SQL、密钥、绝对路径写进 message 或 details。",
+  "$defs": {
+    "ErrorCode": {
+      "type": "string",
+      "pattern": "^OCH-[1-7][0-9]{3}$",
+      "description": "机器可读错误码；码段 OCH-1xxx 输入 / 2xxx 认证 / 3xxx 权限 / 4xxx 冲突 / 5xxx 容量与资源保护 / 6xxx 依赖 / 7xxx 平台（手册 2.5）"
+    },
+    "ErrorDetails": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "错误补充信息；值不得包含隐私与内部实现细节。允许未知字段，向前兼容（手册 2.9 未知字段规则）"
+    },
+    "ErrorBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable", "doc_url"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "人类可读说明；可本地化，不回显敏感值"
+        },
+        "details": { "$ref": "#/$defs/ErrorDetails" },
+        "retryable": {
+          "type": "boolean",
+          "description": "是否可重试；重试必须指数退避 + 上限 + 死信（手册 2.7）"
+        },
+        "retry_after_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "建议退避秒数；retryable=true 时由服务端给出，来源 CFG-35"
+        },
+        "doc_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "指向接口文档对应错误段落的链接"
+        }
+      }
+    }
+  }
+}

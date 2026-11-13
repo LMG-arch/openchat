@@ -1,0 +1,41 @@
+# openchat 接口路由白名单（contracts/routes.allowlist.yaml）
+# 唯一登记处：实现中的路由必须全部登记在本文件（R02 / CK-03）；未登记的接口一律不实现。
+# 登记与实现同步：接口由所属 T 任务在「契约先行」步骤登记 + 实现（CK-10 禁止登记未实现接口，
+# R75 禁止空接口），因此 P0 基线的 routes 为空属预期状态，不是占位实现。
+#
+# 每条路由必须登记以下字段（手册 3.2 十八项的机器可读核心 + CK-11 对应 CLI 命令）：
+#   method          HTTP 方法（GET / POST / PATCH / DELETE；PUT 首版不使用，手册 2.2）
+#   path            完整路径，前缀必须取自 prefixes；资源 ID 放路径段，禁止放查询参数
+#   surface         所属 OpenAPI 契约文件（app / agent / admin / server / relay）
+#   fg              所属功能编号 FG-01—FG-21（手册第 5 节）
+#   ct              契约测试编号 CT-01—CT-21
+#   cli             对应 openchatctl 命令（CK-11 一一对应；纯接口能力由对应领域命令承接）
+#   idempotent      是否幂等（写接口必须 true 且要求幂等键，手册 2.2 / 2.7）
+#   auth            认证类别（none / session / agent_credential / admin / relay_credential）
+#   notes           一句话说明（可省略）
+#
+# 示例（登记时去掉注释并填全字段）：
+#   - method: GET
+#     path: /api/server/v1/info
+#     surface: server
+#     fg: FG-01
+#     ct: CT-01
+#     cli: server info
+#     idempotent: true
+#     auth: none
+
+version: 1
+
+# 路径前缀白名单：只用规格附录 C 登记的 7 类，禁止新增（手册 2.1）。
+# /api/group/v1 为可选独立前缀，若启用必须与 /api/app/v1、/api/agent/v1 复用同一领域服务。
+prefixes:
+  - /api/server/v1
+  - /api/app/v1
+  - /api/agent/v1
+  - /ws/agent/v1
+  - /api/group/v1
+  - /api/relay/v1
+  - /api/admin/v1
+
+# 已登记路由；按 T 任务推进逐条登记，禁止一次登记未实现的路由。
+routes: []

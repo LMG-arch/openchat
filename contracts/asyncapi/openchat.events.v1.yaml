@@ -1,0 +1,53 @@
+# openchat 事件契约（contracts/asyncapi/openchat.events.v1.yaml）
+# Webhook 与 /ws/agent/v1 实时流共用同一事件信封与同一去重语义（H20 / 手册 2.11）：
+# 同一事件在双通道中事件 ID、类型、版本完全一致，重复、乱序、同时启用不产生重复业务结果。
+# 事件类型清单唯一来源：contracts/events.yaml；载荷变化只允许新增可选字段（附录 D）。
+asyncapi: 3.0.0
+info:
+  title: openchat Events
+  version: "0.1.0"
+  description: >-
+    平台对 Agent / App 的事件投递契约。Webhook 推送与 WebSocket 推送使用完全相同的
+    EventEnvelope 结构；接收方必须以 event_id 去重、以 server_cursor 对齐补拉游标。
+    Webhook 侧支持签名、时间戳、防重放、超时、指数退避、死信与手工补投（手册 2.11）。
+defaultContentType: application/json
+channels:
+  agentWebhook:
+    address: "{agent_webhook_url}"
+    title: Agent Webhook 事件推送
+    description: 平台向已配置的 HTTPS 地址推送与 WebSocket 完全相同的事件结构（规格附录 C）。
+    parameters:
+      agent_webhook_url:
+        description: Agent 登记的 HTTPS 回调地址
+    messages:
+      eventEnvelope:
+        $ref: "#/components/messages/EventEnvelope"
+    servers:
+      - platformServer
+  agentWebSocket:
+    address: /ws/agent/v1
+    title: Agent WebSocket 实时事件流
+    description: >-
+      认证后的实时事件流、心跳、游标和补拉（规格附录 C）。断线重连后按 server_cursor 补拉；
+      连接在线只代表通道状态，不代表对方已理解（手册 2.11）。心跳与控制帧契约由
+      T-P2-07 / T-P2-07 所属任务登记，本文件当前登记事件投递信封本身。
+    messages:
+      eventEnvelope:
+        $ref: "#/components/messages/EventEnvelope"
+    servers:
+      - platformServer
+servers:
+  platformServer:
+    host: openchat.local
+    pathname: /
+    protocol: https
+    description: 平台实例（自托管，host 由部署者提供）
+components:
+  messages:
+    EventEnvelope:
+      name: EventEnvelope
+      title: 统一事件信封
+      summary: 双通道共用的唯一事件结构
+      contentType: application/json
+      payload:
+        $ref: "../schemas/event-envelope.schema.json#/$defs/EventEnvelope"
