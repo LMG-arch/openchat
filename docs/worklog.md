@@ -117,3 +117,25 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-009 / D-A-010 / D-A-011。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
+
+## 2026-11-14（T-P0-06 openchatctl 基础命令体系）
+
+### 交付内容（分支 feature/T-P0-06-cli-baseline）
+
+- 命令注册表 `commands.py`：14 条命令单表登记（名称 / 用法 / 帮助 / 依据引用 / 运行器），`__main__` 只做最长前缀匹配调度与帮助渲染，未登记命令明确报错退出码 2；新增命令只加表行，不再写 if 链。
+- 逐命令帮助 `openchatctl help <cmd>`：用法、说明、依据（CK / R / 手册章节），满足手册 6.10「帮助文本必须包含对应接口 ID 与契约测试编号」的工程侧要求。
+- `config check`：附录 I CFG-01—64 机读字典 `config_dict.json`；OCH_ 前缀、字典成员性、重复声明三查；I.14 禁止项由成员性收编；值内容不查（路径类合法值避免误报，tracked 文件由 CK-13 覆盖）。
+- `dev trace <commit>`：commit → T（subject 或 merge 分支名解析）→ AC/CT/CFG/FR/H 引用 → 进度表行 → CHANGELOG 条目 → tag → 发布产物；断链（无 T / 无进度行 / 无 CHANGELOG）退出码 4；`--json` 输出。
+- `contract docs`（CK-07 官方门禁命令）由 ck_checks.run_docs_sync 提供实现并登记。
+- 守卫失效用例：未知命令 / 未知 help / 未登记变量 / 禁止项形态变量 / 重复声明 / 缺文件 / 断链三处（无 T、无 CHANGELOG）均为真实失败路径测试；临时 git 仓库全链路 trace 实测。
+
+### 验证证据
+
+- dev check 13 阶段全绿（CK-08 扫描器曾自命中 configcmd.py 文档字符串，已改写措辞消除自匹配，41 个代码文件复扫通过）。
+- Python 单元测试 39 项全过；契约回归 23 项通过。
+- 实测：`dev trace` 对 T-P0-04 / T-P0-05 合并提交输出完整链；`config check` 对字典变量放行、对 OCH_FEDERATION_SWITCH（I.14 形态）退出码 4；未知命令 / 未登记 help 退出码 2。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-012 / D-A-013。
+- 遗留：无新增阻塞；B-002（Android SDK）不变。
