@@ -4,10 +4,10 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P0-04（建立 M001—M004 迁移、SQLite 引导、WAL、备份快照接口）
-- **当前分支**：develop（下一任务在 `feature/T-P0-04-sqlite-bootstrap` 上进行）
+- **下一任务编号**：T-P0-05（测试与质量门禁基线：CK-01—CK-14 校验框架、`openchatctl dev check` 入口）
+- **当前分支**：develop（下一任务在 `feature/T-P0-05-ck-framework` 上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
-- **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：`D:/work/openchat/gradlew.bat :contracts:test`（JDK 显式注入 JAVA_HOME）
+- **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
 ## 任务表
 
@@ -16,7 +16,7 @@
 | T-P0-01 | P0 | 已完成 | 664ef7f | 附录 J / 第 21 节 | docs/00-freeze-checklist.md 21 项全过 | — |
 | T-P0-02 | P0 | 已完成 | 33c7cd7（合并 ec89643） | 计划书 3.3 | check-deps 17 模块全绿；守卫注入实测退出码 4；钩子可运行 | — |
 | T-P0-03 | P0 | 已完成 | d65b068（合并 5243623） | 附录 C / D / E | CK-01/02/03/12 全绿；生成物 16 文件逐字节复现；Python 23 测试 + Kotlin 7 测试通过；手改/删生成物实测退出码 4 | — |
-| T-P0-04 | P0 | 未开始 | — | M001—M004 / 10.11 | — | — |
+| T-P0-04 | P0 | 已完成 | c56dbbc（合并待记） | M001—M004 / 10.11 | 全新库启动通过；迁移版本表 M001—M004 连续且哈希核对；37 项 Kotlin 测试全过（含校验值漂移 / 降级 / WAL 拒绝 / 快照越界守卫）；备份一致性快照 VACUUM INTO + 完整性复验可用 | — |
 | T-P0-05 | P0 | 未开始 | — | CK-01—14 | — | — |
 | T-P0-06 | P0 | 未开始 | — | 手册 CLI 章 | — | — |
 | T-P0-07 | P0 | 未开始 | — | 附录 I / H23 | — | — |
