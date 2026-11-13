@@ -29,7 +29,7 @@ data class SnapshotResult(
  * SQLite 主库引导（计划书 T-P0-04）：
  * - 打开 `<OCH_DATA_DIR>/db/openchat.sqlite3`（CFG-08 派生路径）；
  * - 启用 WAL 与校验和校验，每次启动执行 integrity_check（手册 R81），不一致拒绝启动；
- * - 在事务内执行迁移批次 M001—M004，登记进迁移版本表 `schema_migrations`，
+ * - 在事务内执行全部已登记迁移批次（当前 M001—M010），登记进迁移版本表 `schema_migrations`，
  *   并核对已应用迁移的校验值（R30 迁移不可变），失败保留原库不动（OCH-7002）；
  * - 提供备份一致性快照接口：`VACUUM INTO` 产生事务一致快照（规格 10.11：
  *   禁止在服务写入过程中直接复制可能损坏的 SQLite 文件）。
@@ -37,7 +37,7 @@ data class SnapshotResult(
 class SqliteDatabase private constructor(
     val dataRoot: DataRoot,
     val migrations: List<Migration>,
-    internal val connection: Connection,
+    val connection: Connection,
 ) : AutoCloseable {
 
     fun schemaVersion(): Int {
@@ -312,7 +312,7 @@ class SqliteDatabase private constructor(
 }
 
 /** RFC 3339 UTC 毫秒精度时间（手册 2.9 / R28）；全部以服务端时钟为准。 */
-internal object UtcClock {
+object UtcClock {
     private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
     fun now(): String = FORMAT.format(Instant.now())
