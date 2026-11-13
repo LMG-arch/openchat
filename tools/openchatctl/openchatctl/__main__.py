@@ -2,7 +2,9 @@
 
 T-P0-02 registered the dependency-direction check; T-P0-03 registers the
 contract command family (contract validate / generate / check / routes /
-diff / baseline). Later P0 tasks register privacy / dev command families.
+diff / baseline); T-P0-05 registers the quality-gate framework (dev check /
+dev test / privacy scan / dev release-check). Later P0 tasks register the
+remaining command families.
 
 Exit codes: 0 ok, 2 usage, 4 contract/check failure (CK convention).
 """
@@ -13,6 +15,9 @@ import sys
 
 from . import __version__
 from . import check_deps
+from . import devcmd
+from . import privacy
+from . import release_check
 from .contractgen import check as contract_check
 from .contractgen import diff as contract_diff
 from .contractgen import generate as contract_generate
@@ -29,6 +34,10 @@ commands:
   contract routes      CK-03: route allowlist <-> OpenAPI cross-check report
   contract diff        CK-12: fingerprint diff vs contracts/compat.baseline.json
   contract baseline    write contracts/compat.baseline.json (generator-owned)
+  dev check            manual 6.8 one-click gate: fixed stage order, CK-01-CK-14, exit 4 on failure
+  dev test --suite <s> run test layer: unit / integration / contract / e2e / faults / security / all
+  privacy scan         CK-13: full-tree de-identification scan (R63-R68, 12.1-12.4)
+  dev release-check    CK-14: branch / commit / tag / PR-template compliance (R69-R74)
   --version            print version
 """
 
@@ -46,6 +55,10 @@ _CONTRACT_SUBCOMMANDS = {
 
 
 def main(argv: list[str]) -> int:
+    # Windows consoles default to a legacy code page; all openchatctl output is UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(USAGE, end="")
         return 0
@@ -61,6 +74,23 @@ def main(argv: list[str]) -> int:
                   f"(registered: {known})", file=sys.stderr)
             return EXIT_USAGE
         return _CONTRACT_SUBCOMMANDS[argv[1]]()
+    if argv[0] == "dev":
+        if len(argv) >= 2 and argv[1] == "check":
+            return devcmd.run_check(argv[2:])
+        if len(argv) >= 2 and argv[1] == "test":
+            return devcmd.run_test(argv[2:])
+        if len(argv) >= 2 and argv[1] == "release-check":
+            return release_check.run_release_check(argv[2:])
+        print("openchatctl dev: unknown or missing subcommand "
+              "(registered: check, test, release-check)", file=sys.stderr)
+        return EXIT_USAGE
+    if argv[0] == "privacy":
+        if len(argv) >= 2 and argv[1] == "scan":
+            return privacy.run_scan(argv[2:])
+        print("openchatctl privacy: unknown or missing subcommand "
+              "(registered: scan; publish-check ships with the T-P0-07 dictionary)",
+              file=sys.stderr)
+        return EXIT_USAGE
     print(f"openchatctl: unknown command '{argv[0]}' (exit 2)", file=sys.stderr)
     print("Only registered commands are allowed; see --help.", file=sys.stderr)
     return EXIT_USAGE

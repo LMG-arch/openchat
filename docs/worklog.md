@@ -91,3 +91,29 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-006 / D-A-007。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
+
+## 2026-11-14（T-P0-05 测试与质量门禁基线）
+
+### 交付内容（分支 feature/T-P0-05-ck-framework）
+
+- CK 登记表 `ck_registry.py`：CK-01—CK-14 逐条登记标题、门禁命令与真实校验器，作为手册第 7 节的单一映射源。
+- `openchatctl dev check`（`devcmd.py`）：手册 6.8 固定顺序 13 阶段一键检查，末尾按 6.8 修订追加 CK-13 脱敏扫描与 CK-14 版本管理；任一阶段失败（含阶段崩溃）停止并退出码 4。
+- `openchatctl dev test --suite`：六层测试入口（unit / integration / contract / e2e / faults / security），unit 层先跑 Gradle 全模块测试再跑 `tests/unit/`（Python），空测试集为 DoD 允许的可运行通过。
+- CK-07 / CK-10 校验器（`ck_checks.py`）：docs/api 路由条目与白名单双向同步、接口完整性三要素（文档 / CLI / CT）校验；空白名单为合法零报告。
+- CK-08 禁止能力静态扫描：规则外置 `forbidden_capabilities.json`（R11 十三项中英模式），扫描 server / app / web / tools 代码文件。
+- CK-13 脱敏扫描（`privacy.py`）：全 tracked 文件扫描，值形态 5 条规则（PEM / 手机号 / 用户目录 / 工作区路径 / 密钥形赋值），豁免逐条登记 `docs/privacy-exemptions.json`（R67 强制字段），无全局开关。
+- CK-14 版本管理检查（`release_check.py`）：分支名简化 Git Flow、非 merge 提交备注 T 编号、tag 语义化、PR 模板五必填字段。
+- 故障注入框架 `tests/faults/harness.py`：计划书 10.2 故障分类 8 场景登记，开关式 FaultInjector（默认惰性，未开启布防即拒绝）。
+- PR 模板 `.github/PULL_REQUEST_TEMPLATE.md`：R71 五必填字段。
+- 守卫失效用例：CK-08 命中检出 / 干净树放行、CK-13 各规则命中 / 占位符放行、CK-14 各格式正反例、dev check 阶段失败与崩溃均退出码 4、故障注入未开启拒绝布防。
+
+### 验证证据
+
+- `openchatctl dev check` 全 13 阶段 GREEN（含 JVM 单元层 Gradle 全模块测试、CK-13 全量扫描 108 个 tracked 文件、CK-14 分支 / 提交 / tag / PR 模板检查）。
+- Python 单元测试 21 项（tests/unit）+ 故障注入 8 项（tests/faults）全过；契约测试 23 项回归通过。
+- CK-13 正向证明：测试夹具合成样例（假 PEM / 假手机号 / 假密钥赋值 / 假用户路径）均被真实命中，仅 R66 合成形式按 R67 豁免登记放行。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-009 / D-A-010 / D-A-011。
+- 遗留：无新增阻塞；B-002（Android SDK）不变。

@@ -1,0 +1,18 @@
+{
+  "_comment": "CK-08 禁止能力静态规则表（手册 R11 / 冻结决策）：自动内容识别、社交行为级限制、发言配额、情绪识别、跨服联邦、内嵌大模型。数据文件，不属于代码扫描范围。",
+  "patterns": [
+    { "label": "自动内容识别", "regex": "自动内容识别" },
+    { "label": "内容自动识别", "regex": "内容自动识别" },
+    { "label": "情绪识别", "regex": "情绪识别" },
+    { "label": "emotion recognition", "regex": "emotion[_ -]?recognition" },
+    { "label": "发言配额", "regex": "发言配额" },
+    { "label": "speech quota", "regex": "speech[_ -]?quota" },
+    { "label": "跨服联邦", "regex": "跨服联邦" },
+    { "label": "服务器联邦", "regex": "服务器联邦" },
+    { "label": "federation", "regex": "\\bfederation\\b" },
+    { "label": "内嵌大模型", "regex": "内嵌大?模型" },
+    { "label": "embedded LLM", "regex": "embedded[_ -]?llm" },
+    { "label": "社交行为级限制", "regex": "社交行为级限制" },
+    { "label": "behavior-level restriction", "regex": "behavior[_ -]?level[_ -]?restriction" }
+  ]
+}
