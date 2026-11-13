@@ -8,6 +8,7 @@ openchat 的用户可见变更记录。格式遵循 [Keep a Changelog](https://k
 
 ### Added
 
+- T-P0-06: `openchatctl` 命令注册表（`commands.py`，手册 6.7 / 6.10：解析、帮助、退出码单点实现复用）；逐命令帮助含依据引用（`help <cmd>`）；`config check` 配置校验（附录 I CFG-01—64 机读字典，OCH_ 前缀 / 字典成员性 / 重复声明，I.14 禁止项由成员性收编）；`dev trace <commit>` 可回溯链查询（commit → T → 编号引用 → 进度表 → CHANGELOG → tag，断链退出码 4）；`contract docs`（CK-07 门禁命令）正式登记。Python 单元 39 项全过，dev check 13 阶段全绿。
 - T-P0-05: 测试与质量门禁基线。`openchatctl dev check` 按手册 6.8 固定顺序串起 13 个阶段（静态检查 → CK-01/12/03/02/07 → 单元 / 集成 / 契约测试 → CK-10 → CK-08 → CK-13 → CK-14），任一阶段失败退出码 4；`openchatctl dev test --suite` 六层测试入口（unit / integration / contract / e2e / faults / security）；CK-01—CK-14 登记表与全部真实校验器；CK-13 全载体脱敏扫描（`privacy scan`，值形态规则 + R67 逐条豁免）；CK-14 版本管理合规检查（`dev release-check`：分支 / 提交备注 / tag / PR 模板）；CK-08 禁止能力静态规则（数据文件 `forbidden_capabilities.json`）；故障注入框架（计划书 10.2 故障分类 8 场景，开关式、默认惰性）。Python 单元测试 21 项含守卫失效用例全过。
 - T-P0-04: M001—M004 迁移（server_identity / backup_manifest / api_request / theme_definition）、迁移版本表与迁移哈希比对（R30）、SQLite 引导（WAL / foreign_keys / integrity_check，R81）、统一数据根目录引导（CFG-64，10.16 固定子目录与禁入目录守卫）、备份一致性快照接口（VACUUM INTO，输出目录越界与覆盖拒绝守卫，10.11）。37 项 Kotlin 测试含守卫失效用例全过。
 - T-P0-01: 规格 v1.1.3 第 21 节与附录 J 共 41 项开工检查全部通过，输出 `docs/00-freeze-checklist.md`。
