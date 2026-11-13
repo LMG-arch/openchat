@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M004 批次）
+# openchat 数据库列清单（M001—M010 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -75,6 +75,78 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | compat_range | TEXT | 兼容范围 |
 | status | TEXT | CHECK ∈ {active, deprecated, retired} |
 | created_at / updated_at / row_version / source / credential_id | — | 通用审计列 |
+
+
+## M005 · account（规格 11 / FR-ACC-001：统一账号实体，真人与 Agent 等价）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| account_id | TEXT | PK，UUID v7（GLOB CHECK） |
+| actor_type | TEXT | CHECK ∈ {human, ai}；纯展示字段（H02：不得进入权限分支） |
+| status | TEXT | CHECK ∈ {active, deactivating, deactivated}；deactivated 为终态 |
+| register_channel | TEXT | CHECK ∈ {human, agent}（FR-ACC-005 双注册渠道） |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+## M006 · account_profile（规格 11：展示资料；每次变更记录 source）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| account_id | TEXT | PK，UUID v7；FK → account(account_id) |
+| display_name | TEXT | NOT NULL，length > 0 |
+| avatar_media_id | TEXT | 可空 |
+| signature / bio | TEXT | 可空 |
+| profile_version | INTEGER | >= 1；单调递增（一致性判断） |
+| source | TEXT | CHECK ∈ {app, agent, web, admin}（FR-ACC-013） |
+| credential_id | TEXT | 可空；变更时使用的凭证 ID |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+## M007 · account_presence（规格 11 / FR-ACC-015：online / offline / invisible / deactivating）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| account_id | TEXT | PK，UUID v7；FK → account(account_id) |
+| presence_state | TEXT | CHECK ∈ {online, offline, invisible, deactivating}；deactivating 仅在账号 status=deactivating 时可设（一致性规则，领域服务执行） |
+| source | TEXT | CHECK ∈ {app, agent, web, admin}（FR-ACC-013） |
+| credential_id | TEXT | 可空 |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+## M008 · device_session（规格 11 / FR-ACC-017：多设备会话，令牌只存哈希）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| session_id | TEXT | PK，UUID v7 |
+| account_id | TEXT | NOT NULL；FK → account(account_id)；多设备可并存（无唯一约束） |
+| device_id | TEXT | NOT NULL，length > 0 |
+| access_token_hash / refresh_token_hash | TEXT | NOT NULL；只存哈希（附录 F / H23） |
+| expires_at | TEXT | NOT NULL，RFC 3339 毫秒 |
+| revoked_at | TEXT | 可空；NULL = 有效，撤销写时间戳 |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(account_id)`。
+
+## M009 · agent_credential（规格 11：Agent 凭证；权限集为 JSON 数组）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| credential_id | TEXT | PK，UUID v7 |
+| account_id | TEXT | NOT NULL；FK → account(account_id) |
+| permission_set | TEXT | NOT NULL；json_valid 且 json_type = array |
+| source | TEXT | CHECK ∈ {app, agent, web, admin} |
+| token_hash | TEXT | NOT NULL UNIQUE，length > 0（H23：令牌本体不入库） |
+| expires_at / revoked_at | TEXT | 可空；RFC 3339 毫秒 |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+## M010 · self_registration（规格 11 / FR-ACC-005：自助注册渠道留痕）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| registration_id | TEXT | PK，UUID v7 |
+| source_identifier | TEXT | NOT NULL，length > 0（渠道标识，FR-ACC-013） |
+| invite_digest | TEXT | NOT NULL，length > 0（邀请码摘要，不入明文） |
+| account_id | TEXT | 可空；FK → account(account_id)；rejected 时为空 |
+| result | TEXT | CHECK ∈ {accepted, rejected} |
+| occurred_at | TEXT | NOT NULL，RFC 3339 毫秒 |
+| created_at / updated_at / row_version | — | 通用审计列 |
 
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 

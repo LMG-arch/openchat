@@ -161,6 +161,25 @@
 - 决策见 `docs/decisions-auto.md` D-A-014 / D-A-015。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
 
+## 2026-11-14（T-P1-01 账号领域核心与 M005—M010 迁移）
+
+### 交付内容（分支 feature/T-P1-01-account-core）
+
+- M005—M010 六个迁移：account（统一账号实体）、account_profile（展示资料 + source 登记）、account_presence（四种在线状态）、device_session（令牌只存哈希）、agent_credential（权限集 JSON 数组）、self_registration（注册留痕）。MANIFEST.txt 追加 sha256；SqliteDatabase.connection / UtcClock 提为 public 供领域层使用。
+- `UuidV7`：修复版本半字节位置与 8-4 时间戳分组（初版实现把时间戳写成单一 12 位组、版本 nibble 位置错误，未通过迁移 GLOB；已修复并新增 UuidV7Test 四项守卫：格式 1000 次、万条同毫秒无碰撞、时间戳推进字典序递增、v4/坏变体拒绝）。
+- `server/core` 账号领域服务：AccountService（同事务创建账号+资料+offline 状态行；状态单调、deactivated 终态；updateActorType 无权限分支）、AccountProfileService（profile_version 单调 + 乐观并发冲突异常）、AccountPresenceService（deactivating 仅在账号注销中可设、已注销不得上线）。
+- SchemaConstraintsTest 扩展至 M005—M010 列清单守卫 + 枚举 / 外键 / revoked_at / JSON 数组守卫失效用例；BootstrapMigrationTest / MigrationRegistryTest / BackupSnapshotTest 更新至 10 批次。
+- docs/data/schema.md 登记 M005—M010 列清单与一致性规则。
+
+### 验证证据
+
+- `:server:core:test :server:persistence-sqlite:test :contracts:test` 全绿（58 项 Kotlin 测试）。
+- `openchatctl dev check` 13 阶段全绿；`contract check` 单跑 OK（契约测试段出现的 CK-02 FAILED 输出为守卫失效用例的预期打印，非门禁失败）。
+
+### 决策与遗留
+
+- 无新增决策；B-002（Android SDK）不变，不影响本任务。
+
 ## 2026-11-14（T-P0-08 进度表核对与 P0 门禁）
 
 ### 交付内容（分支 feature/T-P0-08-progress）

@@ -18,6 +18,7 @@ class SchemaConstraintsTest {
     private val roots = mutableListOf<Path>()
     private val now = UtcClock.now()
     private val uuid7 = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4e"
+    private val uuid7b = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4f"
 
     private fun openDb(): SqliteDatabase {
         val dir = TestDirs.newRoot("schema")
@@ -53,6 +54,32 @@ class SchemaConstraintsTest {
             )
             columnsOf(db, "schema_migrations") shouldContainExactlyInAnyOrder listOf(
                 "version", "name", "checksum", "applied_at",
+            )
+            columnsOf(db, "account") shouldContainExactlyInAnyOrder listOf(
+                "account_id", "actor_type", "status", "register_channel",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "account_profile") shouldContainExactlyInAnyOrder listOf(
+                "account_id", "display_name", "avatar_media_id", "signature", "bio",
+                "profile_version", "source", "credential_id",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "account_presence") shouldContainExactlyInAnyOrder listOf(
+                "account_id", "presence_state", "source", "credential_id",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "device_session") shouldContainExactlyInAnyOrder listOf(
+                "session_id", "account_id", "device_id", "access_token_hash",
+                "refresh_token_hash", "expires_at", "revoked_at",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "agent_credential") shouldContainExactlyInAnyOrder listOf(
+                "credential_id", "account_id", "permission_set", "source", "token_hash",
+                "expires_at", "revoked_at", "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "self_registration") shouldContainExactlyInAnyOrder listOf(
+                "registration_id", "source_identifier", "invite_digest", "account_id",
+                "result", "occurred_at", "created_at", "updated_at", "row_version",
             )
         }
     }
@@ -162,6 +189,128 @@ class SchemaConstraintsTest {
                     rs.getString(1) shouldBeEqual "admin"
                     rs.getString(2).shouldBeNull()
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `account tables reject invalid enums malformed uuid7 and dangling foreign keys`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                // 合法账号行（后续 FK 用例的引用目标）
+                statement.executeUpdate(
+                    """
+                    INSERT INTO account (account_id, actor_type, status, register_channel,
+                                         created_at, updated_at)
+                    VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')
+                    """.trimIndent(),
+                )
+                // 守卫失效用例：actor_type 枚举外的值必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO account (account_id, actor_type, status, register_channel,
+                                             created_at, updated_at)
+                        VALUES ('$uuid7b', 'admin', 'active', 'human', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：presence_state 枚举外的值必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO account_presence (account_id, presence_state, source,
+                                                      credential_id, created_at, updated_at)
+                        VALUES ('$uuid7', 'busy', 'app', NULL, '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：account_profile.source 枚举外的值必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO account_profile (account_id, display_name, profile_version,
+                                                     source, credential_id, created_at, updated_at)
+                        VALUES ('$uuid7', '昵称', 1, 'system', NULL, '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：self_registration.result 枚举外的值必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO self_registration (registration_id, source_identifier,
+                                                       invite_digest, account_id, result,
+                                                       occurred_at, created_at, updated_at)
+                        VALUES ('$uuid7', 'invite:abc', 'sha256:digest', NULL, 'pending',
+                                '$now', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：device_session 引用不存在的账号必须被外键拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO device_session (session_id, account_id, device_id,
+                                                    access_token_hash, refresh_token_hash,
+                                                    expires_at, created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7b', 'device-1',
+                                'sha256:a', 'sha256:b', '$now', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：revoked_at 非法时间戳必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO device_session (session_id, account_id, device_id,
+                                                    access_token_hash, refresh_token_hash,
+                                                    expires_at, revoked_at, created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7', 'device-1', 'sha256:a', 'sha256:b',
+                                '$now', '2026-11-14T08:30:00Z', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：agent_credential.permission_set 必须是 JSON 数组
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO agent_credential (credential_id, account_id, permission_set,
+                                                      source, token_hash, expires_at,
+                                                      created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7', '{"chat":true}', 'admin', 'sha256:c',
+                                NULL, '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 合法行可以写入并读回
+                statement.executeUpdate(
+                    """
+                    INSERT INTO device_session (session_id, account_id, device_id,
+                                                access_token_hash, refresh_token_hash,
+                                                expires_at, created_at, updated_at)
+                    VALUES ('$uuid7', '$uuid7', 'device-1', 'sha256:a', 'sha256:b',
+                            '$now', '$now', '$now')
+                    """.trimIndent(),
+                )
+                statement.executeUpdate(
+                    """
+                    INSERT INTO agent_credential (credential_id, account_id, permission_set,
+                                                  source, token_hash, expires_at,
+                                                  created_at, updated_at)
+                    VALUES ('$uuid7', '$uuid7', '["chat.send"]', 'admin', 'sha256:c',
+                            NULL, '$now', '$now')
+                    """.trimIndent(),
+                )
+                statement.executeUpdate(
+                    """
+                    INSERT INTO self_registration (registration_id, source_identifier,
+                                                   invite_digest, account_id, result,
+                                                   occurred_at, created_at, updated_at)
+                    VALUES ('$uuid7', 'invite:abc', 'sha256:digest', '$uuid7', 'accepted',
+                            '$now', '$now', '$now')
+                    """.trimIndent(),
+                )
             }
         }
     }
