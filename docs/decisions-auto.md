@@ -34,3 +34,23 @@
 - **问题**：settings.gradle.kts 使用了 `rootProject.file(...)`，settings 作用域无 rootProject，首次 Gradle 运行即失败（T-P0-02 遗留缺陷）。
 - **我的决定**：改为 `file("local.properties")` 并注明原因；顺带在 libs.versions.toml 补 junit-platform-launcher（JUnit 平台运行必需）。
 - **依据**：Gradle DSL 语义；普通构建失败先诊断修复重跑（CLAUDE.md 会话协议）。
+
+## 2026-11-14（T-P0-04）
+
+### D-A-006 T-P0-04 不修改 contracts/（无 HTTP 面）
+
+- **问题**：T-P0-04 产物是迁移文件、迁移版本表、SQLite 引导与备份快照接口；任务判据明确「不要求提前实现服务器元信息接口」。迁移中的实体（ServerIdentity / BackupManifest / ApiRequest / ThemeDefinition）是否要登记进 contracts/？
+- **我的决定**：不修改 `contracts/`。这些是数据库实体而非接口 / 事件 / 错误码字段；白名单硬门禁（CK-03/04）约束的是接口与响应字段。实体字段以规格第 11 节 + 附录 F 为源，落地为 `docs/data/schema.md` 登记，并由测试逐表断言实际列集合一致（防漂移）。路由白名单保持为空，随 T-P1-07 等接口任务逐条登记。
+- **依据**：计划书 5.2（迁移批次定义实体）、10.1 第 2 步豁免口径、CK-03/04 的作用范围。
+
+### D-A-007 持久化层错误码映射（不发明新码）
+
+- **问题**：错误字典中无「数据库完整性失败」「配置路径非法」「备份目录越界」的专用码，而 R03 禁止发明错误码。
+- **我的决定**：全部映射到已登记码并在异常消息中点名变量 / 文件：配置类（OCH_DATA_DIR 相对路径、根目录内 secrets/backups、单独设置派生变量）→ OCH-1007；迁移失败、已应用迁移哈希漂移、降级运行、完整性校验失败、WAL 启用失败 → OCH-7002；快照失败 / 备份目录在数据根内 / 拒绝覆盖 → OCH-7001。完整映射表见 `docs/data/schema.md`。
+- **依据**：手册 2.5 段位定义（1xxx 输入 / 7xxx 平台）与各码 rule 文案；若后续需要更细粒度平台码，走手册 9.4 登记流程，不就地新增。
+
+### D-A-008 测试临时目录落在构建输出内
+
+- **问题**：JUnit `@TempDir` 默认用系统临时目录（C:\Users\Admin\AppData\Local\Temp），而工程规则限定可写范围为本工程目录与 D:\work\toolchain\。
+- **我的决定**：自建 `TestDirs`，所有测试数据写入 `<module>/build/test-data/`（构建输出，已被 .gitignore 排除），并在用例后清删。
+- **依据**：CLAUDE.md 文件写入边界；build/ 不属运行期数据，不入 Git。

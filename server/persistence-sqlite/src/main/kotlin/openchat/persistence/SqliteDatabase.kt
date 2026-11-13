@@ -1,0 +1,321 @@
+package openchat.persistence
+
+import openchat.contracts.error.OchErrorCode
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.SQLException
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** 已应用的迁移记录（schema_migrations 表行）。 */
+data class AppliedMigration(
+    val version: Int,
+    val name: String,
+    val checksum: String,
+    val appliedAt: String,
+)
+
+/** 一致性快照结果：文件、大小、sha256、快照时刻的迁移版本。 */
+data class SnapshotResult(
+    val file: java.nio.file.Path,
+    val sizeBytes: Long,
+    val sha256: String,
+    val schemaVersion: Int,
+    val createdAt: String,
+)
+
+/**
+ * SQLite 主库引导（计划书 T-P0-04）：
+ * - 打开 `<OCH_DATA_DIR>/db/openchat.sqlite3`（CFG-08 派生路径）；
+ * - 启用 WAL 与校验和校验，每次启动执行 integrity_check（手册 R81），不一致拒绝启动；
+ * - 在事务内执行迁移批次 M001—M004，登记进迁移版本表 `schema_migrations`，
+ *   并核对已应用迁移的校验值（R30 迁移不可变），失败保留原库不动（OCH-7002）；
+ * - 提供备份一致性快照接口：`VACUUM INTO` 产生事务一致快照（规格 10.11：
+ *   禁止在服务写入过程中直接复制可能损坏的 SQLite 文件）。
+ */
+class SqliteDatabase private constructor(
+    val dataRoot: DataRoot,
+    val migrations: List<Migration>,
+    internal val connection: Connection,
+) : AutoCloseable {
+
+    fun schemaVersion(): Int {
+        ensureSchemaMigrationsTable()
+        connection.createStatement().use { statement ->
+            statement.executeQuery("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").use { rs ->
+                rs.next()
+                return rs.getInt(1)
+            }
+        }
+    }
+
+    fun appliedMigrations(): List<AppliedMigration> {
+        ensureSchemaMigrationsTable()
+        connection.createStatement().use { statement ->
+            statement.executeQuery(
+                "SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version",
+            ).use { rs ->
+                val result = mutableListOf<AppliedMigration>()
+                while (rs.next()) {
+                    result.add(AppliedMigration(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getString(4)))
+                }
+                return result
+            }
+        }
+    }
+
+    fun pragma(name: String): String {
+        connection.createStatement().use { statement ->
+            statement.executeQuery("PRAGMA $name").use { rs ->
+                rs.next()
+                return rs.getString(1)
+            }
+        }
+    }
+
+    /**
+     * 备份一致性快照接口（规格 10.11）：`VACUUM INTO` 输出事务一致的库快照，
+     * 输出目录必须在数据根目录之外（CFG-10），文件已存在时拒绝覆盖。
+     */
+    fun createConsistentSnapshot(targetDir: java.nio.file.Path): SnapshotResult =
+        createConsistentSnapshot(targetDir, "openchat-snapshot-${UtcClock.nowFileStamp()}.sqlite3")
+
+    /** 指定文件名的快照入口：公开入口自动生成文件戳；测试用它验证覆盖拒绝。 */
+    internal fun createConsistentSnapshot(targetDir: java.nio.file.Path, fileName: String): SnapshotResult {
+        val root = dataRoot.path
+        if (dataRoot.isInsideRoot(targetDir)) {
+            throw PersistenceException(
+                OchErrorCode.OCH_7001,
+                "备份输出目录必须位于数据根目录之外（CFG-10 / 规格 10.16.5）：'$targetDir' 在 $root 内",
+            )
+        }
+        java.nio.file.Files.createDirectories(targetDir)
+        val snapshotFile = targetDir.resolve(fileName)
+        if (java.nio.file.Files.exists(snapshotFile)) {
+            throw PersistenceException(
+                OchErrorCode.OCH_7001,
+                "快照目标文件已存在，拒绝覆盖（H22）：$snapshotFile",
+            )
+        }
+        val escaped = snapshotFile.toString().replace("'", "''")
+        try {
+            connection.createStatement().use { statement ->
+                statement.execute("VACUUM INTO '$escaped'")
+            }
+        } catch (exc: SQLException) {
+            throw PersistenceException(
+                OchErrorCode.OCH_7001,
+                "数据库快照失败（OCH-7001）：$snapshotFile",
+                exc,
+            )
+        }
+        return verifySnapshot(snapshotFile)
+    }
+
+    /** 快照校验：integrity_check 通过、迁移版本与源库一致、大小与 sha256 可复现。 */
+    private fun verifySnapshot(snapshotFile: java.nio.file.Path): SnapshotResult {
+        val version = schemaVersion()
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${snapshotFile.toAbsolutePath()}").use { snapshot ->
+                snapshot.createStatement().use { statement ->
+                    statement.executeQuery("PRAGMA integrity_check").use { rs ->
+                        rs.next()
+                        if (rs.getString(1) != "ok") {
+                            throw PersistenceException(
+                                OchErrorCode.OCH_7001,
+                                "数据库快照失败（OCH-7001）：快照完整性校验未通过：${snapshotFile}",
+                            )
+                        }
+                    }
+                    statement.executeQuery(
+                        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                    ).use { rs ->
+                        rs.next()
+                        if (rs.getInt(1) != version) {
+                            throw PersistenceException(
+                                OchErrorCode.OCH_7001,
+                                "数据库快照失败（OCH-7001）：快照迁移版本与源库不一致：${snapshotFile}",
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (exc: SQLException) {
+            throw PersistenceException(
+                OchErrorCode.OCH_7001,
+                "数据库快照失败（OCH-7001）：快照不可读：${snapshotFile}",
+                exc,
+            )
+        }
+        val bytes = java.nio.file.Files.readAllBytes(snapshotFile)
+        return SnapshotResult(
+            file = snapshotFile,
+            sizeBytes = bytes.size.toLong(),
+            sha256 = MigrationRegistry.sha256Hex(bytes),
+            schemaVersion = version,
+            createdAt = UtcClock.now(),
+        )
+    }
+
+    override fun close() {
+        connection.close()
+    }
+
+    private fun ensureSchemaMigrationsTable() {
+        connection.createStatement().use { statement ->
+            statement.executeUpdate(
+                """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version    INTEGER PRIMARY KEY CHECK (version >= 1),
+                    name       TEXT    NOT NULL,
+                    checksum   TEXT    NOT NULL,
+                    applied_at TEXT    NOT NULL CHECK (applied_at GLOB
+                        '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z')
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
+    companion object {
+        /**
+         * 打开（必要时创建）数据库并执行引导：
+         * 数据目录结构 -> WAL/foreign_keys/integrity -> 迁移事务 -> 迁移校验值核对。
+         */
+        fun open(dataRoot: DataRoot, registry: MigrationRegistry = MigrationRegistry.embedded()): SqliteDatabase {
+            dataRoot.ensureStructure()
+            java.nio.file.Files.createDirectories(dataRoot.dbDir)
+            val connection = try {
+                DriverManager.getConnection("jdbc:sqlite:${dataRoot.dbFile.toAbsolutePath()}")
+            } catch (exc: SQLException) {
+                throw PersistenceException(
+                    OchErrorCode.OCH_7002,
+                    "迁移失败（OCH-7002）：数据库文件不可用：${dataRoot.dbFile}（CFG-08，规格 10.16.3）",
+                    exc,
+                )
+            }
+            // 引导任一步失败都关闭连接，避免半迁移状态下遗留持锁连接（OCH-7002：保留原库不动）。
+            try {
+                configurePragmas(connection, dataRoot.dbFile)
+                verifyIntegrity(connection, dataRoot.dbFile)
+                val db = SqliteDatabase(dataRoot, registry.migrations, connection)
+                db.runMigrations(registry)
+                return db
+            } catch (exc: Throwable) {
+                runCatching { connection.close() }
+                throw exc
+            }
+        }
+
+        private fun withMigrationFailureContext(dbFile: java.nio.file.Path, block: () -> Unit) {
+            try {
+                block()
+            } catch (exc: SQLException) {
+                throw PersistenceException(
+                    OchErrorCode.OCH_7002,
+                    "迁移失败（OCH-7002）：数据库打开 / 完整性校验失败（R81）：$dbFile",
+                    exc,
+                )
+            }
+        }
+
+        private fun configurePragmas(connection: Connection, dbFile: java.nio.file.Path) =
+            withMigrationFailureContext(dbFile) {
+                connection.createStatement().use { statement ->
+                    // WAL（规格 3.1 / R81）：查询结果必须是 wal，文件系统不支持时拒绝启动而非静默降级。
+                    statement.executeQuery("PRAGMA journal_mode=WAL").use { rs ->
+                        rs.next()
+                        if (rs.getString(1) != "wal") {
+                            throw PersistenceException(
+                                OchErrorCode.OCH_7002,
+                                "迁移失败（OCH-7002）：无法启用 WAL，实际 journal_mode='${rs.getString(1)}'：$dbFile",
+                            )
+                        }
+                    }
+                    statement.execute("PRAGMA foreign_keys=ON")
+                    statement.execute("PRAGMA synchronous=FULL")
+                    statement.execute("PRAGMA busy_timeout=5000")
+                }
+            }
+
+        private fun verifyIntegrity(connection: Connection, dbFile: java.nio.file.Path) =
+            withMigrationFailureContext(dbFile) {
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("PRAGMA integrity_check").use { rs ->
+                        rs.next()
+                        val verdict = rs.getString(1)
+                        if (verdict != "ok") {
+                            throw PersistenceException(
+                                OchErrorCode.OCH_7002,
+                                "迁移失败（OCH-7002）：数据库完整性校验未通过（R81）：$dbFile -> $verdict",
+                            )
+                        }
+                    }
+                }
+            }
+    }
+
+    /** 迁移执行：先核对已应用迁移校验值与降级保护，再逐个事务应用未应用迁移。 */
+    private fun runMigrations(registry: MigrationRegistry) {
+        try {
+            ensureSchemaMigrationsTable()
+            val applied = appliedMigrations().associateBy { it.version }
+            for (record in applied.values) {
+                val registered = registry.migrations.firstOrNull { it.version == record.version }
+                    ?: throw PersistenceException(
+                        OchErrorCode.OCH_7002,
+                        "迁移失败（OCH-7002）：数据库包含高于本程序迁移版本的记录，禁止降级运行" +
+                            "（数据库 M${record.version}，本程序最高 M${registry.latestVersion}）",
+                    )
+                if (registered.checksum != record.checksum || registered.name != record.name) {
+                    throw PersistenceException(
+                        OchErrorCode.OCH_7002,
+                        "迁移失败（OCH-7002）：已应用迁移被修改（R30 迁移不可变）：" +
+                            "M${record.version} 库内(${record.name}, ${record.checksum}) != " +
+                            "注册表(${registered.name}, ${registered.checksum})",
+                    )
+                }
+            }
+            for (migration in registry.migrations) {
+                if (applied.containsKey(migration.version)) continue
+                applyOne(migration)
+            }
+        } finally {
+            connection.autoCommit = true
+        }
+    }
+
+    private fun applyOne(migration: Migration) {
+        try {
+            connection.autoCommit = false
+            connection.createStatement().use { statement ->
+                statement.executeUpdate(migration.sql)
+                statement.executeUpdate(
+                    "INSERT INTO schema_migrations (version, name, checksum, applied_at) " +
+                        "VALUES (${migration.version}, '${migration.name}', '${migration.checksum}', " +
+                        "'${UtcClock.now()}')",
+                )
+            }
+            connection.commit()
+        } catch (exc: SQLException) {
+            runCatching { connection.rollback() }
+            throw PersistenceException(
+                OchErrorCode.OCH_7002,
+                "迁移失败（OCH-7002）：${migration.name} 执行失败，已整体回滚，原库保持迁移前状态",
+                exc,
+            )
+        } finally {
+            connection.autoCommit = true
+        }
+    }
+}
+
+/** RFC 3339 UTC 毫秒精度时间（手册 2.9 / R28）；全部以服务端时钟为准。 */
+internal object UtcClock {
+    private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+    fun now(): String = FORMAT.format(Instant.now())
+
+    fun nowFileStamp(): String = FORMAT.format(Instant.now()).replace(":", "").replace("-", "").replace(".", "")
+}

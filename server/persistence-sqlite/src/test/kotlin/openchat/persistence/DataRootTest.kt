@@ -1,0 +1,137 @@
+package openchat.persistence
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.equals.shouldBeEqual
+import io.kotest.matchers.string.shouldContain
+import openchat.contracts.error.OchErrorCode
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+/** 数据根目录守卫（CFG-64 / 规格 10.16）：绝对路径、派生只读值、固定子目录、禁入目录、默认路径。 */
+class DataRootTest {
+
+    private fun base(): Path = TestDirs.newRoot("dataroot-base")
+
+    @Test
+    fun `relative path is rejected naming OCH_DATA_DIR`() {
+        val failure = shouldThrow<PersistenceException> {
+            DataRoot.of(Path.of("relative", "data"), resolvedFrom = "test")
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+        failure.message!! shouldContain "OCH_DATA_DIR"
+    }
+
+    @Test
+    fun `explicitly set derived variables are rejected`() {
+        for (variable in listOf(PersistenceException.DB_PATH_VAR, PersistenceException.MEDIA_DIR_VAR)) {
+            val failure = shouldThrow<PersistenceException> {
+                DataRoot.fromEnvironment(
+                    env = mapOf("OCH_DATA_DIR" to base().toString(), variable to "ignored"),
+                )
+            }
+            failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+            failure.message!! shouldContain variable
+            failure.message!! shouldContain "只读值"
+        }
+    }
+
+    @Test
+    fun `windows default resolves under LOCALAPPDATA`() {
+        val local = base()
+        val root = DataRoot.fromEnvironment(
+            env = mapOf("LOCALAPPDATA" to local.toString()),
+            platform = Platform.WINDOWS,
+        )
+        root.path shouldBeEqual local.resolve("openchat").resolve("data")
+        root.resolvedFrom shouldContain "平台默认"
+    }
+
+    @Test
+    fun `linux default prefers XDG_DATA_HOME then HOME`() {
+        val xdgBase = base()
+        val xdg = DataRoot.fromEnvironment(
+            env = mapOf("XDG_DATA_HOME" to xdgBase.toString()),
+            platform = Platform.LINUX,
+        )
+        xdg.path shouldBeEqual xdgBase.resolve("openchat").resolve("data")
+
+        val home = base()
+        val fallback = DataRoot.fromEnvironment(
+            env = mapOf("HOME" to home.toString()),
+            platform = Platform.LINUX,
+        )
+        fallback.path shouldBeEqual home.resolve(".local").resolve("share").resolve("openchat").resolve("data")
+    }
+
+    @Test
+    fun `android default derives from app private files dir`() {
+        val appFiles = base()
+        val root = DataRoot.fromEnvironment(
+            env = emptyMap(),
+            platform = Platform.ANDROID,
+            androidPrivateBaseDir = appFiles,
+        )
+        root.path shouldBeEqual appFiles.resolve("openchat").resolve("data")
+    }
+
+    @Test
+    fun `missing data dir without derivable default fails naming CFG-64`() {
+        shouldThrow<PersistenceException> {
+            DataRoot.fromEnvironment(env = emptyMap(), platform = Platform.LINUX)
+        }.message!! shouldContain "OCH_DATA_DIR"
+    }
+
+    @Test
+    fun `env value wins over platform default`() {
+        val explicit = base().resolve("explicit")
+        val root = DataRoot.fromEnvironment(
+            env = mapOf("OCH_DATA_DIR" to explicit.toString()),
+            platform = Platform.WINDOWS,
+        )
+        root.path shouldBeEqual explicit.normalize()
+        root.resolvedFrom shouldContain "OCH_DATA_DIR="
+    }
+
+    @Test
+    fun `ensureStructure creates the ten fixed subdirs`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        root.ensureStructure()
+        root.requiredSubdirs.forEach { subdir ->
+            Files.isDirectory(root.path.resolve(subdir)) shouldBeEqual true
+        }
+    }
+
+    @Test
+    fun `secrets dir inside data root is refused`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        Files.createDirectories(root.path.resolve("secrets"))
+        val failure = shouldThrow<PersistenceException> { root.ensureStructure() }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+        failure.message!! shouldContain "secrets/"
+    }
+
+    @Test
+    fun `backups dir inside data root is refused`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        Files.createDirectories(root.path.resolve("backups"))
+        shouldThrow<PersistenceException> { root.ensureStructure() }.message!! shouldContain "backups/"
+    }
+
+    @Test
+    fun `isInsideRoot distinguishes data root subtree from outside paths`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        root.isInsideRoot(root.path.resolve("media")) shouldBeEqual true
+        root.isInsideRoot(root.path) shouldBeEqual true
+        root.isInsideRoot(base().resolve("openchat-backups")) shouldBeEqual false
+        // 传入数据根目录的父目录也不在根内，但传入根目录内部任意层级都在内
+        root.isInsideRoot(root.path.resolve("db").resolve("wal")) shouldBeEqual true
+    }
+
+    @Test
+    fun `default backup dir is a sibling of the data root`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        root.backupDefaultDir shouldBeEqual root.path.parent.resolve("openchat-backups")
+        root.isInsideRoot(root.backupDefaultDir) shouldBeEqual false
+    }
+}

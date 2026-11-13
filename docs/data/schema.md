@@ -1,0 +1,85 @@
+# openchat 数据库列清单（M001—M004 批次）
+
+本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
+`SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
+规格 v1.1.3 第 11 节数据模型与附录 F 数据字典补充约束；本任务（T-P0-04）不引入
+HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信息接口属 T-P1-07）。
+
+通用约定（全部业务表）：
+
+- 全部主键为不可变随机 ID，统一 UUID v7（手册 2.9），CHECK 约束在库层校验。
+- 全部业务表含 `created_at` / `updated_at`（RFC 3339 UTC 毫秒）与 `row_version`
+  并发控制字段（附录 F）。
+- 写操作表额外含 `source`（app / agent / web / admin，契约登记枚举）与
+  `credential_id`（凭证或管理员会话 ID，可空表示匿名 / 本地动作）。
+- 时间统一服务端时钟；敏感参数只存脱敏摘要，不存明文（附录 F）。
+
+## schema_migrations（迁移版本表，引导程序创建，基础设施表）
+
+| 列 | 类型 | 约束 |
+|---|---|---|
+| version | INTEGER | PK，>= 1，单调连续 |
+| name | TEXT | NOT NULL，`M0xx_<name>` |
+| checksum | TEXT | NOT NULL，sha256 hex，与 `MANIFEST.txt` 登记值比对（R30） |
+| applied_at | TEXT | NOT NULL，RFC 3339 UTC 毫秒 |
+
+## M001 · server_identity（规格 11 / CFG-03）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| id | INTEGER | PK，CHECK id=1（单行：一个实例一个稳定身份） |
+| server_id | TEXT | UNIQUE，UUID v7；稳定服务器 ID，不随域名 / 中继地址变化（H13） |
+| identity_public_key | TEXT | 身份公钥；私钥按 H23 只存路径，不入库 |
+| cert_fingerprint | TEXT | 证书指纹 |
+| status | TEXT | CHECK ∈ {active, retired} |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+## M002 · backup_manifest（规格 11 / 10.11 / 附录 F）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| backup_id | TEXT | PK，UUID v7 |
+| format_version | INTEGER | >= 1 |
+| server_id | TEXT | NOT NULL；稳定服务器 ID（恢复关键，双实例冲突检测依据） |
+| migration_version | INTEGER | >= 0；备份时刻迁移版本 |
+| scope | TEXT | JSON：备份范围（实体 / 目录清单） |
+| checksums | TEXT | JSON：各实体计数与校验值（附录 F：恢复后可逐实体核对） |
+| encryption_info | TEXT | JSON：是否加密、算法、KDF 引用（CFG-54 两态由 P7 备份模块写入） |
+| created_at / updated_at / row_version / source / credential_id | — | 通用审计列；备份是管理动作，source=admin |
+
+## M003 · api_request（规格 11：请求 ID、账号 ID、凭证 ID、source、接口、结果、时间）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| request_id | TEXT | PK，UUID v7 |
+| account_id | TEXT | 可空：匿名可读接口（如 /api/server/v1） |
+| credential_id | TEXT | 可空 |
+| source | TEXT | CHECK ∈ {app, agent, web, admin} |
+| endpoint | TEXT | 方法 + 路径模板 |
+| result | TEXT | `ok` 或 OCH- 错误码 |
+| idempotency_key | TEXT | 可空；幂等冲突判定本体在 M014 批次的幂等记录表 |
+| request_params_redacted | TEXT | 脱敏后参数摘要，禁止明文敏感值 |
+| occurred_at | TEXT | 服务端时间 |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(account_id, occurred_at)`、`(credential_id, idempotency_key)`。
+
+## M004 · theme_definition（规格 11 / AC-25：只影响展示、可回滚、不执行业务脚本）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| theme_id | TEXT | PK，UUID v7 |
+| theme_version | INTEGER | >= 1；主题版本 |
+| design_tokens | TEXT | JSON：设计令牌 |
+| resource_manifest | TEXT | JSON：资源清单 |
+| compat_range | TEXT | 兼容范围 |
+| status | TEXT | CHECK ∈ {active, deprecated, retired} |
+| created_at / updated_at / row_version / source / credential_id | — | 通用审计列 |
+
+## 错误码映射（本层实现使用已登记码，不发明新码）
+
+| 情形 | 码 | 依据 |
+|---|---|---|
+| OCH_DATA_DIR / 派生路径配置非法、相对路径、根目录内含 secrets/ 或 backups/ | OCH-1007 | CFG-64 / CFG-08 / CFG-09 缺失非法行为 |
+| 迁移执行失败、已应用迁移校验值漂移、降级运行、数据库完整性校验未通过、WAL 无法启用 | OCH-7002 | 手册 2.5 平台错误段 |
+| 快照创建 / 校验失败、备份输出目录落在数据根目录内、拒绝覆盖已有快照 | OCH-7001 | 规格 10.11 / CFG-10 |

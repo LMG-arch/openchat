@@ -1,0 +1,175 @@
+package openchat.persistence
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.equals.shouldBeEqual
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import openchat.contracts.error.OchErrorCode
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * T-P0-04 引导判据：全新库启动；迁移版本表正确；WAL 与完整性自检；
+ * 已发布迁移不可变（R30）与降级保护（守卫失效用例）。
+ */
+class BootstrapMigrationTest {
+
+    private val roots = mutableListOf<Path>()
+
+    private fun newRoot(): DataRoot {
+        val dir = TestDirs.newRoot("bootstrap")
+        roots.add(dir)
+        return DataRoot.of(dir, resolvedFrom = "test")
+    }
+
+    @AfterEach
+    fun cleanup() {
+        roots.forEach { TestDirs.delete(it) }
+    }
+
+    @Test
+    fun `fresh database boots with M001-M004 applied and version table correct`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            db.schemaVersion() shouldBeEqual 4
+            db.appliedMigrations().map { it.name } shouldContainExactlyInAnyOrder listOf(
+                "M001_server_identity",
+                "M002_backup_manifest",
+                "M003_api_request",
+                "M004_theme_definition",
+            )
+            db.appliedMigrations().all { it.checksum.length == 64 } shouldBeEqual true
+        }
+    }
+
+    @Test
+    fun `fresh boot creates all business tables and migration version table`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            val tables = queryStrings(db, "SELECT name FROM sqlite_master WHERE type='table'")
+            tables shouldContainExactlyInAnyOrder listOf(
+                "schema_migrations",
+                "server_identity",
+                "backup_manifest",
+                "api_request",
+                "theme_definition",
+            )
+        }
+    }
+
+    @Test
+    fun `WAL stays enabled across close and reopen`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            db.pragma("journal_mode") shouldBeEqual "wal"
+            db.pragma("foreign_keys") shouldBeEqual "1"
+        }
+        SqliteDatabase.open(root).use { db ->
+            db.pragma("journal_mode") shouldBeEqual "wal"
+            // 重复引导幂等：迁移不重放，版本表不变
+            db.schemaVersion() shouldBeEqual 4
+            db.appliedMigrations().size shouldBeEqual 4
+        }
+    }
+
+    @Test
+    fun `data root structure holds the ten fixed subdirs and derived db path`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { }
+        root.requiredSubdirs.forEach { subdir ->
+            Files.isDirectory(root.path.resolve(subdir)) shouldBeEqual true
+        }
+        Files.exists(root.dbFile) shouldBeEqual true
+        root.dbFile.toString() shouldContain "db"
+        root.dbFile.toString() shouldContain "openchat.sqlite3"
+    }
+
+    @Test
+    fun `tmp subdir is cleared on every boot`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { }
+        Files.write(root.path.resolve("tmp").resolve("leftover.bin"), byteArrayOf(1))
+        Files.createDirectories(root.path.resolve("tmp").resolve("partial-upload"))
+        Files.write(root.path.resolve("tmp/partial-upload").resolve("chunk"), byteArrayOf(2))
+        SqliteDatabase.open(root).use { }
+        Files.exists(root.path.resolve("tmp").resolve("leftover.bin")) shouldBeEqual false
+        Files.exists(root.path.resolve("tmp").resolve("partial-upload")) shouldBeEqual false
+    }
+
+    @Test
+    fun `tampered applied migration checksum refuses startup with OCH-7002`() {
+        // 守卫失效用例：证明迁移哈希比对真的会拦，而不是永远通过
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "UPDATE schema_migrations SET checksum = '${"f".repeat(64)}' WHERE version = 1",
+                )
+            }
+        }
+        val failure = shouldThrow<PersistenceException> {
+            SqliteDatabase.open(root)
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_7002
+        failure.message!! shouldContain "已应用迁移被修改"
+        failure.message!! shouldContain "M001_server_identity"
+    }
+
+    @Test
+    fun `downgrade to older program version refuses startup with OCH-7002`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO schema_migrations (version, name, checksum, applied_at) " +
+                        "VALUES (5, 'M005_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
+                )
+            }
+        }
+        val failure = shouldThrow<PersistenceException> {
+            SqliteDatabase.open(root)
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_7002
+        failure.message!! shouldContain "禁止降级运行"
+    }
+
+    @Test
+    fun `corrupted database file refuses startup with OCH-7002 naming the file`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { }
+        // 写入非 SQLite 内容，模拟文件损坏（R80 文件损坏类异常）
+        Files.write(root.dbFile, "not a sqlite database".toByteArray())
+        val failure = shouldThrow<PersistenceException> {
+            SqliteDatabase.open(root)
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_7002
+        failure.message!! shouldContain root.dbFile.toString()
+    }
+
+    @Test
+    fun `failed migration rolls back completely and database stays bootable`() {
+        val root = newRoot()
+        // 注入一个语法非法的 M005（仅测试注入，不进 MANIFEST）
+        val bad = Migration(5, "M005_broken", "M005_broken.sql", "CREATE TABLE broken (", "f".repeat(64))
+        val registry = MigrationRegistry.ofMigrations(MigrationRegistry.embedded().migrations + bad)
+        shouldThrow<PersistenceException> { SqliteDatabase.open(root, registry) }
+        // 半迁移被整体回滚：版本停在 M004，broken 表不存在，随后可用内嵌注册表正常启动
+        SqliteDatabase.open(root).use { db ->
+            db.schemaVersion() shouldBeEqual 4
+            queryStrings(db, "SELECT name FROM sqlite_master WHERE type='table'") shouldNotContain "broken"
+        }
+    }
+
+    private fun queryStrings(db: SqliteDatabase, sql: String): List<String> =
+        db.connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rs ->
+                val out = mutableListOf<String>()
+                while (rs.next()) out.add(rs.getString(1))
+                out
+            }
+        }
+}
