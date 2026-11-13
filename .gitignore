@@ -27,6 +27,8 @@ __pycache__/
 
 # Runtime data - must never enter Git (spec 10.16: all runtime data lives in OCH_DATA_DIR)
 data/
+# docs/data/ is a documentation directory (schema registry), not runtime data
+!docs/data/
 *.db
 *.db-wal
 *.db-shm

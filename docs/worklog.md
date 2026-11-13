@@ -55,3 +55,39 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-001—D-A-005（含 T-P0-02 settings.gradle.kts 回归修复）。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
+
+## 2026-11-14（T-P0-04 SQLite 引导、M001—M004 迁移与备份快照接口）
+
+### 交付内容（分支 feature/T-P0-04-sqlite-bootstrap）
+
+- 迁移文件 `server/persistence-sqlite/src/main/resources/migrations/`：
+  - M001 `server_identity`（单行约束 + UUID v7 CHECK）、M002 `backup_manifest`、
+    M003 `api_request`（脱敏参数 + 幂等键索引）、M004 `theme_definition`；
+  - `MANIFEST.txt` 登记每个迁移的 sha256（R30 迁移不可变 / 迁移哈希比对），
+    启动时校验已应用迁移校验值，漂移即 OCH-7002 拒绝启动；降级运行同样拒绝；
+  - 每个迁移独立事务执行，失败整体回滚、保留原库不动（OCH-7002）。
+- SQLite 引导 `SqliteDatabase`：`<OCH_DATA_DIR>/db/openchat.sqlite3`（CFG-08 派生），
+  WAL（结果非 wal 即拒绝启动）、foreign_keys、synchronous=FULL、busy_timeout、
+  启动 integrity_check（R81）；任一步失败关闭连接并保留原库。
+- 数据根目录 `DataRoot`（CFG-64 / 规格 10.16）：环境变量解析 + 三端默认路径、
+  绝对路径校验、10 个固定子目录、启动清空 tmp/、拒绝根目录内 secrets/ 与 backups/、
+  拒绝单独设置 OCH_DB_SQLITE_PATH / OCH_MEDIA_DIR（派生只读值）。
+- 备份一致性快照接口 `createConsistentSnapshot`：`VACUUM INTO` 事务一致快照
+  （禁止直接拷贝运行中的库，10.11），输出目录必须在数据根目录外（CFG-10）、
+  拒绝覆盖、快照 integrity_check + 迁移版本比对 + sha256 校验值。
+- 列清单登记 `docs/data/schema.md`（规格 11 / 附录 F 逐项对照），测试断言实际列一致。
+
+### 验证证据
+
+- Gradle：`:server:persistence-sqlite:test` 37 PASSED（迁移 10、注册表 7、数据目录 12、
+  快照 5、约束 4），含守卫失效用例：篡改已应用迁移校验值、降级运行、损坏库文件、
+  非法 UUID v7 / 时间戳 / source 枚举、快照目录越界均被真实拒绝。
+- 回归：`:contracts:test` 通过；`check-deps` 17 模块全绿；`contract check` CK-02 全绿；
+  Python 契约测试 23 OK。
+- 快照一致性实测：写入 api_request / theme_definition 后快照可独立打开，
+  integrity_check ok、行数与源库一致、sha256 可复现。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-006 / D-A-007。
+- 遗留：无新增阻塞；B-002（Android SDK）不变。

@@ -1,0 +1,7 @@
+# openchat 迁移校验值清单（R30 迁移不可变 / R81 迁移哈希比对）
+# 每行：<migration file> <sha256 of file content (UTF-8, no BOM, LF)>
+# 只允许追加新行；修改既有文件的哈希值视为篡改已发布迁移，启动与校验即拒绝。
+M001_server_identity.sql ab4fbcc23c610e6edf059261b130d651db2155c089cfcde5b6b6725fa80bd210
+M002_backup_manifest.sql 564c380ec2d43794f55ebae6f413bf0102fa32f76259d6e3be0214f95e9f060d
+M003_api_request.sql 5e955d59ae2cdc1a603d96c0fb5a6d76eddbffc7036b3e42f1185d32d102a12e
+M004_theme_definition.sql 9e5970f2084afe21810ddb585649d1fd400187f7a14b82e50497117654fb6861
