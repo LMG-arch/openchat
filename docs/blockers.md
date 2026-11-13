@@ -1,0 +1,8 @@
+# openchat 断点登记表
+
+登记实施过程中的阻塞断点：位置、影响模块、失败注入结果、修复 T 编号、相关 CT。未解除的断点不得静默删除；解除后在原条目补记解除方式与验证证据。
+
+| ID | 日期 | 位置 | 影响 | 类型 | 状态 | 修复/解除记录 |
+|---|---|---|---|---|---|---|
+| B-001 | 2026-11-13 | 工具链 | JDK/Gradle 缺失；github.com 直连受阻导致 Temurin/Gradle 官方源下载 0 字节 | 环境 | 处理中 | 改用 Azure CDN（Microsoft JDK 21.0.13）+ 腾讯镜像（gradle-8.14.2）后台下载；下载完成后解压到 D:\tools 并验证 `java -version` / `gradle --version`；若仍失败按停机规则上报 |
+| B-002 | 2026-11-13 | 工具链 | Android SDK 缺失，Android 模块无法构建（影响 T-P1-09 / T-P2-11 / T-P6-10 / T-P7-02/03） | 环境 | 观察 | settings.gradle.kts 已条件包含 Android 模块；JVM 管线不受影响；进入首个 Android 任务前必须解决（choco 或直装 cmdline-tools） |

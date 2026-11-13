@@ -1,0 +1,20 @@
+#!/bin/sh
+# commit-msg hook: enforce manual R70 - every commit message carries its T task ID.
+# Merge commits are exempt (they carry the feature branch name, which contains the T ID).
+msgfile="$1"
+first=$(head -n 1 "$msgfile")
+
+case "$first" in
+  Merge\ *|init:*)
+    exit 0
+    ;;
+esac
+
+if ! printf '%s' "$first" | grep -Eq '^T-P[0-8]-[0-9]{2}: .+';
+then
+  echo "commit-msg: rejected (CK-14)" >&2
+  echo "  first line must start with 'T-P<phase>-<nn>: <one-line summary>'" >&2
+  echo "  got: $first" >&2
+  exit 4
+fi
+exit 0

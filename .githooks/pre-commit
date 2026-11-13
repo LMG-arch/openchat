@@ -1,0 +1,33 @@
+#!/bin/sh
+# pre-commit hook: two hard guards.
+# 1) Never commit on main/develop directly (simplified Git Flow, manual 12.5).
+#    Merge commits (feature -> develop, release/hotfix -> main) are allowed.
+# 2) Never stage secret-looking files (first privacy guard; full CK-13 scan ships with openchatctl).
+branch=$(git rev-parse --abbrev-ref HEAD)
+if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
+  if [ -f .git/MERGE_HEAD ]; then
+    : # merge commit onto the protected branch: allowed
+  else
+    echo "pre-commit: direct commits on $branch are forbidden (CK-14). Use feature/T-P<phase>-<nn>-<slug>." >&2
+    exit 4
+  fi
+fi
+
+for f in $(git diff --cached --name-only --diff-filter=A); do
+  case "$f" in
+    *.pem|*.p12|*.keystore|*.jks|*.key|secrets/*|*.db|*.sqlite|*.db-wal|*.db-shm)
+      echo "pre-commit: staging secret/runtime file is forbidden: $f (CK-13)" >&2
+      exit 4
+      ;;
+    *.env)
+      case "$f" in
+        *.env.example|.env.example) : ;;
+        *)
+          echo "pre-commit: staging a real env file is forbidden: $f (CK-13). Only *.example allowed." >&2
+          exit 4
+          ;;
+      esac
+      ;;
+  esac
+done
+exit 0
