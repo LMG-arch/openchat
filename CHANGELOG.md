@@ -8,6 +8,7 @@ openchat 的用户可见变更记录。格式遵循 [Keep a Changelog](https://k
 
 ### Added
 
+- T-P1-02: 认证模块。M011 password_credential 迁移（用户名实例内唯一、PBKDF2 哈希与随机盐分离存储、CFG-06 参数 JSON 落库）；`PasswordHasher`（PBKDF2-HMAC-SHA256，JDK 标准库，参数低于最低要求（≥100k 迭代 / ≥16 字节盐 / ≥256 位密钥）显式拒绝，常数时间校验）；`PasswordCredentialService`（注册 / 登录 / 改密，登录失败统一不区分用户名存在性，改密须校验当前密码并以全新盐重写）；`DeviceSessionService`（多设备并存、单设备撤销不影响其他会话 FR-ACC-017、刷新令牌一次一换且不延长会话寿命（CFG-07 禁止无限续期）、访问令牌校验区分过期 OCH-2002 与撤销 OCH-2003、一键撤销全部会话）。
 - T-P1-01: 账号领域核心。M005—M010 迁移（account / account_profile / account_presence / device_session / agent_credential / self_registration，UUID v7 GLOB CHECK + 枚举 / FK / JSON 数组约束，MANIFEST 追加哈希）；`UuidV7` 生成器（48 位时间戳 + 版本 7 + randA + 变体 10xx + randB，与迁移 GLOB 逐位对齐）；`server/core` 账号领域服务（创建同事务产出资料行与初始 offline 状态行、状态单调 active→deactivating→deactivated 且 deactivated 为终态、资料乐观并发 profile_version/row_version 校验、source + credential_id 全程登记 FR-ACC-013、presence 一致性规则 FR-ACC-015）。H02 领域层落实：服务无任何 actor_type 权限分支，类型可改且只影响展示（专项对等测试断言 human / ai 操作序列结果一致）。
 - T-P0-08: 进度表与计划书第 7 节 80 个任务 ID 逐一对账通过；P0 阶段门禁九项核对记录（进入条件 / 五项产物 / 退出条件 / 无业务伪实现）；已知问题清单登记 KI-001（Android SDK 缺失，与 B-002 互引）。**P0 阶段完成，进入 P1。**
 - T-P0-07: 配置示例与脱敏模板。`config/*.example` 10 个分组示例文件覆盖附录 I 全部 64 个变量（只含变量名与 CFG 编号 / 用途 / 缺失行为说明，值全部留空；CFG-39/40/41 注明必须由部署显式提供）；`contracts/privacy.yaml` 契约级脱敏字典（12.1 分类 7 类 + R66 允许 / 禁止形式 + 值形态规则，privacy.py 四道校验共用加载）；`privacy publish-check` 第四道（机械检查 + 7 类人工确认清单）；`docs check` 示例与字典逐项一致校验（DQ-11 / DQ-12：全覆盖 / 无废弃无前缀名 / 无真实值）。Python 单元 50 项全过，dev check 13 阶段全绿（114 tracked 文件扫描）。

@@ -42,7 +42,7 @@ class BackupSnapshotTest {
 
             Files.exists(snapshot.file) shouldBeEqual true
             (snapshot.sizeBytes > 0) shouldBeEqual true
-            snapshot.schemaVersion shouldBeEqual 10
+            snapshot.schemaVersion shouldBeEqual 11
             snapshot.sha256 shouldBeEqual MigrationRegistry.sha256Hex(Files.readAllBytes(snapshot.file))
         }
     }
@@ -72,7 +72,7 @@ class BackupSnapshotTest {
                     }
                     statement.executeQuery("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").use { rs ->
                         rs.next()
-                        rs.getInt(1) shouldBeEqual 10
+                        rs.getInt(1) shouldBeEqual 11
                     }
                 }
             }

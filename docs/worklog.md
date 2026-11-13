@@ -161,6 +161,26 @@
 - 决策见 `docs/decisions-auto.md` D-A-014 / D-A-015。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
 
+## 2026-11-14（T-P1-02 认证模块：密码强哈希与设备会话）
+
+### 交付内容（分支 feature/T-P1-02-credential-session）
+
+- M011 password_credential：username 实例内唯一（FR-ACC-008）、password_hash / password_salt 分列、hash_params JSON 对象 CHECK；MANIFEST 追加 sha256。
+- PasswordHasher：PBKDF2WithHmacSHA256（JDK 自带，非通用快速哈希）；CFG-06 最低参数门槛（迭代 ≥100k、盐 ≥16 字节、密钥 ≥256 位），低于门槛显式拒绝不静默降级；常数时间比较。
+- PasswordCredentialService：注册（唯一冲突 UsernameTakenException）、登录（失败统一 OCH-2001 语义，不枚举用户名）、改密（须验当前密码，全新盐 + 可选参数升级）。
+- DeviceSessionService：多设备并存；单设备撤销不影响其他会话（FR-ACC-017 判据）；刷新令牌一次一换、会话绝对到期不延长（禁无限续期）；校验区分 OCH-2002 过期 / OCH-2003 撤销；revokeAllForAccount 一键停用。
+- SchemaConstraintsTest 扩展 M011 列清单与唯一性 / JSON / FK 守卫；迁移计数相关测试更新至 11 批次。
+
+### 验证证据
+
+- Kotlin 测试全过（含弱参数拒绝、重复用户名、错误凭据不枚举、改密盐轮换、多设备撤销隔离、刷新轮换旧值失效、过期拒绝、一键停用隔离）。
+- `openchatctl dev check` 13 阶段全绿（CK-13 扫描 130 tracked 文件零命中）。
+
+### 决策与遗留
+
+- UsernameTakenException 的 API 层错误码映射待契约登记 auth 路由时确定（当前 31 个 OCH 码无「用户名已存在」专项，域层只抛冲突语义异常），不影响本层判据。
+- B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-01 账号领域核心与 M005—M010 迁移）
 
 ### 交付内容（分支 feature/T-P1-01-account-core）

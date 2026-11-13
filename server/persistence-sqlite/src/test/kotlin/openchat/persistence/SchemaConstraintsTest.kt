@@ -81,6 +81,10 @@ class SchemaConstraintsTest {
                 "registration_id", "source_identifier", "invite_digest", "account_id",
                 "result", "occurred_at", "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "password_credential") shouldContainExactlyInAnyOrder listOf(
+                "account_id", "username", "password_hash", "password_salt", "hash_params",
+                "created_at", "updated_at", "row_version",
+            )
         }
     }
 
@@ -188,6 +192,67 @@ class SchemaConstraintsTest {
                     rs.next()
                     rs.getString(1) shouldBeEqual "admin"
                     rs.getString(2).shouldBeNull()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `password_credential enforces unique username json params and fk`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    """
+                    INSERT INTO account (account_id, actor_type, status, register_channel,
+                                         created_at, updated_at)
+                    VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')
+                    """.trimIndent(),
+                )
+                // 合法行可以写入并读回
+                statement.executeUpdate(
+                    """
+                    INSERT INTO password_credential (account_id, username, password_hash,
+                                                     password_salt, hash_params, created_at, updated_at)
+                    VALUES ('$uuid7', 'alice', 'sha256:hash', 'c2FsdA',
+                            '{"algorithm":"PBKDF2WithHmacSHA256","iterations":100000,"saltBytes":16,"keyBits":256}',
+                            '$now', '$now')
+                    """.trimIndent(),
+                )
+                statement.executeQuery(
+                    "SELECT username FROM password_credential WHERE account_id = '$uuid7'",
+                ).use { rs ->
+                    rs.next()
+                    rs.getString(1) shouldBeEqual "alice"
+                }
+                // 守卫失效用例：username 实例内唯一
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO password_credential (account_id, username, password_hash,
+                                                         password_salt, hash_params, created_at, updated_at)
+                        VALUES ('$uuid7b', 'alice', 'h', 's', '{}', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：hash_params 必须是 JSON 对象
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO password_credential (account_id, username, password_hash,
+                                                         password_salt, hash_params, created_at, updated_at)
+                        VALUES ('$uuid7b', 'bob', 'h', 's', '[1,2]', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：外键——引用不存在的账号必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO password_credential (account_id, username, password_hash,
+                                                         password_salt, hash_params, created_at, updated_at)
+                        VALUES ('$uuid7b', 'carol', 'h', 's', '{}', '$now', '$now')
+                        """.trimIndent(),
+                    )
                 }
             }
         }
