@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P0-08（编写第 13 节进度跟踪表初始状态——本表已建立，按计划书 12.2 / 13 节完成 P0 收尾核对）
-- **当前分支**：develop（下一任务在 `feature/T-P0-08-progress` 上进行）
+- **下一任务编号**：T-P1-01（`Account` / `AccountProfile` / `AccountPresence` 领域服务与 M005—M010 迁移）
+- **当前分支**：develop（下一任务在 `feature/T-P1-01-account-core` 上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
@@ -20,7 +20,21 @@
 | T-P0-05 | P0 | 已完成 | 537f09e（合并 8ffe118） | CK-01—14 | `dev check` 13 阶段全绿（含 Gradle 全模块 + CK-13 全量扫描 + CK-14 合规检查）；Python 单元 21 + 故障注入 8 + 契约回归 23 全过；守卫失效用例证明退出码 4 真实触发 | — |
 | T-P0-06 | P0 | 已完成 | 2b28562（合并 d7dcc6d） | 手册 CLI 章 | 命令注册表 14 条真实命令；未知命令 / 未登记 help 退出码 2；config check（CFG-01—64 字典）与 dev trace 实测；Python 单元 39 项 + dev check 13 阶段全绿 | — |
 | T-P0-07 | P0 | 已完成 | 0543842（合并 22f49be） | 附录 I / H23 | 10 个示例文件覆盖 64 变量全过 `docs check`；contracts/privacy.yaml 四道共用规则源；publish-check 7 类清单 + 机械门全过；CK-13 扫描 114 文件零命中；Python 单元 50 项全过 | — |
-| T-P0-08 | P0 | 未开始 | — | 第 13 节 | — | — |
+| T-P0-08 | P0 | 已完成 | P0-GATE | 第 13 节 | 80 个任务 ID 与计划书第 7 节逐一对账（数量 / 顺序 / 状态枚举全一致）；P0 阶段门禁五项产物核对通过（见下方 P0 门禁记录） | — |
+
+## P0 阶段门禁记录（2026-11-14，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：用户冻结 v1.1.3；附录 J 全部 21 项检查项勾选 | 通过（T-P0-01，docs/00-freeze-checklist.md） |
+| T-P0-01—08 全部完成 | 通过（T-P0-08 为本行） |
+| 空测试集可运行 | 通过（`dev test --suite integration/contract` 空层可运行，DoD 允许通过） |
+| 目录依赖检查 | 通过（check-deps 17 模块全绿） |
+| 契约生成可复现 | 通过（contract check 16 文件逐字节复现） |
+| `openchatctl dev check` 与 CK 基线可运行 | 通过（13 阶段全绿，CK-01—CK-14 全部有真实校验器） |
+| 退出条件：规格核对表 / 契约源与只读生成物 / 迁移基线 / CLI 与 CK 基线 / 进度表齐备 | 通过（五项齐备） |
+| 无任何业务伪实现 | 通过（白名单 0 路由，无聊天 / 好友 / 群聊 / 动态代码） |
+| 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server 骨架可构建运行；Python 50 + Kotlin 37 + 契约 23 测试；docs/api 生成物；known-issues KI-001；本表） |
 | T-P1-01 | P1 | 未开始 | — | H02 / FR-ACC | — | — |
 | T-P1-02 | P1 | 未开始 | — | FR-ACC-001 / 017 | — | — |
 | T-P1-03 | P1 | 未开始 | — | H05—H07 | — | — |
