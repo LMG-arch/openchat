@@ -38,4 +38,13 @@ prefixes:
   - /api/admin/v1
 
 # 已登记路由；按 T 任务推进逐条登记，禁止一次登记未实现的路由。
-routes: []
+routes:
+  - method: GET
+    path: /api/server/v1/metadata
+    surface: server
+    fg: FG-01
+    ct: CT-01
+    cli: server info
+    idempotent: false
+    auth: none
+    notes: 服务器元信息与能力协商；匿名可读、不适用幂等键；显式声明联邦未启用（H12 / AC-38）

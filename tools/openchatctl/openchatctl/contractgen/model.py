@@ -100,11 +100,10 @@ class ContractModel:
         self.contract_version = str(version.get("contract_version", ""))
         self.event_contract_version = version.get("event_contract_version")
 
-        for stem in ("common", "error", "envelope", "event-envelope"):
-            path = self.root / "contracts" / "schemas" / f"{stem}.schema.json"
+        for path in sorted((self.root / "contracts" / "schemas").glob("*.schema.json")):
             doc = load_json(path)
             if doc is not None:
-                self.schemas[stem] = doc
+                self.schemas[path.name.removesuffix(".schema.json")] = doc
 
         for surface, filename in OPENAPI_SURFACES.items():
             doc = load_yaml(self.root / "contracts" / "openapi" / filename)

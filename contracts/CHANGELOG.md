@@ -4,6 +4,27 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P1-07 服务器元信息接口登记）
+
+- **变更 ID**：CHG-002
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P1-07
+- **影响 FG / CT**：FG-01 / CT-01
+- **变更内容**：登记首条业务路由——
+  - `contracts/routes.allowlist.yaml`：新增 `GET /api/server/v1/metadata`（auth: none、幂等不适用、cli: server info）；
+  - `contracts/openapi/openchat.server.v1.yaml`：paths 增加 /metadata 操作（200 封装 ServerMetadata、409 OCH-4003、503 平台错误）；
+  - `contracts/schemas/server.schema.json`：新增共享模型 ServerMetadata / FederationStatus / RegistrationPolicy / MediaLimits / CapabilityAdapter / RelayEndpoint / CertFingerprint；
+  - 生成物重新产出（DTO、routes/routes.json、文档参考源）；
+  - 生成器修正两处（contractgen/model.py：schemas 目录改为 glob 扫描，不再硬编码文件名清单；
+    contractgen/validate.py：前缀校验 startswith 传 tuple——此前路由清单恒空未暴露）；
+  - `contracts/errors.yaml` 按手册 9.4 新增 OCH-7005（服务器身份不可用，503）：元信息接口的
+    平台级失败需要已登记码，既有 OCH-7001—7004 判据均不覆盖（不挪用）。
+- **是否破坏性**：否（纯新增：新路由 + 新 schema，未改动既有字段、枚举、错误码、事件）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；D-A-021 自动裁决——隐私链接（规格 10.5 元信息内容之一）不在本版契约登记：附录 I 64 变量字典无隐私链接变量、统一 Web 平台隐私与协议页属 T-P1-10，届时以 additive 变更补登，禁止现在填假值
+- **文档与测试同步情况**：docs/api/routes/get-api-server-v1-metadata.md 按 18 项模板登记；CT-01 守卫测试随 server/jvm 实现；CLI server info / server health 同步实现
+- **提交标识**：见本仓库 feature/T-P1-07-server-metadata 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P0-03 初始契约基线）
 
 - **变更 ID**：CHG-001

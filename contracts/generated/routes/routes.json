@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-13T16:51:51.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
-    "error_codes": 37,
+    "error_codes": 38,
     "event_types": 66,
-    "routes": 0,
-    "schema_defs": 19
+    "routes": 1,
+    "schema_defs": 26
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -22,6 +22,18 @@
     "/api/server/v1",
     "/ws/agent/v1"
   ],
-  "routes": [],
+  "routes": [
+    {
+      "auth": "none",
+      "cli": "server info",
+      "ct": "CT-01",
+      "fg": "FG-01",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "服务器元信息与能力协商；匿名可读、不适用幂等键；显式声明联邦未启用（H12 / AC-38）",
+      "path": "/api/server/v1/metadata",
+      "surface": "server"
+    }
+  ],
   "version": 1
 }

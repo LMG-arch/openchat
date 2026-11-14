@@ -55,4 +55,36 @@ components:
       content:
         application/json:
           schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
-paths: {}
+paths:
+  /api/server/v1/metadata:
+    get:
+      operationId: getServerMetadata
+      tags: [server]
+      summary: 服务器元信息与能力协商（FG-01 / CT-01）
+      description: >-
+        客户端与 Agent 在连接前获知服务器身份、版本、能力开关、自助注册政策、TLS 指纹与中继端点。
+        可匿名读（auth: none），不适用幂等键；必须显式声明「联邦未启用」（H12 / AC-38），字段可机读。
+        不得返回账号列表、不得返回任何密钥或管理员信息；不得因中继地址变化改变稳定服务器 ID。
+        能力变更、自助注册开关变更产生 server.capability_changed / server.registration_switch_changed
+        事件（附录 D；事件投递通道随 T-P2-05+ 接线）。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 服务器元信息（统一封装 data 段承载 ServerMetadata）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/server.schema.json#/$defs/ServerMetadata"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "503":
+          $ref: "#/components/responses/platform"

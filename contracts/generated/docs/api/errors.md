@@ -2,11 +2,11 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-13T16:51:51.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # OCH- 错误码字典（生成物）
 
-来源：`contracts/errors.yaml`（契约 0.1.0）。共 37 个错误码。
+来源：`contracts/errors.yaml`（契约 0.1.0）。共 38 个错误码。
 唯一登记处在 errors.yaml；本文件由生成器产出，手工修改会被 CK-02 比对发现。
 
 ## auth（码段 2xxx，默认 HTTP [401]）
@@ -94,3 +94,4 @@ Agent 离线、Webhook 超时、WebSocket 断线、中继不可达、转写服�
 | OCH-7002 | 迁移失败 | 503 | 否 | 启动迁移 | 迁移批次执行失败；启动失败并保留原库不动，禁止半迁移状态继续服务（退避来源 —） |
 | OCH-7003 | 备份校验失败 | 503 | 否 | 备份 / 恢复校验 | 校验值核对不通过；恢复中止且不覆盖现有数据（H22）（退避来源 —） |
 | OCH-7004 | 队列满 | 503 | 是 | 事件投递 / 内部队列 | 投递队列达到容量上限；写入资源保护事件并返回可重试错误，不静默丢弃（退避来源 CFG-35） |
+| OCH-7005 | 服务器身份不可用 | 503 | 否 | server_identity | 稳定服务器身份（M001 单行）未初始化或已退役，依赖身份的接口无法回答；正常路径由启动任务保证身份先行初始化，该错误表示平台级状态异常，重试无法恢复，需运维介入（退避来源 —） |

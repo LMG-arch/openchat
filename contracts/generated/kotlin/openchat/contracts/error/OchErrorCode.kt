@@ -2,7 +2,7 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-13T16:51:51.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.error
 
@@ -84,7 +84,9 @@ enum class OchErrorCode(val code: String, val httpStatus: Int, val retryable: Bo
     /** 备份校验失败 */
     OCH_7003("OCH-7003", 503, false),
     /** 队列满 */
-    OCH_7004("OCH-7004", 503, true),;
+    OCH_7004("OCH-7004", 503, true),
+    /** 服务器身份不可用 */
+    OCH_7005("OCH-7005", 503, false),;
 
     companion object {
         fun fromCode(code: String): OchErrorCode? =

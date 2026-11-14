@@ -23,4 +23,9 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.assertions.core)
+    testImplementation(libs.ktor.server.test.host)
+    // ktor-server-test-host 传递引入另一套 junit-platform 版本；对齐到工程锁定版本，
+    // 避免 OutputDirectoryProvider not available（unaligned junit-platform-engine/launcher）
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

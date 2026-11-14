@@ -1,0 +1,187 @@
+package openchat.server
+
+import java.net.URI
+import java.util.Base64
+
+/**
+ * 运行时配置装配（附录 I / T-P1-07）：从部署环境显式读取，缺失或非法即启动失败并点名变量，
+ * 代码不设兜底值（规格 I.3：缺失启动失败）。本任务只装配元信息与身份引导所需变量；
+ * 其余变量（认证、媒体、事件等）由各自接口任务在接入时装配。
+ *
+ * 口径：
+ * - 必填：CFG-64 数据根目录、CFG-01 基础地址、CFG-04 身份私钥路径、CFG-11 / 12 / 32 媒体与存储、
+ *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关；
+ * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
+ * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
+ * - CFG-13 / 45 / 47 / 48 可空为合法降级（适配器 / 中继未配置）；CFG-47 与 CFG-48 必须成对；
+ * - HTTP 监听端口取 CFG-01 URL 的端口成分（http 默认 80 / https 默认 443），不发明新配置变量（D-A-022）。
+ */
+data class OchRuntimeConfig(
+    val dataDir: String,
+    val baseUrl: String,
+    val listenPort: Int,
+    val displayName: String,
+    val identityKeyPath: String,
+    val mediaMaxFileBytes: Long,
+    val mediaMaxVoiceSeconds: Long,
+    val storageBytesPerAccount: Long,
+    val selfRegistrationEnabled: Boolean,
+    val registrationMethod: String?,
+    val registrationDailyQuota: Long,
+    val rateLimitRequests: Int,
+    val rateLimitWindowSeconds: Long,
+    val retryAfterSeconds: Long,
+    val federationNoticeEnabled: Boolean,
+    val transcribeAdapter: String?,
+    val pushAdapter: String?,
+    val relayType: String?,
+    val relayUrl: String?,
+) {
+    companion object {
+
+        private val BOOL_TRUE = setOf("true", "1", "yes", "on")
+        private val BOOL_FALSE = setOf("false", "0", "no", "off")
+
+        /** 从环境映射装配（[env] 取值函数便于测试注入）。任何缺失 / 非法聚合后一次性点名。 */
+        fun fromEnv(env: (String) -> String?): OchRuntimeConfig {
+            val problems = mutableListOf<String>()
+
+            fun required(name: String): String {
+                val value = env(name)?.trim()
+                if (value.isNullOrEmpty()) problems.add("$name 缺失（部署配置必须显式提供，规格 I.3）")
+                return value ?: ""
+            }
+
+            fun requirePositive(name: String, raw: String, fallback: Long = -1): Long {
+                if (raw.isEmpty()) return fallback
+                val value = raw.toLongOrNull()
+                if (value == null || value <= 0) problems.add("$name 必须为正整数: $raw")
+                return value ?: fallback
+            }
+
+            fun requireBool(name: String, raw: String): Boolean {
+                if (raw.isEmpty()) return false
+                val lower = raw.lowercase()
+                if (lower in BOOL_TRUE) return true
+                if (lower in BOOL_FALSE) return false
+                problems.add("$name 必须是布尔（true/false）: $raw")
+                return false
+            }
+
+            val dataDir = required("OCH_DATA_DIR")
+            val baseUrlRaw = required("OCH_SERVER_BASE_URL")
+            val identityKeyPath = required("OCH_SERVER_IDENTITY_KEY_PATH")
+            val mediaMaxFileBytes = requirePositive("OCH_MEDIA_MAX_FILE_BYTES", required("OCH_MEDIA_MAX_FILE_BYTES"))
+            val mediaMaxVoiceSeconds = requirePositive("OCH_MEDIA_MAX_VOICE_SECONDS", required("OCH_MEDIA_MAX_VOICE_SECONDS"))
+            val storageBytesPerAccount = requirePositive(
+                "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT", required("OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT"))
+            val selfRegistrationRaw = required("OCH_REG_SELF_ENABLED")
+            val selfRegistrationEnabled = requireBool("OCH_REG_SELF_ENABLED", selfRegistrationRaw)
+            val registrationDailyQuota = requirePositive(
+                "OCH_REG_DAILY_QUOTA_PER_SOURCE", required("OCH_REG_DAILY_QUOTA_PER_SOURCE"))
+            val rateRaw = required("OCH_REG_RATE_LIMIT_PER_SOURCE")
+            val retryAfterSeconds = requirePositive("OCH_LIMIT_RETRY_AFTER_SECONDS", required("OCH_LIMIT_RETRY_AFTER_SECONDS"))
+            val federationNoticeEnabled = requireBool(
+                "OCH_FEDERATION_DISABLED_NOTICE_ENABLED", required("OCH_FEDERATION_DISABLED_NOTICE_ENABLED"))
+            val transcribeAdapter = env("OCH_MEDIA_TRANSCRIBE_ADAPTER")?.trim().ifBlankToNull()
+            val pushAdapter = env("OCH_PUSH_ADAPTER")?.trim().ifBlankToNull()
+            val relayType = env("OCH_RELAY_TYPE")?.trim().ifBlankToNull()
+            val relayUrl = env("OCH_RELAY_URL")?.trim().ifBlankToNull()
+
+            // CFG-26：开关开启时必填，且必须是已登记方式（与注册域同一可用值清单）
+            var registrationMethod: String? = null
+            if (selfRegistrationEnabled && rawIsMissing(env("OCH_REG_SELF_METHOD"))) {
+                problems.add("OCH_REG_SELF_METHOD 缺失：OCH_REG_SELF_ENABLED 开启时必须登记验证方式" +
+                    "（可用值: ${openchat.registration.VerificationMethod.registeredValues()}）")
+            } else if (!selfRegistrationEnabled) {
+                registrationMethod = null
+            } else {
+                val raw = env("OCH_REG_SELF_METHOD")?.trim().orEmpty()
+                val method = openchat.registration.VerificationMethod.fromWire(raw)
+                if (method == null) {
+                    problems.add("OCH_REG_SELF_METHOD 未登记: $raw（可用值: " +
+                        "${openchat.registration.VerificationMethod.registeredValues()}）")
+                } else {
+                    registrationMethod = method.wire
+                }
+            }
+
+            // CFG-28：必须「次数/窗秒」一并写明，避免只有数字没有单位
+            var rateLimitRequests = -1
+            var rateLimitWindowSeconds = -1L
+            if (rateRaw.isNotEmpty()) {
+                val parts = rateRaw.split("/")
+                if (parts.size != 2) {
+                    problems.add("OCH_REG_RATE_LIMIT_PER_SOURCE 必须写成「次数/时间窗秒数」（例如 30/60）: $rateRaw")
+                } else {
+                    rateLimitRequests = parts[0].trim().toIntOrNull() ?: -1
+                    rateLimitWindowSeconds = parts[1].trim().toLongOrNull() ?: -1
+                    if (rateLimitRequests <= 0 || rateLimitWindowSeconds <= 0) {
+                        problems.add("OCH_REG_RATE_LIMIT_PER_SOURCE 次数与窗秒都必须为正整数: $rateRaw")
+                    }
+                }
+            }
+
+            // CFG-01：合法 http(s) URL；监听端口取其端口成分
+            var listenPort = -1
+            if (baseUrlRaw.isNotEmpty()) {
+                try {
+                    val uri = URI(baseUrlRaw)
+                    if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrEmpty()) {
+                        problems.add("OCH_SERVER_BASE_URL 必须是带主机的 http(s) URL: $baseUrlRaw")
+                    } else {
+                        listenPort = uri.port.takeIf { it > 0 }
+                            ?: if (uri.scheme == "https") 443 else 80
+                    }
+                } catch (exc: Exception) {
+                    problems.add("OCH_SERVER_BASE_URL 不是合法 URL: $baseUrlRaw")
+                }
+            }
+
+            // CFG-02：缺省回退 base_url 主机名（规格 I.4 登记的回退来源）
+            val displayName = env("OCH_SERVER_DISPLAY_NAME")?.trim().ifBlankToNull()
+                ?: try { URI(baseUrlRaw).host ?: "" } catch (exc: Exception) { "" }
+            if (displayName.isEmpty()) problems.add("OCH_SERVER_DISPLAY_NAME 缺失且 OCH_SERVER_BASE_URL 无法回退主机名")
+
+            // CFG-47 / CFG-48 必须成对
+            if (relayType != null && relayUrl == null) {
+                problems.add("OCH_RELAY_URL 缺失：OCH_RELAY_TYPE 已启用（CFG-47 启用时地址必填）")
+            }
+            if (relayUrl != null && relayType == null) {
+                problems.add("OCH_RELAY_URL 已配置而 OCH_RELAY_TYPE 缺失（CFG-48 依赖 CFG-47）")
+            }
+
+            if (problems.isNotEmpty()) {
+                throw ConfigValidationException(problems.joinToString("\n") { "- $it" })
+            }
+            return OchRuntimeConfig(
+                dataDir = dataDir,
+                baseUrl = baseUrlRaw,
+                listenPort = listenPort,
+                displayName = displayName,
+                identityKeyPath = identityKeyPath,
+                mediaMaxFileBytes = mediaMaxFileBytes,
+                mediaMaxVoiceSeconds = mediaMaxVoiceSeconds,
+                storageBytesPerAccount = storageBytesPerAccount,
+                selfRegistrationEnabled = selfRegistrationEnabled,
+                registrationMethod = registrationMethod,
+                registrationDailyQuota = registrationDailyQuota,
+                rateLimitRequests = rateLimitRequests,
+                rateLimitWindowSeconds = rateLimitWindowSeconds,
+                retryAfterSeconds = retryAfterSeconds,
+                federationNoticeEnabled = federationNoticeEnabled,
+                transcribeAdapter = transcribeAdapter,
+                pushAdapter = pushAdapter,
+                relayType = relayType,
+                relayUrl = relayUrl,
+            )
+        }
+
+        private fun rawIsMissing(raw: String?): Boolean = raw.isNullOrBlank()
+
+        private fun String?.ifBlankToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+    }
+}
+
+/** 配置装配失败（聚合点名）：启动期即失败，禁止带病服务。 */
+class ConfigValidationException(message: String) : RuntimeException(message)

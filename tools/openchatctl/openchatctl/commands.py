@@ -21,6 +21,7 @@ from . import devtrace
 from . import docscmd
 from . import privacy
 from . import release_check
+from . import servercmd
 from .ck_checks import run_docs_sync
 from .contractgen import check as contract_check
 from .contractgen import diff as contract_diff
@@ -83,6 +84,12 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
     ("privacy publish-check", "privacy publish-check [--json]",
      "CK-13 第四道：发布前人工逐项确认清单 + 扫描 / 豁免有效期机械检查（R64 / 12.3）",
      "CK-13 / R64 / 12.3", privacy.run_publish_check),
+    ("server info", "server info --server <url> [--json] [--timeout <seconds>]",
+     "读取服务器元信息与能力协商（GET /api/server/v1/metadata，匿名可读）",
+     "FG-01 / CT-01 / 手册 6.7", servercmd.run_info),
+    ("server health", "server health --server <url> [--json] [--timeout <seconds>]",
+     "健康检查与依赖状态：可达性、稳定身份、版本对、联邦未启用声明（AC-38）",
+     "FG-01 / CT-01 / 手册 6.7", servercmd.run_health),
 ]
 
 COMMAND_NAMES = [c[0] for c in COMMANDS]
