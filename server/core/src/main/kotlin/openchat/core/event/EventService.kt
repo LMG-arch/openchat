@@ -117,7 +117,7 @@ class EventService(private val db: SqliteDatabase) {
             statement.setInt(3, limit)
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<EventRow>()
-                while (rs.next()) out.add(mapRow(rs))
+                while (rs.next()) out.add(mapEventRow(rs))
                 out
             }
         }
@@ -134,6 +134,19 @@ class EventService(private val db: SqliteDatabase) {
                 val out = mutableListOf<DeliveryRow>()
                 while (rs.next()) out.add(mapDelivery(rs))
                 out
+            }
+        }
+
+    /** 按事件 × 订阅主键取一行投递记录；不存在返回 null。 */
+    fun delivery(eventId: String, subscriptionId: String): DeliveryRow? =
+        db.connection.prepareStatement(
+            "SELECT event_id, subscription_id, status, attempts, next_retry_at, error, " +
+                "created_at, updated_at FROM event_delivery WHERE event_id = ? AND subscription_id = ?",
+        ).use { statement ->
+            statement.setString(1, eventId)
+            statement.setString(2, subscriptionId)
+            statement.executeQuery().use { rs ->
+                if (!rs.next()) null else mapDelivery(rs)
             }
         }
 
@@ -179,31 +192,6 @@ class EventService(private val db: SqliteDatabase) {
             }
         }
 
-    private fun mapRow(rs: java.sql.ResultSet): EventRow = EventRow(
-        eventId = rs.getString("event_id"),
-        eventType = rs.getString("event_type"),
-        eventVersion = rs.getInt("event_version"),
-        serverId = rs.getString("server_id"),
-        occurredAt = rs.getString("occurred_at"),
-        serverSeq = rs.getLong("server_seq"),
-        recipientAccountId = rs.getString("recipient_account_id"),
-        actorAccountId = rs.getString("actor_account_id"),
-        source = Source.valueOf(
-            when (rs.getString("source")) {
-                "app" -> "APP"
-                "agent" -> "AGENT"
-                "web" -> "WEB"
-                "admin" -> "ADMIN"
-                else -> throw IllegalStateException("source 枚举非法: ${rs.getString("source")}")
-            },
-        ),
-        resourceType = rs.getString("resource_type"),
-        resourceId = rs.getString("resource_id"),
-        signature = rs.getString("signature"),
-        traceId = rs.getString("trace_id"),
-        payload = rs.getString("payload"),
-    )
-
     private fun mapDelivery(rs: java.sql.ResultSet): DeliveryRow = DeliveryRow(
         eventId = rs.getString("event_id"),
         subscriptionId = rs.getString("subscription_id"),
@@ -214,4 +202,31 @@ class EventService(private val db: SqliteDatabase) {
         createdAt = rs.getString("created_at"),
         updatedAt = rs.getString("updated_at"),
     )
+}
+
+/** event 表行映射（EventService 与投递服务共用；source 线格式反解一处定义）。 */
+internal fun mapEventRow(rs: java.sql.ResultSet): EventRow = EventRow(
+    eventId = rs.getString("event_id"),
+    eventType = rs.getString("event_type"),
+    eventVersion = rs.getInt("event_version"),
+    serverId = rs.getString("server_id"),
+    occurredAt = rs.getString("occurred_at"),
+    serverSeq = rs.getLong("server_seq"),
+    recipientAccountId = rs.getString("recipient_account_id"),
+    actorAccountId = rs.getString("actor_account_id"),
+    source = sourceFromWire(rs.getString("source")),
+    resourceType = rs.getString("resource_type"),
+    resourceId = rs.getString("resource_id"),
+    signature = rs.getString("signature"),
+    traceId = rs.getString("trace_id"),
+    payload = rs.getString("payload"),
+)
+
+/** source 线格式 → 枚举（ApiRequestAuditWriter.wire 的反向映射，同一值清单）。 */
+internal fun sourceFromWire(wire: String): Source = when (wire) {
+    "app" -> Source.APP
+    "agent" -> Source.AGENT
+    "web" -> Source.WEB
+    "admin" -> Source.ADMIN
+    else -> throw IllegalStateException("source 枚举非法: $wire")
 }

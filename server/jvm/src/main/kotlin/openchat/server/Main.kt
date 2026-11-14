@@ -7,6 +7,8 @@ import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
 import openchat.core.conversation.ConversationService
 import openchat.core.conversation.ConversationListReadModel
+import openchat.core.event.WebhookDeliveryService
+import openchat.core.event.WebhookSignature
 import openchat.core.infra.ApiRequestAuditWriter
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
@@ -22,6 +24,10 @@ import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import java.nio.file.Path
+
+/** Webhook 投递轮询间隔（秒）：单实例投递循环节奏，多实例随 T-P5-03 一并评估（D-A-049）。 */
+private const val WEBHOOK_DISPATCH_POLL_SECONDS = 5L
+private const val WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS = 5L
 
 /**
  * 服务端启动入口（server-jvm / T-P1-07 起步 / T-P1-08 写基础设施装配）：
@@ -81,7 +87,37 @@ fun main() {
     val readPositions = ReadPositionService(db)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
-    val cursorCodec = OpaqueCursorCodec(java.nio.file.Files.readAllBytes(Path.of(config.identityKeyPath)))
+    val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
+    val cursorCodec = OpaqueCursorCodec(identityPem.toByteArray())
+
+    // ---- Webhook 投递（T-P2-06 / 附录 E 状态机 / 手册 FG-15）----
+    // 签名密钥 = 服务器身份私钥（CFG-04，D-A-047）；退避基数 = CFG-35（附录 I 明文把
+    // Webhook 重试与死信策略列入其生效与影响）；HTTP 调用在写临界区之外逐行推进（D-A-049）。
+    val webhookDelivery = WebhookDeliveryService(
+        db = db,
+        transport = HttpWebhookTransport(config.webhookDeliveryTimeoutMs),
+        signer = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private),
+        backoffBaseSeconds = config.retryAfterSeconds,
+    )
+    val webhookScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "webhook-dispatch").apply { isDaemon = true }
+    }
+    webhookScheduler.scheduleWithFixedDelay(
+        {
+            try {
+                val dispatched = webhookDelivery.dispatchDue(openchat.persistence.UtcClock.now())
+                if (dispatched > 0) {
+                    println("webhook dispatch round delivered=$dispatched")
+                }
+            } catch (exc: Throwable) {
+                // 逐轮隔离：一轮失败不终止投递循环（FG-15：不得因单个 Agent 无限重试阻塞队列）
+                println("webhook dispatch round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
+            }
+        },
+        WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS,
+        WEBHOOK_DISPATCH_POLL_SECONDS,
+        java.util.concurrent.TimeUnit.SECONDS,
+    )
 
     val server = embeddedServer(Netty, port = config.listenPort) {
         routing {
@@ -116,7 +152,9 @@ fun main() {
             "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}, " +
             "search=${config.paginationSearchDefaultLimit}" +
             "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
-            "recall_window=${config.recallWindowSeconds}s)",
+            "recall_window=${config.recallWindowSeconds}s, " +
+            "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
+            "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s)",
     )
     server.start(wait = true)
 }

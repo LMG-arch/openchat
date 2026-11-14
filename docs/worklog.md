@@ -530,3 +530,25 @@
 ### 决策与遗留
 
 - 无新增决策；P0 阶段完成，下一阶段 P1（T-P1-01 账号领域服务与 M005—M010 迁移）。
+
+## 2026-11-14（T-P2-06 Webhook 投递：签名 / 时间戳 / 防重放 / 超时 / 退避 / 死信 / 手工补投）
+
+### 交付内容（分支 feature/T-P2-06-webhook-delivery）
+
+- `WebhookDeliveryService`（core/event）：附录 E 六态状态机推进——三段式 dispatchDue（D-A-049：phase 1 持锁事务选取到期候选 pending / requeued / retrying 到期 / 崩溃遗留 delivering 并标记 delivering 累计 attempts；phase 2 锁外逐行 POST，单行故障隔离；phase 3 逐行独立事务推进终态）；指数退避基数 CFG-35、上限 3600s、最大尝试 8 次（D-A-048 常量）；死信经 requeue 手工补投（只对 dead 适用、重置预算、同一事件 ID 重发、不产生新投递行）；候选按订阅 × server_seq 升序；凭证全停用 / 吊销账号不选取（H07）；目标配置缺 url / 非 https 直接死信（D-A-050）。
+- `WebhookSignature`（core/event）：服务器身份私钥签名（D-A-047）、signature 字段值 `t=<unix秒>,v1=<base64(DER)>`、规范签名串（时间戳 + 信封身份字段）、verify 统一验签入口（篡改 / 超窗 / 坏格式 / 错钥全拒）、防重放窗口 300s。
+- EventService 重构：mapEventRow / sourceFromWire 提为文件级共享映射，新增 delivery(event, subscription) 按键查询；EventModels 新增 DeliveryNotFoundException（OCH-3001）/ DeliveryNotDeadException（OCH-1007）。
+- server-jvm：HttpWebhookTransport（java.net.http，CFG-14 整体超时、5s 连接超时、不跟随重定向、非 2xx 记失败）；OchRuntimeConfig 装配 CFG-14（缺失 / 非正整数启动失败点名）；Main 装配签名器（IdentityCert 同密钥对）+ 后台单线程投递循环（scheduleWithFixedDelay 5s，逐轮 try/catch 隔离，启动日志含 webhook 段）。
+- 契约：asyncapi agentWebhook 通道 description 登记签名机制口径（CHG-005 additive，零结构变更；contract validate / generate / check / diff / routes 全绿）。
+- 测试：WebhookDeliveryServiceTest 8 项（重复补投同 ID 不新增行 / 补投仅死信 / server_seq 升序乱序安全 / 指数退避序列 + 超时异常记失败 + 死信冻结 / 真实 EC 密钥验签 + 篡改 + 重放窗口 + 坏格式 + 错钥 / H07 停投与 paused 不 fanout / 非法目标首投即死信 / 崩溃遗留 delivering 重投）；OchRuntimeConfigTest 扩展 CFG-14（全量装配 + 缺失点名）。
+
+### 验证证据
+
+- core 132 项 + jvm + persistence 49 + contracts 全绿（gradle :server:core:test :server:jvm:test :server:persistence-sqlite:test :contracts:test）。
+- `contract validate / generate / check / diff / routes` 全绿（diff 无新增破坏性，基线不变）。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- D-A-047—051（签名密钥口径 / 退避常量与补投语义 / 临界区外 HTTP / https 强制与 H07 停投 / 投递状态事件不发射防自指循环）。
+- 遗留：KI-003（状态事件随 T-P2-08）、KI-004（mock-agent https 随 T-P2-10）、KI-005（event subscribe / replay CLI 随 T-P2-09）；B-002（Android SDK）不变。
