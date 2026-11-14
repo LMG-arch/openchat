@@ -2,14 +2,14 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息与已读位置推进；变更按 server_seq 单调排序，设备按序回放即与服务器一致 */
+/** 多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息、已读位置推进、撤回与仅自己删除标记；变更按 server_seq 单调排序，设备按序回放即与服务器一致 */
 @Serializable
 data class SyncChange(
     @SerialName("kind")
@@ -21,5 +21,11 @@ data class SyncChange(
     val message: MessageView? = null,
     /** kind=read_position 时在场（本账号的已读位置推进） */
     @SerialName("read_position")
-    val readPosition: ReadPosition? = null
+    val readPosition: ReadPosition? = null,
+    /** kind=recall 时在场（撤回标记，双方可见） */
+    @SerialName("recall")
+    val recall: MessageRecallInfo? = null,
+    /** kind=self_delete 时在场（本账号的仅自己删除标记） */
+    @SerialName("self_delete")
+    val selfDelete: MessageTombstoneInfo? = null
 )

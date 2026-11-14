@@ -2,18 +2,22 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 多设备同步变更类别；撤回 / 删除标记随 T-P2-03 additive 扩展（FR-MSG-019） */
+/** 多设备同步变更类别（FR-MSG-019）：message=新消息；read_position=本账号已读位置推进；recall=撤回标记（FR-MSG-013，对双方生效，全部设备与 Agent 收到）；self_delete=本账号的仅自己删除标记（FR-MSG-014，仅本账号设备收到） */
 @Serializable
 enum class SyncChangeKind {
     @SerialName("message")
     MESSAGE,
     @SerialName("read_position")
     READ_POSITION,
+    @SerialName("recall")
+    RECALL,
+    @SerialName("self_delete")
+    SELF_DELETE,
 }

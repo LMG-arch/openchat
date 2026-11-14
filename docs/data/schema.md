@@ -363,6 +363,41 @@ server_seq 为本行最后一次推进时分配的全局写入序号（M018，�
 索引：PK (conversation_id, account_id)、idx_read_position_account_seq (account_id, server_seq)
 （同步补拉按账号序号扫描）。
 
+## M022 · message_lifecycle（FR-MSG-011 / 013 / 014 / 015 / 016 / 017 / H19 / T-P2-03）
+
+消息生命周期独立标记：撤回与仅自己删除是两个语义、两个接口（H19，规格反模式 21），
+均独立存储、不覆盖原记录（附录 F）。message_recall 撤回标记对双方生效（发送者本人，
+CFG-38 窗口内，R28 只用服务端时间判定）；message_tombstone 仅自己删除标记只影响
+本账号自己的视图，按（消息, 账号）一行。message 表追加引用 / 转发来源列（附录 F
+Message 模型「引用来源、转发来源」）：quote_summary 为发送时原消息正文快照，降级
+展示按读者计算不回写本列；引用与转发互斥（表级互斥无法经 ALTER TABLE 补 CHECK，
+由领域层写入前守卫，decisions-auto T-P2-03）。撤回状态不进 message.status——status
+保持受理语义（'sent'），撤回经 message_recall 标记在读取时合成。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| message_recall | message_id | PK，FK → message（一条消息至多一个撤回标记） |
+| message_recall | recalled_by | NOT NULL，FK → account，UUID v7 GLOB；服务端守卫必须等于原消息发送者 |
+| message_recall | server_seq | NOT NULL，UNIQUE，CHECK >= 1；撤回标记自身的全局写入序号（M018，与业务写同事务分配），/sync 游标锚点 |
+| message_recall | source | NOT NULL，CHECK IN ('app', 'agent', 'web', 'admin')（FR-MSG-025 同口径） |
+| message_recall | credential_id | 可空；写操作凭证留痕 |
+| message_recall | recalled_at | NOT NULL，UTC 时间 GLOB |
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| message_tombstone | message_id + account_id | 复合 PK；account_id FK → account，UUID v7 GLOB |
+| message_tombstone | delete_type | NOT NULL，CHECK IN ('self_view')（其他删除语义随对应任务 additive 扩展，不预留半成品值） |
+| message_tombstone | server_seq | NOT NULL，CHECK >= 1；标记自身的全局写入序号（M018） |
+| message_tombstone | source | NOT NULL，CHECK IN ('app', 'agent', 'web', 'admin') |
+| message_tombstone | credential_id | 可空；写操作凭证留痕 |
+| message_tombstone | deleted_at | NOT NULL，UTC 时间 GLOB |
+
+message 表新增列（ALTER TABLE additive）：quoted_message_id（可空，FK → message）、
+quote_summary（可空，length 1—4000）、forward_from_message_id（可空，FK → message）。
+
+索引：idx_message_recall_account_seq (recalled_by, server_seq)、
+idx_message_tombstone_account_seq (account_id, server_seq)（同步补拉按账号序号扫描）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |

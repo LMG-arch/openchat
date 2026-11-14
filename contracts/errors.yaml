@@ -206,6 +206,13 @@ errors:
     rule: 恢复或迁移时检测到同一稳定服务器 ID 的另一实例在运行；防止同 ID 双实例（附录 F）
     http_status: 409
     retryable: false
+  - code: OCH-4007
+    class: conflict
+    summary: 撤回窗口已过
+    trigger_fields: 路径中的消息 ID
+    rule: 消息发送后 OCH_MESSAGE_RECALL_WINDOW_SECONDS（CFG-38）窗口内方可撤回；窗口判定只使用服务端时间与消息行服务端记录（R28），超窗请求明确拒绝，不得假装撤回成功（FR-MSG-013）
+    http_status: 409
+    retryable: false
   # ---------- 容量与资源保护 ----------
   - code: OCH-5001
     class: capacity

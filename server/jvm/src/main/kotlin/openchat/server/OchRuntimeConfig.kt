@@ -13,9 +13,9 @@ import java.util.Base64
  *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关、
  *   CFG-31 请求速率上限（T-P1-08 资源保护骨架）、CFG-34 来源标注开关（T-P1-08 审计）、
  *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）、CFG-39 / 40 分页默认与上限（T-P2-02，
- *   CFG-40 必须 >= CFG-39）；
+ *   CFG-40 必须 >= CFG-39）、CFG-38 消息撤回窗口（T-P2-03，缺失或非正整数启动失败）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
- * - CFG-42 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 明文登记）；
+ * - CFG-42 / CFG-44 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 / I.10 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
  * - CFG-13 / 45 / 47 / 48 可空为合法降级（适配器 / 中继未配置）；CFG-47 与 CFG-48 必须成对；
  * - HTTP 监听端口取 CFG-01 URL 的端口成分（http 默认 80 / https 默认 443），不发明新配置变量（D-A-022）。
@@ -43,6 +43,11 @@ data class OchRuntimeConfig(
     val paginationSessionDefaultLimit: Int,
     /** CFG-42 未配置、按规格 I.4 回落 CFG-39 时为 true（启动日志须记一条）。 */
     val paginationSessionLimitIsFallback: Boolean,
+    val paginationSearchDefaultLimit: Int,
+    /** CFG-44 未配置、按规格 I.10 回落 CFG-39 时为 true（启动日志须记一条）。 */
+    val paginationSearchLimitIsFallback: Boolean,
+    /** CFG-38 消息撤回窗口（秒，19.2 冻结值 120）；撤回判定只经本值 + 服务端时间（R28）。 */
+    val recallWindowSeconds: Long,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
     val pushAdapter: String?,
@@ -114,6 +119,19 @@ data class OchRuntimeConfig(
                 else -> requirePositive(
                     "OCH_PAGINATION_SESSION_DEFAULT_LIMIT", paginationSessionRaw).toInt()
             }
+            val paginationSearchRaw = env("OCH_PAGINATION_SEARCH_DEFAULT_LIMIT")?.trim().orEmpty()
+            var paginationSearchLimitIsFallback = false
+            val paginationSearchDefaultLimit = when {
+                paginationSearchRaw.isEmpty() -> {
+                    // 规格 I.10 CFG-44：未配置时回落 CFG-39 通用值，回落事实写入启动日志
+                    paginationSearchLimitIsFallback = true
+                    paginationDefaultLimit.toInt()
+                }
+                else -> requirePositive(
+                    "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT", paginationSearchRaw).toInt()
+            }
+            val recallWindowSeconds = requirePositive(
+                "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
             if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
                 paginationMaxLimit < paginationDefaultLimit
             ) {
@@ -215,6 +233,9 @@ data class OchRuntimeConfig(
                 paginationMaxLimit = paginationMaxLimit,
                 paginationSessionDefaultLimit = paginationSessionDefaultLimit,
                 paginationSessionLimitIsFallback = paginationSessionLimitIsFallback,
+                paginationSearchDefaultLimit = paginationSearchDefaultLimit,
+                paginationSearchLimitIsFallback = paginationSearchLimitIsFallback,
+                recallWindowSeconds = recallWindowSeconds,
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,

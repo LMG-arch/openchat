@@ -36,6 +36,7 @@ import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
 import openchat.core.message.ConversationSyncService
+import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
 import openchat.core.relation.RelationRequestService
@@ -153,9 +154,12 @@ class AppRoutesTest {
                         readPositions = ReadPositionService(db),
                         conversationList = ConversationListReadModel(db),
                         syncService = ConversationSyncService(db),
+                        lifecycle = MessageLifecycleService(db),
                         cursorCodec = OpaqueCursorCodec("test-cursor-secret".toByteArray()),
                         sessionDefaultLimit = sessionDefaultLimit,
+                        searchDefaultLimit = sessionDefaultLimit,
                         maxLimit = maxLimit,
+                        recallWindowSeconds = 120,
                         sourceTagEnabled = sourceTagEnabled,
                     )
                 }

@@ -4,6 +4,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
@@ -16,10 +17,14 @@ import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.ConversationListPage
 import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.MessageHistoryPage
+import openchat.contracts.model.MessageRecallInfo
+import openchat.contracts.model.MessageStatus
+import openchat.contracts.model.MessageTombstoneInfo
 import openchat.contracts.model.MessageView
 import openchat.contracts.model.Meta
 import openchat.contracts.model.ReadPosition as ReadPositionView
 import openchat.contracts.model.ReadPositionRequest
+import openchat.contracts.model.SearchPage
 import openchat.contracts.model.SendMessageRequest
 import openchat.contracts.model.SendMessageResult
 import openchat.contracts.model.SyncChange
@@ -33,6 +38,8 @@ import openchat.core.infra.RateLimiter
 import openchat.core.infra.WritePipeline
 import openchat.core.infra.carriedErrorCode
 import openchat.core.message.ConversationSyncService
+import openchat.core.message.MessageLifecycleService
+import openchat.core.message.MessageRead
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPosition as ReadPositionRow
 import openchat.core.message.ReadPositionService
@@ -82,11 +89,19 @@ private suspend fun ApplicationCall.respondMappedError(exc: Throwable) {
     respondError(code) { exc.message ?: code.code }
 }
 
-/** 路径参数 conversation_id 必须为 UUID v7（契约登记）；非法 OCH-1007。 */
+/** 路径参数 conversation_id / message_id 必须为 UUID v7（契约登记）；非法 OCH-1007。 */
 private fun requireConversationId(call: ApplicationCall): String {
     val value = call.parameters["conversation_id"] ?: ""
     if (!UuidV7.isValid(value)) {
         throw RouteInputException("conversation_id 必须为 UUID v7: $value", OchErrorCode.OCH_1007)
+    }
+    return value
+}
+
+private fun requireMessageId(call: ApplicationCall): String {
+    val value = call.parameters["message_id"] ?: ""
+    if (!UuidV7.isValid(value)) {
+        throw RouteInputException("message_id 必须为 UUID v7: $value", OchErrorCode.OCH_1007)
     }
     return value
 }
@@ -195,9 +210,12 @@ fun Route.appV1(
     readPositions: ReadPositionService,
     conversationList: ConversationListReadModel,
     syncService: ConversationSyncService,
+    lifecycle: MessageLifecycleService,
     cursorCodec: OpaqueCursorCodec,
     sessionDefaultLimit: Int,
+    searchDefaultLimit: Int,
     maxLimit: Int,
+    recallWindowSeconds: Long,
     sourceTagEnabled: Boolean,
 ) {
     route(ApiVersions.APP_V1) {
@@ -253,7 +271,7 @@ fun Route.appV1(
                     if (params.cursorFields != null && beforeSeq == null) {
                         throw OpaqueCursorCodec.CursorInvalidException("游标载荷字段不完整")
                     }
-                    val fetched = messages.history(conversationId, beforeSeq, params.limit + 1)
+                    val fetched = messages.history(conversationId, caller.accountId, beforeSeq, params.limit + 1)
                     val hasMore = fetched.size > params.limit
                     val pageItems = fetched.take(params.limit)
                     val readPosition = readPositions.byConversationAndAccount(conversationId, caller.accountId)
@@ -267,7 +285,7 @@ fun Route.appV1(
                             cursor = params.rawCursor,
                             hasMore = hasMore,
                             nextCursor = if (hasMore && pageItems.isNotEmpty()) {
-                                cursorCodec.encode(mapOf("k" to "hist", "b" to pageItems.last().serverSeq.toString()))
+                                cursorCodec.encode(mapOf("k" to "hist", "b" to pageItems.last().message.serverSeq.toString()))
                             } else {
                                 null
                             },
@@ -309,13 +327,29 @@ fun Route.appV1(
             }
         }
 
-        // ---- POST /messages：发送文字消息（标准写管线，幂等重放返回首次结果） ----
+        // ---- POST /messages：发送文字消息 / 引用 / 转发（标准写管线，幂等重放返回首次结果） ----
         post("/messages") {
             try {
                 val body = parseJsonBody(call, SendMessageRequest.serializer())
-                if (body.content.length > MESSAGE_CONTENT_MAX_LENGTH) {
+                // 局部捕获避免跨模块 DTO 属性 smart cast 限制；空值组合守卫同序
+                val requestBody = body.content
+                val quotedId = body.quotedMessageId
+                val forwardId = body.forwardFromMessageId
+                if (quotedId != null && forwardId != null) {
                     throw RouteInputException(
-                        "消息正文超过契约上限 $MESSAGE_CONTENT_MAX_LENGTH 字符: ${body.content.length}",
+                        "quoted_message_id 与 forward_from_message_id 不得并用（OCH-1007）",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (forwardId != null && requestBody != null) {
+                    throw RouteInputException(
+                        "转发请求不得携带 content（正文由服务端从原消息复制，OCH-1007）",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (requestBody != null && requestBody.length > MESSAGE_CONTENT_MAX_LENGTH) {
+                    throw RouteInputException(
+                        "消息正文超过契约上限 $MESSAGE_CONTENT_MAX_LENGTH 字符: ${requestBody.length}",
                         OchErrorCode.OCH_1007,
                     )
                 }
@@ -325,25 +359,58 @@ fun Route.appV1(
                         OchErrorCode.OCH_1007,
                     )
                 }
+                if (quotedId != null && !UuidV7.isValid(quotedId)) {
+                    throw RouteInputException(
+                        "quoted_message_id 必须为 UUID v7: ${body.quotedMessageId}",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (forwardId != null && !UuidV7.isValid(forwardId)) {
+                    throw RouteInputException(
+                        "forward_from_message_id 必须为 UUID v7: ${body.forwardFromMessageId}",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (requestBody == null && forwardId == null) {
+                    throw RouteInputException(
+                        "content 与 forward_from_message_id 必须二选一在场（契约 anyOf，OCH-1001）",
+                        OchErrorCode.OCH_1001,
+                    )
+                }
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
                     endpoint = "POST $ApiVersions.APP_V1/messages",
-                    paramFields = listOf("to_account_id", "content"),
-                    paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${body.content}",
+                    paramFields = listOf("to_account_id", "content", "quoted_message_id", "forward_from_message_id"),
+                    paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${requestBody ?: "<forward-copy>"}" +
+                        "|quoted=${quotedId ?: "-"}|forwarded=${forwardId ?: "-"}",
                     resultSerializer = SendMessageResult.serializer(),
                 ) { context ->
                     // 无既有会话随本次发送建立（FR-MSG-012）；关系 / 屏蔽 / 状态守卫在领域层实时判定
                     val conversation =
                         conversations.ensureDirect(context.caller.accountId, body.toAccountId, context.now)
+                    // 引用（FR-MSG-016）：原消息可读守卫 + 发送时正文快照；
+                    // 转发（FR-MSG-017）：原消息可读守卫 + 服务端复制正文 + 保留来源
+                    val original = when {
+                        quotedId != null -> lifecycle.readableOriginal(quotedId, context.caller.accountId)
+                        forwardId != null -> lifecycle.readableOriginal(forwardId, context.caller.accountId)
+                        else -> null
+                    }
+                    val messageContent = when {
+                        forwardId != null -> original!!.content
+                        else -> requestBody!!
+                    }
                     val message = messages.sendText(
                         connection = context.connection,
                         conversationId = conversation.conversationId,
                         senderAccountId = context.caller.accountId,
-                        content = body.content,
+                        content = messageContent,
                         serverSeq = context.serverSeq,
                         source = context.caller.source,
                         credentialId = context.caller.credentialRef,
+                        quotedMessageId = quotedId,
+                        quoteSummary = original?.takeIf { quotedId != null }?.content,
+                        forwardFromMessageId = forwardId,
                         now = context.now,
                     )
                     SendMessageResult(
@@ -357,6 +424,105 @@ fun Route.appV1(
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
+            }
+        }
+
+        // ---- DELETE /messages/{id}：撤回（FR-MSG-013，发送者本人，CFG-38 窗口，对双方生效） ----
+        delete("/messages/{message_id}") {
+            try {
+                val messageId = requireMessageId(call)
+                call.executeStandardWrite(
+                    pipeline = pipeline,
+                    rateLimiter = rateLimiter,
+                    endpoint = "DELETE $ApiVersions.APP_V1/messages/{message_id}",
+                    paramFields = listOf("message_id"),
+                    paramsDigestSeed = "message_id=$messageId",
+                    resultSerializer = MessageRecallInfo.serializer(),
+                ) { context ->
+                    val record = lifecycle.recall(
+                        connection = context.connection,
+                        messageId = messageId,
+                        callerAccountId = context.caller.accountId,
+                        writeServerSeq = context.serverSeq,
+                        source = context.caller.source,
+                        credentialId = context.caller.credentialRef,
+                        windowSeconds = recallWindowSeconds,
+                        now = context.now,
+                    )
+                    record.toView(sourceTagEnabled)
+                }
+            } catch (exc: Throwable) {
+                call.respondMappedError(exc)
+            }
+        }
+
+        // ---- DELETE /messages/{id}/self_view：仅自己视图删除（FR-MSG-014，MessageTombstone） ----
+        delete("/messages/{message_id}/self_view") {
+            try {
+                val messageId = requireMessageId(call)
+                call.executeStandardWrite(
+                    pipeline = pipeline,
+                    rateLimiter = rateLimiter,
+                    endpoint = "DELETE $ApiVersions.APP_V1/messages/{message_id}/self_view",
+                    paramFields = listOf("message_id"),
+                    paramsDigestSeed = "message_id=$messageId|scope=self_view",
+                    resultSerializer = MessageTombstoneInfo.serializer(),
+                ) { context ->
+                    val record = lifecycle.tombstone(
+                        connection = context.connection,
+                        messageId = messageId,
+                        callerAccountId = context.caller.accountId,
+                        writeServerSeq = context.serverSeq,
+                        source = context.caller.source,
+                        credentialId = context.caller.credentialRef,
+                        now = context.now,
+                    )
+                    record.toView(sourceTagEnabled)
+                }
+            } catch (exc: Throwable) {
+                call.respondMappedError(exc)
+            }
+        }
+
+        // ---- GET /messages/search：消息搜索（FR-MSG-015，已加入会话隔离，keyset 游标分页） ----
+        get("/messages/search") {
+            call.executeStandardRead(
+                authResolver = authResolver,
+                allowedQueryParams = setOf("cursor", "limit", "q"),
+                limitDefault = searchDefaultLimit,
+                limitMax = maxLimit,
+                cursorCodec = cursorCodec,
+                resultSerializer = SearchPage.serializer(),
+            ) { caller, params ->
+                val query = call.request.queryParameters["q"]?.trim().orEmpty()
+                if (query.isEmpty()) {
+                    throw RouteInputException("q 必填：搜索关键字（OCH-1001）", OchErrorCode.OCH_1001)
+                }
+                if (query.length > MESSAGE_CONTENT_MAX_LENGTH) {
+                    throw RouteInputException(
+                        "q 超过契约上限 $MESSAGE_CONTENT_MAX_LENGTH 字符: ${query.length}",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                val beforeSeq = params.cursorFields?.get("b")?.toLongOrNull()
+                if (params.cursorFields != null && beforeSeq == null) {
+                    throw OpaqueCursorCodec.CursorInvalidException("游标载荷字段不完整")
+                }
+                val fetched = lifecycle.search(caller.accountId, query, beforeSeq, params.limit + 1)
+                val hasMore = fetched.size > params.limit
+                val pageItems = fetched.take(params.limit)
+                val data = SearchPage(items = pageItems.map { it.toView(sourceTagEnabled) })
+                data to {
+                    copy(
+                        cursor = params.rawCursor,
+                        hasMore = hasMore,
+                        nextCursor = if (hasMore && pageItems.isNotEmpty()) {
+                            cursorCodec.encode(mapOf("k" to "srch", "b" to pageItems.last().message.serverSeq.toString()))
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
         }
 
@@ -375,17 +541,25 @@ fun Route.appV1(
                     throw OpaqueCursorCodec.CursorInvalidException("游标载荷字段不完整")
                 }
                 val page = syncService.changesAfter(caller.accountId, afterSeq ?: 0L, params.limit)
+                // 新消息按读者合成撤回 / 引用降级视角（与历史读取同口径，T-P2-03）
+                val syncMessageViews = messages
+                    .decorate(page.items.mapNotNull { it.message }, caller.accountId)
+                    .associateBy { it.message.messageId }
                 val data = SyncPage(
                     items = page.items.map { change ->
                         SyncChange(
                             kind = when (change.kind) {
                                 "message" -> SyncChangeKind.MESSAGE
                                 "read_position" -> SyncChangeKind.READ_POSITION
+                                "recall" -> SyncChangeKind.RECALL
+                                "self_delete" -> SyncChangeKind.SELF_DELETE
                                 else -> throw IllegalStateException("同步变更类别非法: ${change.kind}")
                             },
                             serverSeq = change.serverSeq,
-                            message = change.message?.let { it.toView(sourceTagEnabled) },
+                            message = change.message?.let { syncMessageViews[it.messageId]?.toView(sourceTagEnabled) },
                             readPosition = change.readPosition?.let { it.toView(sourceTagEnabled) },
+                            recall = change.recall?.let { it.toView(sourceTagEnabled) },
+                            selfDelete = change.selfDelete?.let { it.toView(sourceTagEnabled) },
                         )
                     },
                 )
@@ -407,18 +581,48 @@ fun Route.appV1(
 
 // ---------- 领域行 → 契约出参映射（source / credential_id 统一受 CFG-34 门控） ----------
 
-private fun openchat.core.message.Message.toView(sourceTagEnabled: Boolean): MessageView = MessageView(
-    messageId = messageId,
-    conversationId = conversationId,
-    senderAccountId = senderAccountId,
-    type = type,
-    content = content,
-    serverSeq = serverSeq,
-    status = status,
-    source = if (sourceTagEnabled) source else null,
-    credentialId = if (sourceTagEnabled) credentialId else null,
-    createdAt = createdAt,
-)
+/** 消息读者视角 → 契约视图（撤回占位「已撤回」、引用预览降级文案已由领域层按读者合成）。 */
+private fun MessageRead.toView(sourceTagEnabled: Boolean): MessageView {
+    val row = message
+    return MessageView(
+        messageId = row.messageId,
+        conversationId = row.conversationId,
+        senderAccountId = row.senderAccountId,
+        type = row.type,
+        content = if (recalled) MessageService.RECALLED_PLACEHOLDER else row.content,
+        serverSeq = row.serverSeq,
+        status = if (recalled) MessageStatus.RECALLED else MessageStatus.SENT,
+        source = if (sourceTagEnabled) row.source else null,
+        credentialId = if (sourceTagEnabled) row.credentialId else null,
+        quotedMessageId = row.quotedMessageId,
+        quoteSummary = quoteSummaryForReader,
+        forwardFromMessageId = row.forwardFromMessageId,
+        createdAt = row.createdAt,
+    )
+}
+
+private fun openchat.core.message.RecallRecord.toView(sourceTagEnabled: Boolean): MessageRecallInfo =
+    MessageRecallInfo(
+        messageId = messageId,
+        conversationId = conversationId,
+        recalledBy = recalledBy,
+        serverSeq = serverSeq,
+        recalledAt = recalledAt,
+        source = if (sourceTagEnabled) source else null,
+        credentialId = if (sourceTagEnabled) credentialId else null,
+    )
+
+private fun openchat.core.message.TombstoneRecord.toView(sourceTagEnabled: Boolean): MessageTombstoneInfo =
+    MessageTombstoneInfo(
+        messageId = messageId,
+        conversationId = conversationId,
+        accountId = accountId,
+        deleteType = openchat.contracts.model.MessageDeleteType.SELF_VIEW,
+        serverSeq = serverSeq,
+        deletedAt = deletedAt,
+        source = if (sourceTagEnabled) source else null,
+        credentialId = if (sourceTagEnabled) credentialId else null,
+    )
 
 private fun ReadPositionRow.toView(sourceTagEnabled: Boolean): ReadPositionView = ReadPositionView(
     conversationId = conversationId,

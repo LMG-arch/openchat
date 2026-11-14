@@ -2,6 +2,29 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P2-03 消息生命周期：撤回 / 仅自己删除 / 搜索 / 引用 / 转发）
+
+### 交付内容（分支 feature/T-P2-03-message-lifecycle）
+
+- M022_message_lifecycle 迁移：message_recall（撤回标记，PK=message_id，recalled_by 服务端守卫=发送者）+ message_tombstone（仅自己删除，PK=(message_id, account_id)，delete_type 仅 'self_view'）+ message 表 additive 三列（quoted_message_id / quote_summary / forward_from_message_id）；两类标记独立存储、不覆盖原记录（附录 F）；MANIFEST 追加 sha256。
+- MessageLifecycleService：recall（守卫序：存在→成员→仅发送者本人→CFG-38 窗口 OCH-4007→幂等重放既有标记）、tombstone（成员即可，重复删除幂等）、readableOriginal（引用 / 转发来源守卫：可读且未撤回）、search（type='text'、会话隔离、排除撤回与自删、LIKE 转义、keyset 分页）、recallChangesFor / tombstoneChangesFor（/sync 数据源）。
+- MessageService 扩展：sendText 支持引用（quoted_message_id+quote_summary 快照成对必带）与转发（forward_from_message_id，正文服务端从原消息复制），引用与转发互斥（写入前守卫，D-A-039）；history / changesForAccount 升级为读者视角合成 MessageRead（排除读者已删行、撤回占位、引用预览按读者降级「已撤回」/「已删除」）；ConversationListReadModel 最近消息摘要按读者降级、未读数剔除读者已删行。
+- ConversationSyncService 四类变更流：message / read_position / recall（双方）/ self_delete（仅本账号），同一全局序号游标（D-A-040）。
+- server-jvm AppRoutes 三条新路由：DELETE /messages/{message_id}（撤回）、DELETE /messages/{message_id}/self_view（仅自己删除）、GET /messages/search（q 必填）；均走标准写管线 / 读胶水（幂等指纹含 message_id 与 scope）。
+- 契约 additive 登记（CHG-004）：OCH-4007 错误码、三条路由 allowlist、MessageView 扩展（status 枚举 sent/recalled、quoted_message_id / quote_summary / forward_from_message_id）、MessageRecallInfo / MessageTombstoneInfo / MessageDeleteType / MessageStatus / SearchPage 模型、SyncChangeKind 增 recall / self_delete、SendMessageRequest 增 quoted_message_id / forward_from_message_id（content 与 forward anyOf）；CFG-38 必填（非正整数启动失败）、CFG-44 可空回落 CFG-39 装配。
+- 文档：三条路由 API 手册条目、sync 条目更新至四类变更、docs/data/schema.md M022 登记。
+
+### 验证证据
+
+- MessageLifecycleDomainServiceTest 6 项（窗口边界恰 120 秒可撤回 / 121 秒 OCH-4007、非发送者与非成员 OCH-3001、撤回双方视图降级且原文在库、自删只影响删除者（历史 / 未读数）、引用降级按读者分化、转发服务端复制正文、搜索三方隔离 + 通配符字面量 + keyset 不漏项、同步流 recall 双方 / self_delete 单方 + 游标连续）。
+- AppRoutesTest / OchRuntimeConfigTest 扩展（CFG-44 回落标志、CFG-38 点名）；SchemaConstraintsTest 登记 message 三新列与两标记表列清单；迁移计数批次更新。
+- `dev check` 13 阶段全绿（JVM 全模块 gradle test 全绿、Python 61、契约 23、CK-02 38 文件逐字节复现、CK-07 9 路由文档齐、CK-13 扫 235 文件零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-038（OCH-4007 新登记）/ D-A-039（互斥领域守卫）/ D-A-040（标记占全局序号进同一变更流、status 保持受理语义）/ D-A-041（搜索首版 text + 转义）。
+- 遗留：撤回 / 删除事件投递随 T-P2-05；会话列表摘要的撤回降级已实现；消息转发媒体访问权限复检随 P3 媒体任务；B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P2-02 消息 API：发送 / 历史游标分页 / 未读 / 已读 / 多设备同步）
 
 ### 交付内容（分支 feature/T-P2-02-message-api）

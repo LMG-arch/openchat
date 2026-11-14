@@ -1,6 +1,7 @@
 package openchat.core.conversation
 
 import openchat.contracts.model.Source
+import openchat.core.message.MessageService
 import openchat.core.message.ReadPosition
 import openchat.persistence.SqliteDatabase
 
@@ -66,11 +67,22 @@ class ConversationListReadModel(private val db: SqliteDatabase) {
                     "c.last_message_at, c.created_at, " +
                     "(SELECT m.sender_account_id FROM message m WHERE m.conversation_id = c.conversation_id " +
                     "ORDER BY m.server_seq DESC LIMIT 1) AS last_sender, " +
-                    "(SELECT m.content FROM message m WHERE m.conversation_id = c.conversation_id " +
+                    // 最近消息摘要按读者视角降级（T-P2-03）：已撤回 →「已撤回」占位；被当前
+                    // 读者仅自己删除 → 摘要省略（不填假值）；其余回放原文
+                    "(SELECT CASE WHEN r.message_id IS NOT NULL THEN '" + MessageService.RECALLED_PLACEHOLDER + "' " +
+                    "WHEN t.message_id IS NOT NULL THEN NULL ELSE m.content END " +
+                    "FROM message m " +
+                    "LEFT JOIN message_recall r ON r.message_id = m.message_id " +
+                    "LEFT JOIN message_tombstone t ON t.message_id = m.message_id AND t.account_id = ? " +
+                    "WHERE m.conversation_id = c.conversation_id " +
                     "ORDER BY m.server_seq DESC LIMIT 1) AS last_content, " +
                     "(SELECT COUNT(*) FROM message m WHERE m.conversation_id = c.conversation_id " +
-                    "AND m.server_seq > COALESCE(r.last_read_seq, 0) AND m.sender_account_id <> ?) AS unread_count, " +
-                    "r.last_read_seq AS rp_last_read_seq, r.server_seq AS rp_server_seq, " +
+                    "AND m.server_seq > COALESCE(r.last_read_seq, 0) AND m.sender_account_id <> ? " +
+                    "AND NOT EXISTS (SELECT 1 FROM message_tombstone t2 " +
+                    "WHERE t2.message_id = m.message_id AND t2.account_id = ?)) AS unread_count, ",
+            )
+            append(
+                "r.last_read_seq AS rp_last_read_seq, r.server_seq AS rp_server_seq, " +
                     "r.source AS rp_source, r.credential_id AS rp_credential_id, " +
                     "r.updated_at AS rp_updated_at, r.row_version AS rp_row_version " +
                     "FROM conversation c " +
@@ -87,7 +99,9 @@ class ConversationListReadModel(private val db: SqliteDatabase) {
         }
         return db.connection.prepareStatement(sql).use { statement ->
             var i = 1
+            statement.setString(i++, accountId) // last_content 子查询的读者 tombstone JOIN
             statement.setString(i++, accountId) // unread_count 子查询的排除本人
+            statement.setString(i++, accountId) // unread_count 子查询的读者 tombstone
             statement.setString(i++, accountId) // read position JOIN
             statement.setString(i++, accountId) // 会话成员资格
             statement.setString(i++, accountId) // 会话成员资格

@@ -250,7 +250,10 @@ paths:
         （FR-STS-004）；正文非空白、长度受契约约束（OCH-1007）。同一双方无既有会话时
         随本次发送建立（FR-MSG-012 ensureDirect）。幂等键必填：同键同参重放返回首次
         message_id 与 server_seq，不产生第二条消息（FR-MSG-005 / 006）；同键异参 OCH-4001。
-        事件投递（message.created）随 T-P2-05 接线；已读 / 撤回 / 删除标记随 T-P2-03。
+        引用（quoted_message_id，FR-MSG-016）：调用者自带新正文，服务端保存原消息发送时
+        正文快照；转发（forward_from_message_id，FR-MSG-017）：服务端复制原消息文字正文
+        并保留来源，此时不得携带 content；两者不得并用。原消息必须可读（OCH-3001）且
+        未撤回（OCH-1007）。事件投递（message.created 等）随 T-P2-05 接线。
       security:
         - deviceSession: []
       parameters:
@@ -289,9 +292,9 @@ paths:
       summary: 多设备同步补拉：游标之后的消息与已读位置（FG-08 / CT-08 / FR-MSG-019）
       description: >-
         设备会话恢复入口（FR-MSG-019）：按全局服务端序号游标增量拉取本账号相关变更
-        （新消息 + 本账号已读位置推进），按 server_seq 单调排序回放即与服务器一致；
-        游标绑定服务端单调序号，畸形或伪造返回 OCH-4004。撤回 / 删除标记随 T-P2-03
-        additive 扩展；实时推送与事件游标随 T-P2-05 / 07 接线。
+        （新消息 + 本账号已读位置推进 + 撤回标记 + 本账号仅自己删除标记），按 server_seq
+        单调排序回放即与服务器一致；游标绑定服务端单调序号，畸形或伪造返回 OCH-4004。
+        实时推送与事件游标随 T-P2-05 / 07 接线。
       security:
         - deviceSession: []
       parameters:
@@ -320,6 +323,140 @@ paths:
                     properties:
                       data:
                         $ref: "../schemas/message.schema.json#/$defs/SyncPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/messages/{message_id}:
+    delete:
+      operationId: recallMessage
+      tags: [message]
+      summary: 撤回消息（FR-MSG-013，2 分钟窗口 CFG-38，对双方生效）
+      description: >-
+        发送者本人在 OCH_MESSAGE_RECALL_WINDOW_SECONDS（CFG-38，19.2 冻结值 120 秒）窗口内
+        撤回自己的消息；窗口判定只使用服务端时间与消息行服务端记录（R28），超窗返回 OCH-4007，
+        不假装撤回成功。撤回是独立标记（附录 F，不覆盖原记录）：对双方立即生效，被引用 /
+        被转发的原消息撤回后引用预览降级为「已撤回」（FR-MSG-013 / 016）；全部设备与 Agent
+        经 /sync 的 recall 变更获知。与仅自己删除（/self_view）是两个语义、两个接口（H19）。
+        非发送者撤回 OCH-3001。写操作，幂等键必填；重复撤回返回既有标记。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: message_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 撤回标记（含本标记的同步游标 server_seq）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageRecallInfo"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/messages/{message_id}/self_view:
+    delete:
+      operationId: deleteMessageForSelf
+      tags: [message]
+      summary: 仅自己视图删除消息（FR-MSG-014，MessageTombstone）
+      description: >-
+        在调用账号自己的消息视图中删除该消息（MessageTombstone 独立标记）：只影响调用账号
+        自己的列表 / 搜索 / 未读视图，不影响对方（FR-MSG-014）；接口与界面不得把删除描述为
+        撤回（与 DELETE /messages/{message_id} 撤回语义分离，H19）。删除经 /sync 的
+        self_delete 变更同步到本账号全部设备。非本账号会话的消息 OCH-3001。写操作，幂等键
+        必填；重复删除返回既有标记。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: message_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 删除标记（含本标记的同步游标 server_seq）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageTombstoneInfo"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/messages/search:
+    get:
+      operationId: searchMessages
+      tags: [message]
+      summary: 消息搜索（FR-MSG-015，按已加入会话隔离，keyset 游标分页）
+      description: >-
+        在当前账号已加入会话的文字消息中按关键字搜索（FR-MSG-015；语音转写文本随 P3
+        additive 纳入同一接口）：结果按会话隔离——其他账号会话永远不可见；排除已撤回消息
+        （原文不再下发）与调用账号已仅自己删除的消息。按 server_seq 倒序 keyset 游标分页
+        （手册 2.6）；默认条数由部署配置 CFG-44（未配置回落 CFG-39）提供，上限 CFG-40，
+        超限 OCH-1004 不静默截断。q 缺失 OCH-1001、超长 OCH-1007；非成员消息本就不可见。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 4000 }
+          description: 搜索关键字（子串匹配，大小写不敏感；语义由服务端实现登记）
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 上一页返回的不透明游标
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+          description: 本页条数；缺省用部署配置 CFG-44（回落 CFG-39），上限 CFG-40
+      responses:
+        "200":
+          description: 搜索结果页（data.items 承载 MessageView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SearchPage"
         "400": { $ref: "#/components/responses/badRequest" }
         "401": { $ref: "#/components/responses/unauthorized" }
         "403": { $ref: "#/components/responses/forbidden" }

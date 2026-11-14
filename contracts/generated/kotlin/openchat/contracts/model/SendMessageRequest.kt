@@ -2,19 +2,26 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006） */
+/** 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。引用（quoted_message_id）与新正文二选一同发：content 为调用者新写的正文，quote 预览由服务端保存原消息发送时快照（FR-MSG-016）；转发（forward_from_message_id）由服务端复制原消息文字正文（来源可追溯 FR-MSG-017），此时不得再携带 content；引用与转发不得同请求并用；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007） */
 @Serializable
 data class SendMessageRequest(
-    /** 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010） */
+    /** 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010）；转发同样只允许发往已建立关系的账号（FR-MSG-017） */
     @SerialName("to_account_id")
     val toAccountId: String,
+    /** 新消息正文；转发请求不得携带（正文由服务端从原消息复制），非转发请求必填 */
     @SerialName("content")
-    val content: String
+    val content: String? = null,
+    /** 引用的原消息 ID（FR-MSG-016）；引用与转发不得并用 */
+    @SerialName("quoted_message_id")
+    val quotedMessageId: String? = null,
+    /** 转发来源消息 ID（FR-MSG-017）；转发与引用不得并用、不得携带 content */
+    @SerialName("forward_from_message_id")
+    val forwardFromMessageId: String? = null
 )

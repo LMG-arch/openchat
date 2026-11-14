@@ -110,18 +110,20 @@ class ReadPositionService(private val db: SqliteDatabase) {
     }
 
     /**
-     * 未读数（FR-MSG-010）：已读位置之后、非本人发送的消息数；从未标记已读时按 0 起
-     * 算全量。服务端推导，不落库计数（避免与消息行漂移）。
+     * 未读数（FR-MSG-010）：已读位置之后、非本人发送、且未被本人仅自己删除的消息数；
+     * 已撤回消息仍占位显示、计入未读。服务端推导，不落库计数（避免与消息行漂移）。
      */
     fun unreadCount(conversationId: String, accountId: String): Long {
         val lastReadSeq = byConversationAndAccount(conversationId, accountId)?.lastReadSeq ?: 0
         db.connection.prepareStatement(
-            "SELECT COUNT(*) FROM message WHERE conversation_id = ? AND server_seq > ? " +
-                "AND sender_account_id <> ?",
+            "SELECT COUNT(*) FROM message m WHERE m.conversation_id = ? AND m.server_seq > ? " +
+                "AND m.sender_account_id <> ? AND NOT EXISTS (SELECT 1 FROM message_tombstone t " +
+                "WHERE t.message_id = m.message_id AND t.account_id = ?)",
         ).use { statement ->
             statement.setString(1, conversationId)
             statement.setLong(2, lastReadSeq)
             statement.setString(3, accountId)
+            statement.setString(4, accountId)
             statement.executeQuery().use { rs ->
                 rs.next()
                 return rs.getLong(1)

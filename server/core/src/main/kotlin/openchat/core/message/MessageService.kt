@@ -36,6 +36,9 @@ class MessageService(private val db: SqliteDatabase) {
      * 逐项守卫：会话存在且类型 direct（其余形态随对应任务接线）→ 发送者是会话成员
      * （OCH-3001）→ 双方账号 active（FR-STS-004）→ 双方关系仍已建立（FR-CON-010）→
      * 任一方向屏蔽即拒绝（FR-GOV-004）→ 正文非空白（OCH-1007）。
+     * 引用（FR-MSG-016）：[quotedMessageId] 与 [quoteSummary]（发送时原消息正文快照）
+     * 必须成对在场；转发（FR-MSG-017）：[forwardFromMessageId] 保留来源、正文由服务端
+     * 从原消息复制；引用与转发互斥（表级互斥约束无法经 ALTER TABLE 补齐，写入前守卫）。
      */
     fun sendText(
         connection: Connection,
@@ -45,6 +48,9 @@ class MessageService(private val db: SqliteDatabase) {
         serverSeq: Long,
         source: Source,
         credentialId: String?,
+        quotedMessageId: String? = null,
+        quoteSummary: String? = null,
+        forwardFromMessageId: String? = null,
         now: String = UtcClock.now(),
     ): Message {
         if (content.isBlank()) {
@@ -52,6 +58,15 @@ class MessageService(private val db: SqliteDatabase) {
         }
         if (serverSeq < 1) {
             throw MessageFieldException("服务端序号非法（必须为正）: $serverSeq")
+        }
+        if (quotedMessageId != null && forwardFromMessageId != null) {
+            throw MessageFieldException("引用与转发不得并用（OCH-1007）")
+        }
+        if (quotedMessageId != null && quoteSummary.isNullOrBlank()) {
+            throw MessageFieldException("引用必须携带发送时原消息快照（FR-MSG-016，OCH-1007）")
+        }
+        if (quotedMessageId == null && quoteSummary != null) {
+            throw MessageFieldException("quote_summary 只能随 quoted_message_id 在场（OCH-1007）")
         }
         val conversations = ConversationService(db)
         val conversation = conversations.byId(conversationId)
@@ -76,8 +91,9 @@ class MessageService(private val db: SqliteDatabase) {
         val messageId = UuidV7.generate()
         connection.prepareStatement(
             "INSERT INTO message (message_id, conversation_id, sender_account_id, type, content, " +
-                "server_seq, status, source, credential_id, created_at, updated_at) " +
-                "VALUES (?, ?, ?, 'text', ?, ?, 'sent', ?, ?, ?, ?)",
+                "server_seq, status, source, credential_id, quoted_message_id, quote_summary, " +
+                "forward_from_message_id, created_at, updated_at) " +
+                "VALUES (?, ?, ?, 'text', ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)",
         ).use { statement ->
             statement.setString(1, messageId)
             statement.setString(2, conversationId)
@@ -86,8 +102,11 @@ class MessageService(private val db: SqliteDatabase) {
             statement.setLong(5, serverSeq)
             statement.setString(6, source.wire())
             statement.setString(7, credentialId)
-            statement.setString(8, now)
-            statement.setString(9, now)
+            statement.setString(8, quotedMessageId)
+            statement.setString(9, quoteSummary)
+            statement.setString(10, forwardFromMessageId)
+            statement.setString(11, now)
+            statement.setString(12, now)
             statement.executeUpdate()
         }
         // 会话最近消息游标与消息行同事务刷新（FR-MSG-010 会话列表摘要数据源）
@@ -99,7 +118,8 @@ class MessageService(private val db: SqliteDatabase) {
     fun byId(messageId: String): Message {
         db.connection.prepareStatement(
             "SELECT message_id, conversation_id, sender_account_id, type, content, server_seq, " +
-                "status, source, credential_id, created_at, updated_at, row_version FROM message " +
+                "status, source, credential_id, quoted_message_id, quote_summary, " +
+                "forward_from_message_id, created_at, updated_at, row_version FROM message " +
                 "WHERE message_id = ?",
         ).use { statement ->
             statement.setString(1, messageId)
@@ -111,28 +131,34 @@ class MessageService(private val db: SqliteDatabase) {
     }
 
     /**
-     * 会话历史游标分页（FR-MSG-001 / 010 的领域读能力；分页默认值与接口随 T-P2-02）：
-     * 按 server_seq 降序，[beforeServerSeq] 为空时从最新开始，最多 [limit] 条。
+     * 会话历史游标分页（FR-MSG-001 / 010 的领域读能力）：按 server_seq 降序，
+     * [beforeServerSeq] 为空时从最新开始，最多 [limit] 条。读者视角合成（T-P2-03）：
+     * 排除当前读者已仅自己删除的消息（FR-MSG-014）；撤回标记按读者合成进
+     * [MessageRead]（原文不再下发，引用预览按规则降级 FR-MSG-013 / 016）。
      * 成员资格由调用方先经 [openchat.core.conversation.ConversationService.requireMember] 校验。
      */
-    fun history(conversationId: String, beforeServerSeq: Long?, limit: Int): List<Message> {
+    fun history(conversationId: String, readerAccountId: String, beforeServerSeq: Long?, limit: Int): List<MessageRead> {
         require(limit > 0) { "分页 limit 必须为正" }
         val sql = buildString {
             append(
-                "SELECT message_id, conversation_id, sender_account_id, type, content, server_seq, " +
-                    "status, source, credential_id, created_at, updated_at, row_version FROM message " +
-                    "WHERE conversation_id = ?",
+                "SELECT m.message_id, m.conversation_id, m.sender_account_id, m.type, m.content, " +
+                    "m.server_seq, m.status, m.source, m.credential_id, m.quoted_message_id, " +
+                    "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
+                    "m.row_version FROM message m WHERE m.conversation_id = ? " +
+                    "AND NOT EXISTS (SELECT 1 FROM message_tombstone t " +
+                    "WHERE t.message_id = m.message_id AND t.account_id = ?)",
             )
-            if (beforeServerSeq != null) append(" AND server_seq < ?")
-            append(" ORDER BY server_seq DESC LIMIT ?")
+            if (beforeServerSeq != null) append(" AND m.server_seq < ?")
+            append(" ORDER BY m.server_seq DESC LIMIT ?")
         }
-        return db.connection.prepareStatement(sql).use { statement ->
+        val rows = db.connection.prepareStatement(sql).use { statement ->
             statement.setString(1, conversationId)
+            statement.setString(2, readerAccountId)
             if (beforeServerSeq != null) {
-                statement.setLong(2, beforeServerSeq)
-                statement.setInt(3, limit)
+                statement.setLong(3, beforeServerSeq)
+                statement.setInt(4, limit)
             } else {
-                statement.setInt(2, limit)
+                statement.setInt(3, limit)
             }
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<Message>()
@@ -140,6 +166,7 @@ class MessageService(private val db: SqliteDatabase) {
                 out
             }
         }
+        return decorate(rows, readerAccountId)
     }
 
     /**
@@ -153,7 +180,8 @@ class MessageService(private val db: SqliteDatabase) {
         }
         return db.connection.prepareStatement(
             "SELECT m.message_id, m.conversation_id, m.sender_account_id, m.type, m.content, " +
-                "m.server_seq, m.status, m.source, m.credential_id, m.created_at, m.updated_at, " +
+                "m.server_seq, m.status, m.source, m.credential_id, m.quoted_message_id, " +
+                "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
                 "m.row_version FROM message m " +
                 "JOIN conversation c ON c.conversation_id = m.conversation_id " +
                 "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND m.server_seq > ? " +
@@ -184,6 +212,51 @@ class MessageService(private val db: SqliteDatabase) {
         }
     }
 
+    /**
+     * 读者视角合成（T-P2-03 / FR-MSG-013 / 016）：批量查询撤回标记与当前读者的
+     * 仅自己删除标记，产出 [MessageRead]——撤回消息的引用预览降级「已撤回」、被读者
+     * 删除的原消息引用预览降级「已删除」，其余引用回放发送时快照。撤回原文不在本层
+     * 删除（独立存储不覆盖原记录，附录 F），只在读取视角替换为「已撤回」占位文案。
+     */
+    fun decorate(rows: List<Message>, readerAccountId: String): List<MessageRead> {
+        if (rows.isEmpty()) return emptyList()
+        val ids = rows.flatMap { row ->
+            listOf(row.messageId) + listOfNotNull(row.quotedMessageId)
+        }.distinct()
+        val placeholders = ids.joinToString(",") { "?" }
+        val recalledIds = mutableSetOf<String>()
+        db.connection.prepareStatement(
+            "SELECT message_id FROM message_recall WHERE message_id IN ($placeholders)",
+        ).use { statement ->
+            ids.forEachIndexed { index, id -> statement.setString(index + 1, id) }
+            statement.executeQuery().use { rs ->
+                while (rs.next()) recalledIds.add(rs.getString("message_id"))
+            }
+        }
+        val tombstonedByReader = mutableSetOf<String>()
+        db.connection.prepareStatement(
+            "SELECT message_id FROM message_tombstone WHERE account_id = ? AND message_id IN ($placeholders)",
+        ).use { statement ->
+            statement.setString(1, readerAccountId)
+            ids.forEachIndexed { index, id -> statement.setString(index + 2, id) }
+            statement.executeQuery().use { rs ->
+                while (rs.next()) tombstonedByReader.add(rs.getString("message_id"))
+            }
+        }
+        return rows.map { row ->
+            MessageRead(
+                message = row,
+                recalled = row.messageId in recalledIds,
+                quoteSummaryForReader = when {
+                    row.quotedMessageId == null -> null
+                    row.quotedMessageId in recalledIds -> QUOTE_DEGRADED_RECALLED
+                    row.quotedMessageId in tombstonedByReader -> QUOTE_DEGRADED_DELETED
+                    else -> row.quoteSummary
+                },
+            )
+        }
+    }
+
     private fun mapRow(rs: java.sql.ResultSet): Message = Message(
         messageId = rs.getString("message_id"),
         conversationId = rs.getString("conversation_id"),
@@ -194,6 +267,9 @@ class MessageService(private val db: SqliteDatabase) {
         status = rs.getString("status"),
         source = Source.valueOf(sourceEnumName(rs.getString("source"))),
         credentialId = rs.getString("credential_id"),
+        quotedMessageId = rs.getString("quoted_message_id"),
+        quoteSummary = rs.getString("quote_summary"),
+        forwardFromMessageId = rs.getString("forward_from_message_id"),
         createdAt = rs.getString("created_at"),
         updatedAt = rs.getString("updated_at"),
         rowVersion = rs.getLong("row_version"),
@@ -205,5 +281,16 @@ class MessageService(private val db: SqliteDatabase) {
         "web" -> "WEB"
         "admin" -> "ADMIN"
         else -> throw MessageFieldException("source 枚举非法: $wire")
+    }
+
+    companion object {
+        /** 撤回占位文案（契约 MessageView 登记：status=recalled 时 content 恒为本值）。 */
+        const val RECALLED_PLACEHOLDER = "已撤回"
+
+        /** 引用预览降级文案：原消息已撤回（FR-MSG-013）。 */
+        const val QUOTE_DEGRADED_RECALLED = "已撤回"
+
+        /** 引用预览降级文案：原消息已被当前读者仅自己删除（FR-MSG-016 按读者计算）。 */
+        const val QUOTE_DEGRADED_DELETED = "已删除"
     }
 }
