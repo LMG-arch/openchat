@@ -1,0 +1,53 @@
+<script setup>
+// 服务器设置页：展示元信息已登记的部署读数（基础地址 / 版本 / 联邦声明 / 中继端点）。
+// 数据目录路径与存储用量展示（规格 887 行）依赖 admin 接口（openchatctl admin storage show 同源能力），
+// 该接口尚未登记；修改类设置一律不提供，避免未登记接口与伪实现。
+import { onMounted, ref } from 'vue'
+import { fetchServerMetadata } from '../api/client.js'
+
+const loading = ref(true)
+const error = ref(null)
+const metadata = ref(null)
+
+onMounted(async () => {
+  try {
+    metadata.value = (await fetchServerMetadata()).data
+  } catch (exc) {
+    error.value = exc
+  } finally {
+    loading.value = false
+  }
+})
+</script>
+
+<template>
+  <h2>服务器设置</h2>
+
+  <p v-if="loading">正在加载部署读数…</p>
+
+  <div v-else-if="error" class="state-error">
+    部署读数获取失败 <code>{{ error.code }}</code>：{{ error.message }}
+  </div>
+
+  <template v-else>
+    <div class="card">
+      <h3>部署读数（元信息公布字段）</h3>
+      <div class="kv">
+        <span class="k">显示名</span><span class="v">{{ metadata.display_name }}</span>
+        <span class="k">基础地址</span><span class="v">{{ metadata.base_url }}</span>
+        <span class="k">服务端版本</span><span class="v">{{ metadata.server_version }}</span>
+        <span class="k">契约版本</span><span class="v">{{ metadata.contract_version }}</span>
+        <span class="k">联邦</span><span class="v">未启用（CFG-53 声明开关：{{ metadata.federation.disabled_notice_enabled ? '开' : '关' }}）</span>
+        <template v-if="metadata.relay">
+          <span class="k">中继</span><span class="v">{{ metadata.relay.relay_type }} · {{ metadata.relay.url }}</span>
+        </template>
+      </div>
+    </div>
+
+    <div class="state-pending">
+      数据目录路径与存储用量（规格 10.16：设置页显示绝对路径）依赖管理接口，
+      现阶段可用命令行查询：<code>openchatctl admin storage show</code>；
+      设置修改接口随 <code>/api/admin/v1</code> 契约登记后开放。
+    </div>
+  </template>
+</template>
