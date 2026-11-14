@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -199,7 +199,7 @@
 
 ## MediaTranscriptionCompletedPayload
 
-`media.schema.json#/$defs/MediaTranscriptionCompletedPayload` — message.transcription_completed 事件载荷（T-P3-04，事件语义：语音转写成功，接收方以 media_id 对齐资源、以事件 ID 去重 H20）：转写文本经事件同步给媒体所有者（当前接收面 = 所有者；会话参与者分发随消息-媒体引用任务 T-P3-05）
+`media.schema.json#/$defs/MediaTranscriptionCompletedPayload` — message.transcription_completed 事件载荷（T-P3-04，事件语义：语音转写成功，接收方以 media_id 对齐资源、以事件 ID 去重 H20）：转写文本经事件同步；接收面 = 媒体所有者 + 引用该媒体的消息所在会话参与者（引用行派生分发，T-P3-05）
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
@@ -257,6 +257,22 @@
 | height | 否 | integer \| null | image 必填：客户端解析的像素高 |
 | duration_ms | 否 | integer \| null | voice 必填：客户端录音时长（毫秒）；超过 CFG-12 返回 OCH-1007 不受理（超长语音按输入错误拒绝，不自动裁剪） |
 
+## MessageMediaRefView
+
+`media.schema.json#/$defs/MessageMediaRefView` — 消息媒体引用段（FR-MED-004 / 附录 F「消息与动态的媒体通过 MediaAsset ID 和排序位置引用」/ T-P3-05）：随消息视图与 message.created 载荷下发，接收方授权由引用行派生（会话参与者可读，非参与者同形 OCH-3001 不暴露存在性）。字段为受理时的服务端实测事实（FR-MED-001，不采信客户端自报）；文件内容一律经 GET /media/{media_id}/content 受控读取并附 X-Openchat-Media-Sha256 校验值头（FR-MED-005 不暴露永久公开直链）。首版每消息至多一条引用（position=0）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| media_type | 是 | #/$defs/MediaType |  |
+| format | 是 | #/$defs/MediaFormat |  |
+| byte_size | 是 | integer | 受理时服务端实测字节数 |
+| position | 是 | integer | 排序位置（附录 F）；首版单媒体消息恒为 0 |
+| sha256 | 否 | string \| null | 内容 SHA-256 校验值（小写 hex）；接收方与 X-Openchat-Media-Sha256 响应头逐字节核对 |
+| width | 否 | integer \| null | 图片像素宽：仅 image 在场 |
+| height | 否 | integer \| null | 图片像素高：仅 image 在场 |
+| duration_ms | 否 | integer \| null | 语音时长（毫秒）：仅 voice 在场 |
+
 ## ConversationListPage
 
 `message.schema.json#/$defs/ConversationListPage` — 会话列表分页响应：排序键 = COALESCE(last_message_at, created_at) 倒序、conversation_id 倒序（契约登记的排序键，手册 2.6）
@@ -284,9 +300,22 @@
 
 ## MessageContent
 
-`message.schema.json#/$defs/MessageContent` — 文字消息正文；非空白、长度上限由本契约登记（服务端按 OCH-1007 拒绝超限）
+`message.schema.json#/$defs/MessageContent` — 文字消息正文（FR-MSG-001）；text 消息服务端拒绝空白（OCH-1007）。媒体消息（image / voice，FR-MED-004）不承载附言：正文恒为空串，媒体经 media_id 引用段表达（附录 F「不把文件路径写入正文」）
 
 标量类型，映射为 Kotlin `string`。
+
+## MessageCreatedPayload
+
+`message.schema.json#/$defs/MessageCreatedPayload` — message.created 事件载荷（规格 211 行：平台向 Agent 投递图片消息事件，提供受控媒体访问方式与必要元数据；T-P3-05 登记 payload_ref，附录 D 开式载荷允许未知字段）。文字消息 media 段缺省；媒体消息 media 段在场——接收方按引用派生授权经 GET /media/{media_id}/content 受控读取，消息全文视图经会话历史 / 同步补拉获得
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| sender_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| type | 是 | string | 消息类型（text / image / voice） |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
+| media | 否 | media.schema.json#/$defs/MessageMediaRefView \| null | 媒体引用段：仅媒体消息在场（受控媒体访问方式与必要元数据，规格 211 行） |
 
 ## MessageDeleteType
 
@@ -341,17 +370,18 @@
 
 ## MessageView
 
-`message.schema.json#/$defs/MessageView` — 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014）
+`message.schema.json#/$defs/MessageView` — 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014）。媒体消息（FR-MED-006 / T-P3-05）：type=image / voice，content 恒为空串，media 段在场——接收方按引用派生授权经 GET /media/{media_id}/content 受控读取（规格 211 行：向 Agent 投递图片消息事件并提供受控媒体访问方式）
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | sender_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
-| type | 是 | string | 消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展 |
-| content | 是 | #/$defs/MessageContent | status=sent 时为原文；status=recalled 时恒为「已撤回」占位文案（原文不再下发） |
+| type | 是 | string | 消息类型；登记 text / image / voice（FR-MED-006，T-P3-05），群会话等新形态随对应任务 additive 扩展 |
+| content | 是 | #/$defs/MessageContent | status=sent 时为原文（text 消息）或空串（image / voice 消息）；status=recalled 时恒为「已撤回」占位文案（原文不再下发） |
 | server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
 | status | 是 | #/$defs/MessageStatus | sent=已受理原文在库；recalled=发送者已在撤回窗口内撤回（FR-MSG-013，独立标记不覆盖原记录）；仅自己删除不是消息状态，而是读者视角的 MessageTombstone（FR-MSG-014，与撤回语义分离 H19） |
+| media | 否 | media.schema.json#/$defs/MessageMediaRefView \| null | 消息媒体引用段（FR-MED-004 / 附录 F：媒体经 MediaAsset ID 与排序位置引用）：仅 image / voice 消息在场；接收方授权由引用行派生（会话参与者经本消息引用读取，T-P3-05），读取走 GET /media/{media_id}/content 受控通道（FR-MED-005）；撤回后本段仍在场（撤回为独立标记，不覆盖引用）。首版每消息至多一条引用（position=0） |
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | credential_id | 否 | string \| null |  |
 | quoted_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 引用的原消息 ID（FR-MSG-016）；非引用消息省略 |
@@ -383,7 +413,7 @@
 
 ## SearchPage
 
-`message.schema.json#/$defs/SearchPage` — 消息搜索分页响应（FR-MSG-015）：只返回当前账号已加入会话内的文字消息（结果按会话隔离），排除已撤回消息与调用账号已仅自己删除的消息；按 server_seq 倒序；默认条数由部署配置 CFG-44（回落 CFG-39）提供，上限 CFG-40
+`message.schema.json#/$defs/SearchPage` — 消息搜索分页响应（FR-MSG-015）：只返回当前账号已加入会话内的文字消息与已成功转写的语音消息（转写文本纳入搜索，FR-AUD-004 / T-P3-05 承接 T-P3-04 登记；结果按会话隔离），排除已撤回消息与调用账号已仅自己删除的消息；按 server_seq 倒序；默认条数由部署配置 CFG-44（回落 CFG-39）提供，上限 CFG-40
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
@@ -391,14 +421,15 @@
 
 ## SendMessageRequest
 
-`message.schema.json#/$defs/SendMessageRequest` — 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。引用（quoted_message_id）与新正文二选一同发：content 为调用者新写的正文，quote 预览由服务端保存原消息发送时快照（FR-MSG-016）；转发（forward_from_message_id）由服务端复制原消息文字正文（来源可追溯 FR-MSG-017），此时不得再携带 content；引用与转发不得同请求并用；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007）
+`message.schema.json#/$defs/SendMessageRequest` — 发送消息请求（FR-MSG-001 / 005 / 012 / FR-MED-006 / T-P3-05）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。正文 / 媒体引用 / 转发三选一（anyOf）：文字消息携带 content；媒体消息携带 media_id（App 与 Agent 双入口同一实现 R06，与真人入口同类型消息 FR-MED-006；平台不自动合成语音 FR-AUD-007）；转发携带 forward_from_message_id 由服务端复制原消息（文字复制正文、媒体复制引用行 FR-MSG-017）。引用（quoted_message_id）与新正文二选一同发：quote 预览由服务端保存原消息发送时快照（文字为原正文；媒体消息为按类型的稳定占位文案，FR-MSG-016）；引用与转发不得同请求并用；媒体消息首版不带引用与附言（media_id 与 content / quoted_message_id 互斥）；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007）；引用媒体必须为调用者自有且 available 的资源（非自有 OCH-3001 / 非可用 OCH-1007），消息类型由媒体类型派生（image / voice）
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | to_account_id | 是 | common.schema.json#/$defs/UuidV7 | 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010）；转发同样只允许发往已建立关系的账号（FR-MSG-017） |
-| content | 否 | #/$defs/MessageContent | 新消息正文；转发请求不得携带（正文由服务端从原消息复制），非转发请求必填 |
-| quoted_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 引用的原消息 ID（FR-MSG-016）；引用与转发不得并用 |
-| forward_from_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 转发来源消息 ID（FR-MSG-017）；转发与引用不得并用、不得携带 content |
+| content | 否 | #/$defs/MessageContent | 文字消息正文；转发请求不得携带（正文由服务端从原消息复制），媒体消息不得携带（FR-MED-004 引用不写正文）；非转发 / 非媒体请求必填 |
+| media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 媒体消息引用的 MediaAsset ID（FR-MED-006 / FR-MED-004 第二步「消息引用」）：必须已完成内容受理（available）；接收方授权由引用行派生（T-P3-05）；与 content / quoted_message_id / forward_from_message_id 互斥 |
+| quoted_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 引用的原消息 ID（FR-MSG-016）；引用与转发、引用与媒体消息不得并用 |
+| forward_from_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 转发来源消息 ID（FR-MSG-017）：文字复制正文、媒体复制引用（同一 MediaAsset 新引用行，不复制文件）；转发与引用、转发与媒体消息不得并用、不得携带 content |
 
 ## SendMessageResult
 

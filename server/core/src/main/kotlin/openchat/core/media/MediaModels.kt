@@ -1,6 +1,9 @@
 package openchat.core.media
 
 import openchat.contracts.error.OchErrorCode
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaType
+import openchat.contracts.model.MessageMediaRefView
 import openchat.contracts.model.Source
 
 /**
@@ -59,3 +62,30 @@ class MediaAccessDeniedException(message: String) : RuntimeException(message) {
 class MediaContentConflictException(message: String) : RuntimeException(message) {
     val errorCode: OchErrorCode = OchErrorCode.OCH_4001
 }
+
+/**
+ * 媒体仍被引用（OCH-4008，CHG-011 / 附录 F 引用计数）：所有者删除仍被消息引用的媒体
+ * 被拒绝——引用行（M026 message_media_ref）在即不可撤销；撤回消息不解除引用。
+ */
+class MediaStillReferencedException(message: String) : RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4008
+}
+
+/** 消息媒体引用行（M026 message_media_ref + 引用的媒体行，视图合成的读侧事实）。 */
+data class MessageMediaRef(
+    val asset: MediaAsset,
+    val position: Long,
+)
+
+/** 媒体行 → 消息引用段视图（MessageView.media / message.created 载荷 media 段，CHG-011）。 */
+fun MediaAsset.toRefView(): MessageMediaRefView = MessageMediaRefView(
+    mediaId = mediaId,
+    mediaType = MediaType.valueOf(mediaType.uppercase()),
+    format = MediaFormat.valueOf(format.uppercase()),
+    byteSize = sizeBytes,
+    position = 0L,
+    sha256 = sha256,
+    width = width,
+    height = height,
+    durationMs = durationMs,
+)

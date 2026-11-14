@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -112,6 +113,10 @@ class AgentLoop(
                     "MOCKAGENT EVENT channel=${receipt.channel} event_id=$eventId " +
                         "type=$eventType actor=${decision.toAccountId}",
                 )
+                // 媒体消息（FR-MED-006 / 规格 211 行 / AC-04 场景 B）：载荷 media 段给出
+                // 受控访问方式与必要元数据——按引用派生授权经 GET /media/{media_id}/content
+                // 读取，并以载荷 SHA-256 与 X-Openchat-Media-Sha256 同源校验值核对完整性。
+                mediaRefOf(envelope)?.let { ref -> fetchMedia(eventId, ref) }
                 reply(eventId, decision.toAccountId)
             }
             Decision.Duplicate ->
@@ -147,15 +152,50 @@ class AgentLoop(
         }
     }
 
+    /** 媒体受控读取：GET /api/agent/v1/media/{media_id}/content + 载荷校验值逐字节核对。 */
+    private fun fetchMedia(eventId: String, ref: MediaRef) {
+        val result = rest.getBytes("/api/agent/v1/media/${ref.mediaId}/content", options.token)
+        if (result.statusCode != 200 || result.bytes == null) {
+            log.println(
+                "MOCKAGENT MEDIA_FETCH_FAILED event_id=$eventId media_id=${ref.mediaId} " +
+                    "http_status=${result.statusCode}",
+            )
+            return
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(result.bytes)
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        val ok = ref.sha256 != null && hex == ref.sha256
+        log.println(
+            "MOCKAGENT MEDIA event_id=$eventId media_id=${ref.mediaId} " +
+                "bytes=${result.bytes.size} sha256_ok=$ok",
+        )
+    }
+
     fun shutdown() {
         executor.shutdown()
         executor.awaitTermination(5, TimeUnit.SECONDS)
     }
 
+    /** 媒体消息载荷引用段（CHG-011 MessageCreatedPayload：仅 image / voice 在场）。 */
+    data class MediaRef(val mediaId: String, val sha256: String?)
+
     companion object {
         /** 回复请求体（契约 message send 形态：to_account_id + content）。 */
         fun replyRequestBody(replyText: String, toAccountId: String): String =
             """{"to_account_id":"$toAccountId","content":"${jsonEscape(replyText)}"}"""
+
+        /**
+         * 信封载荷中的媒体引用段（纯函数便于单元测试）：text 消息或缺 media 段返回 null；
+         * 媒体消息返回 media_id 与发送时固化的内容校验值。载荷在信封 `payload` 字段
+         * （CHG-011 MessageCreatedPayload，附录 D 开式载荷）。
+         */
+        fun mediaRefOf(envelope: JsonObject): MediaRef? {
+            val payload = envelope["payload"] as? JsonObject ?: return null
+            if (payload.str("type") == "text") return null
+            val media = payload["media"] as? JsonObject ?: return null
+            val mediaId = media.str("media_id") ?: return null
+            return MediaRef(mediaId, media.str("sha256"))
+        }
 
         private fun jsonEscape(text: String): String =
             text.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -176,24 +216,41 @@ class RestClient(private val baseUrl: String) {
         val isSuccess: Boolean get() = statusCode in 200..299
     }
 
+    /** 字节读响应（媒体受控读取用）：仅 2xx 携带字节体。 */
+    class ByteResult(val statusCode: Int, val bytes: ByteArray?) {
+        val isSuccess: Boolean get() = statusCode in 200..299
+    }
+
     fun get(path: String, token: String): Result =
-        exchange(requestBuilder(path).header("Authorization", "Bearer $token").GET().build())
+        exchange(requestBuilder(path).header("Authorization", "Bearer $token").build())
+
+    fun getBytes(path: String, token: String): ByteResult = try {
+        val response = client.send(
+            requestBuilder(path).header("Authorization", "Bearer $token").build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        )
+        ByteResult(response.statusCode(), if (response.statusCode() in 200..299) response.body() else null)
+    } catch (exc: Exception) {
+        ByteResult(-1, null)
+    }
 
     /**
-     * 标准写请求：统一三头（Bearer 凭证 / API 版本 / 幂等键，T-P2-09 路由面口径）。
+     * 标准写请求：统一头（Bearer 凭证 / 幂等键；API 版本由 requestBuilder 统一携带）。
      * [idempotencyKey] 为空时不携带（调用方自行承担重放语义）。
      */
     fun post(path: String, token: String, idempotencyKey: String?, body: String): Result {
         val builder = requestBuilder(path)
             .header("Authorization", "Bearer $token")
-            .header("X-Openchat-Api-Version", "v1")
             .header("Content-Type", "application/json")
         if (idempotencyKey != null) builder.header("X-Openchat-Idempotency-Key", idempotencyKey)
         return exchange(builder.POST(HttpRequest.BodyPublishers.ofString(body, Charsets.UTF_8)).build())
     }
 
+    /** 读请求统一三头（Bearer / API 版本，T-P2-09 路由面口径——GET 同样过版本门）。 */
     private fun requestBuilder(path: String): HttpRequest.Builder =
-        HttpRequest.newBuilder().uri(URI.create(baseUrl.trimEnd('/') + path))
+        HttpRequest.newBuilder()
+            .uri(URI.create(baseUrl.trimEnd('/') + path))
+            .header("X-Openchat-Api-Version", "v1")
 
     private fun exchange(request: HttpRequest): Result = try {
         val response = client.send(request, HttpResponse.BodyHandlers.ofString())

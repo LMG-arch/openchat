@@ -4,9 +4,9 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P3-05（计划书 7.4 节：FR-MED-006 媒体引用，消息-媒体引用授权派生模型，AC-04 / 17 Agent 授权读取与上传对等 E2E 随之复评）——在 `feature/T-P3-05-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01（媒体模块）、T-P3-04（转写适配器）已完成（见进度表）
+- **下一任务编号**：T-P3-06（计划书 7.4 节：媒体异常测试——大图、损坏文件、伪造类型、上传中断、越权访问；DoD：全部返回稳定错误码且无残留脏数据；依赖 T-P3-01 已完成）——在 `feature/T-P3-06-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01（媒体模块）、T-P3-04（转写适配器）、T-P3-05（媒体消息与引用派生授权）已完成（见进度表）
 - **当前分支**：develop
-- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 AC-01/02 API 侧缺注册等路由登记批次，待用户裁决或随首个依赖任务）
+- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 已按用户裁决更新为「已裁决：API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
 ## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
 
@@ -104,7 +104,7 @@
 | T-P3-02 | P3 | 未开始 | — | AC-14 | — | B-002 Android SDK |
 | T-P3-03 | P3 | 未开始 | — | FR-AUD-001 | — | B-002 Android SDK |
 | T-P3-04 | P3 | 已完成 | 见提交（分支 feature/T-P3-04-transcription-adapter） | FR-AUD-001 / 004 / 005 / 006 / 附录 E / 规格 13.3 | CHG-010 additive 契约登记（四个转写 schema def + MediaAssetView 可选 transcription 段 + 既有两事件补 payload_ref，事件清单零新增）；M025 迁移 + adapters/media-asr SPI / 模拟适配器 / Registry（D-A-064 模块布局）+ TranscriptionService（同事务入队 / 三段式推进 / 失败不破坏原媒体 D-A-062 / 事件语义 D-A-063）+ TranscriptionServiceTest 8 + MediaRoutesTest 转写用例 + OchRuntimeConfigTest CFG-13 + SchemaConstraintsTest M025 守卫；dev check 13 阶段全绿；check-deps 矩阵补合法路径 core → 外部适配器 | 转写文本纳入搜索随 T-P3-05；真实转写服务适配器随接入登记 Registry；AC-05 E2E 维持 B-002 |
-| T-P3-05 | P3 | 未开始 | — | FR-MED-006 | — | — |
+| T-P3-05 | P3 | 已完成 | 见提交（分支 feature/T-P3-05-agent-media-messages） | FR-MED-006 / FR-MED-004 / 005 / FR-AUD-004 / 规格 211 行 / 附录 F / AC-04 / AC-17 / CT-21 | CHG-011 additive 契约登记（MessageMediaRefView / SendMessageRequest 三选一 / MessageCreatedPayload 补 payload_ref / OCH-4008，事件与路由清单零新增）；M026 迁移（message 表类型扩展官方表重建 + message_media_ref 引用行）+ 迁移运行器 foreign_keys=OFF / foreign_key_check 全库复核 D-A-069 + MessageService.sendMedia（三重媒体守卫 / 类型派生 / 引用行事件同事务）+ MediaService 引用派生授权 D-A-067（元数据 / 内容 / 转写状态同口径实时判定）+ delete 被引用 OCH-4008 + 搜索覆盖已转写语音 FR-AUD-004 + 转写接收面按引用派生 + mock-agent 媒体闭环（受控读取 + SHA-256 核对）+ MessageMediaDomainTest 7 + AppRoutesTest 3 + AgentRoutesTest 2 + SchemaConstraintsTest M026 + MockAgentLoopE2ETest 媒体场景（AC-04 API 侧）；dev check 13 阶段全绿；D-A-065—070 | 多图消息（position>0）随对应任务 additive 扩展；媒体 + 附言组合消息随对应任务登记；B-003 已裁决（D-A-070），注册 / 登录 / 资料路由登记批次随首个依赖任务落 |
 | T-P3-06 | P3 | 未开始 | — | 媒体异常 | — | — |
 | T-P4-01 | P4 | 未开始 | — | M023—M027 | — | — |
 | T-P4-02 | P4 | 未开始 | — | FR-MOM | — | — |

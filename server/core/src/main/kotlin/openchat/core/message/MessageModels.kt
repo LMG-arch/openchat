@@ -39,6 +39,8 @@ data class MessageRead(
     val recalled: Boolean,
     /** 引用预览（FR-MSG-016）：发送时快照或按读者降级后的文案（原消息撤回→「已撤回」、被当前读者删除→「已删除」）；非引用消息为 null。 */
     val quoteSummaryForReader: String?,
+    /** 媒体引用段（FR-MED-004 / T-P3-05）：仅媒体消息在场，接收方按引用派生授权受控读取。 */
+    val media: openchat.core.media.MessageMediaRef? = null,
 )
 
 /** 撤回标记行（message_recall，FR-MSG-013：独立存储不覆盖原记录，附录 F）。 */

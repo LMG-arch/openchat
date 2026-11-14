@@ -171,8 +171,10 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
 
     /**
      * 消息搜索（FR-MSG-015）：当前账号已加入会话内的文字消息按关键字子串匹配（SQLite
-     * LIKE，ASCII 大小写不敏感），排除已撤回与调用账号已仅自己删除的消息；按 server_seq
-     * 倒序 keyset 游标分页（[beforeServerSeq] 为空时从最新开始），最多 [limit] 条。
+     * LIKE，ASCII 大小写不敏感），并覆盖已成功转写的语音消息（转写文本纳入搜索，FR-AUD-004
+     * / T-P3-05 承接 T-P3-04 登记——M026 引用行定位语音，M025 succeeded 行文本匹配），
+     * 排除已撤回与调用账号已仅自己删除的消息；按 server_seq 倒序 keyset 游标分页
+     * （[beforeServerSeq] 为空时从最新开始），最多 [limit] 条。
      * 读者视角降级（撤回占位 / 引用预览）与历史读取同口径合成。
      */
     fun search(
@@ -192,11 +194,14 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
                     "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
                     "m.row_version FROM message m " +
                     "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                    "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND m.type = 'text' " +
+                    "WHERE (c.account_a_id = ? OR c.account_b_id = ?) " +
+                    "AND ( (m.type = 'text' AND m.content LIKE ? ESCAPE '\\') " +
+                    "OR (m.type = 'voice' AND EXISTS (SELECT 1 FROM message_media_ref r " +
+                    "JOIN media_transcription t ON t.media_id = r.media_id AND t.state = 'succeeded' " +
+                    "WHERE r.message_id = m.message_id AND t.text LIKE ? ESCAPE '\\')) ) " +
                     "AND NOT EXISTS (SELECT 1 FROM message_recall r WHERE r.message_id = m.message_id) " +
                     "AND NOT EXISTS (SELECT 1 FROM message_tombstone t " +
-                    "WHERE t.message_id = m.message_id AND t.account_id = ?) " +
-                    "AND m.content LIKE ? ESCAPE '\\'",
+                    "WHERE t.message_id = m.message_id AND t.account_id = ?)",
             )
             if (beforeServerSeq != null) append(" AND m.server_seq < ?")
             append(" ORDER BY m.server_seq DESC LIMIT ?")
@@ -205,8 +210,9 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
             var i = 1
             statement.setString(i++, accountId)
             statement.setString(i++, accountId)
-            statement.setString(i++, accountId)
             statement.setString(i++, likePattern(query))
+            statement.setString(i++, likePattern(query))
+            statement.setString(i++, accountId)
             if (beforeServerSeq != null) {
                 statement.setLong(i++, beforeServerSeq)
             }

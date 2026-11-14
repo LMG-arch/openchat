@@ -2,11 +2,11 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # OCH- 错误码字典（生成物）
 
-来源：`contracts/errors.yaml`（契约 0.1.0）。共 40 个错误码。
+来源：`contracts/errors.yaml`（契约 0.1.0）。共 41 个错误码。
 唯一登记处在 errors.yaml；本文件由生成器产出，手工修改会被 CK-02 比对发现。
 
 ## auth（码段 2xxx，默认 HTTP [401]）
@@ -47,6 +47,7 @@
 | OCH-4005 | 重复关系申请 | 409 | 否 | 关系申请幂等键 / 双方账号 ID | 同一双方存在未完结申请或已建立关系；申请状态互斥且可审计（退避来源 —） |
 | OCH-4006 | 服务器 ID 冲突 | 409 | 否 | 服务器 ID / 证书指纹 | 恢复或迁移时检测到同一稳定服务器 ID 的另一实例在运行；防止同 ID 双实例（附录 F）（退避来源 —） |
 | OCH-4007 | 撤回窗口已过 | 409 | 否 | 路径中的消息 ID | 消息发送后 OCH_MESSAGE_RECALL_WINDOW_SECONDS（CFG-38）窗口内方可撤回；窗口判定只使用服务端时间与消息行服务端记录（R28），超窗请求明确拒绝，不得假装撤回成功（FR-MSG-013）（退避来源 —） |
+| OCH-4008 | 媒体仍被引用 | 409 | 否 | 路径中的媒体 ID | 所有者删除仍被消息 / 动态引用的媒体被拒绝（附录 F「按媒体引用计数清理，不得删仍被引用的文件」）；引用行由消息-媒体引用（T-P3-05）与动态配图（P4）产生；撤回消息不解除媒体引用（退避来源 —） |
 | OCH-4010 | 账号名已占用 | 409 | 否 | 注册请求 username 字段 | 用户名已被本实例内其他账号占用（UsernameTaken，T-P1-02 域层判定）；注册路径返回 409，不泄露占用账号的任何其他信息（T-P2-09 补登 API 映射，注册 HTTP 路由随后续契约登记批次接线）（退避来源 —） |
 
 ## dependency（码段 6xxx，默认 HTTP [503, 504]）

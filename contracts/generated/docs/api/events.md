@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 事件类型与统一事件信封（生成物）
 
@@ -90,7 +90,7 @@ Webhook 与 WebSocket 共用同一信封（H20）：事件 ID、类型、版本�
 
 | 事件类型 | 版本 | 说明 | 载荷 schema |
 |---|---|---|---|
-| message.created | 1 | 消息创建 | 开式载荷（允许未知字段，附录 D） |
+| message.created | 1 | 消息创建 | schemas/message.schema.json#/$defs/MessageCreatedPayload |
 | message.media_processed | 1 | 媒体处理完成 | 开式载荷（允许未知字段，附录 D） |
 | message.transcription_completed | 1 | 转写完成 | schemas/media.schema.json#/$defs/MediaTranscriptionCompletedPayload |
 | message.transcription_failed | 1 | 转写失败（payload.status 区分 failed / unsupported，D-A-063） | schemas/media.schema.json#/$defs/MediaTranscriptionFailedPayload |

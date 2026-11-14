@@ -136,6 +136,9 @@ class SchemaConstraintsTest {
                 "quoted_message_id", "quote_summary", "forward_from_message_id",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "message_media_ref") shouldContainExactlyInAnyOrder listOf(
+                "message_id", "media_id", "position", "created_at",
+            )
             columnsOf(db, "message_recall") shouldContainExactlyInAnyOrder listOf(
                 "message_id", "recalled_by", "server_seq", "source", "credential_id", "recalled_at",
             )
@@ -455,11 +458,19 @@ class SchemaConstraintsTest {
                 // 守卫失效用例：全局序号唯一（服务端单调序号，计划书 4.1）
                 shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7b, 1) }
                 // 守卫失效用例：消息类型 / 状态 / 来源超出登记枚举拒绝
+                //（M026 类型扩展 image / voice：媒体消息正文恒空串，带正文即拒绝）
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, type = "sticker") }
                 shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, type = "image") }
                 shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, status = "recalled") }
                 shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, source = "widget") }
-                // 守卫失效用例：空白正文拒绝
-                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, content = "  ") }
+                // 守卫失效用例：类型与正文一致性——媒体消息正文必须为空串（附录 F 不写正文）
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, type = "text", content = "") }
+                insertMessage(uuid7g, uuid7c, uuid7, 2, type = "image", content = "")
+                shouldThrow<SQLException> {
+                    insertMessage(uuid7h, uuid7c, uuid7, 3, type = "image", content = "不该有正文")
+                }
+                // 守卫失效用例：空白正文拒绝（text 口径不变）
+                shouldThrow<SQLException> { insertMessage(uuid7h, uuid7c, uuid7, 3, content = "  ") }
                 // 守卫失效用例：会话外键必须指向真实会话
                 shouldThrow<SQLException> { insertMessage(uuid7f, uuid7g, uuid7, 2) }
                 // 守卫失效用例：发送者外键必须指向真实账号
@@ -1087,6 +1098,79 @@ class SchemaConstraintsTest {
                 // 非法媒体 ID（非 UUID v7）
                 shouldThrow<SQLException> {
                     insertTask("not-a-uuid", "pending", null, null)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `message_media_ref enforces composite position key ownership foreign keys and uuid v7`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7c', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, " +
+                        "created_by, created_at, updated_at) " +
+                        "VALUES ('$uuid7b', 'direct', '$uuid7c', '$uuid7', '$uuid7', '$now', '$now')",
+                )
+                fun insertMessage(id: String, seqValue: Long, type: String = "text", content: String = "你好") {
+                    statement.executeUpdate(
+                        "INSERT INTO message (message_id, conversation_id, sender_account_id, type, " +
+                            "content, server_seq, status, source, created_at, updated_at) " +
+                            "VALUES ('$id', '$uuid7b', '$uuid7', '$type', '$content', $seqValue, " +
+                            "'sent', 'app', '$now', '$now')",
+                    )
+                }
+                fun insertMedia(id: String) {
+                    statement.executeUpdate(
+                        "INSERT INTO media_asset (media_id, owner_account_id, media_type, format, storage_key, " +
+                            "size_bytes, width, height, duration_ms, sha256, status, source, credential_id, " +
+                            "created_at, updated_at, row_version) VALUES " +
+                            "('$id', '$uuid7', 'image', 'png', 'originals/$id', 100, 1, 1, NULL, " +
+                            "'${"a".repeat(64)}', 'available', 'app', NULL, '$now', '$now', 1)",
+                    )
+                }
+                fun insertRef(messageId: String, mediaId: String, position: Long = 0) {
+                    statement.executeUpdate(
+                        "INSERT INTO message_media_ref (message_id, media_id, position, created_at) " +
+                            "VALUES ('$messageId', '$mediaId', $position, '$now')",
+                    )
+                }
+
+                insertMessage(uuid7d, 1)
+                insertMessage(uuid7e, 2, type = "image", content = "")
+                insertMedia(uuid7f)
+                insertRef(uuid7e, uuid7f)
+
+                // 悬空外键：message_id 必须是真实消息行
+                shouldThrow<SQLException> {
+                    insertRef(uuid7g, uuid7f)
+                }
+                // 悬空外键：media_id 必须是真实媒体资产行
+                shouldThrow<SQLException> {
+                    insertRef(uuid7d, uuid7g)
+                }
+                // 主键幂等：同一消息同一位置不得出现两条引用（一引用一行）
+                shouldThrow<SQLException> {
+                    insertRef(uuid7e, uuid7f)
+                }
+                // position 非负（附录 F 排序位置）
+                shouldThrow<SQLException> {
+                    insertRef(uuid7d, uuid7f, position = -1)
+                }
+                // 非法消息 / 媒体 ID（非 UUID v7）
+                shouldThrow<SQLException> {
+                    insertRef("not-a-uuid", uuid7f)
+                }
+                shouldThrow<SQLException> {
+                    insertRef(uuid7d, "not-a-uuid")
                 }
             }
         }

@@ -4,6 +4,48 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P3-05 媒体消息与引用派生授权登记）
+
+- **变更 ID**：CHG-011
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P3-05
+- **影响 FG / CT**：FR-MED-006 / FR-MED-004 / FR-MED-005 / FR-MSG-015 / FR-AUD-004 / 规格 211 行 / 附录 F / AC-04 / AC-17 / CT-21
+- **变更内容**：媒体消息（image / voice）与消息-媒体引用派生授权——
+  - `contracts/schemas/message.schema.json`：MessageContent 去掉 minLength（媒体消息正文
+    恒为空串，附录 F「不把文件路径写入正文」；text 消息服务端仍拒绝空白 OCH-1007）；
+    MessageView additive 增加可选 `media` 段（MessageMediaRefView）与 type 登记
+    image / voice；SendMessageRequest additive 增加可选 `media_id`（anyOf 扩为
+    content | media_id | forward 三选一，媒体消息与真人入口同类型 FR-MED-006）；
+    新增 MessageCreatedPayload（message.created 载荷：标识字段 + 可选 media 段——
+    规格 211 行「向 Agent 投递图片消息事件，提供受控媒体访问方式与必要元数据」）；
+    SearchPage description 扩为文字消息 + 已成功转写的语音消息（转写文本纳入搜索，
+    承接 T-P3-04 登记）；
+  - `contracts/schemas/media.schema.json`：新增 MessageMediaRefView（media_id / 类型 /
+    封装 / 实测字节 / 排序位置 / 校验值 / 尺寸或时长——附录 F「MediaAsset ID 和排序位置
+    引用」；接收方授权由引用行派生）；MediaTranscriptionCompletedPayload 接收面口径更新
+    （所有者 + 会话参与者，D-A-063 预留的本任务分发面落地）；
+  - `contracts/events.yaml`：既有登记事件 message.created 补 payload_ref（事件类型清单
+    零新增，白名单硬门禁）；
+  - `contracts/errors.yaml` 按手册 9.4 新增 OCH-4008（媒体仍被引用，409）：所有者删除
+    仍被引用的媒体被拒绝（附录 F「按引用计数清理，不得删仍被引用的文件」；
+    routes.allowlist DELETE 媒体路由既有 notes「所有者删除（未被引用）」的判据落码），
+    既有码段判据均不覆盖（不挪用）；
+  - `contracts/routes.allowlist.yaml`：POST /messages、search 与媒体 GET / DELETE 六条
+    notes 更新（三选一输入、引用派生授权、OCH-4008），路由清单零新增；
+  - 生成物重新产出（DTO、routes/routes.json、docs/api 参考源）。
+- **是否破坏性**：否（additive：新增可选字段与新 schema def；MessageContent minLength
+  放宽仅影响媒体消息新取值空串，既有 text 消息取值集合不变；未改动既有必填集、
+  枚举、错误码语义、事件类型清单）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；compat.baseline.json
+  快照随契约变更由生成器更新
+- **用户裁决结论**：无新增用户裁决；自动裁决见 docs/decisions-auto.md D-A-065—067
+  （媒体消息不带附言、首版单媒体引用、引用派生授权与 OCH-4008）
+- **文档与测试同步情况**：docs/api 同步产出；领域守卫 MediaServiceTest /
+  MessageMediaDomainTest、路由 AppRoutesTest / MediaRoutesTest / AgentRoutesTest
+  （CT-21 媒体差分）、SchemaConstraintsTest M026 守卫批次与 MockAgentLoopE2ETest
+  媒体场景（AC-04 API 侧）同批提交
+- **提交标识**：见本仓库 feature/T-P3-05-agent-media-messages 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P3-04 语音转写适配器：元数据转写段与事件载荷登记）
 
 - **变更 ID**：CHG-010

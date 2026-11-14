@@ -2,26 +2,29 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。引用（quoted_message_id）与新正文二选一同发：content 为调用者新写的正文，quote 预览由服务端保存原消息发送时快照（FR-MSG-016）；转发（forward_from_message_id）由服务端复制原消息文字正文（来源可追溯 FR-MSG-017），此时不得再携带 content；引用与转发不得同请求并用；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007） */
+/** 发送消息请求（FR-MSG-001 / 005 / 012 / FR-MED-006 / T-P3-05）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。正文 / 媒体引用 / 转发三选一（anyOf）：文字消息携带 content；媒体消息携带 media_id（App 与 Agent 双入口同一实现 R06，与真人入口同类型消息 FR-MED-006；平台不自动合成语音 FR-AUD-007）；转发携带 forward_from_message_id 由服务端复制原消息（文字复制正文、媒体复制引用行 FR-MSG-017）。引用（quoted_message_id）与新正文二选一同发：quote 预览由服务端保存原消息发送时快照（文字为原正文；媒体消息为按类型的稳定占位文案，FR-MSG-016）；引用与转发不得同请求并用；媒体消息首版不带引用与附言（media_id 与 content / quoted_message_id 互斥）；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007）；引用媒体必须为调用者自有且 available 的资源（非自有 OCH-3001 / 非可用 OCH-1007），消息类型由媒体类型派生（image / voice） */
 @Serializable
 data class SendMessageRequest(
     /** 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010）；转发同样只允许发往已建立关系的账号（FR-MSG-017） */
     @SerialName("to_account_id")
     val toAccountId: String,
-    /** 新消息正文；转发请求不得携带（正文由服务端从原消息复制），非转发请求必填 */
+    /** 文字消息正文；转发请求不得携带（正文由服务端从原消息复制），媒体消息不得携带（FR-MED-004 引用不写正文）；非转发 / 非媒体请求必填 */
     @SerialName("content")
     val content: String? = null,
-    /** 引用的原消息 ID（FR-MSG-016）；引用与转发不得并用 */
+    /** 媒体消息引用的 MediaAsset ID（FR-MED-006 / FR-MED-004 第二步「消息引用」）：必须已完成内容受理（available）；接收方授权由引用行派生（T-P3-05）；与 content / quoted_message_id / forward_from_message_id 互斥 */
+    @SerialName("media_id")
+    val mediaId: String? = null,
+    /** 引用的原消息 ID（FR-MSG-016）；引用与转发、引用与媒体消息不得并用 */
     @SerialName("quoted_message_id")
     val quotedMessageId: String? = null,
-    /** 转发来源消息 ID（FR-MSG-017）；转发与引用不得并用、不得携带 content */
+    /** 转发来源消息 ID（FR-MSG-017）：文字复制正文、媒体复制引用（同一 MediaAsset 新引用行，不复制文件）；转发与引用、转发与媒体消息不得并用、不得携带 content */
     @SerialName("forward_from_message_id")
     val forwardFromMessageId: String? = null
 )

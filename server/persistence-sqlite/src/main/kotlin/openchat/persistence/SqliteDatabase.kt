@@ -328,8 +328,19 @@ class SqliteDatabase private constructor(
         }
     }
 
+    /**
+     * 单个迁移在一个事务内应用（R30：失败整体回滚）。SQLite 官方表重建流程
+     * （lang_altertable「Making Other Kinds Of Table Schema Changes」）：迁移事务内
+     * foreign_keys=OFF（事务内设置是 no-op，必须在事务外切换），执行后、提交前以
+     * `PRAGMA foreign_key_check` 全库悬空引用复核——比常开 FK 更严：重建迁移
+     * （M026 message 表类型扩展）在 DROP 父表时不会被子表 FK 卡住，任何迁移若产出
+     * 悬空引用则在提交前失败。事务提交后恢复 foreign_keys=ON（运行期 FK 全程常开）。
+     */
     private fun applyOne(migration: Migration) {
         try {
+            connection.createStatement().use { statement ->
+                statement.execute("PRAGMA foreign_keys=OFF")
+            }
             connection.autoCommit = false
             connection.createStatement().use { statement ->
                 statement.executeUpdate(migration.sql)
@@ -338,6 +349,13 @@ class SqliteDatabase private constructor(
                         "VALUES (${migration.version}, '${migration.name}', '${migration.checksum}', " +
                         "'${UtcClock.now()}')",
                 )
+                statement.executeQuery("PRAGMA foreign_key_check").use { rs ->
+                    if (rs.next()) {
+                        throw java.sql.SQLException(
+                            "迁移 ${migration.name} 产出悬空外键引用（${rs.getString(1)}），拒绝提交",
+                        )
+                    }
+                }
             }
             connection.commit()
         } catch (exc: SQLException) {
@@ -349,6 +367,11 @@ class SqliteDatabase private constructor(
             )
         } finally {
             connection.autoCommit = true
+            runCatching {
+                connection.createStatement().use { statement ->
+                    statement.execute("PRAGMA foreign_keys=ON")
+                }
+            }
         }
     }
 }

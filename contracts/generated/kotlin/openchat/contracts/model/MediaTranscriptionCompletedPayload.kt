@@ -2,14 +2,14 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** message.transcription_completed 事件载荷（T-P3-04，事件语义：语音转写成功，接收方以 media_id 对齐资源、以事件 ID 去重 H20）：转写文本经事件同步给媒体所有者（当前接收面 = 所有者；会话参与者分发随消息-媒体引用任务 T-P3-05） */
+/** message.transcription_completed 事件载荷（T-P3-04，事件语义：语音转写成功，接收方以 media_id 对齐资源、以事件 ID 去重 H20）：转写文本经事件同步；接收面 = 媒体所有者 + 引用该媒体的消息所在会话参与者（引用行派生分发，T-P3-05） */
 @Serializable
 data class MediaTranscriptionCompletedPayload(
     @SerialName("media_id")

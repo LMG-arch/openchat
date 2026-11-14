@@ -43,6 +43,7 @@ import openchat.core.message.MessageRead
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPosition as ReadPositionRow
 import openchat.core.message.ReadPositionService
+import openchat.core.media.toRefView
 import openchat.persistence.UuidV7
 
 /**
@@ -381,7 +382,7 @@ private fun Route.conversationMessageV1(
             }
         }
 
-        // ---- POST /messages：发送文字消息 / 引用 / 转发（标准写管线，幂等重放返回首次结果） ----
+        // ---- POST /messages：发送文字 / 媒体 / 引用 / 转发消息（标准写管线，幂等重放返回首次结果） ----
         post("/messages") {
             try {
                 val body = parseJsonBody(call, SendMessageRequest.serializer())
@@ -389,9 +390,28 @@ private fun Route.conversationMessageV1(
                 val requestBody = body.content
                 val quotedId = body.quotedMessageId
                 val forwardId = body.forwardFromMessageId
+                val mediaId = body.mediaId
                 if (quotedId != null && forwardId != null) {
                     throw RouteInputException(
                         "quoted_message_id 与 forward_from_message_id 不得并用（OCH-1007）",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (mediaId != null && requestBody != null) {
+                    throw RouteInputException(
+                        "媒体消息不得携带 content（FR-MED-004 媒体经引用表达，正文不承载媒体，OCH-1007）",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (mediaId != null && quotedId != null) {
+                    throw RouteInputException(
+                        "媒体消息首版不带引用（media_id 与 quoted_message_id 互斥，OCH-1007）",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
+                if (mediaId != null && forwardId != null) {
+                    throw RouteInputException(
+                        "media_id 与 forward_from_message_id 不得并用（转发由服务端复制原消息，OCH-1007）",
                         OchErrorCode.OCH_1007,
                     )
                 }
@@ -413,6 +433,12 @@ private fun Route.conversationMessageV1(
                         OchErrorCode.OCH_1007,
                     )
                 }
+                if (mediaId != null && !UuidV7.isValid(mediaId)) {
+                    throw RouteInputException(
+                        "media_id 必须为 UUID v7: $mediaId",
+                        OchErrorCode.OCH_1007,
+                    )
+                }
                 if (quotedId != null && !UuidV7.isValid(quotedId)) {
                     throw RouteInputException(
                         "quoted_message_id 必须为 UUID v7: ${body.quotedMessageId}",
@@ -425,9 +451,9 @@ private fun Route.conversationMessageV1(
                         OchErrorCode.OCH_1007,
                     )
                 }
-                if (requestBody == null && forwardId == null) {
+                if (requestBody == null && forwardId == null && mediaId == null) {
                     throw RouteInputException(
-                        "content 与 forward_from_message_id 必须二选一在场（契约 anyOf，OCH-1001）",
+                        "content / media_id / forward_from_message_id 必须三选一在场（契约 anyOf，OCH-1001）",
                         OchErrorCode.OCH_1001,
                     )
                 }
@@ -435,9 +461,9 @@ private fun Route.conversationMessageV1(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
                     endpoint = "POST $apiPath/messages",
-                    paramFields = listOf("to_account_id", "content", "quoted_message_id", "forward_from_message_id"),
-                    paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${requestBody ?: "<forward-copy>"}" +
-                        "|quoted=${quotedId ?: "-"}|forwarded=${forwardId ?: "-"}",
+                    paramFields = listOf("to_account_id", "content", "media_id", "quoted_message_id", "forward_from_message_id"),
+                    paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${requestBody ?: "<media-or-forward-copy>"}" +
+                        "|media=${mediaId ?: "-"}|quoted=${quotedId ?: "-"}|forwarded=${forwardId ?: "-"}",
                     resultSerializer = SendMessageResult.serializer(),
                 ) { context ->
                     // 无既有会话随本次发送建立（FR-MSG-012）；关系 / 屏蔽 / 状态守卫在领域层实时判定
@@ -449,38 +475,74 @@ private fun Route.conversationMessageV1(
                             traceId = context.requestId,
                             now = context.now,
                         )
-                    // 引用（FR-MSG-016）：原消息可读守卫 + 发送时正文快照；
-                    // 转发（FR-MSG-017）：原消息可读守卫 + 服务端复制正文 + 保留来源
+                    // 引用（FR-MSG-016）：原消息可读守卫 + 发送时快照（媒体原消息取按类型占位文案）；
+                    // 转发（FR-MSG-017）：原消息可读守卫 + 服务端复制（文字复制正文、媒体复制引用行）+ 保留来源
                     val original = when {
                         quotedId != null -> lifecycle.readableOriginal(quotedId, context.caller.accountId)
                         forwardId != null -> lifecycle.readableOriginal(forwardId, context.caller.accountId)
                         else -> null
                     }
-                    val messageContent = when {
-                        forwardId != null -> original!!.content
-                        else -> requestBody!!
+                    // 媒体消息发送（FR-MED-006 / T-P3-05）：引用必须自有且 available，类型由媒体派生
+                    val sent = when {
+                        mediaId != null -> messages.sendMedia(
+                            connection = context.connection,
+                            conversationId = conversation.conversationId,
+                            senderAccountId = context.caller.accountId,
+                            mediaId = mediaId,
+                            serverSeq = context.serverSeq,
+                            source = context.caller.source,
+                            credentialId = context.caller.credentialRef,
+                            traceId = context.requestId,
+                            now = context.now,
+                        )
+                        forwardId != null && original!!.type != "text" -> {
+                            val ref = messages.mediaRefFor(original.messageId)
+                                ?: throw RouteInputException(
+                                    "原消息媒体引用缺失（平台一致性错误）: ${original.messageId}",
+                                    OchErrorCode.OCH_1007,
+                                )
+                            messages.sendMedia(
+                                connection = context.connection,
+                                conversationId = conversation.conversationId,
+                                senderAccountId = context.caller.accountId,
+                                mediaId = ref.asset.mediaId,
+                                serverSeq = context.serverSeq,
+                                source = context.caller.source,
+                                credentialId = context.caller.credentialRef,
+                                forwardFromMessageId = forwardId,
+                                traceId = context.requestId,
+                                now = context.now,
+                            )
+                        }
+                        else -> {
+                            val messageContent = when {
+                                forwardId != null -> original!!.content
+                                else -> requestBody!!
+                            }
+                            messages.sendText(
+                                connection = context.connection,
+                                conversationId = conversation.conversationId,
+                                senderAccountId = context.caller.accountId,
+                                content = messageContent,
+                                serverSeq = context.serverSeq,
+                                source = context.caller.source,
+                                credentialId = context.caller.credentialRef,
+                                quotedMessageId = quotedId,
+                                quoteSummary = original?.takeIf { quotedId != null }
+                                    ?.let { MessageService.quoteSnapshotFor(it) },
+                                forwardFromMessageId = forwardId,
+                                traceId = context.requestId,
+                                now = context.now,
+                            )
+                        }
                     }
-                    val message = messages.sendText(
-                        connection = context.connection,
-                        conversationId = conversation.conversationId,
-                        senderAccountId = context.caller.accountId,
-                        content = messageContent,
-                        serverSeq = context.serverSeq,
-                        source = context.caller.source,
-                        credentialId = context.caller.credentialRef,
-                        quotedMessageId = quotedId,
-                        quoteSummary = original?.takeIf { quotedId != null }?.content,
-                        forwardFromMessageId = forwardId,
-                        traceId = context.requestId,
-                        now = context.now,
-                    )
                     SendMessageResult(
-                        messageId = message.messageId,
-                        conversationId = message.conversationId,
-                        serverSeq = message.serverSeq,
-                        createdAt = message.createdAt,
-                        source = if (sourceTagEnabled) message.source else null,
-                        credentialId = if (sourceTagEnabled) message.credentialId else null,
+                        messageId = sent.messageId,
+                        conversationId = sent.conversationId,
+                        serverSeq = sent.serverSeq,
+                        createdAt = sent.createdAt,
+                        source = if (sourceTagEnabled) sent.source else null,
+                        credentialId = if (sourceTagEnabled) sent.credentialId else null,
                     )
                 }
             } catch (exc: Throwable) {
@@ -644,7 +706,7 @@ private fun Route.conversationMessageV1(
 
 // ---------- 领域行 → 契约出参映射（source / credential_id 统一受 CFG-34 门控） ----------
 
-/** 消息读者视角 → 契约视图（撤回占位「已撤回」、引用预览降级文案已由领域层按读者合成）。 */
+/** 消息读者视角 → 契约视图（撤回占位「已撤回」、引用预览降级文案已由领域层按读者合成；媒体引用段随行下发）。 */
 private fun MessageRead.toView(sourceTagEnabled: Boolean): MessageView {
     val row = message
     return MessageView(
@@ -661,6 +723,7 @@ private fun MessageRead.toView(sourceTagEnabled: Boolean): MessageView {
         quoteSummary = quoteSummaryForReader,
         forwardFromMessageId = row.forwardFromMessageId,
         createdAt = row.createdAt,
+        media = media?.let { it.asset.toRefView().copy(position = it.position) },
     )
 }
 

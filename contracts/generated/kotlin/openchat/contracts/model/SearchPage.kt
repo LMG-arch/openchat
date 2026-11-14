@@ -2,14 +2,14 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 消息搜索分页响应（FR-MSG-015）：只返回当前账号已加入会话内的文字消息（结果按会话隔离），排除已撤回消息与调用账号已仅自己删除的消息；按 server_seq 倒序；默认条数由部署配置 CFG-44（回落 CFG-39）提供，上限 CFG-40 */
+/** 消息搜索分页响应（FR-MSG-015）：只返回当前账号已加入会话内的文字消息与已成功转写的语音消息（转写文本纳入搜索，FR-AUD-004 / T-P3-05 承接 T-P3-04 登记；结果按会话隔离），排除已撤回消息与调用账号已仅自己删除的消息；按 server_seq 倒序；默认条数由部署配置 CFG-44（回落 CFG-39）提供，上限 CFG-40 */
 @Serializable
 data class SearchPage(
     @SerialName("items")

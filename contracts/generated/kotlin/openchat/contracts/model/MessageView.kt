@@ -2,14 +2,14 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014） */
+/** 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014）。媒体消息（FR-MED-006 / T-P3-05）：type=image / voice，content 恒为空串，media 段在场——接收方按引用派生授权经 GET /media/{media_id}/content 受控读取（规格 211 行：向 Agent 投递图片消息事件并提供受控媒体访问方式） */
 @Serializable
 data class MessageView(
     @SerialName("message_id")
@@ -18,10 +18,10 @@ data class MessageView(
     val conversationId: String,
     @SerialName("sender_account_id")
     val senderAccountId: String,
-    /** 消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展 */
+    /** 消息类型；登记 text / image / voice（FR-MED-006，T-P3-05），群会话等新形态随对应任务 additive 扩展 */
     @SerialName("type")
     val type: String,
-    /** status=sent 时为原文；status=recalled 时恒为「已撤回」占位文案（原文不再下发） */
+    /** status=sent 时为原文（text 消息）或空串（image / voice 消息）；status=recalled 时恒为「已撤回」占位文案（原文不再下发） */
     @SerialName("content")
     val content: String,
     @SerialName("server_seq")
@@ -29,6 +29,9 @@ data class MessageView(
     /** sent=已受理原文在库；recalled=发送者已在撤回窗口内撤回（FR-MSG-013，独立标记不覆盖原记录）；仅自己删除不是消息状态，而是读者视角的 MessageTombstone（FR-MSG-014，与撤回语义分离 H19） */
     @SerialName("status")
     val status: MessageStatus,
+    /** 消息媒体引用段（FR-MED-004 / 附录 F：媒体经 MediaAsset ID 与排序位置引用）：仅 image / voice 消息在场；接收方授权由引用行派生（会话参与者经本消息引用读取，T-P3-05），读取走 GET /media/{media_id}/content 受控通道（FR-MED-005）；撤回后本段仍在场（撤回为独立标记，不覆盖引用）。首版每消息至多一条引用（position=0） */
+    @SerialName("media")
+    val media: MessageMediaRefView? = null,
     @SerialName("source")
     val source: Source? = null,
     @SerialName("credential_id")

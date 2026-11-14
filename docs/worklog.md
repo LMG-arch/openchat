@@ -734,3 +734,30 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-062（转写状态独立成行 M025 不写 media_asset——转写失败不破坏原媒体）/ D-A-063（非成功终态统一 transcription_failed、payload.status 区分——事件清单不扩）/ D-A-064（SPI 入 adapters/media-asr、check-deps 矩阵补合法路径）。
 - 遗留：转写文本纳入搜索（FR-MSG-015）随消息-媒体引用任务 T-P3-05 落地；真实转写服务适配器随其接入在 TranscriptionRegistry 登记；AC-05（录音 / 播放 / 转写状态 E2E）依赖 Android 客户端维持 B-002 阻塞；B-002 / B-003 不变。下一任务 T-P3-05（FR-MED-006 媒体引用）。
+
+## 2026-11-14（T-P3-05 媒体消息与引用派生授权：FR-MED-006 / AC-04 API 侧 E2E）
+
+### 交付内容（分支 feature/T-P3-05-agent-media-messages）
+
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（契约 CHG-011 登记 + M026 迁移 + sendMedia / 引用派生授权主体 + 路由与测试草稿，全部未提交），本会话核实实现后补齐收尾：contracts/CHANGELOG 声称的 MockAgentLoopE2ETest 媒体场景当时尚未实现——本会话真实实现（mock-agent 媒体闭环 + E2E 媒体场景），并补齐决策 D-A-065—070 / 根 CHANGELOG / worklog / 进度表。
+- 契约（CHG-011 additive）：MessageView 可选 media 段（MessageMediaRefView）+ SendMessageRequest 三选一（content | media_id | forward）+ MessageCreatedPayload（message.created 补 payload_ref，事件清单零新增）+ OCH-4008（媒体仍被引用，409）+ 六条既有路由 notes 更新（清单零新增）；生成物 57 文件逐字节复现，diff additive 11 项无破坏性变更。
+- 持久化：M026 迁移——message 表类型扩展 image / voice（官方 lang_altertable 表重建 + legacy_alter_table 限定 RENAME 不改写子表引用）+ message_media_ref 引用行（复合主键 (message_id, position)、idx(media_id) 授权派生主扫描键）；SqliteDatabase.applyOne 统一升级：迁移事务外 foreign_keys=OFF + 提交前 PRAGMA foreign_key_check 全库悬空引用复核 + 提交后恢复（D-A-069，对所有迁移生效）。
+- 领域：MessageService.sendMedia（三重媒体守卫——存在性 / 自有或转发引用派生可读 / available；类型由媒体派生、正文恒空串、引用行 + 事件同事务）+ appendCreatedEvent 载荷化（MessageCreatedPayload）；MediaService 元数据 / 内容 / 转写状态查询统一「所有者 OR 会话参与者经引用行」实时判定（D-A-067）+ delete 被引用 OCH-4008 守卫 + refForMessage / readableByReference 共享静态；MessageLifecycleService.search 覆盖已转写语音（FR-AUD-004）；TranscriptionService 终态事件接收面按引用行派生（所有者 + 会话参与者，D-A-063 预留落地）；MessageLifecycleService 引用快照按类型占位（[图片] / [语音]）。
+- 路由：AppRoutes conversationMessageV1 双入口共用 POST /messages 三选一输入守卫（互斥 OCH-1007、UUID v7 校验、幂等指纹含 media_id）+ 媒体转发服务端复制引用行 + MessageView 映射 media 段。
+- mock-agent：AgentLoop 媒体闭环——message.created 载荷 media 段解析（mediaRefOf 纯函数）+ 引用派生授权受控读取（GET /api/agent/v1/media/{media_id}/content）+ SHA-256 逐字节核对（MOCKAGENT MEDIA ... sha256_ok=true）+ RestClient 读请求统一 API 版本头（GET 同过版本门）。
+- 测试：MessageMediaDomainTest 7（引用行写入与载荷 / 发送守卫 / 转发复制引用 / 派生授权三元 / OCH-4008 与撤回不解除 / 占位快照 / 转写搜索）+ AppRoutesTest 3（HTTP 媒体消息与派生读取 / 输入守卫 / 转发）+ AgentRoutesTest 2（Agent 面发送 + 双面派生授权与 OCH-4008，CT-21）+ MediaRoutesTest 追加 + SchemaConstraintsTest M026 守卫批次 + AgentLoopTest 媒体载荷解析 + MockAgentLoopE2ETest 媒体场景（AC-04 API 侧：真实外部进程两步上传 → 媒体消息事件 → 受控读取 → 校验值核对，双通道去重只读取一次）。
+
+### 本会话修复的缺陷
+
+1. **E2E 媒体场景首次运行失败（MEDIA_FETCH_FAILED 409）**：mock-agent RestClient 读请求未携带 X-Openchat-Api-Version 头，GET 同样过版本门 OCH-4003（409）——requestBuilder 统一携带版本头（读 / 写同口径），并核对了信封载荷字段为 `payload`（初稿误写 `data`）。
+2. **gradle UP-TO-DATE 掩盖**：mock-agent jar 重建后 :server:jvm:test 被 gradle 判 UP-TO-DATE（jar 路径是 systemProperty 字符串非任务输入）——以 --rerun 强制重跑确认 E2E 真实执行。
+
+### 验证证据
+
+- 全模块 Kotlin 测试绿（core / persistence / jvm / contracts / media-asr / mock-agent，含 MockAgentLoopE2ETest 2 场景 0 失败）；Python 单元 61 项全过。
+- `contract check` 57 文件逐字节复现；`contract diff` additive 11 项无破坏性变更；`dev check` 13 阶段全绿（exit 0）。
+
+### 决策与遗留
+
+- 决策见 docs/decisions-auto.md D-A-065（媒体消息不承载附言、三选一）/ D-A-066（首版单媒体引用 position=0）/ D-A-067（引用派生授权 + OCH-4008 + 转写接收面）/ D-A-068（转发双重校验）/ D-A-069（迁移运行器表重建支持）/ D-A-070（B-003 用户裁决登记：API 侧等价复评）。
+- 遗留：B-003 已按用户裁决更新为「已裁决：API 侧复评」（docs/blockers.md），注册 / 登录 / 资料路由契约登记批次随首个依赖它的任务落；B-002（Android SDK）不变，T-P3-02 / T-P3-03 维持阻塞，下一不受影响任务为 T-P3-06（媒体异常）。
