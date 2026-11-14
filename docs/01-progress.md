@@ -4,10 +4,10 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P1-09（Android 客户端骨架，附录 G）——**受 B-002 阻塞**；若 B-002 未解除则先做 T-P1-10（统一 Web 平台骨架）与 T-P1-11（权限矩阵自动化断言），两者无 Android 依赖
-- **当前分支**：develop（下一任务在 `feature/T-P1-09-*` 或 `feature/T-P1-10-*` 分支上进行）
-- **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
-- **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
+- **下一任务编号**：T-P1-11（权限矩阵自动化断言与水平越权测试，第 8 节权限矩阵）——无 Android 依赖，可直接在 `feature/T-P1-11-*` 分支开工；T-P1-09（Android 客户端骨架）仍受 B-002 阻塞
+- **当前分支**：develop（下一任务在 `feature/T-P1-11-*` 分支上进行）
+- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
+- **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；Node 24.22.1 / npm 11.19.1 在系统 PATH（npm 走 npmmirror，`web/console/.npmrc`）；均不在系统 PATH 时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）。`dev check` 的 JVM 段需注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`。Web 控制台构建：`cd web/console && npm run build`（产物 dist 不入库，server-jvm 打包时自动拷入并在 `/console/` 服务）
 
 ## 任务表
 
@@ -44,7 +44,7 @@
 | T-P1-07 | P1 | 已完成 | 见提交（分支 feature/T-P1-07-server-metadata） | FG-01 / CT-01 / AC-38 / 10.5、10.6 | 首条业务路由 `GET /api/server/v1/metadata` 契约登记（CHG-002 additive）+ ServerMetadataService + server-jvm Ktor 启动链（配置装配 / 身份引导 / 手写 DER 自签证书 / 统一三段封装 / OCH-4003 版本门）+ CLI server info / health；dev check 13 阶段全绿；Python 61 + 契约 23 + 故障 8 项、Kotlin jvm 19 + core 5 项全过；D-A-021—024 | 联邦 / 注册开关事件投递随 T-P2-05+；限流与 api_request 中间件随 T-P1-08 |
 | T-P1-08 | P1 | 已完成 | 见提交（分支 feature/T-P1-08-audit-idempotency-ratelimit） | 计划书 4.1 / 4.2 / 手册 2.7 / 2.13 | M018（write_idempotency / server_sequence / api_request 两列）+ `server/core/infra` 八个协作类（WritePipeline 8 步 / CallerAuthResolver / 幂等 / 限流 / 审计 / 序号 / 资源保护总线 / 错误码映射）+ server-jvm 装配与 `executeStandardWrite` 胶水；**计划书 4.2 DoD：8 步逐项集成断言**（WritePipelineTest 6 项）；Kotlin 161 + Python 61 + 契约 23 + 故障 8 全过；dev check 13 阶段全绿；D-A-025—029 | 第 7 步不可变事件与 EventDelivery 随 T-P2-05；存储 / 连接数 / 媒体 / 补拉四类资源保护随 T-P5-03；限流状态在进程内存（多实例部署需外置，届时随 T-P5-03 一并评估） |
 | T-P1-09 | P1 | 未开始 | — | 附录 G | — | B-002 Android SDK |
-| T-P1-10 | P1 | 未开始 | — | Web 骨架 | — | — |
+| T-P1-10 | P1 | 已完成 | 见提交（分支 feature/T-P1-10-web-console-skeleton） | 规格 C42 / 664 / 1389 / 1499 / 2001 | Vue 3 骨架五页 + `ConsoleRoutes`（/console/ classpath 服务，守卫测试 6 项）；总览等页接已登记 metadata 接口，未登记页面诚实降级；vite build + `:server:jvm:test` + dev check 13 阶段全绿；D-A-030/031 | 账号凭证 / 管理员角色页随 /api/admin/v1 契约登记接入 |
 | T-P1-11 | P1 | 未开始 | — | 权限矩阵 | — | — |
 | T-P2-01 | P2 | 未开始 | — | FR-MSG-020 / 025 | — | — |
 | T-P2-02 | P2 | 未开始 | — | FR-MSG-019 | — | — |

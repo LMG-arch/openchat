@@ -2,6 +2,33 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P1-10 统一 Web 平台骨架：总览 / 账号与凭证 / 自助注册配置 / 服务器设置 / 管理员与角色）
+
+### 交付内容（分支 feature/T-P1-10-web-console-skeleton，续接上轮半成品 npm 脚手架）
+
+- `web/console` Vue 3 单页应用（计划书 3.3 目录 `web/console`，Vue 3 技术选型规格 1332 行）：
+  - 导航五页（hash 路由，无新增运行时依赖）：总览 / 账号与凭证 / 自助注册配置 / 服务器设置 / 管理员与角色；
+  - 唯一 API 调用点 `src/api/client.js`（D-A-031 白名单边界）：仅调用已登记的 `GET /api/server/v1/metadata`（T-P1-07，规格 2001 行明文该接口服务于统一 Web 平台状态页），统一携带 `X-Openchat-Api-Version`（版本门 OCH-4003），三段封装解析，OCH- 码与 message 展示；
+  - 总览页：服务器身份（ID / 证书指纹 / 版本 / 契约版本）、联邦未启动机读声明、媒体与存储限制、可选转写 / 推送适配器与中继端点——全部为 metadata 已登记字段，字段缺失省略显示不填假值；
+  - 注册配置页：metadata 的 RegistrationPolicy 只读读数（CFG-25/26/27）；服务器设置页：部署读数 + 指引 `openchatctl admin storage show`；账号与凭证 / 管理员与角色页：依赖尚未登记的 `/api/admin/v1`，页面明确说明（白名单硬门禁，不造数据、不做伪接口），域层能力锚点（T-P1-02/03 已就绪）与权限模型锚点（H05/H08）在页内注明；
+  - 界面显示名「星语」仅用于标题文案，代码标识符与路径保持 openchat（规格 21 行）。
+- server-jvm `ConsoleRoutes`：`/` 与裸路径 `/console` 重定向到 `/console/`，`staticResources` 由本进程 classpath「console」资源包提供（D-A-030）；缺失资源 404 不用 index.html 掩盖（hash 路由无需深路径回退）；静态资源不属 `/api` 契约接口，不进 routes.allowlist。
+- `server/jvm/build.gradle.kts`：`syncWebConsole` Copy 任务把 `web/console/dist`（Vite 产物，不入 Git）拷入 `build/web-console/console` 并挂为 main resources；dist 缺失时 onlyIf 跳过，JVM 构建与测试不受影响。
+- `web/console/README.md`：骨架范围、构建与服务序列、白名单与三段封装约定。
+
+### 验证证据
+
+- 新增 `ConsoleRoutesTest` 6 项（守卫失效用例含：缺失资源 404 非 index 掩盖、路径穿越与其他 classpath 资源拒绝；真实产物断言：dist 存在时哈希 JS bundle 经 `/console/assets/` 被服务，6/6 无跳过全过）。
+- `vite build` 成功（17 模块；dist/index.html 0.44KB + assets 76KB）。
+- Kotlin `:server:jvm:test` 全模块绿（ConsoleRoutesTest 6 + 元信息路由 6 + 身份引导 5 + 配置装配 8 等既有套件）。
+- `openchatctl dev check` 13 阶段全绿（CK-02/CK-08 的 FAILED 输出为守卫失效用例预期打印；CK-13 扫描 191 tracked 文件零命中；CK-10 白名单 1 路由完整性不变；CK-14 feature 分支合规）。
+- 契约零变更：本任务不新增 / 修改任何接口、字段、错误码、事件（前端只消费已登记接口），routes.allowlist 与生成物不动，CK-12 additive 判定无新增。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-030（classpath 服务 + 产物不入库 + 静态资源不进 API 白名单）/ D-A-031（前端调用白名单边界，未登记页面诚实降级）。
+- 遗留：账号与凭证 / 管理员与角色页及注册配置修改能力随 `/api/admin/v1` 契约登记的 T 任务接入；导航其余五项随对应 T 任务加入；数据目录与存储用量页内展示（规格 887 行）随 admin 接口登记。B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-08 审计日志、source 标注中间件、幂等框架、资源保护限流骨架，计划书 4.2）
 
 ### 交付内容（分支 feature/T-P1-08-audit-idempotency-ratelimit，续接上轮半成品）
