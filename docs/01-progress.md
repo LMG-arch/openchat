@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P4-01（计划书 7.5 节：`Moment` / `MomentAudience` / `MomentMedia` / `Comment` / `Like` / `Draft` 六表 + M023—M027 迁移；DoD：2000 字 / 9 图、空动态禁止、受众快照版本可追溯；依赖 T-P3-01 已完成）——在 `feature/T-P4-01-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；P3 已收口（T-P3-01 / 04 / 05 / 06 已完成，T-P3-02 / 03 缺席见 P3 门禁记录）
+- **下一任务编号**：T-P4-02（计划书 7.5 节：发布、受众选择（默认全部联系人）、修改受众、详情、分页、个人空间、删除、草稿 HTTP 接口 + 契约登记；完成判据：受众可含任意账号类型；发布后修改受众重新鉴权；领域层 T-P4-01 已就绪）——在 `feature/T-P4-02-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 已按用户裁决更新为「已裁决：API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -123,7 +123,7 @@
 | AC-05（语音消息与转写） | 服务端面通过（T-P3-04 转写状态机附录 E 五态 + D-A-063 事件语义 + 元数据 transcription 段轮询；客户端录音 / 播放随 B-002） |
 | AC-14（媒体生命周期纯 Android 判据） | 缺席维持 B-002（先例同 T-P2-11，解除后补做，T-P8-03 全量回归兜底） |
 | 退出条件 | 媒体模块五项产物齐备：可运行版本（server-jvm + mock-agent jar）/ 自动化测试（jvm 73 + Python 61 + 契约 23 + 故障 8）/ 接口文档（docs/api 生成物齐备）/ 已知问题清单（known-issues 登记）/ 验收结果（本表）——通过，进入 P4 |
-| T-P4-01 | P4 | 未开始 | — | M023—M027 | — | — |
+| T-P4-01 | P4 | 已完成 | 见提交（分支 feature/T-P4-01-moment-module） | M027 / FR-MOM-001—016 / 附录 11 / 计划书 7.5 | M027 迁移六表一次建齐（moment / moment_audience / moment_media / moment_comment / moment_like / moment_draft，受众快照版本可追溯历史行永不删除、哨兵行保 FK 完整 D-A-072）+ MomentService / MomentInteractionService（空动态禁止 OCH-1007、CFG-36 / 37 边界 2000 字 / 9 图显式拒绝、图片引用仅限作者自有 available 图片 D-A-073、受众守卫 OCH-1003 / OCH-3003、修改受众新版本快照 + 最新版本唯一鉴权 H18、删除仅限作者、个人空间倒序按观察者鉴权、草稿 upsert、点赞唯一约束 OCH-4001、互动继承受众 OCH-3002、关系解除 / 屏蔽立即失效实时判定 FR-MOM-014A）+ 七类既有登记事件发射接收面取可见全集；OchRuntimeConfig 接线 OCH_CONTENT_MAX_MOMENT_CHARS / IMAGES；MomentDomainTest 10 + SchemaConstraintsTest M027 守卫 + 迁移三测试顺延全过；契约零改动 57 文件逐字节复现；dev check 13 阶段全绿；D-A-072—073 | HTTP 路由与契约登记随 T-P4-02 / 03 / 04；动态转发不进入已确认范围 FR-MOM-010；举报入口随对应治理任务 |
 | T-P4-02 | P4 | 未开始 | — | FR-MOM | — | — |
 | T-P4-03 | P4 | 未开始 | — | H18 / AC-06 | — | — |
 | T-P4-04 | P4 | 未开始 | — | 互动接口 | — | — |

@@ -497,6 +497,51 @@ PRAGMA foreign_key_check 全库复核，D-A-069）：
 （D-A-067 派生模型）。回滚说明（R30）：由新迁移 DROP TABLE message_media_ref
 并按 M020 原口径重建 message 表（旧 CHECK 拒绝媒体行，回滚前须先清理媒体消息行）。
 
+## M027 · moment 六表（附录 11 Moment / MomentAudience / MomentMedia / Comment / Like / Draft / FR-MOM / T-P4-01）
+
+动态模块六表（计划书 10.11 P4 批次；计划书原 M023—M027 编号已由事件投递 / 媒体 /
+转写 / 消息媒体引用批次实际占用，按实际迁移序列接续，D-A-072）：
+
+| 列（moment） | 约束 |
+|---|---|
+| moment | moment_id PK，UUID v7 GLOB；author_account_id FK → account（作者不可伪造，由调用面凭证推导）；content NOT NULL 可空串（纯图动态 FR-MOM-001 三形态之一）——「空动态禁止」与字数（CFG-36）/ 图数（CFG-37）上限为跨表或可配置条件，由领域层写前守卫（OCH-1007），不写死进 CHECK（M022 互斥守卫先例） |
+| moment | audience_scope CHECK IN ('all_contacts', 'specified', 'self_only')（FR-MOM-012 三态封闭清单）；current_audience_version CHECK >= 1 指向最新受众快照（FR-MOM-014，历史快照永不删除可追溯） |
+| moment | status CHECK IN ('active', 'deleted')：删除置 status 行保留审计（内容按删除与审计规则保留，FR-MOM-014A）；source CHECK IN ('app', 'agent', 'web', 'admin')；credential_id 可空；created_at / updated_at RFC 3339 GLOB；row_version CHECK >= 1 |
+
+| 列（moment_audience） | 约束 |
+|---|---|
+| moment_audience | 复合主键 (moment_id, snapshot_version, target_account_id)：一动态多版本快照、一版本多目标行（specified）；快照行不可变（历史可追溯，FR-MOM-014） |
+| moment_audience | scope CHECK IN ('all_contacts', 'specified', 'self_only')；target_account_id FK → account（UUID v7 GLOB）——非 specified 范围写作者自身账号哨兵行（空串会违反 FK，D-A-072），范围语义由 scope 列承载 |
+| moment_audience | created_at RFC 3339 GLOB |
+
+| 列（moment_media） | 约束 |
+|---|---|
+| moment_media | 复合主键 (moment_id, position)：图片顺序稳定（FR-MOM-009），同一动态同位置唯一 |
+| moment_media | media_id FK → media_asset（FR-MED-004 第二步「动态引用」）；position CHECK >= 0（图数上限 CFG-37 可配置，由领域层守卫不写死） |
+
+| 列（moment_comment） | 约束 |
+|---|---|
+| moment_comment | comment_id PK，UUID v7 GLOB；moment_id FK → moment；author_account_id FK → account（评论作者权限校验，附录 11） |
+| moment_comment | content NOT NULL 空白拒绝（CHECK length(TRIM(content)) > 0）；status CHECK IN ('active', 'deleted')（删除不覆盖原文；评论删除不在规格 1486 独立存储清单内，status 列口径与 moment 同） |
+| moment_comment | source CHECK IN ('app', 'agent', 'web', 'admin')；credential_id 可空；created_at / updated_at RFC 3339 GLOB |
+
+| 列（moment_like） | 约束 |
+|---|---|
+| moment_like | 复合主键 (moment_id, account_id)：一人一赞天然唯一（附录 11「需唯一约束」），取消点赞删行（语义两清，手册 FG-14） |
+| moment_like | account_id FK → account（UUID v7 GLOB）；source CHECK IN ('app', 'agent', 'web', 'admin')；credential_id 可空；created_at RFC 3339 GLOB |
+
+| 列（moment_draft） | 约束 |
+|---|---|
+| moment_draft | 复合主键 (owner_account_id, draft_type)：按（所有者, 类型）一行 upsert（附录 11 Draft 无独立 ID）；draft_type CHECK IN ('moment')（其余类型随对应任务 additive 扩展） |
+| moment_draft | content NOT NULL 可空串（纯图草稿）；media_ids NOT NULL CHECK json_valid——JSON 字符串数组（草稿媒体未受理不强加 FK，发布时逐个按媒体引用守卫重新校验，D-A-072）；updated_at RFC 3339 GLOB |
+
+索引：idx_moment_author_time (author_account_id, created_at DESC)（个人空间倒序）、
+idx_moment_audience_target (target_account_id, snapshot_version)、
+idx_moment_media_media (media_id)（反向查询）、idx_moment_comment_moment
+(moment_id, created_at)、idx_moment_comment_author (author_account_id)、
+idx_moment_like_account (account_id, created_at)。回滚说明（R30）：由新迁移
+DROP TABLE 六表；动态内容随表删除（回滚前须先备份）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -526,3 +571,8 @@ PRAGMA foreign_key_check 全库复核，D-A-069）：
 | 订阅通道 / 状态枚举非法、订阅版本非正、目标配置非 JSON 对象、对已移除（removed 终态）订阅请求状态变更（OCH-1007 语义） | OCH-1007 | contracts/errors.yaml 请求字段非法（D-A-045：removed 终态不可复活） |
 | 事件发射时服务器身份未初始化或已退役（M001 server_identity 无行 / 非 active） | OCH-7005 | contracts/errors.yaml 服务器身份不可用（复用 T-P1-07 同名异常，不另立码） |
 | 事件载荷非合法 JSON（DB CHECK json_valid 拒绝） | OCH-7002 | contracts/errors.yaml 平台段（载荷由服务端构造，坏载荷属平台缺陷，管线 catch-all 同码） |
+| 空动态（正文空白且无媒体）、正文字数超 CFG-36、图片数超 CFG-37、图片引用重复、引用媒体非 available、草稿 media_ids 非 JSON 数组（OCH-1007 语义） | OCH-1007 | contracts/errors.yaml 请求字段非法（FR-MOM-001 / 003，CFG-36 / 37 可配置由领域层守卫） |
+| 受众范围类型非法、指定联系人无目标、非 specified 带目标、目标账号不存在或重复（OCH-1003 语义） | OCH-1003 | contracts/errors.yaml 受众无效（目标必须为本实例账号） |
+| 动态 / 评论非作者修改或删除、引用媒体不存在或非自有（D-A-073）、非评论作者删评（同形不暴露存在性） | OCH-3001 | contracts/errors.yaml 非本账号资源（FR-MOM-006 / 007 / 附录 11 作者权限校验） |
+| 非受众读取动态 / 评论 / 点赞入口（最新受众快照逐次鉴权 H18，不存在 / 已删除 / 非受众同形 404） | OCH-3002 | contracts/errors.yaml 受众不可见（FR-MOM-013 / 015 / 014A） |
+| 重复点赞、取消未点赞的赞（唯一约束拒绝重复业务结果） | OCH-4001 | contracts/errors.yaml 幂等键参数冲突（附录 11 唯一约束 / 手册 FG-14） |
