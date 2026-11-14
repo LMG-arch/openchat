@@ -143,6 +143,19 @@ class SchemaConstraintsTest {
                 "message_id", "account_id", "delete_type", "server_seq", "source",
                 "credential_id", "deleted_at",
             )
+            columnsOf(db, "event") shouldContainExactlyInAnyOrder listOf(
+                "event_id", "event_type", "event_version", "server_id", "occurred_at", "server_seq",
+                "recipient_account_id", "actor_account_id", "source", "resource_type", "resource_id",
+                "signature", "trace_id", "payload",
+            )
+            columnsOf(db, "event_delivery") shouldContainExactlyInAnyOrder listOf(
+                "event_id", "subscription_id", "status", "attempts", "next_retry_at", "error",
+                "created_at", "updated_at",
+            )
+            columnsOf(db, "agent_subscription") shouldContainExactlyInAnyOrder listOf(
+                "subscription_id", "account_id", "channel", "target_config", "event_types", "version",
+                "status", "created_at", "updated_at", "row_version",
+            )
             columnsOf(db, "message_read_position") shouldContainExactlyInAnyOrder listOf(
                 "conversation_id", "account_id", "last_read_seq", "server_seq", "source",
                 "credential_id", "created_at", "updated_at", "row_version",
@@ -851,4 +864,67 @@ class SchemaConstraintsTest {
                 names
             }
         }
+
+    @Test
+    fun `event rows are immutable and delivery rows are unique per subscription`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7b', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO event (event_id, event_type, event_version, server_id, occurred_at, " +
+                        "server_seq, recipient_account_id, actor_account_id, source, resource_type, " +
+                        "resource_id, signature, trace_id, payload) VALUES ('$uuid7c', 'message.created', 1, " +
+                        "'srv-1', '$now', 1, '$uuid7', '$uuid7b', 'app', 'message', '$uuid7d', '', 'trace-1', " +
+                        "'{\"seq\":1}')",
+                )
+                // 附录 F：事件不可变——UPDATE / DELETE 一律被触发器 ABORT（修正历史只能写新事件）
+                val updateFailure = shouldThrow<SQLException> {
+                    statement.executeUpdate("UPDATE event SET payload = '{\"seq\":2}' WHERE event_id = '$uuid7c'")
+                }
+                updateFailure.message.shouldContain("immutable")
+                val deleteFailure = shouldThrow<SQLException> {
+                    statement.executeUpdate("DELETE FROM event WHERE event_id = '$uuid7c'")
+                }
+                deleteFailure.message.shouldContain("immutable")
+                // 按事件 × 订阅唯一：重复投递不产生新业务副作用（附录 D EventDelivery 判据）
+                statement.executeUpdate(
+                    "INSERT INTO agent_subscription (subscription_id, account_id, channel, target_config, " +
+                        "event_types, version, status, created_at, updated_at, row_version) VALUES " +
+                        "('$uuid7e', '$uuid7', 'webhook', '{\"url\":\"https://example.test/hook\"}', NULL, 1, " +
+                        "'active', '$now', '$now', 0)",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO event_delivery (event_id, subscription_id, status, attempts, created_at, updated_at) " +
+                        "VALUES ('$uuid7c', '$uuid7e', 'pending', 0, '$now', '$now')",
+                )
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO event_delivery (event_id, subscription_id, status, attempts, created_at, updated_at) " +
+                            "VALUES ('$uuid7c', '$uuid7e', 'pending', 0, '$now', '$now')",
+                    )
+                }
+                // 事件类型未登记不可发射是领域守卫；这里守卫非法通道枚举
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO agent_subscription (subscription_id, account_id, channel, target_config, " +
+                            "event_types, version, status, created_at, updated_at, row_version) VALUES " +
+                            "('$uuid7f', '$uuid7', 'sms', '{}', NULL, 1, 'active', '$now', '$now', 0)",
+                    )
+                }
+                // status 终态之外的非法值拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "UPDATE agent_subscription SET status = 'archived' WHERE subscription_id = '$uuid7e'",
+                    )
+                }
+            }
+        }
+    }
 }

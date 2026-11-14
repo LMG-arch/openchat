@@ -1,10 +1,13 @@
 package openchat.core.message
 
+import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
 import openchat.core.conversation.ConversationService
+import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
+import openchat.persistence.UuidV7
 import java.sql.Connection
 import java.sql.ResultSet
 
@@ -37,6 +40,7 @@ class ReadPositionService(private val db: SqliteDatabase) {
         source: Source,
         credentialId: String?,
         now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
     ): ReadPosition {
         val conversation = ConversationService(db).requireMember(conversationId, accountId)
         if (upToSeq < 1) {
@@ -90,6 +94,22 @@ class ReadPositionService(private val db: SqliteDatabase) {
                 }
             }
         }
+        // 计划书 4.2 第 7 步：已读位置是本账号状态（多设备共享游标，FR-MSG-019），
+        // message.read 只发给本账号（每接收账号一行，共享本写全局序号，D-A-044；
+        // 单调不回退的无状态变化路径已在上方提前返回，不发射无意义事件）。
+        // 已读推进是会话级游标状态而非单条消息，资源定位到会话
+        EventService(db).append(
+            connection = connection,
+            type = EventType.MESSAGE_READ,
+            actorAccountId = accountId,
+            source = source,
+            resourceType = "conversation",
+            resourceId = conversationId,
+            recipientAccountIds = listOf(accountId),
+            traceId = traceId,
+            serverSeq = writeServerSeq,
+            now = now,
+        )
         return byConversationAndAccount(conversationId, accountId)!!
     }
 
