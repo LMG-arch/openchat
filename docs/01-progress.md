@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P3-06（计划书 7.4 节：媒体异常测试——大图、损坏文件、伪造类型、上传中断、越权访问；DoD：全部返回稳定错误码且无残留脏数据；依赖 T-P3-01 已完成）——在 `feature/T-P3-06-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01（媒体模块）、T-P3-04（转写适配器）、T-P3-05（媒体消息与引用派生授权）已完成（见进度表）
+- **下一任务编号**：T-P4-01（计划书 7.5 节：`Moment` / `MomentAudience` / `MomentMedia` / `Comment` / `Like` / `Draft` 六表 + M023—M027 迁移；DoD：2000 字 / 9 图、空动态禁止、受众快照版本可追溯；依赖 T-P3-01 已完成）——在 `feature/T-P4-01-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；P3 已收口（T-P3-01 / 04 / 05 / 06 已完成，T-P3-02 / 03 缺席见 P3 门禁记录）
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 已按用户裁决更新为「已裁决：API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -105,7 +105,24 @@
 | T-P3-03 | P3 | 未开始 | — | FR-AUD-001 | — | B-002 Android SDK |
 | T-P3-04 | P3 | 已完成 | 见提交（分支 feature/T-P3-04-transcription-adapter） | FR-AUD-001 / 004 / 005 / 006 / 附录 E / 规格 13.3 | CHG-010 additive 契约登记（四个转写 schema def + MediaAssetView 可选 transcription 段 + 既有两事件补 payload_ref，事件清单零新增）；M025 迁移 + adapters/media-asr SPI / 模拟适配器 / Registry（D-A-064 模块布局）+ TranscriptionService（同事务入队 / 三段式推进 / 失败不破坏原媒体 D-A-062 / 事件语义 D-A-063）+ TranscriptionServiceTest 8 + MediaRoutesTest 转写用例 + OchRuntimeConfigTest CFG-13 + SchemaConstraintsTest M025 守卫；dev check 13 阶段全绿；check-deps 矩阵补合法路径 core → 外部适配器 | 转写文本纳入搜索随 T-P3-05；真实转写服务适配器随接入登记 Registry；AC-05 E2E 维持 B-002 |
 | T-P3-05 | P3 | 已完成 | 见提交（分支 feature/T-P3-05-agent-media-messages） | FR-MED-006 / FR-MED-004 / 005 / FR-AUD-004 / 规格 211 行 / 附录 F / AC-04 / AC-17 / CT-21 | CHG-011 additive 契约登记（MessageMediaRefView / SendMessageRequest 三选一 / MessageCreatedPayload 补 payload_ref / OCH-4008，事件与路由清单零新增）；M026 迁移（message 表类型扩展官方表重建 + message_media_ref 引用行）+ 迁移运行器 foreign_keys=OFF / foreign_key_check 全库复核 D-A-069 + MessageService.sendMedia（三重媒体守卫 / 类型派生 / 引用行事件同事务）+ MediaService 引用派生授权 D-A-067（元数据 / 内容 / 转写状态同口径实时判定）+ delete 被引用 OCH-4008 + 搜索覆盖已转写语音 FR-AUD-004 + 转写接收面按引用派生 + mock-agent 媒体闭环（受控读取 + SHA-256 核对）+ MessageMediaDomainTest 7 + AppRoutesTest 3 + AgentRoutesTest 2 + SchemaConstraintsTest M026 + MockAgentLoopE2ETest 媒体场景（AC-04 API 侧）；dev check 13 阶段全绿；D-A-065—070 | 多图消息（position>0）随对应任务 additive 扩展；媒体 + 附言组合消息随对应任务登记；B-003 已裁决（D-A-070），注册 / 登录 / 资料路由登记批次随首个依赖任务落 |
-| T-P3-06 | P3 | 未开始 | — | 媒体异常 | — | — |
+| T-P3-06 | P3 | 已完成 | 见提交（分支 feature/T-P3-06-media-exception-tests） | 计划书 7.4 媒体异常 / FR-MED-004 / 005 / 手册 2.4 | `server/jvm` MediaExceptionTest 3 项全链路异常矩阵：大图双路径（声明超限受理前预检 OCH-5002/413 不落行；实测超限流式封顶不留文件，pending 保留按声明字节重传成功）+ 损坏文件（PNG 签名合法 IHDR 残缺 OCH-1006/415 清理不留孤儿、正确路径重开资源重传）+ 伪造类型（声明 png 实为 jpeg OCH-1006）+ 上传中断（实测少于声明 OCH-1007/422、pending 可轮询、补齐重传成功、完成后异字节 OCH-4001/409、不存在媒体 OCH-3001）+ 越权访问（非所有者元数据/内容/删除三动词全 OCH-3001/403 与不存在同形——错误模板 UUID 归一化后逐字节一致，未授权删除零状态变更）+ 逐场景残留双计数清点（originals 文件 ↔ available 行一一对应，pending 行属可重试任务状态 D-A-071）；契约零改动（错误码与路由全部既有登记）；jvm 73 项全过；dev check 13 阶段全绿 | — |
+
+## P3 阶段门禁记录（2026-11-14，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：P2 门禁通过 | 通过（P2 门禁记录见上） |
+| T-P3-01—06 全部完成 | 通过（T-P3-02 / 03 缺席，见下行） |
+| T-P3-02 / T-P3-03 缺席说明 | B-002 Android SDK 缺失（T-P3-01 收尾复评：ANDROID_HOME 空、无 SDK 目录、toolchain 无缓存版本）——客户端图片 / 语音链路与 AC-14 纯 Android 判据随之跳过，解除后补做，T-P8-03 全量回归兜底（先例同 T-P1-09 / T-P2-11）；JVM 面门禁不受阻塞 |
+| 测试项：媒体异常 | 通过（T-P3-06 MediaExceptionTest 3 项五类异常矩阵：大图 / 损坏 / 伪造 / 中断 / 越权全部稳定错误码 + 逐场景残留双计数清点 D-A-071） |
+| 测试项：权限降级 | 通过（T-P3-06 越权三动词同形 OCH-3001 不暴露存在性 + T-P1-11 权限矩阵 9 项整表对齐） |
+| 测试项：转写失败 | 通过（T-P3-04 TranscriptionServiceTest 8 项：适配器异常故障隔离收敛失败终态、失败不破坏原媒体 FR-AUD-005、stranded 行直接终止） |
+| 测试项：Agent 媒体对等 | 通过（T-P3-05 AgentRoutesTest CT-21 媒体差分 + MockAgentLoopE2ETest 媒体场景真实外部进程闭环） |
+| AC-17（Agent 受控媒体访问与校验值核对） | 通过（T-P3-05 引用派生授权 D-A-067 + mock-agent 受控读取 SHA-256 逐字节核对 + CT-21 差分） |
+| AC-04（图文动态 / 媒体收发 E2E） | 通过（API 侧等价复评，D-A-070 用户裁决口径：MockAgentLoopE2ETest 真实外部进程两步上传 → 媒体消息事件 → 受控读取 → 校验值核对；Android 侧随 B-002，AC 条文一字不改不放宽） |
+| AC-05（语音消息与转写） | 服务端面通过（T-P3-04 转写状态机附录 E 五态 + D-A-063 事件语义 + 元数据 transcription 段轮询；客户端录音 / 播放随 B-002） |
+| AC-14（媒体生命周期纯 Android 判据） | 缺席维持 B-002（先例同 T-P2-11，解除后补做，T-P8-03 全量回归兜底） |
+| 退出条件 | 媒体模块五项产物齐备：可运行版本（server-jvm + mock-agent jar）/ 自动化测试（jvm 73 + Python 61 + 契约 23 + 故障 8）/ 接口文档（docs/api 生成物齐备）/ 已知问题清单（known-issues 登记）/ 验收结果（本表）——通过，进入 P4 |
 | T-P4-01 | P4 | 未开始 | — | M023—M027 | — | — |
 | T-P4-02 | P4 | 未开始 | — | FR-MOM | — | — |
 | T-P4-03 | P4 | 未开始 | — | H18 / AC-06 | — | — |
