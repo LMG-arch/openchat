@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -195,6 +195,12 @@
 
 标量类型，映射为 Kotlin `string`。
 
+## MessageDeleteType
+
+`message.schema.json#/$defs/MessageDeleteType` — 删除类型：首版仅登记 self_view（仅自己视图删除，FR-MSG-014）；其他删除语义随对应任务 additive 扩展
+
+枚举值：self_view
+
 ## MessageHistoryPage
 
 `message.schema.json#/$defs/MessageHistoryPage` — 会话历史游标分页响应（FR-MSG-001 / 010）：items 按服务端序号倒序；meta.has_more / meta.next_cursor 承载分页游标（手册 2.4）；默认条数由部署配置 CFG-42（回落 CFG-39）提供，上限 CFG-40，超限返回 OCH-1004 不静默截断
@@ -205,9 +211,44 @@
 | read_position | 否 | #/$defs/ReadPosition \| null | 调用账号在本会话的已读位置；从未标记已读时省略（手册 2.4：字段缺失时省略而不是填假值） |
 | unread_count | 是 | integer | 调用账号未读数 = 已读位置之后、非本人发送的消息数（FR-MSG-010，服务端推导，不落库） |
 
+## MessageRecallInfo
+
+`message.schema.json#/$defs/MessageRecallInfo` — 撤回标记（FR-MSG-013）：发送者在 CFG-38 窗口内撤回；独立存储不覆盖原记录（附录 F）；对双方生效，超窗返回 OCH-4007
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| recalled_by | 是 | common.schema.json#/$defs/UuidV7 | 撤回执行者（发送者本人） |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq | 本撤回标记的全局写入序号（同步游标锚点） |
+| recalled_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+
+## MessageStatus
+
+`message.schema.json#/$defs/MessageStatus` — 消息受理状态：sent=已受理原文在库；recalled=已撤回（独立标记，附录 F）
+
+枚举值：sent、recalled
+
+## MessageTombstoneInfo
+
+`message.schema.json#/$defs/MessageTombstoneInfo` — 仅自己删除标记 MessageTombstone（FR-MSG-014）：只影响当前账号自己的消息视图，不影响对方；接口与界面不得把删除描述为撤回（H19 语义分离）；delete_type 首版仅登记 self_view
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| account_id | 是 | common.schema.json#/$defs/UuidV7 | 执行删除的账号（仅本人视角生效） |
+| delete_type | 是 | #/$defs/MessageDeleteType | 删除类型；首版仅登记 self_view（仅自己视图删除） |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq | 本删除标记的全局写入序号（同步游标锚点） |
+| deleted_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+
 ## MessageView
 
-`message.schema.json#/$defs/MessageView` — 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留
+`message.schema.json#/$defs/MessageView` — 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014）
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
@@ -215,11 +256,14 @@
 | conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | sender_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | type | 是 | string | 消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展 |
-| content | 是 | #/$defs/MessageContent |  |
+| content | 是 | #/$defs/MessageContent | status=sent 时为原文；status=recalled 时恒为「已撤回」占位文案（原文不再下发） |
 | server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
-| status | 是 | string | 服务端受理状态（平台只存储已受理消息；撤回 / 删除为独立标记，随 T-P2-03 登记） |
+| status | 是 | #/$defs/MessageStatus | sent=已受理原文在库；recalled=发送者已在撤回窗口内撤回（FR-MSG-013，独立标记不覆盖原记录）；仅自己删除不是消息状态，而是读者视角的 MessageTombstone（FR-MSG-014，与撤回语义分离 H19） |
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | credential_id | 否 | string \| null |  |
+| quoted_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 引用的原消息 ID（FR-MSG-016）；非引用消息省略 |
+| quote_summary | 否 | #/$defs/MessageContent \| null | 引用预览（FR-MSG-016）：默认为发送时保存的原消息正文快照；原消息已撤回时恒为「已撤回」、原消息已被当前读者仅自己删除时恒为「已删除」，服务端按读者计算降级文案（FR-MSG-013 / 016） |
+| forward_from_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 转发来源消息 ID（FR-MSG-017）：转发保留来源可追溯；非转发消息省略 |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## ReadPosition
@@ -244,14 +288,24 @@
 |---|---|---|---|
 | last_read_seq | 是 | common.schema.json#/$defs/ServerSeq | 已读到的消息服务端序号；必须不超过会话最新消息序号（OCH-1007） |
 
-## SendMessageRequest
+## SearchPage
 
-`message.schema.json#/$defs/SendMessageRequest` — 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）
+`message.schema.json#/$defs/SearchPage` — 消息搜索分页响应（FR-MSG-015）：只返回当前账号已加入会话内的文字消息（结果按会话隔离），排除已撤回消息与调用账号已仅自己删除的消息；按 server_seq 倒序；默认条数由部署配置 CFG-44（回落 CFG-39）提供，上限 CFG-40
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
-| to_account_id | 是 | common.schema.json#/$defs/UuidV7 | 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010） |
-| content | 是 | #/$defs/MessageContent |  |
+| items | 是 | array |  |
+
+## SendMessageRequest
+
+`message.schema.json#/$defs/SendMessageRequest` — 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）。引用（quoted_message_id）与新正文二选一同发：content 为调用者新写的正文，quote 预览由服务端保存原消息发送时快照（FR-MSG-016）；转发（forward_from_message_id）由服务端复制原消息文字正文（来源可追溯 FR-MSG-017），此时不得再携带 content；引用与转发不得同请求并用；原消息必须为调用者所在会话内且未撤回的消息（不可读 OCH-3001 / 已撤回 OCH-1007）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| to_account_id | 是 | common.schema.json#/$defs/UuidV7 | 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010）；转发同样只允许发往已建立关系的账号（FR-MSG-017） |
+| content | 否 | #/$defs/MessageContent | 新消息正文；转发请求不得携带（正文由服务端从原消息复制），非转发请求必填 |
+| quoted_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 引用的原消息 ID（FR-MSG-016）；引用与转发不得并用 |
+| forward_from_message_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 转发来源消息 ID（FR-MSG-017）；转发与引用不得并用、不得携带 content |
 
 ## SendMessageResult
 
@@ -268,7 +322,7 @@
 
 ## SyncChange
 
-`message.schema.json#/$defs/SyncChange` — 多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息与已读位置推进；变更按 server_seq 单调排序，设备按序回放即与服务器一致
+`message.schema.json#/$defs/SyncChange` — 多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息、已读位置推进、撤回与仅自己删除标记；变更按 server_seq 单调排序，设备按序回放即与服务器一致
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
@@ -276,12 +330,14 @@
 | server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
 | message | 否 | #/$defs/MessageView \| null | kind=message 时在场 |
 | read_position | 否 | #/$defs/ReadPosition \| null | kind=read_position 时在场（本账号的已读位置推进） |
+| recall | 否 | #/$defs/MessageRecallInfo \| null | kind=recall 时在场（撤回标记，双方可见） |
+| self_delete | 否 | #/$defs/MessageTombstoneInfo \| null | kind=self_delete 时在场（本账号的仅自己删除标记） |
 
 ## SyncChangeKind
 
-`message.schema.json#/$defs/SyncChangeKind` — 多设备同步变更类别；撤回 / 删除标记随 T-P2-03 additive 扩展（FR-MSG-019）
+`message.schema.json#/$defs/SyncChangeKind` — 多设备同步变更类别（FR-MSG-019）：message=新消息；read_position=本账号已读位置推进；recall=撤回标记（FR-MSG-013，对双方生效，全部设备与 Agent 收到）；self_delete=本账号的仅自己删除标记（FR-MSG-014，仅本账号设备收到）
 
-枚举值：message、read_position
+枚举值：message、read_position、recall、self_delete
 
 ## SyncPage
 

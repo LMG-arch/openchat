@@ -94,7 +94,7 @@ class ReadPositionSyncDomainServiceTest {
     private fun send(db: SqliteDatabase, conversationId: String, sender: String, content: String): Message =
         inTx(db) { connection, serverSeq ->
             MessageService(db).sendText(
-                connection, conversationId, sender, content, serverSeq, Source.APP, "cred-1", t0,
+                connection, conversationId, sender, content, serverSeq, Source.APP, "cred-1", now = t0,
             )
         }
 

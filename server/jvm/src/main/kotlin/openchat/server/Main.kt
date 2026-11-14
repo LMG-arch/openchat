@@ -14,6 +14,7 @@ import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
 import openchat.core.message.ConversationSyncService
+import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
 import openchat.core.servermeta.ServerMetadataService
@@ -95,9 +96,12 @@ fun main() {
                 readPositions = readPositions,
                 conversationList = ConversationListReadModel(db),
                 syncService = ConversationSyncService(db),
+                lifecycle = MessageLifecycleService(db),
                 cursorCodec = cursorCodec,
                 sessionDefaultLimit = config.paginationSessionDefaultLimit,
+                searchDefaultLimit = config.paginationSearchDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
+                recallWindowSeconds = config.recallWindowSeconds,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )
         }
@@ -109,7 +113,10 @@ fun main() {
             "source_tag=${config.auditSourceTagEnabled}, " +
             "pagination(default=${config.paginationDefaultLimit}, max=${config.paginationMaxLimit}, " +
             "session=${config.paginationSessionDefaultLimit}" +
-            "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}))",
+            "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}, " +
+            "search=${config.paginationSearchDefaultLimit}" +
+            "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
+            "recall_window=${config.recallWindowSeconds}s)",
     )
     server.start(wait = true)
 }

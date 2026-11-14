@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
-    "error_codes": 38,
+    "error_codes": 39,
     "event_types": 66,
-    "routes": 6,
-    "schema_defs": 38
+    "routes": 9,
+    "schema_defs": 43
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -85,8 +85,41 @@
       "fg": "FG-08",
       "idempotent": false,
       "method": "GET",
-      "notes": "多设备同步补拉（FR-MSG-019）：全局序号游标后的新消息与已读位置推进；撤回 / 删除标记随 T-P2-03 扩展",
+      "notes": "多设备同步补拉（FR-MSG-019）：全局序号游标后的新消息、已读位置推进、撤回与仅自己删除标记",
       "path": "/api/app/v1/sync",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "message recall",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤回（FR-MSG-013，发送者本人在 CFG-38 窗口内，对双方生效）；独立标记不覆盖原记录；与仅自己删除语义分离（H19）；超窗 OCH-4007",
+      "path": "/api/app/v1/messages/{message_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "message delete",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "仅自己视图删除（FR-MSG-014，MessageTombstone，只影响调用账号自己的视图）；与撤回语义分离、禁止共用接口（H19）",
+      "path": "/api/app/v1/messages/{message_id}/self_view",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "message search",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "消息搜索（FR-MSG-015）：当前账号已加入会话内的文字消息，结果按会话隔离，排除已撤回与自己删除的消息；keyset 游标分页 CFG-44 回落 CFG-39",
+      "path": "/api/app/v1/messages/search",
       "surface": "app"
     }
   ],

@@ -24,14 +24,57 @@ data class Message(
     val status: String,
     val source: Source,
     val credentialId: String?,
+    val quotedMessageId: String?,
+    val quoteSummary: String?,
+    val forwardFromMessageId: String?,
     val createdAt: String,
     val updatedAt: String,
     val rowVersion: Long,
 )
 
+/** 消息读取视角行：撤回 / 仅自己删除标记与引用降级文案已按读者合成（T-P2-03）。 */
+data class MessageRead(
+    val message: Message,
+    /** 原消息已被发送者撤回（message_recall 在场，FR-MSG-013）：content 恒为「已撤回」。 */
+    val recalled: Boolean,
+    /** 引用预览（FR-MSG-016）：发送时快照或按读者降级后的文案（原消息撤回→「已撤回」、被当前读者删除→「已删除」）；非引用消息为 null。 */
+    val quoteSummaryForReader: String?,
+)
+
+/** 撤回标记行（message_recall，FR-MSG-013：独立存储不覆盖原记录，附录 F）。 */
+data class RecallRecord(
+    val messageId: String,
+    val conversationId: String,
+    val recalledBy: String,
+    val serverSeq: Long,
+    val source: Source,
+    val credentialId: String?,
+    val recalledAt: String,
+)
+
+/** 仅自己删除标记行（message_tombstone / MessageTombstone，FR-MSG-014）。 */
+data class TombstoneRecord(
+    val messageId: String,
+    val conversationId: String,
+    val accountId: String,
+    val deleteType: String,
+    val serverSeq: Long,
+    val source: Source,
+    val credentialId: String?,
+    val deletedAt: String,
+)
+
 /** 消息操作输入非法（OCH-1007 语义：空白正文、非法序号等）。 */
 class MessageFieldException(message: String) : RuntimeException(message) {
     val errorCode: OchErrorCode = OchErrorCode.OCH_1007
+}
+
+/**
+ * 撤回窗口已过（OCH-4007，FR-MSG-013）：发送后 CFG-38 窗口内方可撤回；窗口判定只用
+ * 服务端时间与消息行服务端记录（R28），超窗明确拒绝不假装撤回成功。
+ */
+class RecallWindowExpiredException(message: String) : RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4007
 }
 
 /** 非成员发送 / 读写他人会话消息（OCH-3001：成员资格是消息访问的授权底线，附录 F）。 */

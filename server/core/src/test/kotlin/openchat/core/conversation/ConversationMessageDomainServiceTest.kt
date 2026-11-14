@@ -105,7 +105,7 @@ class ConversationMessageDomainServiceTest {
         val messages = MessageService(db)
         return db.transaction { connection ->
             val serverSeq = ServerSequenceAllocator.next(connection, now)
-            messages.sendText(connection, conversationId, sender, content, serverSeq, source, credentialId, now)
+            messages.sendText(connection, conversationId, sender, content, serverSeq, source, credentialId, now = now)
         }
     }
 
@@ -317,9 +317,9 @@ class ConversationMessageDomainServiceTest {
             updated.rowVersion shouldBeEqual 4L
 
             // 历史游标：降序、beforeSeq 游标、limit（FR-MSG-001 / 010 领域读能力）
-            messages.history(conversation.conversationId, null, 2).map { it.serverSeq } shouldBe listOf(3L, 2L)
-            val page = messages.history(conversation.conversationId, 2L, 10)
-            page.map { it.serverSeq } shouldBe listOf(1L)
+            messages.history(conversation.conversationId, a, null, 2).map { it.message.serverSeq } shouldBe listOf(3L, 2L)
+            val page = messages.history(conversation.conversationId, a, 2L, 10)
+            page.map { it.message.serverSeq } shouldBe listOf(1L)
 
             // 守卫失效用例：空白正文拒绝
             shouldThrow<MessageFieldException> { send(db, conversation.conversationId, a, "   ") }
@@ -328,9 +328,9 @@ class ConversationMessageDomainServiceTest {
             shouldThrow<MessageFieldException> {
                 db.transaction { connection ->
                     val seqOk = ServerSequenceAllocator.next(connection, t0)
-                    messages.sendText(connection, conversation.conversationId, a, "会成功", seqOk, Source.APP, null, t0)
+                    messages.sendText(connection, conversation.conversationId, a, "会成功", seqOk, Source.APP, null, now = t0)
                     val seqBad = ServerSequenceAllocator.next(connection, t0)
-                    messages.sendText(connection, conversation.conversationId, a, " ", seqBad, Source.APP, null, t0)
+                    messages.sendText(connection, conversation.conversationId, a, " ", seqBad, Source.APP, null, now = t0)
                 }
             }
             messagesCount(db, conversation.conversationId) shouldBeEqual 3L

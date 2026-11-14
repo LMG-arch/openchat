@@ -28,6 +28,8 @@ class OchRuntimeConfigTest {
         "OCH_PAGINATION_DEFAULT_LIMIT" to "50",
         "OCH_PAGINATION_MAX_LIMIT" to "200",
         "OCH_PAGINATION_SESSION_DEFAULT_LIMIT" to "30",
+        "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT" to "30",
+        "OCH_MESSAGE_RECALL_WINDOW_SECONDS" to "120",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
     )
 
@@ -47,6 +49,18 @@ class OchRuntimeConfigTest {
         config.paginationMaxLimit shouldBe 200
         config.paginationSessionDefaultLimit shouldBe 30
         config.paginationSessionLimitIsFallback shouldBe false
+        config.paginationSearchDefaultLimit shouldBe 30
+        config.paginationSearchLimitIsFallback shouldBe false
+        config.recallWindowSeconds shouldBe 120L
+    }
+
+    @Test
+    fun `pagination search limit falls back to default limit with fallback flag`() {
+        val config = OchRuntimeConfig.fromEnv { name ->
+            if (name == "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT") null else env(name)
+        }
+        config.paginationSearchDefaultLimit shouldBe 50 // 回落 CFG-39，非代码兜底
+        config.paginationSearchLimitIsFallback shouldBe true
     }
 
     @Test
@@ -94,6 +108,7 @@ class OchRuntimeConfigTest {
             "OCH_DATA_DIR", "OCH_SERVER_BASE_URL", "OCH_SERVER_IDENTITY_KEY_PATH",
             "OCH_MEDIA_MAX_FILE_BYTES", "OCH_REG_SELF_ENABLED", "OCH_FEDERATION_DISABLED_NOTICE_ENABLED",
             "OCH_PAGINATION_DEFAULT_LIMIT", "OCH_PAGINATION_MAX_LIMIT",
+            "OCH_MESSAGE_RECALL_WINDOW_SECONDS",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }

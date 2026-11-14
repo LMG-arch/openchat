@@ -2,7 +2,7 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.error
 
@@ -59,6 +59,8 @@ enum class OchErrorCode(val code: String, val httpStatus: Int, val retryable: Bo
     OCH_4005("OCH-4005", 409, false),
     /** 服务器 ID 冲突 */
     OCH_4006("OCH-4006", 409, false),
+    /** 撤回窗口已过 */
+    OCH_4007("OCH-4007", 409, false),
     /** 请求速率过高 */
     OCH_5001("OCH-5001", 429, true),
     /** 媒体过大 */

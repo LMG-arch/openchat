@@ -133,7 +133,15 @@ class SchemaConstraintsTest {
             columnsOf(db, "message") shouldContainExactlyInAnyOrder listOf(
                 "message_id", "conversation_id", "sender_account_id", "type", "content",
                 "server_seq", "status", "source", "credential_id",
+                "quoted_message_id", "quote_summary", "forward_from_message_id",
                 "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "message_recall") shouldContainExactlyInAnyOrder listOf(
+                "message_id", "recalled_by", "server_seq", "source", "credential_id", "recalled_at",
+            )
+            columnsOf(db, "message_tombstone") shouldContainExactlyInAnyOrder listOf(
+                "message_id", "account_id", "delete_type", "server_seq", "source",
+                "credential_id", "deleted_at",
             )
             columnsOf(db, "message_read_position") shouldContainExactlyInAnyOrder listOf(
                 "conversation_id", "account_id", "last_read_seq", "server_seq", "source",

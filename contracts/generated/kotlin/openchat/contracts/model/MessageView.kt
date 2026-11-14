@@ -2,14 +2,14 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T06:15:34.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留 */
+/** 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留。撤回为独立标记（附录 F，不覆盖原记录）：status=recalled 时 content 恒为服务端下发占位文案「已撤回」，原文不再经接口下发；仅自己删除（MessageTombstone）按读者视角从列表与搜索剔除（FR-MSG-014） */
 @Serializable
 data class MessageView(
     @SerialName("message_id")
@@ -21,17 +21,27 @@ data class MessageView(
     /** 消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展 */
     @SerialName("type")
     val type: String,
+    /** status=sent 时为原文；status=recalled 时恒为「已撤回」占位文案（原文不再下发） */
     @SerialName("content")
     val content: String,
     @SerialName("server_seq")
     val serverSeq: Long,
-    /** 服务端受理状态（平台只存储已受理消息；撤回 / 删除为独立标记，随 T-P2-03 登记） */
+    /** sent=已受理原文在库；recalled=发送者已在撤回窗口内撤回（FR-MSG-013，独立标记不覆盖原记录）；仅自己删除不是消息状态，而是读者视角的 MessageTombstone（FR-MSG-014，与撤回语义分离 H19） */
     @SerialName("status")
-    val status: String,
+    val status: MessageStatus,
     @SerialName("source")
     val source: Source? = null,
     @SerialName("credential_id")
     val credentialId: String? = null,
+    /** 引用的原消息 ID（FR-MSG-016）；非引用消息省略 */
+    @SerialName("quoted_message_id")
+    val quotedMessageId: String? = null,
+    /** 引用预览（FR-MSG-016）：默认为发送时保存的原消息正文快照；原消息已撤回时恒为「已撤回」、原消息已被当前读者仅自己删除时恒为「已删除」，服务端按读者计算降级文案（FR-MSG-013 / 016） */
+    @SerialName("quote_summary")
+    val quoteSummary: String? = null,
+    /** 转发来源消息 ID（FR-MSG-017）：转发保留来源可追溯；非转发消息省略 */
+    @SerialName("forward_from_message_id")
+    val forwardFromMessageId: String? = null,
     @SerialName("created_at")
     val createdAt: String
 )
