@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M014 批次）
+# openchat 数据库列清单（M001—M017 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -218,6 +218,55 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 自动封禁阈值不在本层发明：达到配额 / 速率的来源先被拒绝（CFG-27 / CFG-28 两道闸），
 是否升级为封禁属管理员处置（治理域，T-P6）。重复封禁更新原因与期限（upsert）。
 
+## M015 · relation（规格 11 / FR-CON-003 / 006 / T-P1-05，计划书 5.2 Relation 批次）
+
+双账号关系行：无序对规范化（`account_a_id < account_b_id` CHECK + 唯一索引，同一双方唯一且可追踪）；
+不含任何主体类型字段（FR-CON-006 / H02）。状态：established / dissolved；未建立 = 无行，
+申请中 = M016 pending 行，已屏蔽 = M017 relation_block 行。解除后重建复用同一行。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| relation_id | TEXT | PK，UUID v7 |
+| account_a_id / account_b_id | TEXT | NOT NULL；FK → account(account_id)；CHECK a < b（无序对规范化） |
+| status | TEXT | CHECK ∈ {established, dissolved} |
+| established_at | TEXT | NOT NULL，RFC 3339 毫秒（重建时刷新） |
+| dissolved_at | TEXT | 可空；dissolved 状态必须携带（CHECK 底线） |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(account_a_id, account_b_id)` 唯一；双方各自的 `(account_id, status)` 查询索引。
+
+## M016 · relation_request（规格 11 / FR-CON-007 / 008 / T-P1-05）
+
+好友申请：接受、拒绝、取消、过期互斥（单状态列）且可审计（resolved_at 落库）。
+幂等 ID 全局唯一（FR-CON-007）；同一双方（无序对）最多一条 pending（部分唯一索引，OCH-4005 底线）。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| request_id | TEXT | PK，UUID v7 |
+| requester_account_id / recipient_account_id | TEXT | NOT NULL；FK → account(account_id)；CHECK 双方不同 |
+| status | TEXT | CHECK ∈ {pending, accepted, rejected, cancelled, expired} |
+| message | TEXT | 可空（附言）；非空时 length > 0 |
+| idempotency_key | TEXT | NOT NULL UNIQUE，length > 0（FR-CON-007 幂等 ID） |
+| resolved_at | TEXT | 可空；非 pending 状态必须携带（CHECK 底线） |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(requester, recipient)` 无序对的部分唯一索引（`WHERE status = 'pending'`）；
+双方各自的 `(account_id, status)` 查询索引。
+
+## M017 · account_remark + relation_block（计划书 5.2 Relation 批次：本地备注 / 屏蔽关系）
+
+account_remark（FR-PRO-009 / C40）：本地备注按（owner, target）私有，owner 之外不可读写，
+不影响 target 或其他账号；清除 = 删行。
+relation_block（FR-GOV-004 / FR-CON-009）：方向性屏蔽（blocker 阻止 blocked 的一切新交互），
+双向屏蔽是两行；屏蔽不删除关系行，解除屏蔽恢复屏蔽前状态。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| account_remark | owner_account_id / target_account_id | PK 对；FK → account；CHECK 双方不同；remark NOT NULL length > 0 |
+| account_remark | created_at / updated_at / row_version | 通用审计列 |
+| relation_block | blocker_account_id / blocked_account_id | PK 对；FK → account；CHECK 双方不同 |
+| relation_block | created_at / updated_at / row_version | 通用审计列 |
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -233,3 +282,7 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | 凭证不属于目标账号、权限集合不足、请求管理员能力 | OCH-3005 | contracts/errors.yaml 凭证越权（H05 / H08） |
 | 邀请或验证信息无效（不存在 / 过期 / 已用尽 / 已吊销，统一回答不泄露形态） | OCH-2005 | contracts/errors.yaml 邀请无效（FR-ACC-011 / CFG-26） |
 | 自助注册速率超限（CFG-28）与每来源每日配额用尽（CFG-27） | OCH-5001 | 31 个登记码中无注册专项码，映射容量 / 资源保护段；速率返回建议退避 CFG-35，API 层映射随 T-P2-09 契约登记复核 |
+| 同一双方存在未完结申请或已建立关系（申请状态互斥） | OCH-4005 | contracts/errors.yaml 重复关系申请 |
+| 关系 / 申请的幂等键重用但参数不同 | OCH-4001 | contracts/errors.yaml 幂等键参数冲突 |
+| 非参与者处理申请（接收方处理 / 发起方取消之外的路径） | OCH-3001 | contracts/errors.yaml 非本账号资源 |
+| 无关系或屏蔽致交互拒绝（消息 / 动态 / 事件域鉴权复用本表状态） | OCH-3004 | contracts/errors.yaml 无关系或群成员资格 |

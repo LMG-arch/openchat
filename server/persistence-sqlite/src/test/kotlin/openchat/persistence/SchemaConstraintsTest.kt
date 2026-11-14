@@ -20,6 +20,12 @@ class SchemaConstraintsTest {
     private val now = UtcClock.now()
     private val uuid7 = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4e"
     private val uuid7b = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4f"
+    private val uuid7c = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d41"
+    private val uuid7d = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d42"
+    private val uuid7e = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d43"
+    private val uuid7f = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d44"
+    private val uuid7g = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d45"
+    private val uuid7h = "01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d46"
 
     private fun openDb(): SqliteDatabase {
         val dir = TestDirs.newRoot("schema")
@@ -95,6 +101,103 @@ class SchemaConstraintsTest {
                 "source_identifier", "reason", "expires_at",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "relation") shouldContainExactlyInAnyOrder listOf(
+                "relation_id", "account_a_id", "account_b_id", "status", "established_at",
+                "dissolved_at", "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "relation_request") shouldContainExactlyInAnyOrder listOf(
+                "request_id", "requester_account_id", "recipient_account_id", "status", "message",
+                "idempotency_key", "resolved_at", "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "account_remark") shouldContainExactlyInAnyOrder listOf(
+                "owner_account_id", "target_account_id", "remark",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "relation_block") shouldContainExactlyInAnyOrder listOf(
+                "blocker_account_id", "blocked_account_id",
+                "created_at", "updated_at", "row_version",
+            )
+        }
+    }
+
+    @Test
+    fun `relation tables enforce canonical pair status enum and pending uniqueness`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7b', 'ai', 'active', 'agent', '$now', '$now')",
+                )
+                // 守卫失效用例：同一账号自为双方必须被拒绝（relation / relation_request / 两张 M017 表同口径）
+                for (table in listOf("relation", "relation_request", "relation_block", "account_remark")) {
+                    val cols = when (table) {
+                        "relation" -> "relation_id, account_a_id, account_b_id, status, established_at"
+                        "relation_request" -> "request_id, requester_account_id, recipient_account_id, status, idempotency_key"
+                        "relation_block" -> "blocker_account_id, blocked_account_id"
+                        else -> "owner_account_id, target_account_id, remark"
+                    }
+                    val vals = when (table) {
+                        "relation" -> "'$uuid7', '$uuid7', '$uuid7', 'established', '$now'"
+                        "relation_request" -> "'$uuid7', '$uuid7', '$uuid7', 'pending', 'k'"
+                        "relation_block" -> "'$uuid7', '$uuid7'"
+                        else -> "'$uuid7', '$uuid7', 'x'"
+                    }
+                    shouldThrow<SQLException> {
+                        statement.executeUpdate(
+                            "INSERT INTO $table ($cols, created_at, updated_at) VALUES ($vals, '$now', '$now')",
+                        )
+                    }
+                }
+                // 守卫失效用例：无序对规范化底线（account_a_id < account_b_id）
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO relation (relation_id, account_a_id, account_b_id, status, " +
+                            "established_at, created_at, updated_at) " +
+                            "VALUES ('$uuid7d', '$uuid7b', '$uuid7', 'established', '$now', '$now', '$now')",
+                    )
+                }
+                // dissolved 状态必须携带 dissolved_at（状态互斥的可审计底线）
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO relation (relation_id, account_a_id, account_b_id, status, " +
+                            "established_at, created_at, updated_at) " +
+                            "VALUES ('$uuid7d', '$uuid7', '$uuid7b', 'dissolved', '$now', '$now', '$now')",
+                    )
+                }
+                // 守卫失效用例：同一双方第二条 pending 申请必须被部分唯一索引拒绝（OCH-4005 底线）
+                statement.executeUpdate(
+                    "INSERT INTO relation_request (request_id, requester_account_id, recipient_account_id, " +
+                        "status, idempotency_key, created_at, updated_at) " +
+                        "VALUES ('$uuid7e', '$uuid7', '$uuid7b', 'pending', 'k1', '$now', '$now')",
+                )
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO relation_request (request_id, requester_account_id, recipient_account_id, " +
+                            "status, idempotency_key, created_at, updated_at) " +
+                            "VALUES ('$uuid7f', '$uuid7b', '$uuid7', 'pending', 'k2', '$now', '$now')",
+                    )
+                }
+                // 守卫失效用例：申请状态超出登记枚举拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO relation_request (request_id, requester_account_id, recipient_account_id, " +
+                            "status, idempotency_key, created_at, updated_at) " +
+                            "VALUES ('$uuid7g', '$uuid7', '$uuid7b', 'withdrawn', 'k3', '$now', '$now')",
+                    )
+                }
+                // 守卫失效用例：幂等键唯一
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO relation_request (request_id, requester_account_id, recipient_account_id, " +
+                            "status, idempotency_key, created_at, updated_at) " +
+                            "VALUES ('$uuid7h', '$uuid7', '$uuid7b', 'pending', 'k1', '$now', '$now')",
+                    )
+                }
+            }
         }
     }
 
