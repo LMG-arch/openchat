@@ -24,10 +24,11 @@ import openchat.persistence.UuidV7
  * - 事件不可变（附录 F）：event 表触发器拒绝 UPDATE / DELETE，修正历史只能写新事件；
  * - 类型登记封闭（CK-04）：只允许发射 contracts/events.yaml 登记的事件类型
  *   （[EventType] 由契约生成，编译期封闭）；
- * - 投递 fanout：每接收账号的 active 订阅各写一行 event_delivery（初态 pending，
- *   按事件 × 订阅唯一——重复投递不产生新业务副作用，附录 D EventDelivery 判据），
- *   event_types 过滤清单只收窄投递面；同一接收账号的 Webhook / WebSocket 订阅共用
- *   同一事件 ID（附录 D / H20）；
+ * - 投递 fanout（T-P2-08 跨通道策略）：event_delivery 行只服务 Webhook 通道（订阅驱动，
+ *   初态 pending，按事件 × 订阅唯一——重复投递不产生新业务副作用，附录 D EventDelivery
+ *   判据），event_types 过滤清单只收窄 Webhook 投递面；WebSocket 通道连接驱动直接消费
+ *   event 表（T-P2-07），同一接收账号的双通道共用同一事件 ID（附录 D / H20）；同源豁免
+ *   （D-A-051 / 054）：Webhook 状态事件不 fanout 到 Webhook 订阅（CrossChannelDeliveryPolicy）；
  * - 签名或投递凭证：本层写空串占位（信封字段在场），Webhook 签名随 T-P2-06 填充，
  *   不在本层发明未登记的签名机制。
  */
@@ -162,7 +163,13 @@ class EventService(private val db: SqliteDatabase) {
             }
         }
 
-    /** 按事件 × 订阅唯一 fanout（INSERT OR IGNORE：重复投递不产生新业务副作用）。 */
+    /**
+     * fanout 投递行（T-P2-08 跨通道策略 / D-A-054）：event_delivery 行是 Webhook 通道
+     * 的投递机制（订阅驱动 + 附录 E 状态机），只为 Webhook 订阅写出；WebSocket 通道
+     * 连接驱动、直接消费 event 表（T-P2-07），不写投递行——杜绝 websocket 订阅的
+     * 永久 pending 死行。同源豁免（D-A-051 / 054）：Webhook 状态事件不经 Webhook 通道
+     * 投递（防自指死信循环），仍落 event 表由 WS 通道与补拉消费。
+     */
     private fun fanoutDeliveries(
         connection: java.sql.Connection,
         eventId: String,
@@ -170,9 +177,8 @@ class EventService(private val db: SqliteDatabase) {
         type: EventType,
         now: String,
     ) {
-        val subscriptions = subscriptionService.activeFor(recipient, "webhook") +
-            subscriptionService.activeFor(recipient, "websocket")
-        subscriptions.forEach { subscription ->
+        if (!CrossChannelDeliveryPolicy.webhookDeliveryAllowed(type)) return
+        subscriptionService.activeFor(recipient, "webhook").forEach { subscription ->
             val allowed = subscription.eventTypes
             if (allowed != null && type.id !in allowed) return@forEach
             connection.prepareStatement(

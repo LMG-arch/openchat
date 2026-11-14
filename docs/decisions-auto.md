@@ -353,3 +353,17 @@
 - **问题**：首版单实例、无多实例广播基础设施；FG-16 要求断线不丢事件、双通道同一事件定义 / 事件 ID / 去重语义（H20）；WS 连接建立时若从 0 补齐全量历史会与客户端 pull 补拉重复。
 - **我的决定**：实时推送 = 连接建立时取账号当前最大序号（latestSeqForAccount）为起点、按固定间隔轮询 eventsAfter 增量推送（历史缺口由客户端 pull 控制帧按游标补齐，服务端不做「建立即全量回放」的隐式行为）；轮询间隔为代码常量（1s，附录 I 无对应登记变量，不发明 OCH_ 变量，CK-03 字典封闭）；推送与补拉共用同一 eventsAfter 查询与同一信封序列化（eventEnvelopeJson，Webhook 同构 H20），signature 同一服务器身份密钥同一签名串（D-A-047 口径）。at-least-once：重复由接收方按 event_id 去重兜底。WS 认证只接受 Agent 凭证（设备会话是 REST 会话语义，不复用 CallerAuthResolver）。单实例轮询口径随多实例部署与锁 / 限流外置一并评估（T-P5-03，D-A-042 / D-A-049 同口径）。
 - **依据**：规格 7.8（双通道同一事件语义）、H20、FG-16、手册 2.11（双通道不允许各写一套）、附录 I（无 WS 推送机制登记变量）；冲突裁决取最保守（宁可轮询 + 接收方去重，不发明未登记的广播机制）。
+
+## 2026-11-14（T-P2-08）
+
+### D-A-054 通道消费机制：投递行只服务 Webhook 通道；WebSocket 连接驱动直读事件表；event_types 过滤清单不收窄 WS 面
+
+- **问题**：T-P2-05 起 fanout 对 webhook 与 websocket 订阅各写一行 event_delivery（初态 pending），但 WS 通道（T-P2-07）实际由连接驱动直接消费 event 表——websocket 订阅的投递行永远停留在 pending 成为死行，且「投递行」语义（附录 E 状态机、Webhook 目标配置）对无目标地址的通道不可解释；若把过滤清单同时作用于 WS 推送 / 补拉，会造成「在线期被过滤丢事件、断线补拉又回来」的撕裂，违反断线恢复不丢事件判据（FG-16 / 规格 7.8）。
+- **我的决定**：event_delivery 行是 Webhook 通道（订阅驱动 + 附录 E 状态机）的专属投递机制，fanout 只对 webhook 订阅写出；websocket 订阅保留为登记面（CK-04 两通道登记、订阅查询口径），对 WS 通道不作投递机制——WS 在线期游标轮询推送与断线 pull 补拉均按账号全量消费 event 表（T-P2-07 实现，本任务把 fanout 与该事实对齐并杜绝死行）；event_types 过滤清单只收窄 Webhook 投递面。双通道同时启用 = 两通道全量投递，服务端不择一，同一事件不得触发重复业务副作用由接收方按 event_id 去重兜底（H20 / AC-18 判据口径，登记于 asyncapi 双通道 description，CHG-007）。
+- **依据**：规格 7.8 与规格 1453 行（双通道同一事件 ID / 类型 / 版本 / 去重语义）、附录 D / E、H20、FG-16、T-P2-07 既有实现；冲突裁决取最保守（宁可双通道全量 + 接收方去重，不让服务端择一投递或让过滤清单撕裂事件流）。
+
+### D-A-055 投递状态事件接线：agent.webhook_status_changed 仅在 dead 与手工补投转换发射；同源豁免不经 Webhook 通道投递（D-A-051 归口落地）
+
+- **问题**：D-A-051 预留的接线裁决：向 webhook 订阅投递「该 webhook 自身的死信通知」存在自指死信循环（状态事件投递失败 → 又产生状态事件 → 无界循环）；同时发射面未定——逐次确认（confirmed）都发射会让状态事件量级 ≈ 业务事件量级，淹没诊断价值。
+- **我的决定**：`WebhookDeliveryService` 在 delivering → dead 转换与 dead → requeued 手工补投转换的同事务内发射 agent.webhook_status_changed（CK-04 登记类型，events.yaml 已登记，零新增事件类型），载荷登记 subscription_id / delivery_state / delivered_event_id / detail（失败时）；confirmed / retrying 转换不在发射面（最小发射面：只报终态异常与人工干预，接收方以 event_delivery 查询路由随 T-P2-09 补全常态查询）。同源豁免（`CrossChannelDeliveryPolicy`）：状态事件不 fanout 到任何 Webhook 订阅（与 event_types 过滤清单无关，显式订阅状态事件同样豁免），仍落 event 表由 WS 通道与断线补拉可达——自指循环由构造不可达。事件的 actor 与接收账号均取订阅所属账号（平台侧投递事实，不冒充其他账号）；source = AGENT（Source 封闭字典内最接近 Agent 域事实的登记值）。agent.offline / agent.recovered 属 Agent 在线状态事实，P2 无在线状态生产者任务，不在本任务发射面（KI-003 收窄登记）。
+- **依据**：D-A-051 归口、附录 D Agent 组事件登记、H20、FG-15、附录 E；冲突裁决取最保守（同源豁免由构造消除循环，而非依赖投递成功概率）。

@@ -109,7 +109,10 @@ class ConversationMessageDomainServiceTest {
         }
     }
 
-    private val t0 = "2026-11-14T08:00:00.000Z"
+    // 标准写管线测试经 CallerAuthResolver 校验会话，过期判定用真实时钟（DeviceSessionService
+    // verifyAccessToken 缺省 UtcClock.now()）——固定日历日期会被真实时钟越过过期时刻击穿
+    // （2026-11-14T08:00Z + 1h TTL 于当日 09:00Z 实测），t0 取当前 UTC 整分
+    private val t0: String = UtcClock.now().substring(0, 17) + "00.000Z"
 
     // ---------- FR-MSG-020：真人↔真人、真人↔AI、AI↔AI 走同一路径 ----------
 

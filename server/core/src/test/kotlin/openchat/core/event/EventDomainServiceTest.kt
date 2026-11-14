@@ -2,6 +2,7 @@ package openchat.core.event
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.equals.shouldBeEqual
@@ -26,8 +27,8 @@ import java.nio.file.Path
  * 判据：信封字段全集且每接收账号一行（附录 D）；事件游标继承产生它的标准写全局序号、
  * 各接收账号行共享同一序号（D-A-044，唯一索引 (server_seq, recipient_account_id) 守卫）；
  * 事件与业务写同事务原子生效、回滚不留孤儿事件（计划书 4.2 第 6—7 步）；投递行按
- * 事件 × 订阅唯一、初态 pending，event_types 过滤清单只收窄投递面；同一接收账号的
- * Webhook / WebSocket 订阅共用同一事件 ID（附录 D / H20）。
+ * 事件 × 订阅唯一、初态 pending，event_types 过滤清单只收窄 Webhook 投递面；投递行只
+ * 服务 Webhook 通道（T-P2-08 跨通道策略 D-A-054），双通道共用同一事件 ID（附录 D / H20）。
  */
 class EventDomainServiceTest {
 
@@ -291,7 +292,7 @@ class EventDomainServiceTest {
                 it.nextRetryAt.shouldBeNull()
                 it.error.shouldBeNull()
             }
-            // 同一接收账号的双通道投递共用同一事件 ID（附录 D / H20）
+            // 投递行按事件 × 订阅唯一（重复 append 同写不产生新投递行由唯一守卫兜底）
             deliveries.map { it.eventId }.toSet() shouldHaveSize 1
             val readRows = db.transaction { connection ->
                 events.append(
@@ -306,16 +307,17 @@ class EventDomainServiceTest {
                     now = t0,
                 )
             }
-            // message.read：webhook 全量订阅 + websocket 过滤清单命中，均投递，
-            // 双通道投递共用同一事件 ID（附录 D / H20）
-            val readDeliveries = events.deliveriesFor(readRows.single().eventId)
-            readDeliveries shouldHaveSize 2
+            // message.read：投递行只服务 Webhook 通道（T-P2-08 跨通道策略 D-A-054——
+            // WS 连接驱动直接消费 event 表，不写投递行、杜绝永久 pending 死行）；
+            // WS 通道与 Webhook 共用同一事件行（附录 D / H20 同一事件 ID）
+            val readEventId = readRows.single().eventId
+            val readDeliveries = events.deliveriesFor(readEventId)
             readDeliveries.map { it.subscriptionId } shouldContainExactlyInAnyOrder listOf(
                 allTypes.subscriptionId,
-                readOnly.subscriptionId,
             )
-            readDeliveries.map { it.eventId }.toSet() shouldHaveSize 1
-            // 过滤清单不命中的事件只收窄投递面：readOnly 订阅不在 message.created 投递面
+            // WS 通道可达性：同一事件经 eventsAfter（连接驱动消费路径）可读，同一事件 ID
+            events.eventsAfter(recipient, 1L, 10).map { it.eventId } shouldContain readEventId
+            // 过滤清单不命中的事件只收窄 Webhook 投递面：message.created 不在 readOnly 过滤清单
             val secondRows = db.transaction { connection ->
                 events.append(
                     connection = connection,

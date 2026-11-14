@@ -4,6 +4,32 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P2-08 跨通道去重与同时启用策略口径登记）
+
+- **变更 ID**：CHG-007
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P2-08
+- **影响 FG / CT**：H20 / AC-18 / CT-15 / CT-21（双通道去重判据口径）
+- **变更内容**：`contracts/asyncapi/openchat.events.v1.yaml` agentWebhook 与 agentWebSocket
+  通道 description 登记跨通道去重与同时启用策略口径——双通道消费同一事件行（同一事件 ID、
+  类型、版本与去重语义，规格 7.8 / 1453 行）；同时启用 = 两通道全量投递，服务端不择一投递，
+  同一事件不得触发重复业务副作用由接收方按 event_id 去重保证；Webhook 通道为订阅驱动
+  （投递行 + 附录 E 状态机），event_types 过滤清单只收窄 Webhook 投递面，WebSocket 通道为
+  连接驱动（按账号全量消费事件表，不写投递行、不受过滤清单收窄）；Webhook 投递状态事件
+  （agent.webhook_status_changed，dead / 手工补投转换发射，D-A-055）同源豁免不经 Webhook
+  通道投递（防自指死信循环），仅经 WebSocket 通道与断线补拉可达。
+- **是否破坏性**：否（描述性登记；信封 schema、事件字典、路由白名单零改动，无新增字段 /
+  路由 / 错误码 / 事件类型）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；自动裁决——发射面取最小（仅 dead 与手工补投转换发射，
+  confirmed / retrying 不发射，D-A-055）；同源豁免与 event_types 过滤清单正交（显式订阅状态
+  事件同样豁免，D-A-051 最保守防自指方案落地）
+- **文档与测试同步情况**：生成物重新产出（contract check 38 文件逐字节复现）；同时启用双通道
+  同一事件行、websocket 订阅无投递行、死信 / 补投状态事件同源豁免、死信冻结不重复发射、
+  过滤清单与豁免正交由 CrossChannelDeliveryPolicyTest 6 项覆盖；重复 dispatch 不新增投递行
+  由 WebhookDeliveryServiceTest 既有断言覆盖
+- **提交标识**：见本仓库 feature/T-P2-08-cross-channel-dedup 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P2-07 WebSocket 连接与控制帧协议登记）
 
 - **变更 ID**：CHG-006

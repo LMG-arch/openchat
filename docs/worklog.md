@@ -576,3 +576,25 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-052（WS 关闭码传输层语义 / 控制帧协议登记口径）/ D-A-053（连接级游标轮询推送 + 双通道复用信封与签名实现 + 设备会话不适用 WS）。
 - 遗留：投递状态事件随 T-P2-08（KI-003，D-A-051）；event subscribe / replay CLI 与订阅 HTTP 路由随 T-P2-09（KI-005）；mock-agent HTTPS 端点随 T-P2-10（KI-004）；多实例 WS 轮询与限流 / 锁外置随 T-P5-03 评估。B-002（Android SDK）不变。
+
+## 2026-11-14（T-P2-08 跨通道去重与同时启用策略 / 投递状态事件接线）
+
+### 交付内容（分支 feature/T-P2-08-cross-channel-dedup）
+
+- `CrossChannelDeliveryPolicy`（core/event）：跨通道投递与去重策略单点（D-A-054 / H20 / 规格 7.8）——`webhookDeliveryAllowed(type)` 承载同源豁免白名单（仅 agent.webhook_status_changed），EventService fanout 前置检查。
+- EventService fanout 收窄（D-A-054）：event_delivery 行只对 webhook 订阅写出（websocket 订阅不再产生永久 pending 死行——WS 通道 T-P2-07 起连接驱动直读 event 表，投递行机制对其不可解释）；event_types 过滤清单只收窄 Webhook 投递面，WS 推送 / 补拉按账号全量（避免「在线期丢事件、补拉又回来」撕裂）；双通道同时启用 = 两通道全量投递，服务端不择一，重复业务副作用由接收方按 event_id 去重兜底（H20）。
+- WebhookDeliveryService 状态事件接线（D-A-051 归口 / D-A-055）：delivering → dead 与 dead → requeued 手工补投转换在与状态推进同一事务内发射 agent.webhook_status_changed（载荷 subscription_id / delivery_state / delivered_event_id / detail；actor 与接收账号 = 订阅所属账号，source = AGENT 封闭字典登记值）；confirmed / retrying 不在发射面（最小发射面）；同源豁免使状态事件不 fanout 到任何 Webhook 订阅（与 event_types 过滤清单正交，显式订阅状态事件同样豁免）——自指死信循环由构造不可达，事件仍落 event 表由 WS 通道与断线补拉可达。markDead 死信 UPDATE 加 `AND status = 'delivering'` 守卫（只在真实转换时发射）。
+- 契约：asyncapi agentWebhook / agentWebSocket 通道 description 登记跨通道去重与同时启用策略口径（CHG-007 additive 描述登记，零结构变更）；contracts/CHANGELOG.md 登记 CHG-007。
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（策略类 + fanout 收窄 + 接线主体 + 测试草稿），本会话核实接口与契约登记后在断点上续作完成。
+- 测试收尾修复两处：① CrossChannelDeliveryPolicyTest「手工补投」用例原稿断言状态事件总量为 1，而 dead 与 requeued 是两次独立转换各发射一次（断点草稿自身缺陷），改为按 server_seq 断言转换序列 [dead, requeued] 且确认后不新增；② ConversationMessageDomainServiceTest「duplicate sends」用例 t0 固定为 2026-11-14T08:00Z + 会话 TTL 3600s，verifyAccessToken 用真实时钟判过期，09:00Z 后必然过期击穿（定时炸弹，与本任务无关的既有缺陷），t0 改为当前 UTC 整分动态取值（Clock 注入面随 CallerAuthResolver 随 T-P2-09 路由批次再评估，不在本任务改生产语义）。
+
+### 验证证据
+
+- core 146 项 + jvm 45 + persistence 49 + contracts 7 全模块测试绿（0 失败 0 错误）。
+- `contract generate` 后 `contract check` 38 文件逐字节复现通过。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-054（通道消费机制：投递行只服务 Webhook、WS 连接驱动直读、过滤清单不收窄 WS 面）/ D-A-055（状态事件接线：发射面 dead + requeued、同源豁免、agent.offline/recovered 不在本任务发射面）。
+- 遗留：KI-003 收窄（agent.offline / agent.recovered 待生产者任务）；event subscribe / replay CLI 与订阅 HTTP 路由随 T-P2-09（KI-005）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。
