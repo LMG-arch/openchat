@@ -654,3 +654,26 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-058（装配抽取 = 验收面即生产装配面 + TLS 信任装配侧注入）/ D-A-059（回调证书 SAN 合格形态，不放宽校验）/ D-A-060（事件序号锚点修正：辅事实分配器取新序号，主事实继承写序号 + Bearer 前缀剥离 + 管线失败日志）。
 - 遗留：AC-03 判据达成（外部模拟 Agent 独立于 App 收事件并文字回复，E2E 真实进程确认）；KI-003（agent.offline / recovered 待生产者任务）与 KI-005（openchatctl 业务命令）不变；B-002（Android SDK）不变。下一任务 T-P2-11（附录 G，B-002 阻塞——Android SDK 缺失，届时按断点登记跳过并推进 P3）。
+
+## 2026-11-14（T-P2-12 契约测试 CT-08 / CT-09 / CT-15 / CT-16 / CT-21）
+
+### 交付内容（分支 feature/T-P2-12-contract-tests）
+
+- 断点处置：T-P2-11（Android 客户端）按 B-002 维持阻塞——复评工具链（ANDROID_HOME 空、无 SDK 目录）确认不可开工，不跳过门禁记录（见 P2 门禁记录），按 CLAUDE.md 纪律跳过并推进首个不受影响的任务。
+- `server/jvm OpenInterfaceContractTest` 6 项：把散在各 T 任务路由测试里的跨面契约纪律收拢为独立验收面（规格 1105 行「开放接口契约测试：新旧版本、未知字段、错误格式、限流和兼容」），任一面漂移即在此失败：
+  1. **新旧版本**（手册 2.3）：`X-Openchat-Api-Version` 头与路径主版本不一致（v2）/ 头缺失 → OCH-4003 拒绝，App / Agent 两面同口径，不静默降级；契约演进 additive / breaking 判定由既有 tests/contract DiffTest 守卫（23 项）。
+  2. **未知字段**（手册 2.9 / OpenchatJson ignoreUnknownKeys 前向兼容强制）：请求体携带未来版本新字段必须接受（接收方永不为新字段失败）；缺必填字段 → OCH-1001 统一封装（parseJsonBody 登记映射：缺失 / 畸形 / 类型不符 OCH-1001 / 1007）。
+  3. **错误格式**（手册 2.4 / 2.5）：五类登记错误（无凭证 OCH-2001 / 查询白名单 OCH-1005 / 伪造游标 OCH-4004 / 版本门 OCH-4003 / 输入结构 OCH-1001）统一断言三段结构字段恒在场（data 恒 JSON null、meta.request_id UUID、meta.api_version、error.code / 稳定文案 / doc_url）+ HTTP 状态与错误码字典单点映射一致（OchErrorCode.httpStatus，不逐路由漂移）。
+  4. **双通道同一性**（CT-15 / CT-16 / H20 / 手册 2.11）：同一 message.created 事件经 WS 实时推送帧与 Webhook 投递体（同一写事务 fanout + dispatchDue 捕获传输）到达同一接收账号，event_id / event_type / event_version / server_cursor / actor_account_id 完全一致——接收方按 event_id 去重的契约前提（MockAgentLoopE2ETest 验收行为闭环，本测试锁服务端线格式契约）。
+  5. **能力对等差分**（CT-21 / R06 / 手册 2.12）：同一会话 App 面（设备会话）与 Agent 面（Agent 凭证 + Bearer 标准形态头，同时锁定 D-A-060 前缀剥离）成功响应模型一致（仅 source 按真实调用面）、双面历史读逐条一致、同一违规（未登记查询参数）双面同一 OCH-1005；唯一登记的不对称是入口认证类别（D-A-056）。
+- 装配为生产形态（D-A-056 双管线：共享幂等 / 审计 / 限流口径，差异只在认证适配层）；凭证真实时钟签发（KI-006 纪律）。
+
+### 验证证据
+
+- OpenInterfaceContractTest 6 项全过；契约零改动（46 文件 check 逐字节复现不变）。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- 决策：无新编号决策（本任务为既有契约纪律的验收面收拢，口径全部沿用已登记决策与手册章节；测试中两处断言初值按实现登记口径修正——缺必填字段 OCH-1001 而非 1007、发送响应 data 字段集以契约模型为准）。
+- 遗留：T-P2-11 维持 B-002 阻塞；AC-15 完整版本兼容层随 T-P5-02（本阶段以契约测试集 + OpenchatJson 前向兼容 + DiffTest 覆盖契约面）；B-002 / B-003 不变。下一任务 T-P3-01。

@@ -4,9 +4,31 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P2-11（附录 G Android 客户端——**B-002 阻塞**：Android SDK 缺失，开工时先复评工具链是否已具备；不可行则按断点登记跳过并推进首个不受影响的 P3 任务）——在 `feature/T-P2-11-*` 分支开工；T-P2-10 已完成（mock-agent 文字闭环 AC-03：tools/mock-agent 独立模拟 Agent（AgentLoop event_id 去重 H20 / CallbackServer JDK HttpsServer TLS 回调 / WsChannel / READY 同步点）+ E2E 真实外部进程 java -jar 全链路（真人发送 → Webhook HTTPS + WS 双通道独立投递 → 去重只回复一次 → source=agent 落历史 → 投递行 confirmed）；D-A-058 buildOpenchatServer 装配抽取验收面=生产面 + D-A-059 回调证书 SAN 合格形态（KI-004 解决，豁免预案未启用）+ D-A-060 事件序号锚点修正（direct_created 分配器取新序号修 M023 唯一索引冲突既有缺陷）+ Bearer 前缀剥离 RFC 6750；提交见进度表）；**P2 进行中，B-003 不变（注册 / 登录 / 资料 / 关系路由无归属任务待裁决）**
+- **下一任务编号**：T-P3-01（计划书 7.4 节：`MediaAsset` + M019—M022 迁移、上传申请 / 完成、受控读取、访问授权撤销——判据 20 MB 上限、类型校验、校验值、越权读取被拒；依赖 T-P1-08 已就绪）——在 `feature/T-P3-01-*` 分支开工；**T-P2-11 维持 B-002 阻塞（Android SDK 缺失，T-P2-12 开工时复评：ANDROID_HOME 空、无 SDK 目录，未解决，不自行下载）**；T-P2-12 已完成（契约测试集 CT-08/09/15/16/21 收拢为独立验收面，见进度表）；**P2 阶段门禁记录见下方（T-P2-11 缺席，Android 依赖）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 AC-01/02 API 侧缺注册等路由登记批次，待用户裁决或随首个依赖任务）
+
+## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：P1 门禁通过 | 通过（P1 门禁记录见上） |
+| T-P2-01—12 全部完成 | 通过（T-P2-11 缺席，见下行） |
+| T-P2-11 缺席说明 | B-002 Android SDK 缺失（T-P2-12 开工时复评：ANDROID_HOME 空、无 SDK 目录、toolchain 无缓存版本）——按 CLAUDE.md「依赖缺失写入 blockers 后跳过，继续不受影响的任务」纪律处理；Android 侧任务（T-P2-11）解除 B-002 后补做，不阻塞 JVM 面门禁（同 T-P1-09 先例） |
+| 测试项：消息状态 | 通过（T-P2-02/03：已读同步 / 撤回窗口 / 仅自己删除 / 同步变更流；AC-01A 证据 ReadPositionSyncDomainServiceTest 6 + MessageLifecycleDomainServiceTest 6 + AppRoutesTest 8） |
+| 测试项：幂等 | 通过（T-P1-08 幂等框架 + T-P2-04 并发双控制 WriteConcurrencyDualControlTest 4：同键重放同一结果 / 同键异参 OCH-4001 / 回滚后序号无缺口） |
+| 测试项：双通道去重 | 通过（T-P2-08 CrossChannelDeliveryPolicyTest 6 + T-P2-10 MockAgentLoopE2ETest 双通道独立投递去重只回复一次 + T-P2-12 OpenInterfaceContractTest 双通道同一性——AC-18） |
+| 测试项：能力对等差分 | 通过（T-P2-09 AgentRoutesTest 双面 R06 + T-P2-12 OpenInterfaceContractTest CT-21 差分（成功响应 / 历史读 / 错误码一致）——AC-07 契约差分面） |
+| 测试项：mock-agent 闭环 | 通过（T-P2-10 AC-03 E2E 真实外部进程全链路） |
+| AC-01A（多设备消息 / 撤回 / 删除标记 / 已读一致） | 通过（T-P2-02 已读位置服务端唯一事实源对所有设备立即生效 + T-P2-03 撤回双方 / 仅自己删除标记 + 同步游标；多设备语义经会话级读模型一致断言；E2E 全量判据随 T-P8-03 回归） |
+| AC-03（外部模拟 Agent 独立于 App 收事件并文字回复） | 通过（T-P2-10，真实外部进程 java -jar、Webhook HTTPS + WS 双通道、REST 回复落历史 source=agent） |
+| AC-07（真人与 Agent 撤回 / 删除 / 搜索 / 引用 / 复制 / 转发对等） | 通过（T-P2-03 域服务无主体分支 + T-P2-09 Agent 面 8 条路由与 App 共用实现 + T-P2-12 CT-21 差分；引用 / 转发对等断言随域测试与差分面持续覆盖） |
+| AC-11（重复消息 / 动态 / 事件投递无重复业务结果） | 通过（写管线幂等 T-P1-08 / T-P2-04 + 双通道投递去重 T-P2-08 / T-P2-10 / T-P2-12；动态部分随 T-P4） |
+| AC-12（Agent 离线、超时、断网、App 杀进程可恢复） | 通过（服务端面：Webhook 退避 / 死信 / 补投 T-P2-06 WebhookDeliveryServiceTest 8 + WS 断线 pull 补拉不丢事件 AgentWebSocketRoutesTest；App 杀进程恢复部分随 T-P7-02 验证） |
+| AC-15（新增可选字段不导致旧客户端 / 旧 Agent 崩溃） | 通过（契约面：OpenchatJson ignoreUnknownKeys 前向兼容强制（手册 2.9）+ tests/contract UnknownOptionalFieldsTest / DiffTest additive 守卫 + T-P2-12 未知字段用例；完整版本兼容层随 T-P5-02 交付） |
+| AC-18（Webhook 与 WebSocket 同事件；断线 / 重复 / 同时启用无重复结果） | 通过（双通道同一性 T-P2-12 + 同时启用策略与去重 T-P2-08 + E2E 行为闭环 T-P2-10） |
+| 退出条件：AC-01A / 03 / 07 / 11 / 12 / 15 / 18 通过；AC-22 推送降级部分留至 T-P8-01 | 通过（逐项见上；AC-22 既有部分 P1 门禁已记录，推送降级部分按计划书口径留 T-P8-01） |
+| 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server-jvm 可运行 + mock-agent 可运行 jar；Kotlin core 149 + jvm 58 + persistence 49 + contracts 7 + Python 61 + 契约 23 + 故障 8；docs/api 生成物齐备；known-issues KI-004 已解决 / KI-003 / 005 / 006 登记；本表） |
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；Node 24.22.1 / npm 11.19.1 在系统 PATH（npm 走 npmmirror，`web/console/.npmrc`）；均不在系统 PATH 时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）。`dev check` 的 JVM 段需注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`。Web 控制台构建：`cd web/console && npm run build`（产物 dist 不入库，server-jvm 打包时自动拷入并在 `/console/` 服务）
 
 ## 任务表
@@ -76,8 +98,8 @@
 | T-P2-08 | P2 | 已完成 | 见提交（分支 feature/T-P2-08-cross-channel-dedup） | H20 | `CrossChannelDeliveryPolicy`（D-A-054：投递行只服务 Webhook 通道、WS 连接驱动直读 event 表无永久 pending 死行、event_types 过滤清单只收窄 Webhook 面、同时启用双通道全量投递接收方按 event_id 去重）+ WebhookDeliveryService 死信 / 补投转换同事务发射 agent.webhook_status_changed（D-A-055 最小发射面 + 同源豁免防自指循环）；CrossChannelDeliveryPolicyTest 6 项 + EventDomainServiceTest 对齐；core 146 + jvm 45 + persistence 49 + contracts 7 全绿；dev check 13 阶段两次全绿；CHG-007 additive；D-A-054—055 | agent.offline / agent.recovered 待生产者任务（KI-003 收窄）；event_delivery 查询路由随 T-P2-09 |
 | T-P2-09 | P2 | 已完成 | 见提交（分支 feature/T-P2-09-agent-rest） | 12.2 节 | CHG-008 additive 13 条 /api/agent/v1 路由（会话消息 8 条与 App 共用 conversationMessageV1 同一实现 R06/手册 2.12；Webhook 订阅 / 投递 / 补投 4 条 KI-005 接线：创建侧 https + CK-04 封闭清单 OCH-1007 双守卫 D-A-050、补投只对本人 dead 行 D-A-048/H20；usage 审计只读面 D-A-057）+ agentOnly 解析器双管线 D-A-056 + OCH-4010 映射补登；AgentRoutesTest 6 + core 149 全绿；契约 46 文件逐字节复现；CK-07 13 条路由文档；dev check 13 阶段全绿；D-A-056—057 | openchatctl 业务命令实现无 P2 归属（KI-005 收窄）；注册 / 登录 / 资料路由无归属任务（B-003 复评补记） |
 | T-P2-10 | P2 | 已完成 | 见提交（分支 feature/T-P2-10-mock-agent-loop） | AC-03 | tools/mock-agent 独立模拟 Agent（只经开放 HTTP / WS 接口，零 server 内部依赖）：AgentLoop（event_id 去重 H20 / 自回环守卫 / 回复幂等键 reply-<event_id>）+ CallbackServer（JDK HttpsServer TLS 回调，证书注入不放宽校验）+ WsChannel + Main READY 同步点失败非零退出；MockAgentLoopE2ETest 真实外部进程 java -jar 全链路（真人 App 面发送 → Webhook HTTPS + WS 双通道独立投递 → 去重只回复一次 → source=agent 落历史 → 投递行 confirmed）；D-A-058 装配抽取验收面=生产面 + D-A-059 回调证书 SAN（KI-004 解决）+ D-A-060 事件序号锚点修正（M023 唯一索引既有缺陷）+ Bearer 前缀剥离；mock-agent 8 + core 149 + jvm 52 + persistence 49 + contracts 7 全绿；契约零改动；dev check 13 阶段全绿 | — |
-| T-P2-11 | P2 | 未开始 | — | 附录 G | — | B-002 Android SDK |
-| T-P2-12 | P2 | 未开始 | — | CT-08/09/15/16/21 | — | — |
+| T-P2-11 | P2 | 未开始 | — | 附录 G | — | B-002 Android SDK（T-P2-12 时复评仍缺，维持阻塞） |
+| T-P2-12 | P2 | 已完成 | 见提交（分支 feature/T-P2-12-contract-tests） | CT-08/09/15/16/21 | OpenInterfaceContractTest 6 项（版本门两面 OCH-4003 / 未知字段前向兼容 + OCH-1001 / 五类错误统一三段封装 + 错误码字典单点 HTTP 映射 / 双通道同一性 event_id·type·version·cursor 完全一致 H20 / CT-21 能力对等差分成功响应·历史读·错误码一致）；契约零改动；dev check 13 阶段全绿 | AC-15 完整版本兼容层随 T-P5-02 |
 | T-P3-01 | P3 | 未开始 | — | M019—M022 | — | — |
 | T-P3-02 | P3 | 未开始 | — | AC-14 | — | B-002 Android SDK |
 | T-P3-03 | P3 | 未开始 | — | FR-AUD-001 | — | B-002 Android SDK |
