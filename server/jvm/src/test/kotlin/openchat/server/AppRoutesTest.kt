@@ -11,6 +11,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -39,12 +40,15 @@ import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
+import openchat.core.media.MediaService
+import openchat.core.media.MediaServiceLimits
 import openchat.core.relation.RelationRequestService
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -58,7 +62,9 @@ import java.nio.file.Path
  * - 历史：cursor 绑定 server_seq 分页不漏项不重复；非参与者 OCH-3001；伪造游标 OCH-4004；
  *   未登记查询参数 OCH-1005；limit 超 CFG-40 OCH-1004；
  * - 已读位置：服务端唯一事实源、单调不回退（FR-MSG-019），推进后未读数归零且
- *   另一设备（另一会话凭证）立即可见。
+ *   另一设备（另一会话凭证）立即可见；
+ * - 媒体消息（T-P3-05 / FR-MED-006）：media_id 三选一输入门、消息视图 media 段、
+ *   接收方经引用派生授权读取媒体内容（AC-04）、转发复制引用行与引用快照占位（FR-MSG-016/017）。
  */
 class AppRoutesTest {
 
@@ -68,6 +74,27 @@ class AppRoutesTest {
     private val t0 = "2026-11-14T09:00:00.000Z"
     private val sessionDefaultLimit = 30 // CFG-42（测试部署显式配置）
     private val maxLimit = 50 // CFG-40
+    private val mediaLimits = MediaServiceLimits(65536, 2, 131072)
+
+    /** 最小合法 PNG（8 字节签名 + IHDR 宽高），恒 33 字节。 */
+    private fun pngBytes(width: Long, height: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(byteArrayOf(0x00, 0x00, 0x00, 0x0D))
+        out.write("IHDR".toByteArray(Charsets.US_ASCII))
+        out.write(
+            byteArrayOf(
+                (width shr 24).toByte(), (width shr 16).toByte(), (width shr 8).toByte(), width.toByte(),
+            ),
+        )
+        out.write(
+            byteArrayOf(
+                (height shr 24).toByte(), (height shr 16).toByte(), (height shr 8).toByte(), height.toByte(),
+            ),
+        )
+        out.write(byteArrayOf(0x08, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+        return out.toByteArray()
+    }
 
     @AfterEach
     fun cleanup() {
@@ -89,6 +116,9 @@ class AppRoutesTest {
         val tokenA: String
         val tokenB: String
         val conversationId: String
+        val media: MediaService
+        val mediaDir: Path = Path.of("build", "test-data", "approutes-${System.nanoTime()}-media")
+            .toAbsolutePath().also { Files.createDirectories(it) }
 
         init {
             val dir = Path.of("build", "test-data", "approutes-${System.nanoTime()}").toAbsolutePath()
@@ -114,6 +144,7 @@ class AppRoutesTest {
                 .conversationId
             tokenA = issueSession(accountA)
             tokenB = issueSession(accountB)
+            media = MediaService(db = db, mediaDir = mediaDir, limits = mediaLimits)
         }
 
         private fun issueSession(accountId: String): String {
@@ -133,20 +164,21 @@ class AppRoutesTest {
                 AgentCredentialService(db),
                 DeviceSessionService(db),
             )
+            val pipeline = WritePipeline(
+                db = db,
+                authResolver = authResolver,
+                idempotency = WriteIdempotencyService(db),
+                audit = ApiRequestAuditWriter(),
+                rateLimiter = rateLimiter,
+                protectionBus = ResourceProtectionBus(),
+                idempotencyTtlSeconds = 1800,
+                retryAfterSeconds = 30,
+                sourceTagEnabled = sourceTagEnabled,
+            )
             test.application {
                 routing {
                     appV1(
-                        pipeline = WritePipeline(
-                            db = db,
-                            authResolver = authResolver,
-                            idempotency = WriteIdempotencyService(db),
-                            audit = ApiRequestAuditWriter(),
-                            rateLimiter = rateLimiter,
-                            protectionBus = ResourceProtectionBus(),
-                            idempotencyTtlSeconds = 1800,
-                            retryAfterSeconds = 30,
-                            sourceTagEnabled = sourceTagEnabled,
-                        ),
+                        pipeline = pipeline,
                         rateLimiter = rateLimiter,
                         authResolver = authResolver,
                         conversations = ConversationService(db),
@@ -161,6 +193,15 @@ class AppRoutesTest {
                         maxLimit = maxLimit,
                         recallWindowSeconds = 120,
                         sourceTagEnabled = sourceTagEnabled,
+                    )
+                    mediaAppV1(
+                        pipeline = pipeline,
+                        rateLimiter = rateLimiter,
+                        authResolver = authResolver,
+                        media = media,
+                        limits = mediaLimits,
+                        sourceTagEnabled = sourceTagEnabled,
+                        transcription = null,
                     )
                 }
             }
@@ -195,6 +236,20 @@ class AppRoutesTest {
         header("X-Openchat-Idempotency-Key", idempotencyKey)
         contentType(ContentType.Application.Json)
         setBody("""{"last_read_seq":$lastReadSeq}""")
+    }
+
+    /** 发送媒体消息（FR-MED-006）：body 由用例拼装，便于覆盖三选一门与互斥组合。 */
+    private suspend fun HttpClient.sendMediaMessage(
+        token: String?,
+        to: String,
+        body: String,
+        idempotencyKey: String? = "media-${System.nanoTime()}",
+    ): HttpResponse = post("/api/app/v1/messages") {
+        token?.let { header(HttpHeaders.Authorization, it) }
+        header("X-Openchat-Api-Version", "v1")
+        idempotencyKey?.let { header("X-Openchat-Idempotency-Key", it) }
+        contentType(ContentType.Application.Json)
+        setBody("""{"to_account_id":"$to",$body}""")
     }
 
     private suspend fun HttpClient.get(
@@ -492,6 +547,168 @@ class AppRoutesTest {
             val body = dataOf(client.send(stack.tokenA, stack.accountB, "无来源标注").bodyAsText())
             body["source"] shouldBe null
             body["credential_id"] shouldBe null
+        }
+    }
+
+    // ---------- 媒体消息（T-P3-05 / FR-MED-006 / AC-04） ----------
+
+    /** 领域路径上传一张 available 图片（两步上传路由已由 MediaRoutesTest 覆盖）。 */
+    private fun availableImage(stack: Stack, owner: String, width: Long = 640L, height: Long = 480L): String {
+        val content = pngBytes(width, height)
+        val asset = stack.media.requestUpload(
+            connection = stack.db.connection, ownerAccountId = owner, mediaType = "image",
+            format = "png", byteSize = content.size.toLong(), width = width, height = height,
+            durationMs = null, source = openchat.contracts.model.Source.APP, credentialId = null, now = t0,
+        )
+        stack.media.completeUpload(
+            stack.db.connection, asset.mediaId, owner, content,
+            openchat.contracts.model.Source.APP, null, t0,
+        )
+        return asset.mediaId
+    }
+
+    @Test
+    fun `send media message over http exposes media segment and grants derived read to recipient`() {
+        val stack = Stack()
+        val content = pngBytes(640L, 480L)
+        testApplication {
+            val client = stack.install(this)
+            val mediaId = availableImage(stack, stack.accountA)
+
+            // 发送媒体消息（media_id 三选一）
+            val sent = client.sendMediaMessage(stack.tokenA, stack.accountB, """"media_id":"$mediaId"""")
+            sent.status shouldBe HttpStatusCode.OK
+            val sentData = dataOf(sent.bodyAsText())
+            sentData["message_id"]!!.jsonPrimitive.content.shouldNotBeNull()
+
+            // 历史视图：type=image、content 恒空串、media 段在场（受理实测事实）
+            val history = client.get(
+                "/api/app/v1/conversations/${stack.conversationId}/messages", stack.tokenB,
+            )
+            history.status shouldBe HttpStatusCode.OK
+            val view = (dataOf(history.bodyAsText())["items"] as kotlinx.serialization.json.JsonArray)
+                .first().jsonObject
+            view["type"]!!.jsonPrimitive.content shouldBe "image"
+            view["content"]!!.jsonPrimitive.content shouldBe ""
+            val media = view["media"]!!.jsonObject
+            media["media_id"]!!.jsonPrimitive.content shouldBe mediaId
+            media["position"]!!.jsonPrimitive.content.toLong() shouldBe 0L
+            media["byte_size"]!!.jsonPrimitive.content.toLong() shouldBe content.size.toLong()
+            media["width"]!!.jsonPrimitive.content.toLong() shouldBe 640L
+            media["sha256"]!!.jsonPrimitive.content.shouldNotBeNull()
+
+            // 接收方经引用派生授权受控读取（AC-04）：内容逐字节一致 + 校验值响应头
+            val read = client.get("/api/app/v1/media/$mediaId/content", stack.tokenB)
+            read.status shouldBe HttpStatusCode.OK
+            read.bodyAsBytes() shouldBe content
+            read.headers["X-Openchat-Media-Sha256"].shouldNotBeNull()
+            client.get("/api/app/v1/media/$mediaId", stack.tokenB).status shouldBe HttpStatusCode.OK
+
+            // 非参与者同形拒绝（OCH-3001 不暴露存在性）
+            val outsider = AccountService(stack.db)
+                .create(ActorType.HUMAN, RegisterChannel.HUMAN, "外${System.nanoTime()}").accountId
+            val outsiderToken = DeviceSessionService(stack.db).issue(
+                outsider, deviceId = "device-x", sessionTtlSeconds = 3600, now = UtcClock.now(),
+            ).accessToken
+            val denied = client.get("/api/app/v1/media/$mediaId/content", outsiderToken)
+            denied.status shouldBe HttpStatusCode.Forbidden
+            errorCode(denied.bodyAsText()) shouldBe "OCH-3001"
+        }
+    }
+
+    @Test
+    fun `media message input guards enforce three choice exclusivity ownership and availability`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val mediaId = availableImage(stack, stack.accountA)
+            val pendingContent = pngBytes(2L, 2L)
+            val pending = stack.media.requestUpload(
+                connection = stack.db.connection, ownerAccountId = stack.accountA, mediaType = "image",
+                format = "png", byteSize = pendingContent.size.toLong(), width = 2, height = 2,
+                durationMs = null, source = openchat.contracts.model.Source.APP, credentialId = null, now = t0,
+            )
+
+            // media_id 与 content / quoted_message_id / forward_from_message_id 并用 → OCH-1007
+            val withContent = client.sendMediaMessage(
+                stack.tokenA, stack.accountB, """"media_id":"$mediaId","content":"附言"""",
+            )
+            withContent.status shouldBe HttpStatusCode.UnprocessableEntity
+            errorCode(withContent.bodyAsText()) shouldBe "OCH-1007"
+
+            val withQuote = client.sendMediaMessage(
+                stack.tokenA, stack.accountB,
+                """"media_id":"$mediaId","quoted_message_id":"01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4e"""",
+            )
+            errorCode(withQuote.bodyAsText()) shouldBe "OCH-1007"
+
+            val withForward = client.sendMediaMessage(
+                stack.tokenA, stack.accountB,
+                """"media_id":"$mediaId","forward_from_message_id":"01948a2b-7c3d-7f21-9d4e-8f0a1b2c3d4f"""",
+            )
+            errorCode(withForward.bodyAsText()) shouldBe "OCH-1007"
+
+            // 三选一全缺 → OCH-1001（契约 anyOf）
+            val none = client.sendMediaMessage(stack.tokenA, stack.accountB, """"content":null""")
+            errorCode(none.bodyAsText()) shouldBe "OCH-1001"
+
+            // media_id 非 UUID v7 → OCH-1007
+            val badId = client.sendMediaMessage(stack.tokenA, stack.accountB, """"media_id":"not-a-uuid"""")
+            errorCode(badId.bodyAsText()) shouldBe "OCH-1007"
+
+            // 非自有媒体（乙的资源甲引用）→ OCH-3001；pending（未受理）→ OCH-1007
+            val bobMedia = availableImage(stack, stack.accountB)
+            val stolen = client.sendMediaMessage(stack.tokenA, stack.accountB, """"media_id":"$bobMedia"""")
+            stolen.status shouldBe HttpStatusCode.Forbidden
+            errorCode(stolen.bodyAsText()) shouldBe "OCH-3001"
+            val notAvailable = client.sendMediaMessage(
+                stack.tokenA, stack.accountB, """"media_id":"${pending.mediaId}"""",
+            )
+            notAvailable.status shouldBe HttpStatusCode.UnprocessableEntity
+            errorCode(notAvailable.bodyAsText()) shouldBe "OCH-1007"
+        }
+    }
+
+    @Test
+    fun `forward of received media copies reference and quote uses typed placeholder`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            // 乙上传并发送图片，甲收到后转发（FR-MSG-017 复制引用行 / 保留来源）并引用
+            val mediaId = availableImage(stack, stack.accountB)
+            val original = dataOf(
+                client.sendMediaMessage(stack.tokenB, stack.accountA, """"media_id":"$mediaId"""").bodyAsText(),
+            )
+            val originalId = original["message_id"]!!.jsonPrimitive.content
+
+            val forwarded = client.sendMediaMessage(
+                stack.tokenA, stack.accountB,
+                """"forward_from_message_id":"$originalId"""",
+            )
+            forwarded.status shouldBe HttpStatusCode.OK
+
+            // 甲视角历史：转发消息 media 段同 media_id、forward_from_message_id 保留来源
+            val history = client.get(
+                "/api/app/v1/conversations/${stack.conversationId}/messages", stack.tokenA,
+            )
+            val items = (dataOf(history.bodyAsText())["items"] as kotlinx.serialization.json.JsonArray)
+                .map { it.jsonObject }
+            val forwardedView = items.first { it["forward_from_message_id"] != null }
+            forwardedView["media"]!!.jsonObject["media_id"]!!.jsonPrimitive.content shouldBe mediaId
+            forwardedView["forward_from_message_id"]!!.jsonPrimitive.content shouldBe originalId
+
+            // 甲引用乙的图片消息：快照为按类型占位文案（FR-MSG-016，正文恒空串不作快照）
+            client.sendMediaMessage(
+                stack.tokenA, stack.accountB,
+                """"content":"这张图不错","quoted_message_id":"$originalId"""",
+            ).status shouldBe HttpStatusCode.OK
+            val history2 = client.get(
+                "/api/app/v1/conversations/${stack.conversationId}/messages", stack.tokenA,
+            )
+            val items2 = (dataOf(history2.bodyAsText())["items"] as kotlinx.serialization.json.JsonArray)
+                .map { it.jsonObject }
+            val quoteView = items2.first { it["quoted_message_id"] != null }
+            quoteView["quote_summary"]!!.jsonPrimitive.content shouldBe "[图片]"
         }
     }
 }

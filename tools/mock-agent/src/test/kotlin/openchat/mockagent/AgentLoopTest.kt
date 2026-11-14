@@ -2,6 +2,7 @@ package openchat.mockagent
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
@@ -82,6 +83,34 @@ class AgentLoopTest {
         // 正文中的引号必须转义，产出仍是合法 JSON
         val body = AgentLoop.replyRequestBody("说\"你好\"", "human-1")
         kotlinx.serialization.json.Json.parseToJsonElement(body)
+    }
+
+    @Test
+    fun `media payload yields media ref and text payload yields null`() {
+        // 媒体消息载荷（CHG-011 MessageCreatedPayload）：信封 payload 字段携带 media 段
+        val mediaEnvelope = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"event_id":"evt-9","event_type":"message.created","actor_account_id":"human-1",""" +
+                """"payload":{"message_id":"m-1","type":"image","server_seq":7,"media":{""" +
+                """"media_id":"md-1","media_type":"image","format":"png","byte_size":33,""" +
+                """"position":0,"sha256":"abc123"}}}""",
+        ).jsonObject
+        AgentLoop.mediaRefOf(mediaEnvelope) shouldBe AgentLoop.MediaRef("md-1", "abc123")
+
+        // 文字消息：无 media 段 → null（不触发媒体读取）
+        val textEnvelope = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"event_id":"evt-9","event_type":"message.created","actor_account_id":"human-1",""" +
+                """"payload":{"message_id":"m-1","type":"text","server_seq":7}}""",
+        ).jsonObject
+        AgentLoop.mediaRefOf(textEnvelope) shouldBe null
+
+        // 缺 payload / 缺 media_id：null（不崩溃不误读）
+        AgentLoop.mediaRefOf(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"event_id":"evt-9","event_type":"message.created"}""",
+        ).jsonObject) shouldBe null
+        val brokenMedia = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"event_id":"evt-9","payload":{"type":"image","media":{}}}""",
+        ).jsonObject
+        AgentLoop.mediaRefOf(brokenMedia) shouldBe null
     }
 
     @Test

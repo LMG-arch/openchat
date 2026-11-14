@@ -83,14 +83,17 @@ class TranscriptionService(
     }
 
     /**
-     * 转写状态读取（规格 981 行第 6 项「状态查询与结果同步」）：所有者实时鉴权（与
-     * [MediaService.metadataFor] 同口径——非所有者 / 不存在 / 已删除同形 OCH-3001）；
-     * 无任务行返回 null（image 媒体、CFG-13 未配置）。
+     * 转写状态读取（规格 981 行第 6 项「状态查询与结果同步」）：所有者或引用派生授权实时
+     * 判定（与 [MediaService.metadataFor] 同口径——接收方经消息引用行查询语音消息转写段，
+     * T-P3-05；无权 / 不存在 / 已删除同形 OCH-3001）；无任务行返回 null（image 媒体、
+     * CFG-13 未配置）。
      */
     fun forMedia(mediaId: String, requesterAccountId: String): TranscriptionTask? {
         val asset = MediaService.rowById(db, mediaId)
             ?: throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
-        if (asset.ownerAccountId != requesterAccountId || asset.status == "deleted") {
+        val readable = asset.ownerAccountId == requesterAccountId ||
+            MediaService.readableByReference(db, mediaId, requesterAccountId)
+        if (!readable || asset.status == "deleted") {
             throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
         }
         db.connection.prepareStatement(
@@ -197,9 +200,34 @@ class TranscriptionService(
 
     // ---------- phase 3：独立事务推进终态 + 同事务事件 ----------
 
+    /**
+     * 转写事件接收面（D-A-063，T-P3-05 落地）：媒体所有者 + 引用该媒体的消息所在会话
+     * 参与者（M026 引用行派生，同事务实时查询；未发送的语音 = 仅所有者）。接收方以
+     * media_id 对齐资源、以事件 ID 去重（H20）。
+     */
+    private fun recipientsFor(connection: Connection, task: TranscriptionTask): List<String> {
+        val recipients = linkedSetOf(task.ownerAccountId)
+        connection.prepareStatement(
+            "SELECT c.account_a_id, c.account_b_id FROM message_media_ref r " +
+                "JOIN message m ON m.message_id = r.message_id " +
+                "JOIN conversation c ON c.conversation_id = m.conversation_id " +
+                "WHERE r.media_id = ?",
+        ).use { statement ->
+            statement.setString(1, task.mediaId)
+            statement.executeQuery().use { rs ->
+                while (rs.next()) {
+                    recipients.add(rs.getString("account_a_id"))
+                    recipients.add(rs.getString("account_b_id"))
+                }
+            }
+        }
+        return recipients.toList()
+    }
+
     private fun settle(task: TranscriptionTask, result: TranscriptionResult, now: String) {
         val configured = adapter ?: return
         db.transaction { connection ->
+            val recipients = recipientsFor(connection, task)
             when (result) {
                 is TranscriptionResult.Text -> {
                     connection.prepareStatement(
@@ -220,7 +248,7 @@ class TranscriptionService(
                         source = task.assetSource,
                         resourceType = "media",
                         resourceId = task.mediaId,
-                        recipientAccountIds = listOf(task.ownerAccountId),
+                        recipientAccountIds = recipients,
                         payload = OpenchatJson.encodeToString(
                             MediaTranscriptionCompletedPayload.serializer(),
                             MediaTranscriptionCompletedPayload(
@@ -252,7 +280,7 @@ class TranscriptionService(
                         source = task.assetSource,
                         resourceType = "media",
                         resourceId = task.mediaId,
-                        recipientAccountIds = listOf(task.ownerAccountId),
+                        recipientAccountIds = recipients,
                         payload = OpenchatJson.encodeToString(
                             MediaTranscriptionFailedPayload.serializer(),
                             MediaTranscriptionFailedPayload(
@@ -284,7 +312,7 @@ class TranscriptionService(
                         source = task.assetSource,
                         resourceType = "media",
                         resourceId = task.mediaId,
-                        recipientAccountIds = listOf(task.ownerAccountId),
+                        recipientAccountIds = recipients,
                         payload = OpenchatJson.encodeToString(
                             MediaTranscriptionFailedPayload.serializer(),
                             MediaTranscriptionFailedPayload(

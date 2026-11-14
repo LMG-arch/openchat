@@ -473,6 +473,30 @@ DROP TABLE media_asset，媒体元数据随之丢失。
 回滚说明（R30）：由新迁移 DROP TABLE media_transcription，转写任务状态随之丢失
 （原媒体不受影响，FR-AUD-005）。
 
+## M026 · message 媒体消息扩展 + message_media_ref（FR-MED-006 / 附录 F / T-P3-05）
+
+message 表为接纳媒体消息做表重建（SQLite 不能 ALTER CHECK，官方 lang_altertable
+流程：RENAME → CREATE → 复制 → DROP，迁移事务内 foreign_keys=OFF + 提交前
+PRAGMA foreign_key_check 全库复核，D-A-069）：
+
+| 变更 | 约束 |
+|---|---|
+| message.type | CHECK 扩为 IN ('text', 'image', 'voice')（附录 F 媒体消息类型随 M024 media_type 封闭清单） |
+| message.content | 表级 CHECK 改口径：text 须非空白正文（原 M020 口径不变）；image / voice 须 length(content)=0——媒体消息正文恒空串，媒体内容经 MediaAsset 引用，不把文件路径写进正文（附录 F） |
+| message（其余列） | M022 三列 quoted_message_id / quote_summary / forward_from_message_id 原口径原样保留（含自引用 FK），三索引重建后全列复制 |
+
+| 列（message_media_ref） | 约束 |
+|---|---|
+| message_media_ref | 复合主键 (message_id, position)：一条消息按排序位置引用多媒体（首版 sendMedia 单媒体 position=0，D-A-066），同一消息同位置唯一 |
+| message_media_ref | message_id FK → message（消息删除/撤回随消息行存在，不独立撤销）；media_id FK → media_asset（UUID v7 GLOB 双列） |
+| message_media_ref | position CHECK >= 0；created_at RFC 3339 GLOB |
+
+索引：idx_message_media_ref_media (media_id)（反向查询「哪些消息引用了该媒体」，
+支撑引用派生授权 D-A-067 与 OCH-4008 删除守卫）。授权语义：媒体读取授权 =
+所有者 OR「引用该媒体的消息所在会话参与者」，每次实时判定、无独立授权表无缓存
+（D-A-067 派生模型）。回滚说明（R30）：由新迁移 DROP TABLE message_media_ref
+并按 M020 原口径重建 message 表（旧 CHECK 拒绝媒体行，回滚前须先清理媒体消息行）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |

@@ -31,10 +31,12 @@ data class MediaServiceLimits(
  * - FR-MED-004：两步上传——先 [requestUpload] 申请（声明类型 / 大小 / 尺寸 / 时长，插
  *   pending 行），再 [completeUpload] 受理内容（同字节重传幂等：与已固化校验值一致直接
  *   返回成功；不同字节 OCH-4001 幂等冲突）；
- * - FR-MED-005：受控读取——[readContent] 每次请求实时鉴权所有者（非所有者 / 不存在 /
- *   已删除同形 OCH-3001 不暴露资源存在性），无独立授权表（D-A-061 派生模型）；
+ * - FR-MED-005：受控读取——[readContent] / [metadataFor] 每次请求实时鉴权：所有者或
+ *   引用派生授权（会话参与者经 M026 引用行读取他人媒体，T-P3-05 / AC-04）；无权 / 不存在 /
+ *   已删除同形 OCH-3001 不暴露资源存在性；无独立授权表（D-A-061 派生模型，授权 = 引用行）；
  * - 访问授权撤销：[delete] 将 available 行置 deleted（行保留审计，文件移除）并发
- *   media.access_revoked；pending 行无已授予内容，撤销即整行移除（无事件无文件）；
+ *   media.access_revoked；仍被消息引用的媒体拒绝撤销（OCH-4008，附录 F 引用计数）；
+ *   pending 行无已授予内容，撤销即整行移除（无事件无文件）；
  * - FR-ACC-003：受控存储——文件只落 `OCH_DATA_DIR/media/` 下（storage_key 相对键
  *   originals/<media_id>），绝对路径不入库不出服务端。
  *
@@ -232,11 +234,12 @@ class MediaService(
         byIdOrNull(mediaId) ?: throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
 
     /**
-     * 元数据读取（GET /media/{media_id}）：所有者实时鉴权（FR-MED-005）；pending /
-     * available 可查（客户端轮询上传状态），deleted 同形拒绝（不暴露存在性）。
+     * 元数据读取（GET /media/{media_id}）：所有者或引用派生授权实时判定（FR-MED-005 /
+     * T-P3-05——接收方经消息引用行读取他人媒体，AC-04）；pending / available 可查（客户端
+     * 轮询上传状态），deleted 同形拒绝（不暴露存在性）。
      */
     fun metadataFor(mediaId: String, requesterAccountId: String): MediaAsset {
-        val asset = requireOwnedAsset(mediaId, requesterAccountId)
+        val asset = requireReadableAsset(mediaId, requesterAccountId)
         if (asset.status == "deleted") {
             throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
         }
@@ -244,12 +247,12 @@ class MediaService(
     }
 
     /**
-     * 受控读取（FR-MED-005）：所有者实时鉴权 + 仅 available 可读。
-     * 非所有者 / 不存在 / 已删除同形 OCH-3001（不暴露资源存在性）；返回内容字节，
+     * 受控读取（FR-MED-005）：所有者或引用派生授权实时判定 + 仅 available 可读。
+     * 非所有者且无引用、不存在、已删除同形 OCH-3001（不暴露资源存在性）；返回内容字节，
      * 调用方（路由层）以原始字节 + 校验值响应头下发。
      */
     fun readContent(mediaId: String, requesterAccountId: String): MediaContent {
-        val asset = requireOwnedAsset(mediaId, requesterAccountId)
+        val asset = requireReadableAsset(mediaId, requesterAccountId)
         if (asset.status != "available") {
             throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
         }
@@ -267,6 +270,8 @@ class MediaService(
      * 上传授权（无文件无校验值，M024 状态一致性 CHECK 允许 deleted 携带 NULL 校验值）；
      * available 同时移除受控存储文件；media.access_revoked 每个资源只发一次。重复撤销
      * 幂等返回既有行不再发事件。返回撤销后行（读取路径此后同形拒绝 OCH-3001）。
+     * 仍被消息引用的媒体拒绝撤销（OCH-4008，附录 F「不得删仍被引用的文件」）——引用行
+     * 在即不可撤销，撤回消息不解除引用（M026）。
      */
     fun delete(
         connection: Connection,
@@ -278,6 +283,9 @@ class MediaService(
         traceId: String = UuidV7.generate(),
     ): MediaAsset {
         val asset = requireOwnedAsset(mediaId, requesterAccountId)
+        if (isReferenced(connection, mediaId)) {
+            throw MediaStillReferencedException("媒体仍被消息引用，不可删除（OCH-4008，附录 F 引用计数）: $mediaId")
+        }
         if (asset.status == "deleted") {
             return asset // 幂等撤销，不再发事件
         }
@@ -335,11 +343,74 @@ class MediaService(
         return asset
     }
 
+    /**
+     * 受控读取授权守卫（T-P3-05 引用派生模型）：所有者放行；否则按 M026 引用行派生判定
+     * ——请求者参与引用该媒体的消息所在会话即可读（AC-04：真人发图片，Agent 授权读取）。
+     * 非所有者且无引用 / 不存在同形拒绝（OCH-3001，不暴露存在性）。每次请求实时判定，
+     * 无缓存（引用行即授权事实源，附录 F）。
+     */
+    private fun requireReadableAsset(mediaId: String, requesterAccountId: String): MediaAsset {
+        val asset = byId(mediaId)
+        if (asset.ownerAccountId != requesterAccountId && !readableByReference(db, mediaId, requesterAccountId)) {
+            throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
+        }
+        return asset
+    }
+
+    /** 事务内引用行存在判定（[delete] 删除守卫，OCH-4008）。 */
+    private fun isReferenced(connection: Connection, mediaId: String): Boolean {
+        connection.prepareStatement(
+            "SELECT 1 FROM message_media_ref WHERE media_id = ? LIMIT 1",
+        ).use { statement ->
+            statement.setString(1, mediaId)
+            statement.executeQuery().use { rs -> return rs.next() }
+        }
+    }
+
     private fun mapRow(rs: java.sql.ResultSet): MediaAsset = MediaServiceRowMapper.map(rs)
 
     companion object {
         /** 原文件相对键前缀（10.16.3 media/originals 原文件区）。 */
         const val STORAGE_PREFIX = "originals/"
+
+        /**
+         * 引用派生授权判定（共享静态：[requireReadableAsset] 与 [TranscriptionService.forMedia]
+         * 同口径——会话参与者经 M026 引用行可读 / 可查转写段）。撤回 / 仅自己删除标记不参与
+         * 判定：撤回为独立标记不覆盖引用（附录 F），仅自己删除只影响消息列表视图。
+         */
+        fun readableByReference(db: SqliteDatabase, mediaId: String, accountId: String): Boolean {
+            db.connection.prepareStatement(
+                "SELECT 1 FROM message_media_ref r " +
+                    "JOIN message m ON m.message_id = r.message_id " +
+                    "JOIN conversation c ON c.conversation_id = m.conversation_id " +
+                    "WHERE r.media_id = ? AND (c.account_a_id = ? OR c.account_b_id = ?) LIMIT 1",
+            ).use { statement ->
+                statement.setString(1, mediaId)
+                statement.setString(2, accountId)
+                statement.setString(3, accountId)
+                statement.executeQuery().use { rs -> return rs.next() }
+            }
+        }
+
+        /**
+         * 单条消息的媒体引用行（首版每消息至多一条，position 升序取首条；媒体行与引用行
+         * 同连接读取——调用方在写事务或读连接内）。无引用返回 null。
+         */
+        fun refForMessage(db: SqliteDatabase, messageId: String): MessageMediaRef? {
+            db.connection.prepareStatement(
+                "SELECT m.media_id, m.owner_account_id, m.media_type, m.format, m.storage_key, " +
+                    "m.size_bytes, m.width, m.height, m.duration_ms, m.sha256, m.status, m.source, " +
+                    "m.credential_id, m.created_at, m.updated_at, m.row_version, r.position " +
+                    "FROM message_media_ref r JOIN media_asset m ON m.media_id = r.media_id " +
+                    "WHERE r.message_id = ? ORDER BY r.position ASC LIMIT 1",
+            ).use { statement ->
+                statement.setString(1, messageId)
+                statement.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    return MessageMediaRef(MediaServiceRowMapper.map(rs), rs.getLong("position"))
+                }
+            }
+        }
 
         /** 按 ID 读取媒体行（共享单连接，供转写等跨服务行读取）；不存在返回 null。 */
         fun rowById(db: SqliteDatabase, mediaId: String): MediaAsset? {
@@ -365,8 +436,8 @@ class MediaService(
     }
 }
 
-/** 行映射共享（实例与静态读取路径同列集，避免两处漂移）。 */
-private object MediaServiceRowMapper {
+/** 行映射共享（实例、静态读取路径与消息域引用段合成同列集，避免三处漂移）。 */
+internal object MediaServiceRowMapper {
     fun map(rs: java.sql.ResultSet): MediaAsset = MediaAsset(
         mediaId = rs.getString("media_id"),
         ownerAccountId = rs.getString("owner_account_id"),

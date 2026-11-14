@@ -44,7 +44,7 @@ groups:
   message:
     summary: 消息（附录 D 消息组）
     events:
-      - { id: message.created,               version: 1, summary: 消息创建 }
+      - { id: message.created,               version: 1, summary: 消息创建, payload_ref: "schemas/message.schema.json#/$defs/MessageCreatedPayload" }
       - { id: message.media_processed,       version: 1, summary: 媒体处理完成 }
       - { id: message.transcription_completed, version: 1, summary: 转写完成, payload_ref: "schemas/media.schema.json#/$defs/MediaTranscriptionCompletedPayload" }
       - { id: message.transcription_failed,  version: 1, summary: 转写失败（payload.status 区分 failed / unsupported，D-A-063）, payload_ref: "schemas/media.schema.json#/$defs/MediaTranscriptionFailedPayload" }

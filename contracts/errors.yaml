@@ -213,6 +213,13 @@ errors:
     rule: 消息发送后 OCH_MESSAGE_RECALL_WINDOW_SECONDS（CFG-38）窗口内方可撤回；窗口判定只使用服务端时间与消息行服务端记录（R28），超窗请求明确拒绝，不得假装撤回成功（FR-MSG-013）
     http_status: 409
     retryable: false
+  - code: OCH-4008
+    class: conflict
+    summary: 媒体仍被引用
+    trigger_fields: 路径中的媒体 ID
+    rule: 所有者删除仍被消息 / 动态引用的媒体被拒绝（附录 F「按媒体引用计数清理，不得删仍被引用的文件」）；引用行由消息-媒体引用（T-P3-05）与动态配图（P4）产生；撤回消息不解除媒体引用
+    http_status: 409
+    retryable: false
   - code: OCH-4010
     class: conflict
     summary: 账号名已占用

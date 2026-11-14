@@ -429,3 +429,43 @@
 - **问题**：计划书 3.3 顶层路径表把 `adapters/media-asr/`（media-asr-adapter，只依赖 contracts）登记为推送与媒体 / 转写插件位，且计划书 123 行明确「开发模式提供本地模拟转写适配器」；但同一节「依赖方向唯一合法路径」写的是「接口层 → server/core → persistence / 媒体 / 外部适配器」——转写适配器的归属有两种读法：全部实现在 server/core（media-asr 保持空骨架），或 SPI + 模拟适配器入 adapters/media-asr、server/core 经依赖使用。若 SPI 留在 core 而模拟适配器入 media-asr，则 media-asr 须 import core 类型（openchat.core.media）——违反其「只依赖 contracts」登记，被 check-deps import 层拒绝；两处各写一份 SPI 类型则属重复死代码（硬约束 5）。
 - **我的决定**：SPI（TranscriptionAdapter / TranscriptionRequest / TranscriptionResult）+ SimulatedTranscriptionAdapter + TranscriptionRegistry 整体入 `adapters/media-asr`（package openchat.adapters.mediaasr，只依赖 contracts，类型自包含——SimulatedTranscriptionAdapter 内联私有 SHA-256，不引用 MediaService）；server/core TranscriptionService 经依赖 import SPI 类型（纯消费，方向无环）；`tools/openchatctl/modules.py` ALLOWED_DEPS 给 `:server:core` 补 `:adapters:media-asr`——与 T-P1-04 先例（core → persistence-sqlite，同为矩阵列与合法路径句取并集）同口径：模块表的「允许依赖」列与合法路径句冲突时按合法路径句取并集，适配器模块自身依赖约束（只 contracts）不变；server-jvm 装配（Main / OchRuntimeConfig 校验）与 server-jvm 测试 import mediaasr 本就在其允许集。不新增第二套 SPI 类型，不改 adapters/media-asr 既有依赖登记。
 - **依据**：计划书 3.3（模块表 + 合法路径句 + 123 行模拟转写适配器）、T-P1-04 先例（D-A-018 同类矩阵建模扩展）、硬约束 5（禁空模块 / 死代码——media-asr 空骨架在 T-P3-04 交付「模拟 / 真实适配器」后不得仍为空）；冲突裁决取最保守（不改适配器模块依赖约束、不复制 SPI，check-deps 双层守卫跑通后才成立）。
+
+## 2026-11-14（T-P3-05 媒体消息与引用派生授权）
+
+### D-A-065 媒体消息不承载附言：SendMessageRequest 扩为 content | media_id | forward 三选一，媒体消息正文恒为空串
+
+- **问题**：FR-MED-006 要求 Agent 可发送图片 / 语音消息（FR-MED-004 两步上传 + 消息引用），但 SendMessageRequest 既有 anyOf 只有 content | forward 二选一——media_id 加入后输入面有三种组合方式：媒体消息允许同时携带附言（content + media_id 并发）、或不允许；MessageContent 既有 minLength=1 也与「媒体消息无正文」冲突。
+- **我的决定**：契约 SendMessageRequest anyOf 扩为 content | media_id | forward 三选一（CHG-011 additive）；媒体消息（image / voice）正文恒为空串、不承载附言——附录 F「不把文件路径写入正文」，媒体经引用段（MessageMediaRefView）表达，附言能力随「图片 + 文字组合消息」对应任务 additive 扩展（首版不做）；MessageContent 去掉 minLength（媒体消息空串合法），text 消息服务端仍拒绝空白正文（M026 表级 CHECK 按类型分化：text 非空白 / image·voice 恒空串），路由层 media_id 与 content / quoted_message_id / forward_from_message_id 互斥守卫 OCH-1007。消息类型由媒体类型派生（image / voice），客户端不自报类型。引用媒体消息的预览快照（FR-MSG-016）取按类型稳定占位文案「[图片]」「[语音]」（服务端常量，与撤回占位同族）。
+- **依据**：FR-MED-006 / FR-MED-004 第二步、附录 F、规格 211 行、FR-AUD-007（平台不自动合成语音）；冲突裁决取最保守（不扩输入组合面，引用与附言组合留待后续任务 additive 登记）。
+
+### D-A-066 首版每消息至多一条媒体引用（position=0）：附录 F 排序位置字段就位，多图随对应任务 additive 扩展
+
+- **问题**：附录 F 要求「消息与动态的媒体通过 MediaAsset ID 和排序位置引用」，暗示一消息可引用多个媒体（多图消息）；首版 FR-MED-006 判据只有单图片 / 单语音消息，多图消息在规格中无 FR 条目与 AC 判据。
+- **我的决定**：M026 message_media_ref 以复合主键 (message_id, position) 建表（附录 F 结构一次到位），发送与转发路径只写 position=0；MessageMediaRefView.position 契约字段登记（minimum 0）；多图消息不在本任务实现——无规格判据的实现属白名单外自造需求。position 字段已就位使多图扩展为纯 additive（新取值路径 + 视图数组化），不迁移。
+- **依据**：附录 F（引用结构）、计划书 12.2 判据范围（只验收单媒体消息）、硬约束 5（不预留无生产者结构——position 是附录 F 明文要求字段，非臆造）。
+
+### D-A-067 引用派生授权落地 + OCH-4008 删除守卫：接收面 = 会话参与者经 M026 引用行实时判定，仍被引用的媒体拒绝所有者删除
+
+- **问题**：T-P3-01 的 D-A-061 把媒体读取授权定为「授权即所有权」并预留「引用方登记面」；T-P3-05 落地引用后有三个缺口要一次裁决——(a) 接收方对他人媒体（图片 / 语音消息）的读取授权怎么判；(b) 引用存在时所有者删除怎么处理（附录 F「按引用计数清理，不得删仍被引用的文件」vs T-P3-01 既有「delete 幂等撤销」）；(c) 判定是否缓存或建独立授权表。
+- **我的决定**：(a) 授权 = 所有者 OR 会话参与者经 M026 引用行——`message_media_ref r JOIN message m JOIN conversation c` 判请求者是否参与引用该媒体的消息所在会话，每次请求实时判定（MediaService.requireReadableAsset / readableByReference；元数据、内容、转写状态查询同口径，D-A-061 派生模型延伸：授权 = 引用行，仍无独立授权表、无缓存）；(b) 新错误码 OCH-4008（409，媒体仍被引用，CHG-011 按手册 9.4 登记）——delete 在引用行存在时拒绝，撤回 / 仅自己删除标记不解除引用（撤回为独立标记不覆盖原记录，附录 F）；(c) 转写终态事件接收面按引用行派生扩展（所有者 + 会话参与者，D-A-063 预留的本任务分发面落地）。转发（FR-MSG-017「必须重新校验媒体访问权限」）由服务端复制引用行到新消息（同一 MediaAsset，不复制文件），转发者须为既有引用的会话参与者。
+- **依据**：FR-MED-005（受控读取每次实时鉴权）、FR-MED-006、附录 F（引用计数 + 不删仍被引用文件）、规格 211 行（向 Agent 提供受控媒体访问方式）、AC-04 场景 B；OCH-4008 为全新语义（引用冲突拒绝），既有码段判据均不覆盖（不挪用，手册 9.4）。
+
+### D-A-068 转发的媒体访问双重校验：路由层 readableOriginal 守卫先行，领域层 sendMedia 再次实时校验引用授权
+
+- **问题**：转发媒体消息（forward_from_message_id 指向 image / voice 消息）时，原消息可读守卫（readableOriginal）只证明转发者可读原消息，不直接证明其对原媒体有引用派生授权——两个判定源（原消息可读 / 原媒体可读）可能不一致（如原消息所在会话与媒体引用行的会话归属），校验放一层还是两层。
+- **我的决定**：两层都校验——路由层沿用 readableOriginal（原消息可读 OCH-3001 / 已撤回 OCH-1007 口径不变，文字与媒体转发同一路径）；领域层 sendMedia 对非自有媒体实时校验 readableByReference（不信任上游判定，媒体授权以引用行事实源当场判定）。normal 消息视图合成（历史 / 搜索批量加载）的 media 段直接 JOIN 引用行返回（读侧不鉴权媒体存在性——消息行本身已过读者视角守卫，媒体段只是元数据；内容读取仍每次实时鉴权）。
+- **依据**：FR-MSG-017（转发必须重新校验媒体访问权限——「重新」即独立于消息可读的第二次判定）、D-A-061（实时鉴权原则）、纵深防御惯例；冲突裁决取最保守（两层判定，宁可多一次查询不放行未授权读取）。
+
+### D-A-069 迁移运行器表重建支持：迁移事务内 foreign_keys=OFF + 提交前 PRAGMA foreign_key_check 全库复核
+
+- **问题**：M026 需扩展 message 表 type CHECK 与 content 约束——SQLite 无法 ALTER 修改 CHECK，须走官方 lang_altertable 表重建流程（RENAME → CREATE → 复制 → DROP）；常开外键下 DROP 父表 message 会被子表（message_recall / message_tombstone）的 FK 卡住（prepare 即失败），而事务内执行 PRAGMA foreign_keys=OFF 是 no-op（须在事务外切换）。同时表重建天然有产出悬空外键的风险（RENAME 改写引用、复制遗漏行）。
+- **我的决定**：SqliteDatabase.applyOne 统一改造为官方流程形态——每个迁移事务外先 `PRAGMA foreign_keys=OFF`，事务内执行迁移 SQL 与 schema_migrations 登记、提交前 `PRAGMA foreign_key_check` 全库悬空引用复核（任何迁移产出悬空引用即拒绝提交回滚），提交后 finally 恢复 `foreign_keys=ON`（运行期 FK 全程常开语义不变）。M026 内以 `PRAGMA legacy_alter_table=ON` 限定 RENAME 不改写子表引用子句（现代 SQLite 默认会把 REFERENCES message 改写到新名导致子表外键悬空）。该改造对所有迁移生效：比常开 FK 更严（悬空引用在提交前必被拦截），非 M026 专属分支。
+- **依据**：SQLite 官方 lang_altertable「Making Other Kinds Of Table Schema Changes」流程（12 步程序即要求关闭 FK + 快速校验）、M020 头注「图片 / 语音随 P3 媒体任务以新增迁移扩展」、R30 回滚纪律；冲突裁决取最保守（不为 M026 单开特权路径，运行器统一升级并全库复核）。
+
+## 2026-11-14（用户全局裁决登记：B-003）
+
+### D-A-070 AC-01 / AC-02（B-003）E2E 判据采用「API 侧等价复评」路径（用户裁决，2026-11-14）
+
+- **问题**：B-003——AC-01（选服务器 / 注册登录 / 头像签名 / 换设备恢复）与 AC-02（凭 ID / 二维码 / 邀请申请好友）为 E2E 判据，依赖 Android 客户端（B-002 阻塞）与注册 / 登录 / 资料 / 关系 HTTP 路由；后者在 80 任务清单中无归属任务（T-P2-09 复评确认），AC-01 / 02 自 P1 门禁起挂「阻塞」。
+- **决定（用户裁决，Agent 不再列为待裁决）**：采用「API 侧等价复评」路径——用现有 HTTP 路由 + tools/mock-agent 真实外部进程验收覆盖注册 / 登录 / 资料 / 关系链路，把证据映射登记到阶段门禁记录；AC 条文本身一字不改、不放宽。注册 / 登录 / 资料路由的契约登记批次随首个依赖它的任务落（域层能力 T-P1-02 / 04 / 05 / 06 已就绪并有测试证据）；Android 侧依赖维持 B-002 口径。
+- **依据**：用户 2026-11-14 全局授权第 1 条；AC 判据不改动、以可用验收面（真实 HTTP + 真实外部进程）取得等价证据；登记批次仍受白名单硬门禁约束（未登记路由不实现，登记动作随依赖任务 additive 进行）。

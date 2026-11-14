@@ -35,9 +35,14 @@ import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
+import openchat.core.conversation.ConversationService
+import openchat.core.infra.ServerSequenceAllocator
+import openchat.core.message.MessageService
+import openchat.core.relation.RelationRequestService
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
 import openchat.core.media.TranscriptionService
+import openchat.contracts.model.Source
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
@@ -121,7 +126,9 @@ class MediaRoutesTest {
         val accountA: String
         val accountB: String
         val deviceTokenA: String
+        val deviceTokenB: String
         val agentTokenA: String
+        val conversationId: String
         val mediaDir: Path = Path.of("build", "test-data", "mediaroutes-${System.nanoTime()}-media")
             .toAbsolutePath().also { Files.createDirectories(it) }
 
@@ -145,8 +152,16 @@ class MediaRoutesTest {
             }
             accountA = AccountService(db).create(ActorType.HUMAN, RegisterChannel.HUMAN, "甲").accountId
             accountB = AccountService(db).create(ActorType.HUMAN, RegisterChannel.HUMAN, "乙").accountId
+            val requests = RelationRequestService(db)
+            val request = requests.send(accountA, accountB, idempotencyKey = "rel-key", now = t0)
+            requests.accept(request.requestId, accountB, now = t0)
+            conversationId = ConversationService(db).ensureDirect(accountA, accountB, now = t0)
+                .conversationId
             deviceTokenA = DeviceSessionService(db).issue(
                 accountA, deviceId = "device-media", sessionTtlSeconds = 3600, now = UtcClock.now(),
+            ).accessToken
+            deviceTokenB = DeviceSessionService(db).issue(
+                accountB, deviceId = "device-media-b", sessionTtlSeconds = 3600, now = UtcClock.now(),
             ).accessToken
             credentials = AgentCredentialService(db)
             agentTokenA = credentials.issue(
@@ -595,6 +610,56 @@ class MediaRoutesTest {
             )
             val imageView = client.getMedia("/api/app/v1/media/$imageId", stack.deviceTokenA)
             dataOf(imageView.bodyAsText()).containsKey("transcription") shouldBe false
+        }
+    }
+
+    // ---------- 引用派生授权与删除守卫路由面（T-P3-05 / FR-MED-006 / AC-04 / AC-17 / OCH-4008） ----------
+
+    @Test
+    fun `referenced media authorizes participant over both faces and blocks owner delete with OCH-4008`() {
+        val stack = Stack()
+        val content = pngBytes(640L, 480L)
+        testApplication {
+            val client = stack.install(this)
+
+            // 甲两步上传一张 available 图片（全链路上传路径既有用例已覆盖）
+            val mediaId = dataOf(
+                client.requestUpload(
+                    "/api/app/v1/media/uploads", stack.deviceTokenA, "image", "png", content.size,
+                ).bodyAsText(),
+            )["media_id"]!!.jsonPrimitive.content
+            client.uploadContent(
+                "/api/app/v1/media/uploads/$mediaId/content", stack.deviceTokenA, mediaId, content,
+            ).status.value shouldBe 200
+
+            // 甲发送媒体消息（领域路径直接落引用行；POST /messages 路由已由 AppRoutesTest 覆盖）
+            stack.db.transaction { connection ->
+                val serverSeq = ServerSequenceAllocator.next(connection, t0)
+                MessageService(stack.db).sendMedia(
+                    connection, stack.conversationId, stack.accountA, mediaId, serverSeq,
+                    Source.APP, null, now = t0,
+                )
+            }
+
+            // 接收方乙经引用派生授权（AC-04）：内容逐字节一致 + 校验值响应头 + 元数据可查
+            val read = client.getMedia("/api/app/v1/media/$mediaId/content", stack.deviceTokenB)
+            read.status.value shouldBe 200
+            read.bodyAsBytes() shouldBe content
+            read.headers["X-Openchat-Media-Sha256"].shouldNotBeNull()
+            client.getMedia("/api/app/v1/media/$mediaId", stack.deviceTokenB).status.value shouldBe 200
+
+            // Agent 面对等（AC-17 / FR-MED-006）：乙的 Agent 凭证同样经引用派生可读
+            val agentTokenB = stack.credentials.issue(
+                stack.accountB, maxPerAccount = 5, ttlSeconds = 3_600, now = UtcClock.now(),
+            ).token
+            val agentRead = client.getMedia("/api/agent/v1/media/$mediaId/content", agentTokenB)
+            agentRead.status.value shouldBe 200
+            agentRead.bodyAsBytes() shouldBe content
+
+            // 所有者删除仍被引用的媒体 → 409 OCH-4008（附录 F 引用计数，撤回不解除引用）
+            val delete = client.deleteMedia("/api/app/v1/media/$mediaId", stack.deviceTokenA)
+            delete.status.value shouldBe 409
+            errorCode(delete.bodyAsText()) shouldBe "OCH-4008"
         }
     }
 

@@ -1,12 +1,20 @@
 package openchat.core.message
 
 import openchat.contracts.event.EventType
+import openchat.contracts.model.MessageCreatedPayload
+import openchat.contracts.model.MessageMediaRefView
+import openchat.contracts.model.MediaType
+import openchat.contracts.model.MediaFormat
 import openchat.contracts.model.Source
+import openchat.contracts.OpenchatJson
 import openchat.core.conversation.ConversationBlockedException
 import openchat.core.conversation.ConversationNotEstablishedException
 import openchat.core.conversation.ConversationService
 import openchat.core.event.EventService
 import openchat.core.infra.wire
+import openchat.core.media.MediaAccessDeniedException
+import openchat.core.media.MediaService
+import openchat.core.media.toRefView
 import openchat.core.relation.PairState
 import openchat.core.relation.RelationService
 import openchat.persistence.SqliteDatabase
@@ -71,6 +79,90 @@ class MessageService(private val db: SqliteDatabase) {
         if (quotedMessageId == null && quoteSummary != null) {
             throw MessageFieldException("quote_summary 只能随 quoted_message_id 在场（OCH-1007）")
         }
+        requireSendableConversation(conversationId, senderAccountId, now)
+        val messageId = UuidV7.generate()
+        insertMessageRow(
+            connection, messageId, conversationId, senderAccountId, "text", content, serverSeq,
+            source, credentialId, quotedMessageId, quoteSummary, forwardFromMessageId, now,
+        )
+        // 会话最近消息游标与消息行同事务刷新（FR-MSG-010 会话列表摘要数据源）
+        ConversationService(db).touchLastMessage(conversationId, serverSeq, now, now)
+        // 计划书 4.2 第 7 步：不可变事件与投递行同事务写入（D-A-044：每接收账号一行，
+        // 共享本写全局序号；message.created 发给双方——发送方多设备同步、接收方投递）。
+        // 载荷（CHG-011）：标识字段，文字消息无 media 段
+        appendCreatedEvent(
+            connection, messageId, conversationId, senderAccountId, "text", serverSeq,
+            source, listOf(senderAccountId, requireRecipient(conversationId, senderAccountId)),
+            mediaRefView = null, traceId = traceId, now = now,
+        )
+        return byId(messageId)
+    }
+
+    /**
+     * 发送媒体消息（FR-MED-006 / FR-MED-004 第二步「消息引用」/ T-P3-05，App 与 Agent
+     * 双入口同一实现 R06——与真人入口同类型消息，平台不自动合成语音 FR-AUD-007）。
+     * 在 [sendText] 全部会话与关系守卫之上新增媒体守卫：媒体存在且调用者可引用——
+     * 直接发送必须自有（OCH-3001，不暴露他人资源存在性）；转发（[forwardFromMessageId]
+     * 在场，FR-MSG-017「必须重新校验媒体访问权限」）按 M026 引用行派生授权放行（转发者
+     * 是引用该媒体的消息所在会话参与者即可——转发的正是其可读的既有引用）。两者之外
+     * OCH-3001 同形拒绝。已完成内容受理 available（pending / deleted OCH-1007）；
+     * 消息类型由媒体类型派生（image / voice），正文恒为空串（附录 F 媒体不写正文），
+     * M026 引用行（position=0）与消息行、事件同事务写入——引用行即接收方授权事实源
+     * （MediaService.readableByReference）。转发（FR-MSG-017）由服务端复制引用行到新
+     * 消息（同一 MediaAsset，不复制文件），[forwardFromMessageId] 保留来源；路由层已
+     * 先验原消息可读（readableOriginal），本守卫再次实时校验媒体访问（D-A-068）。
+     */
+    fun sendMedia(
+        connection: Connection,
+        conversationId: String,
+        senderAccountId: String,
+        mediaId: String,
+        serverSeq: Long,
+        source: Source,
+        credentialId: String?,
+        forwardFromMessageId: String? = null,
+        now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
+    ): Message {
+        if (serverSeq < 1) {
+            throw MessageFieldException("服务端序号非法（必须为正）: $serverSeq")
+        }
+        requireSendableConversation(conversationId, senderAccountId, now)
+        val asset = MediaService.rowById(db, mediaId)
+            ?: throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
+        val owned = asset.ownerAccountId == senderAccountId
+        val forwardAuthorized = forwardFromMessageId != null &&
+            MediaService.readableByReference(db, mediaId, senderAccountId)
+        if (!owned && !forwardAuthorized) {
+            throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
+        }
+        if (asset.status != "available") {
+            throw MessageFieldException("引用媒体未完成内容受理（仅 available 可引用，OCH-1007）: $mediaId")
+        }
+        val messageId = UuidV7.generate()
+        insertMessageRow(
+            connection, messageId, conversationId, senderAccountId, asset.mediaType, "", serverSeq,
+            source, credentialId, null, null, forwardFromMessageId, now,
+        )
+        connection.prepareStatement(
+            "INSERT INTO message_media_ref (message_id, media_id, position, created_at) VALUES (?, ?, 0, ?)",
+        ).use { statement ->
+            statement.setString(1, messageId)
+            statement.setString(2, mediaId)
+            statement.setString(3, now)
+            statement.executeUpdate()
+        }
+        ConversationService(db).touchLastMessage(conversationId, serverSeq, now, now)
+        appendCreatedEvent(
+            connection, messageId, conversationId, senderAccountId, asset.mediaType, serverSeq,
+            source, listOf(senderAccountId, requireRecipient(conversationId, senderAccountId)),
+            mediaRefView = asset.toRefView(), traceId = traceId, now = now,
+        )
+        return byId(messageId)
+    }
+
+    /** 发送守卫（sendText / sendMedia 共用）：成员 → 会话类型 → 双方 active → 关系与屏蔽。 */
+    private fun requireSendableConversation(conversationId: String, senderAccountId: String, now: String) {
         val conversations = ConversationService(db)
         val conversation = conversations.byId(conversationId)
         if (senderAccountId != conversation.accountAId && senderAccountId != conversation.accountBId) {
@@ -83,39 +175,81 @@ class MessageService(private val db: SqliteDatabase) {
         }
         val recipient = conversation.otherParticipant(senderAccountId)
         openchat.core.conversation.ConversationAccounts.requireBothActive(db, senderAccountId, recipient)
-        val relations = RelationService(db)
-        when (relations.statusBetween(senderAccountId, recipient, now = now).state) {
+        when (RelationService(db).statusBetween(senderAccountId, recipient, now = now).state) {
             PairState.ESTABLISHED -> Unit
             PairState.BLOCKED ->
                 throw ConversationBlockedException("双方存在屏蔽，不得发送消息（FR-GOV-004）")
             else ->
                 throw ConversationNotEstablishedException("双方关系已失效，不得发送消息（FR-CON-010）")
         }
-        val messageId = UuidV7.generate()
+    }
+
+    private fun requireRecipient(conversationId: String, senderAccountId: String): String =
+        ConversationService(db).byId(conversationId).otherParticipant(senderAccountId)
+
+    private fun insertMessageRow(
+        connection: Connection,
+        messageId: String,
+        conversationId: String,
+        senderAccountId: String,
+        type: String,
+        content: String,
+        serverSeq: Long,
+        source: Source,
+        credentialId: String?,
+        quotedMessageId: String?,
+        quoteSummary: String?,
+        forwardFromMessageId: String?,
+        now: String,
+    ) {
         connection.prepareStatement(
             "INSERT INTO message (message_id, conversation_id, sender_account_id, type, content, " +
                 "server_seq, status, source, credential_id, quoted_message_id, quote_summary, " +
                 "forward_from_message_id, created_at, updated_at) " +
-                "VALUES (?, ?, ?, 'text', ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?, ?)",
         ).use { statement ->
             statement.setString(1, messageId)
             statement.setString(2, conversationId)
             statement.setString(3, senderAccountId)
-            statement.setString(4, content)
-            statement.setLong(5, serverSeq)
-            statement.setString(6, source.wire())
-            statement.setString(7, credentialId)
-            statement.setString(8, quotedMessageId)
-            statement.setString(9, quoteSummary)
-            statement.setString(10, forwardFromMessageId)
-            statement.setString(11, now)
+            statement.setString(4, type)
+            statement.setString(5, content)
+            statement.setLong(6, serverSeq)
+            statement.setString(7, source.wire())
+            statement.setString(8, credentialId)
+            statement.setString(9, quotedMessageId)
+            statement.setString(10, quoteSummary)
+            statement.setString(11, forwardFromMessageId)
             statement.setString(12, now)
+            statement.setString(13, now)
             statement.executeUpdate()
         }
-        // 会话最近消息游标与消息行同事务刷新（FR-MSG-010 会话列表摘要数据源）
-        conversations.touchLastMessage(conversationId, serverSeq, now, now)
-        // 计划书 4.2 第 7 步：不可变事件与投递行同事务写入（D-A-044：每接收账号一行，
-        // 共享本写全局序号；message.created 发给双方——发送方多设备同步、接收方投递）
+    }
+
+    /** message.created 事件 + 契约载荷（CHG-011：媒体消息带 media 段，规格 211 行）。 */
+    private fun appendCreatedEvent(
+        connection: Connection,
+        messageId: String,
+        conversationId: String,
+        senderAccountId: String,
+        type: String,
+        serverSeq: Long,
+        source: Source,
+        recipientAccountIds: List<String>,
+        mediaRefView: MessageMediaRefView?,
+        traceId: String,
+        now: String,
+    ) {
+        val payload = OpenchatJson.encodeToString(
+            MessageCreatedPayload.serializer(),
+            MessageCreatedPayload(
+                messageId = messageId,
+                conversationId = conversationId,
+                senderAccountId = senderAccountId,
+                type = type,
+                serverSeq = serverSeq,
+                media = mediaRefView,
+            ),
+        )
         EventService(db).append(
             connection = connection,
             type = EventType.MESSAGE_CREATED,
@@ -123,13 +257,17 @@ class MessageService(private val db: SqliteDatabase) {
             source = source,
             resourceType = "message",
             resourceId = messageId,
-            recipientAccountIds = listOf(senderAccountId, recipient),
+            recipientAccountIds = recipientAccountIds,
             traceId = traceId,
             serverSeq = serverSeq,
+            payload = payload,
             now = now,
         )
-        return byId(messageId)
     }
+
+    /** 消息的媒体引用行（首版至多一条；转发媒体消息时由路由层读取以复制引用）。 */
+    fun mediaRefFor(messageId: String): openchat.core.media.MessageMediaRef? =
+        MediaService.refForMessage(db, messageId)
 
     /** 按 ID 查询消息；不存在抛 [MessageNotFoundException]。 */
     fun byId(messageId: String): Message {
@@ -260,6 +398,28 @@ class MessageService(private val db: SqliteDatabase) {
                 while (rs.next()) tombstonedByReader.add(rs.getString("message_id"))
             }
         }
+        // 媒体引用段批量加载（T-P3-05）：仅行消息 ID（引用原消息的媒体不进预览——预览为
+        // 按类型占位文案）；首版每消息至多一条引用，多图随对应任务 additive 扩展
+        val mediaByMessage = mutableMapOf<String, openchat.core.media.MessageMediaRef>()
+        db.connection.prepareStatement(
+            "SELECT m.media_id, m.owner_account_id, m.media_type, m.format, m.storage_key, " +
+                "m.size_bytes, m.width, m.height, m.duration_ms, m.sha256, m.status, m.source, " +
+                "m.credential_id, m.created_at, m.updated_at, m.row_version, r.message_id AS ref_message_id, " +
+                "r.position FROM message_media_ref r JOIN media_asset m ON m.media_id = r.media_id " +
+                "WHERE r.message_id IN ($placeholders) ORDER BY r.message_id, r.position",
+        ).use { statement ->
+            ids.forEachIndexed { index, id -> statement.setString(index + 1, id) }
+            statement.executeQuery().use { rs ->
+                while (rs.next()) {
+                    val rowId = rs.getString("ref_message_id")
+                    if (mediaByMessage.containsKey(rowId)) continue
+                    mediaByMessage[rowId] = openchat.core.media.MessageMediaRef(
+                        openchat.core.media.MediaServiceRowMapper.map(rs),
+                        rs.getLong("position"),
+                    )
+                }
+            }
+        }
         return rows.map { row ->
             MessageRead(
                 message = row,
@@ -270,6 +430,7 @@ class MessageService(private val db: SqliteDatabase) {
                     row.quotedMessageId in tombstonedByReader -> QUOTE_DEGRADED_DELETED
                     else -> row.quoteSummary
                 },
+                media = mediaByMessage[row.messageId],
             )
         }
     }
@@ -309,5 +470,19 @@ class MessageService(private val db: SqliteDatabase) {
 
         /** 引用预览降级文案：原消息已被当前读者仅自己删除（FR-MSG-016 按读者计算）。 */
         const val QUOTE_DEGRADED_DELETED = "已删除"
+
+        /** 媒体消息引用预览占位（FR-MSG-016 发送时快照）：原消息为 image / voice 时快照取本值（服务端稳定文案，与撤回占位同族；媒体本体经 MessageView.media 段受控读取）。 */
+        const val QUOTE_PLACEHOLDER_IMAGE = "[图片]"
+        const val QUOTE_PLACEHOLDER_VOICE = "[语音]"
+
+        /**
+         * 引用快照（FR-MSG-016 发送时保存原消息正文）：文字消息取原正文；媒体消息正文恒为
+         * 空串（附录 F 媒体不写正文），快照取按类型的稳定占位文案。
+         */
+        fun quoteSnapshotFor(original: Message): String = when (original.type) {
+            "image" -> QUOTE_PLACEHOLDER_IMAGE
+            "voice" -> QUOTE_PLACEHOLDER_VOICE
+            else -> original.content
+        }
     }
 }

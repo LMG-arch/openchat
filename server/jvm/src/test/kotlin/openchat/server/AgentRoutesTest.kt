@@ -10,6 +10,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -38,6 +39,8 @@ import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
+import openchat.core.media.MediaService
+import openchat.core.media.MediaServiceLimits
 import openchat.core.relation.RelationRequestService
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
@@ -45,6 +48,7 @@ import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -187,6 +191,20 @@ class AgentRoutesTest {
                         auditReader = ApiRequestAuditReader(db),
                         cursorCodec = OpaqueCursorCodec("test-cursor-secret".toByteArray()),
                         maxLimit = maxLimit,
+                    )
+                    mediaAgentV1(
+                        pipeline = pipeline,
+                        rateLimiter = rateLimiter,
+                        authResolver = agentResolver,
+                        media = MediaService(
+                            db = db,
+                            mediaDir = Path.of("build", "test-data", "agentroutes-${System.nanoTime()}-media")
+                                .toAbsolutePath().also { Files.createDirectories(it) },
+                            limits = MediaServiceLimits(65536, 2, 131072),
+                        ),
+                        limits = MediaServiceLimits(65536, 2, 131072),
+                        sourceTagEnabled = true,
+                        transcription = null,
                     )
                 }
             }
@@ -561,6 +579,91 @@ class AgentRoutesTest {
             val nextPageMeta = metaOf(nextPageRaw)
             nextPage["items"]!!.jsonArray.size shouldBe 1
             nextPageMeta["has_more"]!!.jsonPrimitive.content shouldBe "false"
+        }
+    }
+
+    // ---------- Agent 媒体消息与派生授权（T-P3-05 / FR-MED-006 / AC-04 / AC-17 / CT-21） ----------
+
+    /** 最小合法 PNG（8 字节签名 + IHDR 宽高），恒 33 字节。 */
+    private fun pngBytes(width: Long, height: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(byteArrayOf(0x00, 0x00, 0x00, 0x0D))
+        out.write("IHDR".toByteArray(Charsets.US_ASCII))
+        out.write(
+            byteArrayOf(
+                (width shr 24).toByte(), (width shr 16).toByte(), (width shr 8).toByte(), width.toByte(),
+            ),
+        )
+        out.write(
+            byteArrayOf(
+                (height shr 24).toByte(), (height shr 16).toByte(), (height shr 8).toByte(), height.toByte(),
+            ),
+        )
+        out.write(byteArrayOf(0x08, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `agent sends media message over rest and grants derived read to counterpart agent`() {
+        val stack = Stack()
+        val content = pngBytes(2L, 3L)
+        testApplication {
+            val client = stack.install(this)
+
+            // Agent 上传图片（Agent 面两步上传，source=agent，FR-MED-006 上传对等）
+            val requested = client.agentPost(
+                "/api/agent/v1/media/uploads", stack.agentTokenA,
+                """{"media_type":"image","format":"png","byte_size":${content.size},"""
+                    + """"width":2,"height":3}""",
+            )
+            requested.status.value shouldBe 200
+            val mediaId = dataOf(requested.bodyAsText())["media_id"]!!.jsonPrimitive.content
+            client.post("/api/agent/v1/media/uploads/$mediaId/content") {
+                header(HttpHeaders.Authorization, "Bearer ${stack.agentTokenA}")
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Idempotency-Key", "agent-media-${System.nanoTime()}")
+                contentType(ContentType.Application.OctetStream)
+                setBody(content)
+            }.status.value shouldBe 200
+
+            // Agent 经 REST 发送媒体消息（与真人入口同类型消息，source=agent，R06）
+            val send = client.agentPost(
+                "/api/agent/v1/messages", stack.agentTokenA,
+                """{"to_account_id":"${stack.accountB}","media_id":"$mediaId"}""",
+            )
+            send.status.value shouldBe 200
+            dataOf(send.bodyAsText())["source"]!!.jsonPrimitive.content shouldBe "agent"
+
+            // 历史视图：type=image、content 恒空串、media 段在场（与 App 面同构 CT-21）
+            val history = itemsOf(
+                client.agentGet(
+                    "/api/agent/v1/conversations/${stack.conversationId}/messages", stack.agentTokenA,
+                ).bodyAsText(),
+            ).first().jsonObject
+            history["type"]!!.jsonPrimitive.content shouldBe "image"
+            history["content"]!!.jsonPrimitive.content shouldBe ""
+            history["media"]!!.jsonObject["media_id"]!!.jsonPrimitive.content shouldBe mediaId
+            history["media"]!!.jsonObject["position"]!!.jsonPrimitive.content.toLong() shouldBe 0L
+
+            // 接收方乙的 Agent 凭证经引用派生授权读取内容（AC-04 / AC-17：Agent 授权读取）
+            val agentTokenB = stack.credentials.issue(
+                stack.accountB, maxPerAccount = 5, ttlSeconds = 3_600, now = UtcClock.now(),
+            ).token
+            val read = client.agentGet("/api/agent/v1/media/$mediaId/content", agentTokenB)
+            read.status.value shouldBe 200
+            read.bodyAsBytes() shouldBe content
+            read.headers["X-Openchat-Media-Sha256"].shouldNotBeNull()
+
+            // 与该媒体无引用关系的第三方 Agent 凭证同形拒绝（OCH-3001）
+            val stranger = AccountService(stack.db)
+                .create(ActorType.HUMAN, RegisterChannel.HUMAN, "外${System.nanoTime()}").accountId
+            val strangerToken = stack.credentials.issue(
+                stranger, maxPerAccount = 5, ttlSeconds = 3_600, now = UtcClock.now(),
+            ).token
+            val denied = client.agentGet("/api/agent/v1/media/$mediaId/content", strangerToken)
+            denied.status.value shouldBe 403
+            errorCode(denied.bodyAsText()) shouldBe "OCH-3001"
         }
     }
 }
