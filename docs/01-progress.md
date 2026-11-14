@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P1-06（账号 ID 搜索、二维码 / 邀请码 / 邀请链接解析，含服务器 ID 与证书指纹校验）
-- **当前分支**：develop（下一任务在 `feature/T-P1-06-*` 分支上进行）
+- **下一任务编号**：T-P1-07（服务器元信息、能力协商、自助注册开关、联邦未启用声明、TLS 指纹，`/api/server/v1`）
+- **当前分支**：develop（下一任务在 `feature/T-P1-07-*` 分支上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
@@ -40,7 +40,7 @@
 | T-P1-03 | P1 | 已完成 | 见提交（分支 feature/T-P1-03-agent-credential） | H05—H07 | M012 迁移 + AgentCredentialService（签发 / 轮换 / 停用 / 吊销 / 最近使用 / 一键停用）+ CredentialInvalidationBus；Kotlin 86 项全过（含绑定唯一 / 轮换旧值失效 / CFG-30 上限 / H08 拒绝 / 失效传播故障隔离 / 幂等守卫）；dev check 13 阶段全绿 | WS / Webhook 断链接线待 T-P2-06/07（域层失效总线已就绪） |
 | T-P1-04 | P1 | 已完成 | 9ef51df（合并 452a5c3） | H04 / H08 | M013 / M014 迁移 + RegistrationService 双通道共用创建路径（等价 / 提权拒绝 / 开关关闭不伤已有账号）+ RegistrationInviteService（原子消费 OCH-2005）+ RegistrationPolicy 配置显式校验；注册域 12 项 Kotlin 测试 + persistence 守卫 14 批次全绿；dev check 13 阶段全绿；D-A-018 | HTTP 路由与错误码映射随 T-P1-07 / T-P2-09 |
 | T-P1-05 | P1 | 已完成 | 621e801（合并随进度分支记录） | FR-CON-001—010 / 014 / 015 | M015—M017 迁移 + RelationService / RelationRequestService（五态判定 / 状态互斥 / 幂等 / 方向性屏蔽 / 本地备注 / 跨服 OCH-3003 明确拒绝）；关系域 10 项 Kotlin 测试 + persistence 守卫 17 批次全绿；dev check 13 阶段全绿；D-A-019 | HTTP 路由 / 事件投递随 T-P1-07 / T-P2-09；FR-CON-010 消费域接线随 T-P2；申请过期 TTL 触发策略未登记（D-A-019） |
-| T-P1-06 | P1 | 未开始 | — | FR-CON | — | — |
+| T-P1-06 | P1 | 已完成 | 05b34b1（合并随进度分支记录） | FR-CON-004 / 005 / 10.6 / AC-38 | `AccountDiscoveryService` 发现域服务（ID 精确搜索 / 三种邀请表示同源 / server_id+证书指纹校验 / OCH-3003 不降级 / 注销不可发现不可签发）+ `InviteMaterialCodec` strict 白名单编解码（恰五键，二维码不含口令结构性保证）；发现域 5 项 Kotlin 测试 + 全量回归通过；dev check 13 阶段全绿；D-A-020 | HTTP 路由随 T-P1-07 / T-P2-09；连接二维码随 T-P1-07 |
 | T-P1-07 | P1 | 未开始 | — | /api/server/v1 | — | — |
 | T-P1-08 | P1 | 未开始 | — | 4.2 节 | — | — |
 | T-P1-09 | P1 | 未开始 | — | 附录 G | — | B-002 Android SDK |
