@@ -399,6 +399,7 @@ class OpenInterfaceContractTest {
                     signer = { _, _ -> "test-signature" },
                     retryAfterSeconds = 10,
                     livePollMillis = 50,
+                    protectionBus = ResourceProtectionBus(),
                 )
             }
             val client = stack.install(this)

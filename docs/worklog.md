@@ -890,3 +890,26 @@
 ### 遗留
 
 - 完整版本兼容文档（12.4 全部契约信息 / 迁移指南）随 T-P5-05 文档任务；下一任务 T-P5-03。
+
+## 2026-11-15（T-P5-03 资源保护限流完整实现：五类触发源接线 / H11 / 手册 2.10）
+
+### 交付内容（分支 feature/T-P5-03-resource-protection）
+
+- 恢复上下文：接手工作区半成品（12 处修改 + 新文件），核对契约登记面（error.resource_protection_triggered 事件 events.yaml:103 已登记、RateLimitInfo 与 Meta.rate_limit 生成物在场）后确认契约零改动路径成立，补齐验收面。
+- `server/core/infra`：
+  - `ResourceProtectionBus.ProtectionTriggered` 扩展 `source` 与可空 `endpoint` / `limit` / `retryAfterSeconds`（五类触发源统一事实形态，不可重试类 OCH-5002/5004 无退避，D-A-082）。
+  - 新文件 `ResourceProtectionEventWriter`：订阅总线把触发事实写为 `error.resource_protection_triggered` 不可变事件行（接收账号 = 被限流账号，独立事务落库——触发点可能在业务事务回滚后），事件载荷携带 kind / endpoint / rate_limit（与 meta.rate_limit 同源）。
+  - `WritePipeline`：第 4 步速率拒绝发布触发事实并构造 RateLimitInfo（limit / remaining / reset_after / retry_after）；第 8 步领域容量类异常（OCH-5001—5005 五码封闭清单）发布触发事实（kind 按 CAPACITY_KIND_BY_CODE 封闭映射）并把 carrier 的 rateLimit / retryAfterSeconds 传入 failWithAudit → PipelineRejection → meta.rate_limit 回填（手册 2.10）。
+- `server/core/media`：`MediaTooLargeException` / `MediaStorageLimitException` 携带登记限额 limitBytes（CFG-11 / CFG-32）并实现 `WritePipeline.ErrorCodeCarrier`（RateLimitInfo(limit, remaining=0)）；MediaService 三处触发点传入限额。
+- `server/jvm`：WS 面 `agentWebSocketRoutes` 增 protectionBus 参数，连接数（OCH-5003）与补拉（OCH-5005）触发发布事实（认证后身份归属，endpoint=/ws/agent/v1）；`respondError` / `respondMappedError` / `executeStandardWrite` 统一回填 meta.rate_limit（读面媒体 413 与写面管线拒绝同口径）；Main 装配单条共享保护总线 + 事件写入器订阅（生产装配，五类触发源全部接线不静默丢弃）。
+- `ResourceProtectionTest` 6 项（全链路 HTTP + WS 真实路由）：速率触发 429 + retryable + retry_after_seconds=CFG-35 + meta.rate_limit 全量回填 + 事件行恰一行；H11 阈值一致性（真人与 AI 账号同一限额逐账号独立窗口、AI 触发同样落事件，无分档）；媒体大小 / 存储上限触发 meta.rate_limit 回填登记限额 + retryable=false 按冻结契约 + 事件行（kind=media_size / storage）；WS 连接数超限 4429 关闭前先落事件（注册表预填消除注销时序假设，拆分独立用例各自确定性）；WS 补拉超限错误帧前先落事件。
+- 既有测试签名适配（agentWebSocketRoutes 增 protectionBus 参数：AgentWebSocketRoutesTest / OneClickDisableE2ETest / OpenInterfaceContractTest 传独立总线实例）。
+
+### 决策
+
+- D-A-081：多实例锁与限流状态外置评估——维持进程内 / 库级实现（T-P1-08 / T-P2-04 遗留评估项清偿）。冻结部署形态为单实例（规格 10.16 唯一数据根、SQLite 单写者、首版无联邦），配置字典无外置状态存储登记变量，白名单硬门禁禁止引入未登记配置；不添加预留空接口。
+- D-A-082：资源保护事件落库口径——五类触发在身份归属点全部落事件行；传输层受理门（认证前，无已认证身份）不落事件行（D-A-026 同口径，meta.rate_limit 回填不依赖事件行）；retryable 与退避按冻结契约封闭清单（OCH-5002/5004 = 413/false 无退避，手册 2.10「retryable=true」按其适用类满足），契约零改动。
+
+### 验证
+
+- ResourceProtectionTest 6 项全过；dev check 13 阶段（结果见提交信息）；契约零改动（无新路由 / 字段 / 错误码 / 事件，meta.rate_limit 与事件均为既有登记）。

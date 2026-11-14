@@ -30,6 +30,7 @@ import openchat.core.auth.InvalidCredentialsException
 import openchat.core.event.AgentEventPullService
 import openchat.core.event.EventRow
 import openchat.core.event.EventService
+import openchat.core.infra.ResourceProtectionBus
 import openchat.core.event.WsConnectionLimitException
 import openchat.core.event.WsConnectionRegistry
 import openchat.core.event.WsPullLimitException
@@ -73,6 +74,8 @@ fun Route.agentWebSocketRoutes(
     /** CFG-35 建议退避秒数（错误帧 backoff_seconds）。 */
     retryAfterSeconds: Long,
     livePollMillis: Long = WS_LIVE_POLL_MILLIS,
+    /** 资源保护事实总线（OCH-5003 / OCH-5005 触发写入资源保护事件，手册 2.10 / T-P5-03）。 */
+    protectionBus: ResourceProtectionBus,
 ) {
     webSocket("/ws/agent/v1") {
         val credential = authenticate(agentCredentials) ?: return@webSocket
@@ -82,6 +85,22 @@ fun Route.agentWebSocketRoutes(
         val sendMutex = Mutex()
         suspend fun sendText(text: String) {
             sendMutex.withLock { send(Frame.Text(text)) }
+        }
+
+        /** 资源保护触发事实发布（WS 面触发源：连接数 / 补拉两类，接收账号 = 被限流账号）。 */
+        fun publishProtection(kind: String, limit: Long, detail: String?) {
+            protectionBus.publish(
+                ResourceProtectionBus.ProtectionTriggered(
+                    accountId = accountId,
+                    kind = kind,
+                    endpoint = "/ws/agent/v1",
+                    limit = limit,
+                    retryAfterSeconds = retryAfterSeconds,
+                    source = openchat.contracts.model.Source.AGENT,
+                    occurredAt = openchat.persistence.UtcClock.now(),
+                ),
+            )
+            if (detail != null) System.err.println("[ws-protection] kind=$kind account=$accountId $detail")
         }
 
         fun envelopeFrame(event: EventRow): String = eventEnvelopeJson(
@@ -96,6 +115,7 @@ fun Route.agentWebSocketRoutes(
                 launch { close(CloseReason(4403, "credential invalidated (${invalidation.reason}), H07")) }
             }
         } catch (exc: WsConnectionLimitException) {
+            publishProtection("ws_connection", exc.limit.toLong(), exc.message)
             sendText(errorFrame(exc.errorCode.code, retryable = true, backoff = retryAfterSeconds, detail = exc.message))
             close(CloseReason(4429, "connection limit exceeded (${exc.errorCode.code}), CFG-33"))
             return@webSocket
@@ -133,6 +153,7 @@ fun Route.agentWebSocketRoutes(
                             """"delivered":${page.events.size}}""",
                     )
                 } catch (exc: WsPullLimitException) {
+                    publishProtection("event_pull", exc.max.toLong(), exc.message)
                     sendText(errorFrame(exc.errorCode.code, retryable = true, backoff = retryAfterSeconds, detail = exc.message))
                 }
             }

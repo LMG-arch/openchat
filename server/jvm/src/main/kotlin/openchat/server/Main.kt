@@ -24,6 +24,7 @@ import openchat.core.infra.ApiRequestAuditWriter
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
+import openchat.core.infra.ResourceProtectionEventWriter
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
 import openchat.adapters.mediaasr.TranscriptionRegistry
@@ -129,13 +130,18 @@ fun buildOpenchatServer(
     val invalidationBus = CredentialInvalidationBus()
     val agentCredentials = AgentCredentialService(db, invalidationBus)
     val authResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db))
+    // 资源保护事实总线（手册 2.10 / T-P5-03）：双管线与 WS 面共用一条总线，事件写入器
+    // 订阅后把触发事实落为 error.resource_protection_triggered 不可变事件行（五类触发源
+    // 全部接线：请求速率 / 媒体大小 / 存储 / WS 连接数 / 事件补拉，不静默丢弃）。
+    val protectionBus = ResourceProtectionBus()
+    protectionBus.subscribe(ResourceProtectionEventWriter(db, EventService(db)))
     val writePipeline = WritePipeline(
         db = db,
         authResolver = authResolver,
         idempotency = WriteIdempotencyService(db),
         audit = ApiRequestAuditWriter(),
         rateLimiter = rateLimiter,
-        protectionBus = ResourceProtectionBus(),
+        protectionBus = protectionBus,
         idempotencyTtlSeconds = config.idempotencyResultTtlSeconds,
         retryAfterSeconds = config.retryAfterSeconds,
         sourceTagEnabled = config.auditSourceTagEnabled,
@@ -150,7 +156,7 @@ fun buildOpenchatServer(
         idempotency = WriteIdempotencyService(db),
         audit = ApiRequestAuditWriter(),
         rateLimiter = rateLimiter,
-        protectionBus = ResourceProtectionBus(),
+        protectionBus = protectionBus,
         idempotencyTtlSeconds = config.idempotencyResultTtlSeconds,
         retryAfterSeconds = config.retryAfterSeconds,
         sourceTagEnabled = config.auditSourceTagEnabled,
@@ -278,6 +284,7 @@ fun buildOpenchatServer(
                 events = EventService(db),
                 signer = wsSigner,
                 retryAfterSeconds = config.retryAfterSeconds,
+                protectionBus = protectionBus,
             )
             appV1(
                 pipeline = writePipeline,

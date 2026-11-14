@@ -92,8 +92,11 @@ internal class ReadPageParams(
 /** 输入门统一出口（版本门之后的 pre-stage 失败同样映射为稳定错误响应）。 */
 internal suspend fun ApplicationCall.respondMappedError(exc: Throwable) {
     val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
-    // 手册 2.5：已登记码回显领域语义，未登记码回显稳定文案，不泄露内部细节
-    respondError(code) { exc.message ?: code.code }
+    // 手册 2.5：已登记码回显领域语义，未登记码回显稳定文案，不泄露内部细节；
+    // 资源保护触发（OCH-5xxx，媒体路由 413 面）时 meta.rate_limit 回填（手册 2.10 / T-P5-03）
+    respondError(code, rateLimit = (exc as? WritePipeline.ErrorCodeCarrier)?.rateLimit) {
+        exc.message ?: code.code
+    }
 }
 
 /** 路径参数 conversation_id / message_id 必须为 UUID v7（契约登记）；非法 OCH-1007。 */

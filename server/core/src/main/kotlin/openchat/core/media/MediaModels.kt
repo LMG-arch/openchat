@@ -4,7 +4,9 @@ import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.MediaFormat
 import openchat.contracts.model.MediaType
 import openchat.contracts.model.MessageMediaRefView
+import openchat.contracts.model.RateLimitInfo
 import openchat.contracts.model.Source
+import openchat.core.infra.WritePipeline
 
 /**
  * 媒体资产行（附录 F MediaAsset / M024）：媒体 ID、所有者账号、类型、存储位置、尺寸、
@@ -35,9 +37,18 @@ class MediaFieldException(message: String) : RuntimeException(message) {
     val errorCode: OchErrorCode = OchErrorCode.OCH_1007
 }
 
-/** 媒体过大（OCH-5002，CFG-11）：不写入部分数据，不产生脏残留（规格 I.5）。 */
-class MediaTooLargeException(message: String) : RuntimeException(message) {
-    val errorCode: OchErrorCode = OchErrorCode.OCH_5002
+/**
+ * 媒体过大（OCH-5002，CFG-11）：不写入部分数据，不产生脏残留（规格 I.5）。
+ * [limitBytes] 携带登记限额（CFG-11），经 [rateLimit] 回填触发响应的 meta.rate_limit
+ * 与资源保护事件载荷（手册 2.10，T-P5-03）。
+ */
+class MediaTooLargeException(
+    message: String,
+    val limitBytes: Long? = null,
+) : RuntimeException(message), WritePipeline.ErrorCodeCarrier {
+    override val errorCode: OchErrorCode = OchErrorCode.OCH_5002
+    override val rateLimit: RateLimitInfo? =
+        limitBytes?.let { RateLimitInfo(limit = it, remaining = 0) }
 }
 
 /** 媒体类型不支持 / 伪造类型（OCH-1006）：实际封装与声明不符或无法从内容复核。 */
@@ -45,9 +56,18 @@ class MediaTypeNotSupportedException(message: String) : RuntimeException(message
     val errorCode: OchErrorCode = OchErrorCode.OCH_1006
 }
 
-/** 存储上限（OCH-5004，CFG-32 单账号存储总量）：提示清理或扩容，不删历史数据腾空间。 */
-class MediaStorageLimitException(message: String) : RuntimeException(message) {
-    val errorCode: OchErrorCode = OchErrorCode.OCH_5004
+/**
+ * 存储上限（OCH-5004，CFG-32 单账号存储总量）：提示清理或扩容，不删历史数据腾空间。
+ * [limitBytes] 携带登记限额（CFG-32），经 [rateLimit] 回填触发响应的 meta.rate_limit
+ * 与资源保护事件载荷（手册 2.10，T-P5-03）。
+ */
+class MediaStorageLimitException(
+    message: String,
+    val limitBytes: Long? = null,
+) : RuntimeException(message), WritePipeline.ErrorCodeCarrier {
+    override val errorCode: OchErrorCode = OchErrorCode.OCH_5004
+    override val rateLimit: RateLimitInfo? =
+        limitBytes?.let { RateLimitInfo(limit = it, remaining = 0) }
 }
 
 /**

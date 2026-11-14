@@ -55,12 +55,14 @@ suspend fun <T> ApplicationCall.executeStandardWrite(
         respondEnvelope(HttpStatusCode.OK, meta, outcome.result, resultSerializer)
     } catch (exc: Throwable) {
         // 手册 2.5：message 由管线统一清洗（已登记码回显领域语义，未登记码回显稳定文案），
-        // 传输层不再二次加工，避免两处口径漂移。
+        // 传输层不再二次加工，避免两处口径漂移。资源保护触发（OCH-5xxx）时 meta.rate_limit
+        // 回填登记限额（手册 2.10，T-P5-03）。
         val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
         respondError(
             code,
             retryAfterSeconds = (exc as? WritePipeline.ErrorCodeCarrier)?.retryAfterSeconds,
             requestIdOverride = (exc as? WritePipeline.PipelineRejection)?.requestId,
+            rateLimit = (exc as? WritePipeline.ErrorCodeCarrier)?.rateLimit,
         ) { exc.message ?: code.code }
     }
 }

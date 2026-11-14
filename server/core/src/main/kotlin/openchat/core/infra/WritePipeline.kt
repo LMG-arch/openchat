@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import openchat.contracts.OpenchatJson
 import openchat.contracts.error.OchErrorCode
+import openchat.contracts.model.RateLimitInfo
 import openchat.contracts.model.Source
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
@@ -130,12 +131,14 @@ class WritePipeline(
 
     /**
      * 管线拒绝：携带契约登记错误码与服务端解析的 request_id（响应 meta 与审计行同源可追踪）；
-     * retryAfterSeconds 仅可重试类（OCH-5xxx）提供。
+     * retryAfterSeconds 仅可重试类（OCH-5xxx）提供；rateLimit 携带触发类资源保护的登记限额
+     * （meta.rate_limit 回填，手册 2.10 / T-P5-03）。
      */
     class PipelineRejection(
         message: String,
         override val errorCode: OchErrorCode,
         override val retryAfterSeconds: Long? = null,
+        override val rateLimit: RateLimitInfo? = null,
         val requestId: String? = null,
         cause: Throwable? = null,
     ) : RuntimeException(message, cause), ErrorCodeCarrier
@@ -144,6 +147,9 @@ class WritePipeline(
     interface ErrorCodeCarrier {
         val errorCode: OchErrorCode
         val retryAfterSeconds: Long? get() = null
+
+        /** 触发类资源保护（OCH-5xxx）携带的登记限额；非资源保护触发为 null。 */
+        val rateLimit: RateLimitInfo? get() = null
     }
 
     fun <T> execute(
@@ -216,6 +222,13 @@ class WritePipeline(
         // ---- 第 4 步：资源保护——请求速率（CFG-31 / CFG-35 / H11，阈值对所有账号一致） ----
         val decision = rateLimiter.consume(caller.accountId, nowMillis())
         if (!decision.allowed) {
+            // meta.rate_limit 回填（手册 2.10）：limit / 剩余 / 窗口重置 / 建议退避
+            val rateLimitInfo = RateLimitInfo(
+                limit = decision.limit,
+                remaining = decision.remaining,
+                resetAfterSeconds = decision.resetAfterSeconds,
+                retryAfterSeconds = retryAfterSeconds,
+            )
             val propagation = protectionBus.publish(
                 ResourceProtectionBus.ProtectionTriggered(
                     accountId = caller.accountId,
@@ -223,6 +236,7 @@ class WritePipeline(
                     endpoint = request.endpoint,
                     limit = decision.limit,
                     retryAfterSeconds = retryAfterSeconds,
+                    source = caller.source,
                     occurredAt = now,
                 ),
             )
@@ -235,6 +249,7 @@ class WritePipeline(
             failWithAudit(
                 caller, requestId, request, OchErrorCode.OCH_5001, idempotencyKey, now,
                 retryAfterSeconds = retryAfterSeconds,
+                rateLimit = rateLimitInfo,
             ) { message }
         }
 
@@ -273,6 +288,22 @@ class WritePipeline(
             // ---- 第 8 步（失败路径）：事务已回滚，无部分可见状态；失败仍留一行审计 ----
             val carried = carriedErrorCode(exc)
             val code = carried ?: OchErrorCode.OCH_7002
+            val carrier = exc as? ErrorCodeCarrier
+            if (carried != null && carried in CAPACITY_ERROR_CODES) {
+                // 资源保护类领域触发（媒体大小 OCH-5002 / 存储上限 OCH-5004 等）：写入资源
+                // 保护事实（手册 2.10「写入资源保护事件，不静默丢弃」，T-P5-03 五类接线）。
+                protectionBus.publish(
+                    ResourceProtectionBus.ProtectionTriggered(
+                        accountId = caller.accountId,
+                        kind = CAPACITY_KIND_BY_CODE.getValue(carried),
+                        endpoint = request.endpoint,
+                        limit = carrier?.rateLimit?.limit,
+                        retryAfterSeconds = carrier?.retryAfterSeconds,
+                        source = caller.source,
+                        occurredAt = now,
+                    ),
+                )
+            }
             if (carried == null) {
                 // 平台异常必须留服务端日志：稳定文案已向调用方承诺「详情见服务端日志」，
                 // 无此行则承诺落空、排障无门（T-P2-10 排障发现）。细节只进日志，
@@ -281,7 +312,13 @@ class WritePipeline(
                     "[write-pipeline] unexpected failure request_id=$requestId endpoint=${request.endpoint}")
                 exc.printStackTrace()
             }
-            failWithAudit(caller, requestId, request, code, idempotencyKey, now, cause = exc) {
+            failWithAudit(
+                caller, requestId, request, code, idempotencyKey, now,
+                // 资源保护类领域触发（OCH-5xxx）：登记限额随拒绝回填 meta.rate_limit（手册 2.10）
+                retryAfterSeconds = carrier?.retryAfterSeconds,
+                rateLimit = carrier?.rateLimit,
+                cause = exc,
+            ) {
                 // 手册 2.5：已登记错误码的领域异常消息可回显（领域层只写业务语义，不含堆栈 / SQL /
                 // 凭证 / 绝对路径）；无登记码的平台异常一律回显稳定文案，原始文本只进 cause 供日志，
                 // 经 HTTP 层返回时不会泄露内部细节。
@@ -315,11 +352,12 @@ class WritePipeline(
         idempotencyKey: String?,
         occurredAt: String,
         retryAfterSeconds: Long? = null,
+        rateLimit: RateLimitInfo? = null,
         cause: Throwable? = null,
         message: () -> String,
     ): Nothing {
         audit(caller, requestId, request, code.code, idempotencyKey, serverSeq = null, occurredAt = occurredAt)
-        throw PipelineRejection(message(), code, retryAfterSeconds, requestId, cause)
+        throw PipelineRejection(message(), code, retryAfterSeconds, rateLimit, requestId, cause)
     }
 
     private fun audit(
@@ -375,4 +413,21 @@ class WritePipeline(
     private fun sha256Hex(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        /** 资源保护类登记错误码（手册 2.10 五类：速率 / 媒体大小 / 连接数 / 存储 / 补拉）。 */
+        val CAPACITY_ERROR_CODES = setOf(
+            OchErrorCode.OCH_5001, OchErrorCode.OCH_5002, OchErrorCode.OCH_5003,
+            OchErrorCode.OCH_5004, OchErrorCode.OCH_5005,
+        )
+
+        /** 触发类别（snake_case，资源保护事件载荷 kind 字段；T-P5-03 五类接线）。 */
+        val CAPACITY_KIND_BY_CODE = mapOf(
+            OchErrorCode.OCH_5001 to "rate_limit",
+            OchErrorCode.OCH_5002 to "media_size",
+            OchErrorCode.OCH_5003 to "ws_connection",
+            OchErrorCode.OCH_5004 to "storage",
+            OchErrorCode.OCH_5005 to "event_pull",
+        )
+    }
 }

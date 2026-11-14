@@ -18,6 +18,7 @@ import openchat.contracts.OpenchatJson
 import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.ErrorBody
 import openchat.contracts.model.Meta
+import openchat.contracts.model.RateLimitInfo
 import openchat.contracts.model.ResponseEnvelope
 import openchat.contracts.model.ServerMetadata
 import openchat.core.servermeta.ServerIdentityUnavailableException
@@ -96,6 +97,8 @@ suspend fun ApplicationCall.respondError(
     details: JsonElement? = null,
     retryAfterSeconds: Long? = null,
     requestIdOverride: String? = null,
+    /** 资源保护触发（OCH-5xxx）时回填登记限额（手册 2.10 meta.rate_limit，T-P5-03）。 */
+    rateLimit: RateLimitInfo? = null,
     message: () -> String,
 ) {
     val errorBody = ErrorBody(
@@ -119,6 +122,7 @@ suspend fun ApplicationCall.respondError(
                             ?: request.headers["X-Openchat-Request-Id"]?.trim()?.takeIf { it.isNotEmpty() }
                             ?: UuidV7.generate(),
                         apiVersion = SERVER_API_VERSION,
+                        rateLimit = rateLimit,
                     ),
                 ),
             )
