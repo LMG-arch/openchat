@@ -1,12 +1,20 @@
 package openchat.server
 
+import io.ktor.server.application.install
 import io.ktor.server.netty.Netty
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
 import openchat.core.auth.AgentCredentialService
+import openchat.core.auth.CredentialInvalidationBus
 import openchat.core.auth.DeviceSessionService
 import openchat.core.conversation.ConversationService
 import openchat.core.conversation.ConversationListReadModel
+import openchat.core.event.AgentEventPullService
+import openchat.core.event.EventService
+import openchat.core.event.WsConnectionRegistry
 import openchat.core.event.WebhookDeliveryService
 import openchat.core.event.WebhookSignature
 import openchat.core.infra.ApiRequestAuditWriter
@@ -24,6 +32,7 @@ import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.seconds
 
 /** Webhook 投递轮询间隔（秒）：单实例投递循环节奏，多实例随 T-P5-03 一并评估（D-A-049）。 */
 private const val WEBHOOK_DISPATCH_POLL_SECONDS = 5L
@@ -68,7 +77,11 @@ fun main() {
     // P2 起的写路由经 WriteRoutes.executeStandardWrite 接入本管线；
     // 此处装配即完成 CFG-31 / 34 / 41 的启动期校验（缺失或非法直接启动失败）。
     val rateLimiter = RateLimiter(config.rateLimitRequestsPerMinute)
-    val authResolver = CallerAuthResolver(AgentCredentialService(db), DeviceSessionService(db))
+    // 凭证失效总线（H07）：凭证域发布、WebSocket 连接层订阅（T-P2-07）；Webhook 投递
+    // 以选取时凭证状态校验承担同一判据（D-A-050），不重复订阅。
+    val invalidationBus = CredentialInvalidationBus()
+    val agentCredentials = AgentCredentialService(db, invalidationBus)
+    val authResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db))
     val writePipeline = WritePipeline(
         db = db,
         authResolver = authResolver,
@@ -119,10 +132,30 @@ fun main() {
         java.util.concurrent.TimeUnit.SECONDS,
     )
 
+    // ---- WebSocket 实时事件通道（T-P2-07 / FG-16 / CHG-006）----
+    // 心跳 CFG-16（RFC 6455 ping/pong，超时 = 2 倍心跳）；连接数 CFG-33 在连接登记时检查
+    // （超限 OCH-5003 不踢已有连接）；补拉上限 CFG-19（OCH-5005）；吊销 / 停用 / 轮换立即
+    // 断开（H07，失效总线 → 连接登记表）。签名与 Webhook 同一密钥同一口径（D-A-047）。
+    val wsRegistry = WsConnectionRegistry(config.wsConnectionsPerAccount, invalidationBus)
+    val wsPull = AgentEventPullService(EventService(db), config.eventPullMaxCount)
+    val wsSigner = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private)
+
     val server = embeddedServer(Netty, port = config.listenPort) {
+        install(WebSockets) {
+            pingPeriod = config.wsHeartbeatSeconds.seconds
+            timeout = (config.wsHeartbeatSeconds * 2).seconds
+        }
         routing {
             consoleAssets()
             serverV1(metadataService)
+            agentWebSocketRoutes(
+                agentCredentials = agentCredentials,
+                registry = wsRegistry,
+                pullService = wsPull,
+                events = EventService(db),
+                signer = wsSigner,
+                retryAfterSeconds = config.retryAfterSeconds,
+            )
             appV1(
                 pipeline = writePipeline,
                 rateLimiter = rateLimiter,
@@ -154,7 +187,9 @@ fun main() {
             "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
-            "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s)",
+            "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
+            "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
+            "pull_max=${config.eventPullMaxCount})",
     )
     server.start(wait = true)
 }

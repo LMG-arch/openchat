@@ -14,7 +14,9 @@ import java.util.Base64
  *   CFG-31 请求速率上限（T-P1-08 资源保护骨架）、CFG-34 来源标注开关（T-P1-08 审计）、
  *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）、CFG-39 / 40 分页默认与上限（T-P2-02，
  *   CFG-40 必须 >= CFG-39）、CFG-38 消息撤回窗口（T-P2-03，缺失或非正整数启动失败）、
- *   CFG-14 Webhook 单次投递超时（T-P2-06，缺失或非正整数启动失败）；
+ *   CFG-14 Webhook 单次投递超时（T-P2-06，缺失或非正整数启动失败）、
+ *   CFG-16 WebSocket 心跳间隔 / CFG-19 事件补拉上限 / CFG-33 单账号 WS 连接数上限
+ *   （T-P2-07，缺失或非正整数启动失败）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
  * - CFG-42 / CFG-44 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 / I.10 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
@@ -51,6 +53,12 @@ data class OchRuntimeConfig(
     val recallWindowSeconds: Long,
     /** CFG-14 Webhook 单次投递超时（毫秒）；传输层整体超时，禁止不限时等待（规格 I.6）。 */
     val webhookDeliveryTimeoutMs: Long,
+    /** CFG-16 WebSocket 心跳间隔（秒）；RFC 6455 ping/pong 节奏，禁止零值（规格 I.6）。 */
+    val wsHeartbeatSeconds: Long,
+    /** CFG-19 单次事件补拉上限（条，19.2 冻结值 200）；显式超限 OCH-5005 不静默截断。 */
+    val eventPullMaxCount: Int,
+    /** CFG-33 单账号 WebSocket 连接数上限（条）；超限拒绝新连接 OCH-5003，不踢已有连接。 */
+    val wsConnectionsPerAccount: Int,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
     val pushAdapter: String?,
@@ -137,6 +145,12 @@ data class OchRuntimeConfig(
                 "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
             val webhookDeliveryTimeoutMs = requirePositive(
                 "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS", required("OCH_WEBHOOK_DELIVERY_TIMEOUT_MS"))
+            val wsHeartbeatSeconds = requirePositive(
+                "OCH_WS_HEARTBEAT_SECONDS", required("OCH_WS_HEARTBEAT_SECONDS"))
+            val eventPullMaxCount = requirePositive(
+                "OCH_EVENT_PULL_MAX_COUNT", required("OCH_EVENT_PULL_MAX_COUNT")).toInt()
+            val wsConnectionsPerAccount = requirePositive(
+                "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT", required("OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT")).toInt()
             if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
                 paginationMaxLimit < paginationDefaultLimit
             ) {
@@ -242,6 +256,9 @@ data class OchRuntimeConfig(
                 paginationSearchLimitIsFallback = paginationSearchLimitIsFallback,
                 recallWindowSeconds = recallWindowSeconds,
                 webhookDeliveryTimeoutMs = webhookDeliveryTimeoutMs,
+                wsHeartbeatSeconds = wsHeartbeatSeconds,
+                eventPullMaxCount = eventPullMaxCount,
+                wsConnectionsPerAccount = wsConnectionsPerAccount,
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,

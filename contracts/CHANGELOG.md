@@ -4,6 +4,37 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P2-07 WebSocket 连接与控制帧协议登记）
+
+- **变更 ID**：CHG-006
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P2-07
+- **影响 FG / CT**：FG-16 / CT-16 / CT-15（双通道信封同构 H20 复核）
+- **变更内容**：`contracts/asyncapi/openchat.events.v1.yaml` agentWebSocket 通道 description
+  登记连接与控制帧协议口径——认证：握手 `Authorization: Bearer <Agent 凭证令牌>`（agent_credential；
+  设备会话不适用本通道），令牌缺失 / 未知关闭码 4401，已吊销 / 停用 / 过期关闭码 4403；凭证
+  吊销 / 停用 / 轮换后已建立连接立即 4403 断开（H07）。心跳：RFC 6455 ping/pong，间隔
+  CFG-16。事件推送：信封帧与 EventEnvelope 消息同构（Webhook / WebSocket 同一事件 ID 与去重
+  语义，H20），signature 字段口径同 agentWebhook（D-A-047）。控制帧（JSON 文本帧）：客户端
+  `{"kind":"pull","cursor":<server_cursor>,"limit":<int>?}`，补拉按游标幂等、升序、limit 缺省
+  CFG-19，显式超限返回错误帧 OCH-5005（retryable，建议退避 CFG-35）且连接不断开；服务器
+  响应为事件信封帧 + 终止帧 `{"kind":"pull_complete","cursor":…,"delivered":…}` 与错误帧
+  `{"kind":"error","code":"<OCH-xxxx>",…}`。连接数：CFG-33 超限拒绝新连接（OCH-5003，关闭码
+  4429）不踢已有连接。协议错误（坏 JSON / 未知 kind / 缺 cursor / 负游标 / 非正 limit）关闭码
+  4400。无任何结构变更（不新增字段 / 路由 / 错误码 / 事件类型）。
+- **是否破坏性**：否（描述性登记；信封 schema、事件字典、路由白名单零改动）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；自动裁决——WS 关闭码（4400 / 4401 / 4403 / 4429）为
+  WebSocket 传输层语义，不占用 OCH- 错误码白名单（CK-03 字典封闭），以 asyncapi 通道描述
+  登记为唯一口径（D-A-052）；控制帧 kind 枚举（pull / pull_complete / error）随协议描述登记，
+  不另立 schema 文件（首版控制帧仅一种客户端动作，事件补拉复用 eventsAfter 同一实现，
+  手册 2.11「一个字节都不允许各写一套」）
+- **文档与测试同步情况**：生成物重新产出（contract check 38 文件逐字节复现）；认证关闭码、
+  补拉幂等与验签、CFG-33 拒绝、H07 断链、断线恢复补齐、实时推送由 AgentWebSocketRoutesTest
+  9 项 + AgentWebSocketGatewayTest 8 项覆盖；CT-16 判据（心跳 / 重连 / 断线游标 / 补拉 /
+  连接数限制 / 吊销断链齐备）逐项对应
+- **提交标识**：见本仓库 feature/T-P2-07-ws-event-channel 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P2-06 Webhook 投递签名机制登记）
 
 - **变更 ID**：CHG-005

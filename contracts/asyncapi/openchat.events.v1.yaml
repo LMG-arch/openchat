@@ -38,8 +38,22 @@ channels:
     title: Agent WebSocket 实时事件流
     description: >-
       认证后的实时事件流、心跳、游标和补拉（规格附录 C）。断线重连后按 server_cursor 补拉；
-      连接在线只代表通道状态，不代表对方已理解（手册 2.11）。心跳与控制帧契约由
-      T-P2-07 / T-P2-07 所属任务登记，本文件当前登记事件投递信封本身。
+      连接在线只代表通道状态，不代表对方已理解（手册 2.11）。连接与控制帧契约（T-P2-07 / CHG-006）：
+      认证——握手请求携带 `Authorization: Bearer <Agent 凭证令牌>`（agent_credential；设备会话
+      不适用本通道），令牌缺失 / 未知以关闭码 4401 关闭，已吊销 / 停用 / 过期凭证以关闭码 4403
+      关闭；凭证吊销 / 停用 / 轮换后已建立的连接立即以关闭码 4403 断开（H07）。
+      心跳——RFC 6455 ping/pong，间隔 = OCH_WS_HEARTBEAT_SECONDS（CFG-16），超时未响应即断线；
+      断线不丢事件，重连后按游标补拉。事件推送——事件信封帧与本文件 EventEnvelope 消息同构
+      （Webhook / WebSocket 共用同一事件 ID 与去重语义，H20），signature 字段值口径同
+      agentWebhook 通道（服务器身份密钥签名）；在线期新事件 at-least-once 推送，接收方按
+      event_id 去重、按 server_cursor 排序。控制帧（JSON 文本帧）——客户端 → 服务器：
+      `{"kind":"pull","cursor":<server_cursor>,"limit":<int>?}` 从游标之后按升序补拉，limit
+      缺省取 OCH_EVENT_PULL_MAX_COUNT（CFG-19，冻结值 200），显式 limit 超过 CFG-19 返回错误帧
+      OCH-5005（retryable，建议退避 CFG-35）且连接不断开；服务器 → 客户端：补拉响应为若干
+      事件信封帧 + 终止帧 `{"kind":"pull_complete","cursor":<最新游标>,"delivered":<条数>}`，
+      错误帧 `{"kind":"error","code":"<OCH-xxxx>",...}`。连接数——单账号同时连接数上限 =
+      OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT（CFG-33），超限拒绝新连接（OCH-5003，关闭码 4429），
+      不踢已有连接。协议错误（坏 JSON / 未知 kind / 缺 cursor / 负游标）以关闭码 4400 关闭。
     messages:
       eventEnvelope:
         $ref: "#/components/messages/EventEnvelope"
