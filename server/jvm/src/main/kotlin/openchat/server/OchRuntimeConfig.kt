@@ -53,6 +53,9 @@ data class OchRuntimeConfig(
     val paginationSearchDefaultLimit: Int,
     /** CFG-44 未配置、按规格 I.10 回落 CFG-39 时为 true（启动日志须记一条）。 */
     val paginationSearchLimitIsFallback: Boolean,
+    val paginationMomentDefaultLimit: Int,
+    /** CFG-43 未配置、按规格 I.4 回落 CFG-39 时为 true（启动日志须记一条）。 */
+    val paginationMomentLimitIsFallback: Boolean,
     /** CFG-38 消息撤回窗口（秒，19.2 冻结值 120）；撤回判定只经本值 + 服务端时间（R28）。 */
     val recallWindowSeconds: Long,
     /** CFG-14 Webhook 单次投递超时（毫秒）；传输层整体超时，禁止不限时等待（规格 I.6）。 */
@@ -148,6 +151,17 @@ data class OchRuntimeConfig(
                 }
                 else -> requirePositive(
                     "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT", paginationSearchRaw).toInt()
+            }
+            val paginationMomentRaw = env("OCH_PAGINATION_MOMENT_DEFAULT_LIMIT")?.trim().orEmpty()
+            var paginationMomentLimitIsFallback = false
+            val paginationMomentDefaultLimit = when {
+                paginationMomentRaw.isEmpty() -> {
+                    // 规格 I.4 CFG-43：未配置时回落 CFG-39 通用值，回落事实写入启动日志
+                    paginationMomentLimitIsFallback = true
+                    paginationDefaultLimit.toInt()
+                }
+                else -> requirePositive(
+                    "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT", paginationMomentRaw).toInt()
             }
             val recallWindowSeconds = requirePositive(
                 "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
@@ -273,6 +287,8 @@ data class OchRuntimeConfig(
                 paginationSessionLimitIsFallback = paginationSessionLimitIsFallback,
                 paginationSearchDefaultLimit = paginationSearchDefaultLimit,
                 paginationSearchLimitIsFallback = paginationSearchLimitIsFallback,
+                paginationMomentDefaultLimit = paginationMomentDefaultLimit,
+                paginationMomentLimitIsFallback = paginationMomentLimitIsFallback,
                 recallWindowSeconds = recallWindowSeconds,
                 webhookDeliveryTimeoutMs = webhookDeliveryTimeoutMs,
                 wsHeartbeatSeconds = wsHeartbeatSeconds,

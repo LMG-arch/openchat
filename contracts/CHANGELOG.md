@@ -4,6 +4,36 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-15（T-P4-02 空间动态 HTTP 接口登记）
+
+- **变更 ID**：CHG-012
+- **日期**：2026-11-15
+- **关联任务 ID**：T-P4-02
+- **影响 FG / CT**：FG-13 / CT-13 / FR-MOM-001—009 / 012 / 013 / 014 / 014A / 016 / 附录 11 / 附录 F / AC-06（T-P4-03 差分面）/ H18
+- **变更内容**：空间动态 App 面 HTTP 接口契约先行登记（领域层 T-P4-01 已就绪）——
+  - `contracts/schemas/moment.schema.json`（新增）：MomentAudienceScope（三态封闭清单）、
+    MomentAudienceSpec（scope + 指定目标，specified 必带目标 / 非 specified 不得带目标
+    OCH-1003）、MomentContent（长度上限 CFG-36 服务端复核不写死契约）、
+    MomentPublishRequest（content | media_ids 至少其一非空，audience 缺省全部联系人）、
+    MomentMediaRefView（动态图片引用段，附录 F）、MomentView（audience_version 最新
+    快照版本可追溯，受众目标清单不下发）、MomentListPage、MomentDraftSaveRequest /
+    MomentDraftView（草稿按所有者单行 upsert）；
+  - `contracts/openapi/openchat.app.v1.yaml`：新增 9 条路径（POST+GET /moments、
+    GET+DELETE /moments/{moment_id}、GET /accounts/{account_id}/moments、PATCH
+    /moments/{moment_id}/audience、GET+POST+DELETE /moment_drafts），moment tag 既有
+    登记启用；
+  - `contracts/routes.allowlist.yaml`：9 条路由 additive 登记（FG-13 / CT-13，写路由
+    全部幂等键必填，动态流与个人空间 CFG-43 回落 CFG-39 keyset 游标分页）；
+  - 事件类型清单零新增（moment.created / audience_changed / deleted 为 T-P0 基线既有
+    登记，白名单硬门禁）；错误码零新增（OCH-1007 / 1003 / 1006 / 3001 / 3002 / 3003 /
+    4001 全部既有登记）。
+- **是否破坏性**：否（additive：新 schema 文件与九条新路由；未改动既有路由 / 必填集 /
+  枚举 / 错误码语义 / 事件类型清单）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；compat.baseline.json
+  快照随契约变更由生成器更新
+- **文档与测试同步**：docs/api/routes 九条条目随本批次登记（CK-07）；路由测试随实现
+  提交（AppRoutesTest 动态批次）；CT-13 / CT-14 独立契约测试集随 T-P4-07。
+
 ## [0.1.0] - 2026-11-14（T-P3-05 媒体消息与引用派生授权登记）
 
 - **变更 ID**：CHG-011

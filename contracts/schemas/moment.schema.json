@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/moment.schema.json",
+  "title": "openchat 空间动态模型",
+  "description": "FG-13 空间动态与受众（FR-MOM-001—009 / 012 / 013 / 014 / 014A / 016 / 附录 11 / T-P4-02 App 面）。发布三形态（纯文字 / 纯图片 / 图文），空动态禁止（正文空白且无媒体 OCH-1007）；单条上限 CFG-36（冻结默认 2,000 字，Unicode 字符计数）与 CFG-37（冻结默认 9 张）由服务端运行时复核，超出 OCH-1007 显式拒绝不静默截断。受众三态（全部联系人 / 指定联系人 / 仅自己，FR-MOM-012），发布时缺省全部联系人；修改受众保存新版本受众快照并重新鉴权（FR-MOM-014 / H18），audience_version 为最新快照版本，历史快照永不删除可追溯。服务端逐次按最新受众快照鉴权（FR-MOM-013）：非受众读取动态返回 404 OCH-3002 不暴露存在性；关系解除或屏蔽后历史动态立即失效（FR-MOM-014A 实时判定无缓存）。动态图片通过 MediaAsset ID 引用（附录 F），仅限作者自有 available 图片媒体（非自有 / 不存在同形 OCH-3001，T-P4-01 D-A-073），文件内容一律经 GET /media/{media_id}/content 受控读取（FR-MED-005）。评论与点赞可见性继承原动态受众（FR-MOM-015），互动入口随 FG-14 登记。",
+  "$defs": {
+    "MomentAudienceScope": {
+      "type": "string",
+      "enum": ["all_contacts", "specified", "self_only"],
+      "description": "受众范围三态（FR-MOM-012）：all_contacts=全部联系人（发布时缺省值，已建立关系且互不屏蔽的账号实时解析）；specified=指定联系人（target_account_ids 必填）；self_only=仅自己。账号类型不参与过滤（FR-MOM-016）：受众候选可包含真人与 AI 账号"
+    },
+    "MomentAudienceSpec": {
+      "type": "object",
+      "description": "受众规格（发布 / 修改受众请求体，FR-MOM-012 / 014）：scope 必填；specified 范围必须携带至少一个目标账号、非 specified 范围不得携带目标清单（违反 OCH-1003）。目标账号必须为本实例账号（他服标识 OCH-3003 不降级，FR-CON-014）；目标不得重复（OCH-1003）。发布后修改受众保存新版本受众快照并按新快照重新鉴权（FR-MOM-014，收回权限后相关缓存与事件不得继续授权读取）；与最新快照一致的修改幂等返回不产生空版本",
+      "required": ["scope"],
+      "properties": {
+        "scope": { "$ref": "#/$defs/MomentAudienceScope" },
+        "target_account_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/UuidV7" },
+          "description": "指定联系人的目标账号清单（本实例账号 ID）；仅 scope=specified 时携带"
+        }
+      }
+    },
+    "MomentContent": {
+      "type": "string",
+      "description": "动态正文（FR-MOM-001）：纯图片动态为空串。长度上限 OCH_CONTENT_MAX_MOMENT_CHARS（CFG-36，冻结默认 2,000 字）由服务端按 Unicode 字符计数运行时复核（超出 OCH-1007 显式拒绝，不静默截断），不写死进契约以保留部署可调；空动态禁止 = 正文空白且无媒体即拒绝（OCH-1007）"
+    },
+    "MomentPublishRequest": {
+      "type": "object",
+      "description": "发布动态请求（FR-MOM-001 / 002 / 003 / 012）：content 与 media_ids 至少其一非空（空动态禁止 OCH-1007）。media_ids 为作者自有 available 图片媒体（附录 F 引用模型），顺序即展示顺序（FR-MOM-009），超出 CFG-37 OCH-1007、重复引用 OCH-1007、非图片 OCH-1006；audience 缺省为全部联系人（FR-MOM-012 默认值）。发布成功发射 moment.created（接收面 = 发布时点可见账号全集 FR-MOM-011）；发布失败不产生行（幂等重试不重复发布，FR-MOM-008 重试经幂等键返回首次结果）",
+      "properties": {
+        "content": { "$ref": "#/$defs/MomentContent" },
+        "media_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/UuidV7" },
+          "description": "动态图片引用清单（附录 F MediaAsset ID）；仅限作者自有 available 图片媒体，超出 OCH_CONTENT_MAX_MOMENT_IMAGES（CFG-37）OCH-1007"
+        },
+        "audience": {
+          "anyOf": [
+            { "$ref": "#/$defs/MomentAudienceSpec" },
+            { "type": "null" }
+          ],
+          "description": "受众选择（FR-MOM-012）：缺省为全部联系人"
+        }
+      }
+    },
+    "MomentMediaRefView": {
+      "type": "object",
+      "description": "动态媒体引用段（附录 F「消息与动态的媒体通过 MediaAsset ID 和排序位置引用」）：随动态视图下发，字段为发布受理时服务端实测事实（FR-MED-001）；文件内容一律经 GET /media/{media_id}/content 受控读取（FR-MED-005）。仅图片媒体在场（动态不支持语音，T-P4-01 领域守卫 OCH-1006）",
+      "required": ["media_id", "media_type", "format", "byte_size", "position"],
+      "properties": {
+        "media_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "media_type": { "$ref": "media.schema.json#/$defs/MediaType" },
+        "format": { "$ref": "media.schema.json#/$defs/MediaFormat" },
+        "byte_size": { "type": "integer", "minimum": 1, "description": "受理时服务端实测字节数" },
+        "position": { "type": "integer", "minimum": 0, "description": "排序位置（附录 F / FR-MOM-009 顺序稳定）" },
+        "sha256": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }], "description": "内容 SHA-256 校验值（小写 hex）；接收方与 X-Openchat-Media-Sha256 响应头逐字节核对" },
+        "width": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "图片像素宽：服务端从字节内容解析" },
+        "height": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "图片像素高：服务端从字节内容解析" }
+      }
+    },
+    "MomentView": {
+      "type": "object",
+      "description": "动态视图（FR-MOM-004 / 005 / 013）：按最新受众快照对请求者逐次鉴权后返回（非受众 / 不存在 / 已删除同形 404 OCH-3002，不暴露存在性）。media 仅图片动态在场（按 position 升序，FR-MOM-009）。source / credential_id 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留；受众目标清单不下发（受众快照是服务端鉴权事实，非公开字段）",
+      "required": ["moment_id", "author_account_id", "content", "audience_scope", "audience_version", "created_at", "updated_at"],
+      "properties": {
+        "moment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "author_account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "content": { "$ref": "#/$defs/MomentContent" },
+        "audience_scope": { "$ref": "#/$defs/MomentAudienceScope" },
+        "audience_version": { "type": "integer", "minimum": 1, "description": "最新受众快照版本（FR-MOM-014）：修改受众每次递增，历史快照行永不删除可追溯；服务端始终按本版本快照逐次鉴权（H18）" },
+        "media": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MomentMediaRefView" },
+          "description": "动态图片引用段（仅图片动态在场，按 position 升序）；纯文字动态省略"
+        },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "MomentListPage": {
+      "type": "object",
+      "description": "动态列表页（FR-MOM-004 动态流 / FR-MOM-005 个人空间，发布时间倒序）：keyset 游标分页，游标与 hasMore / nextCursor 在统一封装 meta 段返回（手册 2.2）。动态流为请求者按受众快照授权可见的全部账号动态（不含无权限条目）；个人空间为指定账号的动态（逐条对请求者鉴权，无权限条目不返回）",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MomentView" }
+        }
+      }
+    },
+    "MomentDraftSaveRequest": {
+      "type": "object",
+      "description": "草稿保存请求（FR-MOM-008 发布失败保留草稿可恢复）：content 与 media_ids 至少其一非空（空草稿拒绝 OCH-1007，与发布同口径早期反馈）；按（所有者账号，draft_type=moment）单行覆盖式 upsert（附录 11 Draft 无独立 ID）。草稿媒体为尚未受理的 MediaAsset ID 清单（JSON 数组存储，发布时逐个按媒体引用守卫重新校验，T-P4-01 D-A-072），此处仅守 UUID 形态",
+      "properties": {
+        "content": { "$ref": "#/$defs/MomentContent" },
+        "media_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/UuidV7" },
+          "description": "草稿图片引用清单（可含尚未完成受理的媒体 ID；发布时重新校验）"
+        }
+      }
+    },
+    "MomentDraftView": {
+      "type": "object",
+      "description": "草稿视图（FR-MOM-008）：当前调用账号的 moment 草稿（每账号至多一行，附录 11 Draft 无独立 ID）；媒体为保存时提交的 MediaAsset ID 清单（可含未受理媒体，恢复发布时逐个重新校验）",
+      "required": ["content", "media_ids", "updated_at"],
+      "properties": {
+        "content": { "$ref": "#/$defs/MomentContent" },
+        "media_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/UuidV7" }
+        },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    }
+  }
+}

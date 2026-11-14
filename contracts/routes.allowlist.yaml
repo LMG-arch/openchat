@@ -332,3 +332,86 @@ routes:
     idempotent: true
     auth: agent_credential
     notes: Agent 面删除 + 授权撤销（与 App 共用实现；被引用 OCH-4008 拒绝）
+  # ---- T-P4-02 空间动态 HTTP 接口（FG-13 / CT-13 / CHG-012 additive）：App 面；
+  # 领域层 MomentService / MomentInteractionService（T-P4-01）同一实现；Agent 面随 T-P4-05。
+  - method: POST
+    path: /api/app/v1/moments
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment publish
+    idempotent: true
+    auth: session
+    notes: 发布动态（FR-MOM-001 / 002 / 003 / 012）：content 与 media_ids 至少其一非空（空动态禁止 OCH-1007）；audience 缺省全部联系人；图片仅限作者自有 available 图片媒体 CFG-36 / 37 服务端复核；发射 moment.created；幂等重试不重复发布（FR-MOM-008）
+  - method: GET
+    path: /api/app/v1/moments
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment list
+    idempotent: false
+    auth: session
+    notes: 动态流（FR-MOM-004）：请求者按最新受众快照授权可见的全部账号动态，发布时间倒序 keyset 游标分页，CFG-43 回落 CFG-39；服务端逐次鉴权（FR-MOM-013），无权限条目不返回
+  - method: GET
+    path: /api/app/v1/moments/{moment_id}
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment get
+    idempotent: false
+    auth: session
+    notes: 动态详情（FR-MOM-013 / H18）：按最新受众快照逐次鉴权，非受众 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性
+  - method: GET
+    path: /api/app/v1/accounts/{account_id}/moments
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment list
+    idempotent: false
+    auth: session
+    notes: 个人空间（FR-MOM-005）：指定账号的动态按发布时间倒序 keyset 游标分页，逐条对请求者鉴权（任何账号的个人空间可打开 FR-CON-002，无权限条目不返回不暴露存在性）
+  - method: PATCH
+    path: /api/app/v1/moments/{moment_id}/audience
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment audience
+    idempotent: true
+    auth: session
+    notes: 修改受众（FR-MOM-014 / H18）：仅作者本人（非作者同形 OCH-3001）；保存新版本受众快照并按新快照重新鉴权，收回权限立即生效；历史快照永不删除可追溯；与最新快照一致幂等返回不产生空版本；发射 moment.audience_changed
+  - method: DELETE
+    path: /api/app/v1/moments/{moment_id}
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment delete
+    idempotent: true
+    auth: session
+    notes: 删除动态（FR-MOM-006）：仅作者本人，行保留 status=deleted 审计；重复删除幂等同形不再发事件；发射 moment.deleted
+  - method: GET
+    path: /api/app/v1/moment_drafts
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment draft
+    idempotent: false
+    auth: session
+    notes: 草稿恢复（FR-MOM-008）：当前账号的 moment 草稿（每账号至多一行，附录 11 Draft 无独立 ID）；无草稿返回空（data 恒为对象，draft 在场性由字段承载）
+  - method: POST
+    path: /api/app/v1/moment_drafts
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment draft
+    idempotent: true
+    auth: session
+    notes: 草稿保存（FR-MOM-008）：按（所有者, moment）单行覆盖式 upsert；空草稿 OCH-1007；媒体可含未受理 MediaAsset ID（发布时重新校验）
+  - method: DELETE
+    path: /api/app/v1/moment_drafts
+    surface: app
+    fg: FG-13
+    ct: CT-13
+    cli: moment draft
+    idempotent: true
+    auth: session
+    notes: 草稿清除（FR-MOM-008）：仅本人草稿；无草稿幂等返回

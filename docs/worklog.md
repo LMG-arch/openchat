@@ -785,3 +785,23 @@
 ### 遗留
 
 - B-002（Android SDK）不变：T-P3-02 / T-P3-03（客户端图片 / 语音链路、AC-14）维持阻塞；下一任务 T-P4-01（P4 起步）。
+
+## 2026-11-15（T-P4-02 空间动态 HTTP 接口：九条路由 + 契约登记 CHG-012）
+
+### 交付内容（分支 feature/T-P4-02-moment-routes）
+
+- 契约登记 CHG-012（additive）：`contracts/schemas/moment.schema.json` 八 def（MomentAudienceScope 三态封闭清单 / MomentAudienceSpec specified 必带目标 / MomentContent 上限 CFG-36 服务端复核不写死契约 / MomentPublishRequest content|media_ids 至少其一 / MomentMediaRefView 附录 F / MomentView audience_version 可追溯受众目标不下发 / MomentListPage / MomentDraftSaveRequest·View）+ `openapi.app.v1.yaml` 九条路径 + `routes.allowlist.yaml` 九条 additive（写路由幂等键必填；事件类型与错误码清单零新增——全部既有登记）。
+- `server/jvm` `MomentRoutes`：POST /moments（三形态，缺省受众全部联系人 FR-MOM-012 由装配层落实）、GET /moments/{id}（canView 逐次实时鉴权，不可见 / 不存在 / 已删除同形 404 OCH-3002）、PATCH /moments/{id}/audience（新版本快照重新鉴权 H18，与最新快照一致幂等返回不产生空版本）、GET+DELETE /moments/{id}、GET /accounts/{id}/moments、GET+POST+DELETE /moment_drafts（单行 upsert，无草稿 data 为 JSON null 手册 2.4）；全部走标准写管线 / 读胶水与版本门、查询参数白名单、UUID v7 路径参数守卫。
+- `MomentService.listFeed` 域方法（动态流，与个人空间同口径先物化再逐条实时鉴权）；CFG-43（OCH_PAGINATION_MOMENT_DEFAULT_LIMIT，规格 I.4 既有登记）接线 OchRuntimeConfig，未配置回落 CFG-39 并记启动日志。
+- 分页正确性修复（D-A-074）：keyset 谓词升级为与 ORDER BY 对齐的复合谓词 `created_at < ? OR (created_at = ? AND moment_id < ?)`，游标载荷 `{k,t}` 扩 `{k,t,i}`，域层守卫两键成对——同毫秒发布续页不漏项（个人空间 / 动态流同口径）。
+- 测试：`MomentRoutesTest` 9 项（发布三形态 + 缺省受众 + 幂等重放 / 同键异参 OCH-4001 / 空动态与超限 OCH-1007 / 幂等键缺失 OCH-1002 / 版本门 / 未认证 / 非法 UUID 路径参数 / 未登记查询参数 / limit 超 CFG-40 / 纯图 media 段升序 + 他人图片与不存在同形 OCH-3001 + 超 CFG-37 / 详情非受众·不存在·已删除同形 404 / 受众修改重鉴权 + 版本递增 + 幂等无空版本 + 非作者 OCH-3001 / 动态流两页拼接不漏不重 + 非联系人条目不返回 + 伪造游标 OCH-4004 / 个人空间按观察者 3·2·1 分化 / 删除仅作者幂等行保留审计 / 草稿 upsert·隔离·null data·清除）；`MomentDomainTest` keyset 决胜补项（同毫秒续页不漏 + 两键成对守卫）。
+
+### 验证证据
+
+- core + persistence + jvm + contracts 全模块测试绿；契约 65 文件逐字节复现（CK-02）。
+- `dev check` 13 阶段全绿（CK-07 41 条路由文档齐；CK-10 41 路由全登记 / CLI 映射 / CT 标注）。
+- 决策 D-A-074 见 `docs/decisions-auto.md`。
+
+### 遗留
+
+- 互动（点赞 / 评论）HTTP 面随 T-P4-04；Agent 动态面随 T-P4-05；CT-13 / CT-14 独立契约测试集随 T-P4-07；B-002（Android SDK）不变。

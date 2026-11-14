@@ -152,6 +152,12 @@
       "retryable": false,
       "summary": "撤回窗口已过"
     },
+    "OCH-4008": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "媒体仍被引用"
+    },
     "OCH-4010": {
       "class": "conflict",
       "http_status": 409,
@@ -442,7 +448,7 @@
     },
     "message.transcription_failed": {
       "group": "message",
-      "summary": "转写失败",
+      "summary": "转写失败（payload.status 区分 failed / unsupported，D-A-063）",
       "version": 1
     },
     "moment.audience_changed": {
@@ -617,6 +623,16 @@
       "FG-09",
       "message delete"
     ],
+    "DELETE /api/app/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "DELETE /api/app/v1/moments/{moment_id}": [
+      "CT-13",
+      "FG-13",
+      "moment delete"
+    ],
     "GET /api/agent/v1/conversations": [
       "CT-08",
       "FG-08",
@@ -662,6 +678,11 @@
       "FG-15",
       "event subscribe"
     ],
+    "GET /api/app/v1/accounts/{account_id}/moments": [
+      "CT-13",
+      "FG-13",
+      "moment list"
+    ],
     "GET /api/app/v1/conversations": [
       "CT-08",
       "FG-08",
@@ -687,6 +708,21 @@
       "FG-09",
       "message search"
     ],
+    "GET /api/app/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "GET /api/app/v1/moments": [
+      "CT-13",
+      "FG-13",
+      "moment list"
+    ],
+    "GET /api/app/v1/moments/{moment_id}": [
+      "CT-13",
+      "FG-13",
+      "moment get"
+    ],
     "GET /api/app/v1/sync": [
       "CT-08",
       "FG-08",
@@ -706,6 +742,11 @@
       "CT-08",
       "FG-08",
       "conversation read"
+    ],
+    "PATCH /api/app/v1/moments/{moment_id}/audience": [
+      "CT-13",
+      "FG-13",
+      "moment audience"
     ],
     "POST /api/agent/v1/media/uploads": [
       "CT-11",
@@ -746,6 +787,16 @@
       "CT-09",
       "FG-09",
       "message send"
+    ],
+    "POST /api/app/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "POST /api/app/v1/moments": [
+      "CT-13",
+      "FG-13",
+      "moment publish"
     ]
   },
   "schema_defs": {
@@ -904,6 +955,7 @@
         "sha256": "string|null",
         "source": "common.schema.json#/$defs/Source|null",
         "status": "#/$defs/MediaStatus",
+        "transcription": "#/$defs/MediaTranscriptionView|null",
         "updated_at": "common.schema.json#/$defs/Timestamp",
         "width": "integer|null"
       },
@@ -936,6 +988,63 @@
       ],
       "kind": "string"
     },
+    "media.schema.json#/$defs/MediaTranscriptionCompletedPayload": {
+      "fields": {
+        "adapter": "string",
+        "media_id": "common.schema.json#/$defs/UuidV7",
+        "status": "#/$defs/MediaTranscriptionStatus",
+        "text": "string"
+      },
+      "kind": "object",
+      "required": [
+        "adapter",
+        "media_id",
+        "status",
+        "text"
+      ]
+    },
+    "media.schema.json#/$defs/MediaTranscriptionFailedPayload": {
+      "fields": {
+        "adapter": "string",
+        "media_id": "common.schema.json#/$defs/UuidV7",
+        "reason": "string",
+        "status": "#/$defs/MediaTranscriptionStatus"
+      },
+      "kind": "object",
+      "required": [
+        "adapter",
+        "media_id",
+        "reason",
+        "status"
+      ]
+    },
+    "media.schema.json#/$defs/MediaTranscriptionStatus": {
+      "enum_values": [
+        "pending",
+        "processing",
+        "succeeded",
+        "failed",
+        "unsupported"
+      ],
+      "kind": "string"
+    },
+    "media.schema.json#/$defs/MediaTranscriptionView": {
+      "fields": {
+        "adapter": "string",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "reason": "string|null",
+        "status": "#/$defs/MediaTranscriptionStatus",
+        "text": "string|null",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "adapter",
+        "created_at",
+        "status",
+        "updated_at"
+      ]
+    },
     "media.schema.json#/$defs/MediaType": {
       "enum_values": [
         "image",
@@ -957,6 +1066,27 @@
         "byte_size",
         "format",
         "media_type"
+      ]
+    },
+    "media.schema.json#/$defs/MessageMediaRefView": {
+      "fields": {
+        "byte_size": "integer",
+        "duration_ms": "integer|null",
+        "format": "#/$defs/MediaFormat",
+        "height": "integer|null",
+        "media_id": "common.schema.json#/$defs/UuidV7",
+        "media_type": "#/$defs/MediaType",
+        "position": "integer",
+        "sha256": "string|null",
+        "width": "integer|null"
+      },
+      "kind": "object",
+      "required": [
+        "byte_size",
+        "format",
+        "media_id",
+        "media_type",
+        "position"
       ]
     },
     "message.schema.json#/$defs/ConversationListPage": {
@@ -992,6 +1122,24 @@
     },
     "message.schema.json#/$defs/MessageContent": {
       "kind": "string"
+    },
+    "message.schema.json#/$defs/MessageCreatedPayload": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "media": "media.schema.json#/$defs/MessageMediaRefView|null",
+        "message_id": "common.schema.json#/$defs/UuidV7",
+        "sender_account_id": "common.schema.json#/$defs/UuidV7",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "type": "string"
+      },
+      "kind": "object",
+      "required": [
+        "conversation_id",
+        "message_id",
+        "sender_account_id",
+        "server_seq",
+        "type"
+      ]
     },
     "message.schema.json#/$defs/MessageDeleteType": {
       "enum_values": [
@@ -1065,6 +1213,7 @@
         "created_at": "common.schema.json#/$defs/Timestamp",
         "credential_id": "string|null",
         "forward_from_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "media": "media.schema.json#/$defs/MessageMediaRefView|null",
         "message_id": "common.schema.json#/$defs/UuidV7",
         "quote_summary": "#/$defs/MessageContent|null",
         "quoted_message_id": "common.schema.json#/$defs/UuidV7|null",
@@ -1127,6 +1276,7 @@
       "fields": {
         "content": "#/$defs/MessageContent",
         "forward_from_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "media_id": "common.schema.json#/$defs/UuidV7|null",
         "quoted_message_id": "common.schema.json#/$defs/UuidV7|null",
         "to_account_id": "common.schema.json#/$defs/UuidV7"
       },
@@ -1183,6 +1333,109 @@
       "kind": "object",
       "required": [
         "items"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentAudienceScope": {
+      "enum_values": [
+        "all_contacts",
+        "specified",
+        "self_only"
+      ],
+      "kind": "string"
+    },
+    "moment.schema.json#/$defs/MomentAudienceSpec": {
+      "fields": {
+        "scope": "#/$defs/MomentAudienceScope",
+        "target_account_ids": "array<common.schema.json#/$defs/UuidV7>"
+      },
+      "kind": "object",
+      "required": [
+        "scope"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentContent": {
+      "kind": "string"
+    },
+    "moment.schema.json#/$defs/MomentDraftSaveRequest": {
+      "fields": {
+        "content": "#/$defs/MomentContent",
+        "media_ids": "array<common.schema.json#/$defs/UuidV7>"
+      },
+      "kind": "object",
+      "required": []
+    },
+    "moment.schema.json#/$defs/MomentDraftView": {
+      "fields": {
+        "content": "#/$defs/MomentContent",
+        "media_ids": "array<common.schema.json#/$defs/UuidV7>",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "content",
+        "media_ids",
+        "updated_at"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentListPage": {
+      "fields": {
+        "items": "array<#/$defs/MomentView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentMediaRefView": {
+      "fields": {
+        "byte_size": "integer",
+        "format": "media.schema.json#/$defs/MediaFormat",
+        "height": "integer|null",
+        "media_id": "common.schema.json#/$defs/UuidV7",
+        "media_type": "media.schema.json#/$defs/MediaType",
+        "position": "integer",
+        "sha256": "string|null",
+        "width": "integer|null"
+      },
+      "kind": "object",
+      "required": [
+        "byte_size",
+        "format",
+        "media_id",
+        "media_type",
+        "position"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentPublishRequest": {
+      "fields": {
+        "audience": "#/$defs/MomentAudienceSpec|null",
+        "content": "#/$defs/MomentContent",
+        "media_ids": "array<common.schema.json#/$defs/UuidV7>"
+      },
+      "kind": "object",
+      "required": []
+    },
+    "moment.schema.json#/$defs/MomentView": {
+      "fields": {
+        "audience_scope": "#/$defs/MomentAudienceScope",
+        "audience_version": "integer",
+        "author_account_id": "common.schema.json#/$defs/UuidV7",
+        "content": "#/$defs/MomentContent",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "media": "array<#/$defs/MomentMediaRefView>",
+        "moment_id": "common.schema.json#/$defs/UuidV7",
+        "source": "common.schema.json#/$defs/Source|null",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "audience_scope",
+        "audience_version",
+        "author_account_id",
+        "content",
+        "created_at",
+        "moment_id",
+        "updated_at"
       ]
     },
     "server.schema.json#/$defs/CapabilityAdapter": {

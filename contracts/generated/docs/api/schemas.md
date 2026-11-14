@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T14:05:14.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T16:40:06.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -470,6 +470,95 @@
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | items | 是 | array |  |
+
+## MomentAudienceScope
+
+`moment.schema.json#/$defs/MomentAudienceScope` — 受众范围三态（FR-MOM-012）：all_contacts=全部联系人（发布时缺省值，已建立关系且互不屏蔽的账号实时解析）；specified=指定联系人（target_account_ids 必填）；self_only=仅自己。账号类型不参与过滤（FR-MOM-016）：受众候选可包含真人与 AI 账号
+
+枚举值：all_contacts、specified、self_only
+
+## MomentAudienceSpec
+
+`moment.schema.json#/$defs/MomentAudienceSpec` — 受众规格（发布 / 修改受众请求体，FR-MOM-012 / 014）：scope 必填；specified 范围必须携带至少一个目标账号、非 specified 范围不得携带目标清单（违反 OCH-1003）。目标账号必须为本实例账号（他服标识 OCH-3003 不降级，FR-CON-014）；目标不得重复（OCH-1003）。发布后修改受众保存新版本受众快照并按新快照重新鉴权（FR-MOM-014，收回权限后相关缓存与事件不得继续授权读取）；与最新快照一致的修改幂等返回不产生空版本
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| scope | 是 | #/$defs/MomentAudienceScope |  |
+| target_account_ids | 否 | array | 指定联系人的目标账号清单（本实例账号 ID）；仅 scope=specified 时携带 |
+
+## MomentContent
+
+`moment.schema.json#/$defs/MomentContent` — 动态正文（FR-MOM-001）：纯图片动态为空串。长度上限 OCH_CONTENT_MAX_MOMENT_CHARS（CFG-36，冻结默认 2,000 字）由服务端按 Unicode 字符计数运行时复核（超出 OCH-1007 显式拒绝，不静默截断），不写死进契约以保留部署可调；空动态禁止 = 正文空白且无媒体即拒绝（OCH-1007）
+
+标量类型，映射为 Kotlin `string`。
+
+## MomentDraftSaveRequest
+
+`moment.schema.json#/$defs/MomentDraftSaveRequest` — 草稿保存请求（FR-MOM-008 发布失败保留草稿可恢复）：content 与 media_ids 至少其一非空（空草稿拒绝 OCH-1007，与发布同口径早期反馈）；按（所有者账号，draft_type=moment）单行覆盖式 upsert（附录 11 Draft 无独立 ID）。草稿媒体为尚未受理的 MediaAsset ID 清单（JSON 数组存储，发布时逐个按媒体引用守卫重新校验，T-P4-01 D-A-072），此处仅守 UUID 形态
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| content | 否 | #/$defs/MomentContent |  |
+| media_ids | 否 | array | 草稿图片引用清单（可含尚未完成受理的媒体 ID；发布时重新校验） |
+
+## MomentDraftView
+
+`moment.schema.json#/$defs/MomentDraftView` — 草稿视图（FR-MOM-008）：当前调用账号的 moment 草稿（每账号至多一行，附录 11 Draft 无独立 ID）；媒体为保存时提交的 MediaAsset ID 清单（可含未受理媒体，恢复发布时逐个重新校验）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| content | 是 | #/$defs/MomentContent |  |
+| media_ids | 是 | array |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## MomentListPage
+
+`moment.schema.json#/$defs/MomentListPage` — 动态列表页（FR-MOM-004 动态流 / FR-MOM-005 个人空间，发布时间倒序）：keyset 游标分页，游标与 hasMore / nextCursor 在统一封装 meta 段返回（手册 2.2）。动态流为请求者按受众快照授权可见的全部账号动态（不含无权限条目）；个人空间为指定账号的动态（逐条对请求者鉴权，无权限条目不返回）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## MomentMediaRefView
+
+`moment.schema.json#/$defs/MomentMediaRefView` — 动态媒体引用段（附录 F「消息与动态的媒体通过 MediaAsset ID 和排序位置引用」）：随动态视图下发，字段为发布受理时服务端实测事实（FR-MED-001）；文件内容一律经 GET /media/{media_id}/content 受控读取（FR-MED-005）。仅图片媒体在场（动态不支持语音，T-P4-01 领域守卫 OCH-1006）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| media_type | 是 | media.schema.json#/$defs/MediaType |  |
+| format | 是 | media.schema.json#/$defs/MediaFormat |  |
+| byte_size | 是 | integer | 受理时服务端实测字节数 |
+| position | 是 | integer | 排序位置（附录 F / FR-MOM-009 顺序稳定） |
+| sha256 | 否 | string \| null | 内容 SHA-256 校验值（小写 hex）；接收方与 X-Openchat-Media-Sha256 响应头逐字节核对 |
+| width | 否 | integer \| null | 图片像素宽：服务端从字节内容解析 |
+| height | 否 | integer \| null | 图片像素高：服务端从字节内容解析 |
+
+## MomentPublishRequest
+
+`moment.schema.json#/$defs/MomentPublishRequest` — 发布动态请求（FR-MOM-001 / 002 / 003 / 012）：content 与 media_ids 至少其一非空（空动态禁止 OCH-1007）。media_ids 为作者自有 available 图片媒体（附录 F 引用模型），顺序即展示顺序（FR-MOM-009），超出 CFG-37 OCH-1007、重复引用 OCH-1007、非图片 OCH-1006；audience 缺省为全部联系人（FR-MOM-012 默认值）。发布成功发射 moment.created（接收面 = 发布时点可见账号全集 FR-MOM-011）；发布失败不产生行（幂等重试不重复发布，FR-MOM-008 重试经幂等键返回首次结果）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| content | 否 | #/$defs/MomentContent |  |
+| media_ids | 否 | array | 动态图片引用清单（附录 F MediaAsset ID）；仅限作者自有 available 图片媒体，超出 OCH_CONTENT_MAX_MOMENT_IMAGES（CFG-37）OCH-1007 |
+| audience | 否 | #/$defs/MomentAudienceSpec \| null | 受众选择（FR-MOM-012）：缺省为全部联系人 |
+
+## MomentView
+
+`moment.schema.json#/$defs/MomentView` — 动态视图（FR-MOM-004 / 005 / 013）：按最新受众快照对请求者逐次鉴权后返回（非受众 / 不存在 / 已删除同形 404 OCH-3002，不暴露存在性）。media 仅图片动态在场（按 position 升序，FR-MOM-009）。source / credential_id 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留；受众目标清单不下发（受众快照是服务端鉴权事实，非公开字段）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| moment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| author_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| content | 是 | #/$defs/MomentContent |  |
+| audience_scope | 是 | #/$defs/MomentAudienceScope |  |
+| audience_version | 是 | integer | 最新受众快照版本（FR-MOM-014）：修改受众每次递增，历史快照行永不删除可追溯；服务端始终按本版本快照逐次鉴权（H18） |
+| media | 否 | array | 动态图片引用段（仅图片动态在场，按 position 升序）；纯文字动态省略 |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## CapabilityAdapter
 

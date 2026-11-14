@@ -457,10 +457,56 @@ class MomentDomainTest {
         // 无关账号视角：空（不暴露存在性由装配层归一，列表面无条目）
         moments.listPersonalSpace(author, outsider, limit = 10).size shouldBe 0
 
-        // limit 截断 + 游标（beforeCreatedAt）
+        // limit 截断 + 游标（复合 keyset 谓词：时间 + ID 决胜）
         moments.listPersonalSpace(author, contact, limit = 1).map { it.content } shouldBe listOf("第二")
-        moments.listPersonalSpace(author, contact, limit = 10, beforeCreatedAt = first.createdAt)
-            .map { it.content } shouldBe listOf()
+        moments.listPersonalSpace(
+            author, contact, limit = 10,
+            beforeCreatedAt = first.createdAt, beforeMomentId = first.momentId,
+        ).map { it.content } shouldBe listOf()
+    }
+
+    @Test
+    fun `keyset cursor tiebreaks same timestamp by moment id without gap`() {
+        val db = openDb()
+        val (moments, _) = services(db)
+        val author = account(db, "甲")
+        val contact = account(db, "乙")
+        RelationService(db).establish(author, contact)
+
+        // 同一毫秒连续发布两条（UTF 时间戳并列），个人空间与动态流续页均不漏项
+        val first = publish(
+            db, moments, author, content = "同毫秒甲",
+            audience = MomentAudienceSpec(MomentAudienceScope.ALL_CONTACTS),
+            now = "2026-11-14T10:00:00.000Z",
+        )
+        val second = publish(
+            db, moments, author, content = "同毫秒乙",
+            audience = MomentAudienceSpec(MomentAudienceScope.ALL_CONTACTS),
+            now = "2026-11-14T10:00:00.000Z",
+        )
+
+        // 全量倒序锚点：ID 大者在前
+        val all = moments.listPersonalSpace(author, author, limit = 10)
+        all.map { it.momentId } shouldBe listOf(second.momentId, first.momentId)
+
+        // 以首页末条（second）为游标续页：复合谓词命中同毫秒的 first，不漏项
+        val nextPage = moments.listPersonalSpace(
+            author, author, limit = 10,
+            beforeCreatedAt = second.createdAt, beforeMomentId = second.momentId,
+        )
+        nextPage.map { it.content } shouldBe listOf("同毫秒甲")
+
+        // 动态流同口径
+        val feedNext = moments.listFeed(
+            contact, limit = 10,
+            beforeCreatedAt = second.createdAt, beforeMomentId = second.momentId,
+        )
+        feedNext.map { it.content } shouldBe listOf("同毫秒甲")
+
+        // 游标两键必须成对出现（守卫失效证明）
+        shouldThrow<IllegalArgumentException> {
+            moments.listFeed(contact, limit = 10, beforeCreatedAt = second.createdAt)
+        }
     }
 
     // ---------- 草稿（FR-MOM-008） ----------
