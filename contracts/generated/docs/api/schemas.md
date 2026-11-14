@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T09:06:19.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T10:21:55.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -417,3 +417,88 @@
 | transcription | 否 | #/$defs/CapabilityAdapter |  |
 | push | 否 | #/$defs/CapabilityAdapter |  |
 | relay | 否 | #/$defs/RelayEndpoint |  |
+
+## UsagePage
+
+`usage.schema.json#/$defs/UsagePage` — 自身审计查询页：按 request_id（UUID v7，字典序 = 时间单调序）升序 keyset 游标分页（手册 2.6）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## UsageRequestView
+
+`usage.schema.json#/$defs/UsageRequestView` — 自身 api_request 审计行只读出参（M003）：请求 ID、接口、结果、发生时间；参数与凭证明细不在本面回显（审计行参数只记字段名清单与摘要，附录 F）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| request_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| endpoint | 是 | string | 接口标识（method + 真实调用面路径，如 POST /api/agent/v1/messages） |
+| result | 是 | string | ok 或 OCH- 登记错误码（错误用量查询的直接事实源） |
+| idempotency_key | 否 | string \| null | 写请求幂等键；读路由与无幂等键调用省略 |
+| server_seq | 否 | common.schema.json#/$defs/ServerSeq \| null | 本次写入的全局序号；读路由与无写入的调用省略 |
+| occurred_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## WebhookDeliveryListPage
+
+`webhook.schema.json#/$defs/WebhookDeliveryListPage` — 本人投递记录页：按事件 server_seq 升序 keyset 游标分页（手册 2.6）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## WebhookDeliveryView
+
+`webhook.schema.json#/$defs/WebhookDeliveryView` — 投递行出参（附录 E EventDelivery：事件 ID、订阅 ID、投递状态、次数、下次重试、错误）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| event_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| subscription_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| event_type | 是 | string | 事件类型（contracts/events.yaml 登记 id） |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
+| status | 是 | string | 投递状态机：pending / delivering / confirmed / retrying / dead / requeued（附录 E） |
+| attempts | 是 | integer | 已尝试投递次数（补投重置预算 D-A-048） |
+| next_retry_at | 否 | common.schema.json#/$defs/Timestamp \| null | 下次重试时间；终态或缺省时省略 |
+| error | 否 | string \| null | 最近一次投递失败摘要（脱敏截断） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## WebhookReplayResult
+
+`webhook.schema.json#/$defs/WebhookReplayResult` — 手工补投结果（D-A-048：只对死信行适用、重置尝试预算、同一事件 ID 重发不产生新投递行）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 本次由 dead 重置为 requeued 的本人投递行（同一事件的多个本人订阅各一行） |
+
+## WebhookSubscribeRequest
+
+`webhook.schema.json#/$defs/WebhookSubscribeRequest` — 创建 Webhook 事件订阅请求（FG-15 / CT-15）：url 必须为 https（D-A-050，规格 7.8——Webhook 面向具有公网 HTTPS 服务的 Agent）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| url | 是 | string | 回调地址；必须以 https:// 开头，非 https 由服务端拒绝（OCH-1007） |
+| event_types | 否 | array | 事件类型过滤清单（contracts/events.yaml 登记的 id）；缺省或空数组 = 全部登记类型；清单只收窄 Webhook 投递面（D-A-054） |
+
+## WebhookSubscriptionListPage
+
+`webhook.schema.json#/$defs/WebhookSubscriptionListPage` — 本人订阅列表出参（订阅量以每账号上限为界，不设游标分页）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## WebhookSubscriptionView
+
+`webhook.schema.json#/$defs/WebhookSubscriptionView` — Webhook 订阅出参（附录 F AgentSubscription）：订阅绑定账号、通道、目标配置、过滤清单与状态
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| subscription_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| channel | 是 | string | 接入通道（契约登记：webhook / websocket） |
+| status | 是 | string | 订阅状态：active / paused / removed（removed 终态不可复活，D-A-045） |
+| target_config | 否 | object | 目标配置 JSON 对象（webhook 通道含 url）；仅本人可见 |
+| event_types | 否 | array | 过滤清单；null = 全部登记类型 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |

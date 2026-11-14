@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T09:06:19.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T10:21:55.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
-    "error_codes": 39,
+    "error_codes": 40,
     "event_types": 66,
-    "routes": 9,
-    "schema_defs": 43
+    "routes": 22,
+    "schema_defs": 51
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -121,6 +121,149 @@
       "notes": "消息搜索（FR-MSG-015）：当前账号已加入会话内的文字消息，结果按会话隔离，排除已撤回与自己删除的消息；keyset 游标分页 CFG-44 回落 CFG-39",
       "path": "/api/app/v1/messages/search",
       "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "conversation list",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "会话列表 Agent 入口（FR-MSG-010 / 019）；与 App 入口同一领域服务；仅 Agent 凭证（设备会话 OCH-2001）",
+      "path": "/api/agent/v1/conversations",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "conversation history",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "会话历史游标分页 Agent 入口（FR-MSG-001）；非参与者 OCH-3001；仅 Agent 凭证",
+      "path": "/api/agent/v1/conversations/{conversation_id}/messages",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "conversation read",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "推进已读位置 Agent 入口（FR-MSG-019）；经标准写管线；仅 Agent 凭证",
+      "path": "/api/agent/v1/conversations/{conversation_id}/read_position",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "message send",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发送文字消息 Agent 入口（FR-MSG-001 / 005 / 006 / 012 / 016 / 017）；只以绑定账号身份（规格 12.2）；经标准写管线",
+      "path": "/api/agent/v1/messages",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "conversation sync",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "会话同步补拉 Agent 入口（FR-MSG-019）；全局序号游标；仅 Agent 凭证",
+      "path": "/api/agent/v1/sync",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "message recall",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤回 Agent 入口（FR-MSG-013 / H19 / CFG-38 窗口 OCH-4007）；经标准写管线；仅 Agent 凭证",
+      "path": "/api/agent/v1/messages/{message_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "message delete",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "仅自己视图删除 Agent 入口（FR-MSG-014 / H19）；经标准写管线；仅 Agent 凭证",
+      "path": "/api/agent/v1/messages/{message_id}/self_view",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "message search",
+      "ct": "CT-09",
+      "fg": "FG-09",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "消息搜索 Agent 入口（FR-MSG-015）；会话隔离；仅 Agent 凭证",
+      "path": "/api/agent/v1/messages/search",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "event subscribe",
+      "ct": "CT-15",
+      "fg": "FG-15",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "本人事件订阅列表（附录 F；规格 12.2 第 11 项）；仅本人订阅；仅 Agent 凭证",
+      "path": "/api/agent/v1/webhooks/subscriptions",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "event subscribe",
+      "ct": "CT-15",
+      "fg": "FG-15",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "创建 webhook 订阅（url 强制 https D-A-050 / 规格 7.8；event_types 登记清单 CK-04）；经标准写管线",
+      "path": "/api/agent/v1/webhooks/subscriptions",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "event deliveries",
+      "ct": "CT-15",
+      "fg": "FG-15",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "本人投递记录查询（附录 E 状态机；按事件 server_seq 升序分页）；仅本人订阅的投递行",
+      "path": "/api/agent/v1/webhooks/deliveries",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "event replay",
+      "ct": "CT-15",
+      "fg": "FG-15",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "手工补投死信（D-A-048：只对 dead、重置预算、同一事件 ID 不产生新投递行 H20）；仅本人投递行",
+      "path": "/api/agent/v1/webhooks/deliveries/{event_id}/replay",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "usage query",
+      "ct": "CT-21",
+      "fg": "FG-15",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "自身接口调用 / 错误 / 审计查询（规格 12.2 第 12 项；手册 2.13 审计查询只返回调用方有权查看的范围）；api_request 审计行只读面，按 request_id 升序 keyset 分页；契约判据（未知字段 / 错误格式）随 CT-21 批次；仅 Agent 凭证",
+      "path": "/api/agent/v1/usage",
+      "surface": "agent"
     }
   ],
   "version": 1

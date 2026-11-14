@@ -20,7 +20,7 @@ classes:
   conflict:
     segment: 4xxx
     default_http: [409, 410]
-    description: 幂等键重用但参数不同、重复关系请求、服务器 ID 冲突、注销冷却中、版本不兼容
+    description: 幂等键重用但参数不同、重复关系请求、服务器 ID 冲突、注销冷却中、版本不兼容、账号名占用
   capacity:
     segment: 5xxx
     default_http: [413, 429]
@@ -211,6 +211,13 @@ errors:
     summary: 撤回窗口已过
     trigger_fields: 路径中的消息 ID
     rule: 消息发送后 OCH_MESSAGE_RECALL_WINDOW_SECONDS（CFG-38）窗口内方可撤回；窗口判定只使用服务端时间与消息行服务端记录（R28），超窗请求明确拒绝，不得假装撤回成功（FR-MSG-013）
+    http_status: 409
+    retryable: false
+  - code: OCH-4010
+    class: conflict
+    summary: 账号名已占用
+    trigger_fields: 注册请求 username 字段
+    rule: 用户名已被本实例内其他账号占用（UsernameTaken，T-P1-02 域层判定）；注册路径返回 409，不泄露占用账号的任何其他信息（T-P2-09 补登 API 映射，注册 HTTP 路由随后续契约登记批次接线）
     http_status: 409
     retryable: false
   # ---------- 容量与资源保护 ----------

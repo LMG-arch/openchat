@@ -331,7 +331,7 @@ class AppRoutesTest {
             val outsider = AccountService(stack.db)
                 .create(ActorType.HUMAN, RegisterChannel.HUMAN, "外${System.nanoTime()}").accountId
             val outsiderToken = DeviceSessionService(stack.db).issue(
-                outsider, deviceId = "device-x", sessionTtlSeconds = 3600, now = t0,
+                outsider, deviceId = "device-x", sessionTtlSeconds = 3600, now = UtcClock.now(),
             ).accessToken
             val forbidden = client.get(
                 "/api/app/v1/conversations/${stack.conversationId}/messages",

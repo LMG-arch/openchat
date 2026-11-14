@@ -13,10 +13,12 @@ import openchat.core.auth.DeviceSessionService
 import openchat.core.conversation.ConversationService
 import openchat.core.conversation.ConversationListReadModel
 import openchat.core.event.AgentEventPullService
+import openchat.core.event.AgentSubscriptionService
 import openchat.core.event.EventService
 import openchat.core.event.WsConnectionRegistry
 import openchat.core.event.WebhookDeliveryService
 import openchat.core.event.WebhookSignature
+import openchat.core.infra.ApiRequestAuditReader
 import openchat.core.infra.ApiRequestAuditWriter
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
@@ -85,6 +87,21 @@ fun main() {
     val writePipeline = WritePipeline(
         db = db,
         authResolver = authResolver,
+        idempotency = WriteIdempotencyService(db),
+        audit = ApiRequestAuditWriter(),
+        rateLimiter = rateLimiter,
+        protectionBus = ResourceProtectionBus(),
+        idempotencyTtlSeconds = config.idempotencyResultTtlSeconds,
+        retryAfterSeconds = config.retryAfterSeconds,
+        sourceTagEnabled = config.auditSourceTagEnabled,
+    )
+    // Agent 专用写管线（T-P2-09）：与 App 管线共享幂等 / 审计 / 限流 / 序号口径（幂等
+    // 作用域与审计模型同库同表，能力对等 R06），差异只在认证适配层——agentOnly 解析器
+    // 不回退设备会话库，设备会话与 /api/agent/v1 入口类别不匹配返回 OCH-2001。
+    val agentAuthResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db), agentOnly = true)
+    val agentPipeline = WritePipeline(
+        db = db,
+        authResolver = agentAuthResolver,
         idempotency = WriteIdempotencyService(db),
         audit = ApiRequestAuditWriter(),
         rateLimiter = rateLimiter,
@@ -173,6 +190,41 @@ fun main() {
                 recallWindowSeconds = config.recallWindowSeconds,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )
+            // Agent REST 面（T-P2-09）：会话 / 消息与 App 共用同一实现（conversationMessageV1），
+            // Webhook 订阅 / 投递 / 补投与用量审计查询为 Agent 专有面；全部仅 Agent 凭证。
+            agentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                conversations = conversations,
+                messages = messages,
+                readPositions = readPositions,
+                conversationList = ConversationListReadModel(db),
+                syncService = ConversationSyncService(db),
+                lifecycle = MessageLifecycleService(db),
+                cursorCodec = cursorCodec,
+                sessionDefaultLimit = config.paginationSessionDefaultLimit,
+                searchDefaultLimit = config.paginationSearchDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+                recallWindowSeconds = config.recallWindowSeconds,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
+            agentWebhookV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                subscriptions = AgentSubscriptionService(db),
+                deliveries = webhookDelivery,
+                events = EventService(db),
+                cursorCodec = cursorCodec,
+                maxLimit = config.paginationMaxLimit,
+            )
+            agentUsageV1(
+                authResolver = agentAuthResolver,
+                auditReader = ApiRequestAuditReader(db),
+                cursorCodec = cursorCodec,
+                maxLimit = config.paginationMaxLimit,
+            )
         }
     }
     println(
@@ -186,6 +238,7 @@ fun main() {
             "search=${config.paginationSearchDefaultLimit}" +
             "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
+            "agent(rest=conversations/messages/webhooks/usage, auth=agent_credential-only), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
             "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +

@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "webhook.schema.json",
+  "title": "openchat Webhook 订阅与投递契约模型（FG-15 / 附录 E / T-P2-09 / CHG-008）",
+  "description": "Webhook 订阅管理、投递状态查询与手工补投的请求 / 出参模型（规格 7.8、附录 E 状态机、D-A-050 / D-A-054 / D-A-055）。投递状态事件 agent.webhook_status_changed 同源豁免不经本通道投递（D-A-055），查询面以本模型为准。",
+  "$defs": {
+    "WebhookSubscribeRequest": {
+      "type": "object",
+      "description": "创建 Webhook 事件订阅请求（FG-15 / CT-15）：url 必须为 https（D-A-050，规格 7.8——Webhook 面向具有公网 HTTPS 服务的 Agent）",
+      "required": ["url"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https://",
+          "description": "回调地址；必须以 https:// 开头，非 https 由服务端拒绝（OCH-1007）"
+        },
+        "event_types": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 128,
+          "description": "事件类型过滤清单（contracts/events.yaml 登记的 id）；缺省或空数组 = 全部登记类型；清单只收窄 Webhook 投递面（D-A-054）"
+        }
+      }
+    },
+    "WebhookSubscriptionView": {
+      "type": "object",
+      "description": "Webhook 订阅出参（附录 F AgentSubscription）：订阅绑定账号、通道、目标配置、过滤清单与状态",
+      "required": ["subscription_id", "channel", "status", "created_at", "updated_at"],
+      "properties": {
+        "subscription_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "channel": {
+          "type": "string",
+          "description": "接入通道（契约登记：webhook / websocket）"
+        },
+        "status": {
+          "type": "string",
+          "description": "订阅状态：active / paused / removed（removed 终态不可复活，D-A-045）"
+        },
+        "target_config": {
+          "type": "object",
+          "description": "目标配置 JSON 对象（webhook 通道含 url）；仅本人可见"
+        },
+        "event_types": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "过滤清单；null = 全部登记类型"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "WebhookSubscriptionListPage": {
+      "type": "object",
+      "description": "本人订阅列表出参（订阅量以每账号上限为界，不设游标分页）",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WebhookSubscriptionView" }
+        }
+      }
+    },
+    "WebhookDeliveryView": {
+      "type": "object",
+      "description": "投递行出参（附录 E EventDelivery：事件 ID、订阅 ID、投递状态、次数、下次重试、错误）",
+      "required": ["event_id", "subscription_id", "event_type", "server_seq", "status", "attempts", "created_at", "updated_at"],
+      "properties": {
+        "event_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "subscription_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "event_type": {
+          "type": "string",
+          "description": "事件类型（contracts/events.yaml 登记 id）"
+        },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq" },
+        "status": {
+          "type": "string",
+          "description": "投递状态机：pending / delivering / confirmed / retrying / dead / requeued（附录 E）"
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "已尝试投递次数（补投重置预算 D-A-048）"
+        },
+        "next_retry_at": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }],
+          "description": "下次重试时间；终态或缺省时省略"
+        },
+        "error": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "最近一次投递失败摘要（脱敏截断）"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "WebhookDeliveryListPage": {
+      "type": "object",
+      "description": "本人投递记录页：按事件 server_seq 升序 keyset 游标分页（手册 2.6）",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WebhookDeliveryView" }
+        }
+      }
+    },
+    "WebhookReplayResult": {
+      "type": "object",
+      "description": "手工补投结果（D-A-048：只对死信行适用、重置尝试预算、同一事件 ID 重发不产生新投递行）",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WebhookDeliveryView" },
+          "description": "本次由 dead 重置为 requeued 的本人投递行（同一事件的多个本人订阅各一行）"
+        }
+      }
+    }
+  }
+}

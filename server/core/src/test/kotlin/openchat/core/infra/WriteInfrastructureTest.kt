@@ -17,6 +17,7 @@ import openchat.core.auth.InvalidCredentialsException
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
+import openchat.persistence.UuidV7
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -259,5 +260,63 @@ class WriteInfrastructureTest {
         carriedErrorCode(convention) shouldBe OchErrorCode.OCH_2001
         carriedErrorCode(IllegalStateException("plain")) shouldBe null
         carriedErrorCode(IllegalArgumentException("no property")) shouldBe null
+    }
+
+    // ---------- 审计只读查询（T-P2-09 用量面 / 手册 2.13 查询面） ----------
+
+    private fun writeAudit(
+        db: SqliteDatabase,
+        requestId: String,
+        accountId: String?,
+        endpoint: String,
+        result: String,
+    ) {
+        ApiRequestAuditWriter().record(
+            db.connection,
+            ApiRequestAuditWriter.Record(
+                requestId = requestId,
+                accountId = accountId,
+                credentialId = null,
+                source = if (accountId == null) Source.ADMIN else Source.AGENT,
+                endpoint = endpoint,
+                result = result,
+                idempotencyKey = null,
+                serverSeq = null,
+                client = null,
+                paramFields = listOf("url"),
+                paramsDigest = "digest-$requestId",
+                occurredAt = now,
+            ),
+        )
+    }
+
+    @Test
+    fun `audit reader returns only own rows in request id order with keyset pagination`() {
+        val db = openDb()
+        val accountId = account(db)
+        val otherId = account(db)
+        // 确定性有序 request_id（合法 UUID v7 格式）：生成器同毫秒内 rand_b 随机不保证
+        // 连续两次 generate() 的字典序（不稳定序），分页判据用固定位点验证即可。
+        val first = "018f1a2b-3c4d-7000-8000-000000000001"
+        val second = "018f1a2b-3c4d-7000-8000-000000000002"
+        writeAudit(db, first, accountId, "POST /api/agent/v1/messages", "ok")
+        writeAudit(db, second, accountId, "POST /api/agent/v1/messages", "OCH-3004")
+        writeAudit(db, UuidV7.generate(), otherId, "POST /api/agent/v1/messages", "ok")
+        // 匿名管理命令审计行（account_id 为空）不进入任何账号查询面
+        writeAudit(db, UuidV7.generate(), null, "openchatctl backup create", "ok")
+
+        val reader = ApiRequestAuditReader(db)
+        val rows = reader.forAccount(accountId, "", 10)
+        rows.map { it.requestId } shouldContainExactly listOf(first, second)
+        rows[0].result shouldBeEqual "ok"
+        rows[1].result shouldBeEqual "OCH-3004"
+
+        // keyset 位点：越过首行后只剩第二行
+        reader.forAccount(accountId, first, 10).map { it.requestId } shouldContainExactly listOf(second)
+        // limit 收窄不截断不吞行
+        reader.forAccount(accountId, "", 1).map { it.requestId } shouldContainExactly listOf(first)
+        // 他人审计行不可见
+        reader.forAccount(otherId, "", 10).size shouldBeEqual 1
+        shouldThrow<IllegalArgumentException> { reader.forAccount(accountId, "", 0) }
     }
 }

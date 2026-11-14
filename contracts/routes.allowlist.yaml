@@ -120,3 +120,123 @@ routes:
     idempotent: false
     auth: session
     notes: 消息搜索（FR-MSG-015）：当前账号已加入会话内的文字消息，结果按会话隔离，排除已撤回与自己删除的消息；keyset 游标分页 CFG-44 回落 CFG-39
+  # ---- T-P2-09：/api/agent/v1 会话与消息入口（FG-08 / FG-09，与 App 入口复用同一领域服务 R06 / CT-21） ----
+  - method: GET
+    path: /api/agent/v1/conversations
+    surface: agent
+    fg: FG-08
+    ct: CT-08
+    cli: conversation list
+    idempotent: false
+    auth: agent_credential
+    notes: 会话列表 Agent 入口（FR-MSG-010 / 019）；与 App 入口同一领域服务；仅 Agent 凭证（设备会话 OCH-2001）
+  - method: GET
+    path: /api/agent/v1/conversations/{conversation_id}/messages
+    surface: agent
+    fg: FG-08
+    ct: CT-08
+    cli: conversation history
+    idempotent: false
+    auth: agent_credential
+    notes: 会话历史游标分页 Agent 入口（FR-MSG-001）；非参与者 OCH-3001；仅 Agent 凭证
+  - method: PATCH
+    path: /api/agent/v1/conversations/{conversation_id}/read_position
+    surface: agent
+    fg: FG-08
+    ct: CT-08
+    cli: conversation read
+    idempotent: true
+    auth: agent_credential
+    notes: 推进已读位置 Agent 入口（FR-MSG-019）；经标准写管线；仅 Agent 凭证
+  - method: POST
+    path: /api/agent/v1/messages
+    surface: agent
+    fg: FG-09
+    ct: CT-09
+    cli: message send
+    idempotent: true
+    auth: agent_credential
+    notes: 发送文字消息 Agent 入口（FR-MSG-001 / 005 / 006 / 012 / 016 / 017）；只以绑定账号身份（规格 12.2）；经标准写管线
+  - method: GET
+    path: /api/agent/v1/sync
+    surface: agent
+    fg: FG-08
+    ct: CT-08
+    cli: conversation sync
+    idempotent: false
+    auth: agent_credential
+    notes: 会话同步补拉 Agent 入口（FR-MSG-019）；全局序号游标；仅 Agent 凭证
+  - method: DELETE
+    path: /api/agent/v1/messages/{message_id}
+    surface: agent
+    fg: FG-09
+    ct: CT-09
+    cli: message recall
+    idempotent: true
+    auth: agent_credential
+    notes: 撤回 Agent 入口（FR-MSG-013 / H19 / CFG-38 窗口 OCH-4007）；经标准写管线；仅 Agent 凭证
+  - method: DELETE
+    path: /api/agent/v1/messages/{message_id}/self_view
+    surface: agent
+    fg: FG-09
+    ct: CT-09
+    cli: message delete
+    idempotent: true
+    auth: agent_credential
+    notes: 仅自己视图删除 Agent 入口（FR-MSG-014 / H19）；经标准写管线；仅 Agent 凭证
+  - method: GET
+    path: /api/agent/v1/messages/search
+    surface: agent
+    fg: FG-09
+    ct: CT-09
+    cli: message search
+    idempotent: false
+    auth: agent_credential
+    notes: 消息搜索 Agent 入口（FR-MSG-015）；会话隔离；仅 Agent 凭证
+  # ---- T-P2-09：Webhook 订阅与投递管理（FG-15 / CT-15 / CHG-008，KI-005 接线） ----
+  - method: GET
+    path: /api/agent/v1/webhooks/subscriptions
+    surface: agent
+    fg: FG-15
+    ct: CT-15
+    cli: event subscribe
+    idempotent: false
+    auth: agent_credential
+    notes: 本人事件订阅列表（附录 F；规格 12.2 第 11 项）；仅本人订阅；仅 Agent 凭证
+  - method: POST
+    path: /api/agent/v1/webhooks/subscriptions
+    surface: agent
+    fg: FG-15
+    ct: CT-15
+    cli: event subscribe
+    idempotent: true
+    auth: agent_credential
+    notes: 创建 webhook 订阅（url 强制 https D-A-050 / 规格 7.8；event_types 登记清单 CK-04）；经标准写管线
+  - method: GET
+    path: /api/agent/v1/webhooks/deliveries
+    surface: agent
+    fg: FG-15
+    ct: CT-15
+    cli: event deliveries
+    idempotent: false
+    auth: agent_credential
+    notes: 本人投递记录查询（附录 E 状态机；按事件 server_seq 升序分页）；仅本人订阅的投递行
+  - method: POST
+    path: /api/agent/v1/webhooks/deliveries/{event_id}/replay
+    surface: agent
+    fg: FG-15
+    ct: CT-15
+    cli: event replay
+    idempotent: true
+    auth: agent_credential
+    notes: 手工补投死信（D-A-048：只对 dead、重置预算、同一事件 ID 不产生新投递行 H20）；仅本人投递行
+  # ---- T-P2-09：自身用量与审计查询（规格 12.2 第 12 项 / 手册 2.13 查询面） ----
+  - method: GET
+    path: /api/agent/v1/usage
+    surface: agent
+    fg: FG-15
+    ct: CT-21
+    cli: usage query
+    idempotent: false
+    auth: agent_credential
+    notes: 自身接口调用 / 错误 / 审计查询（规格 12.2 第 12 项；手册 2.13 审计查询只返回调用方有权查看的范围）；api_request 审计行只读面，按 request_id 升序 keyset 分页；契约判据（未知字段 / 错误格式）随 CT-21 批次；仅 Agent 凭证

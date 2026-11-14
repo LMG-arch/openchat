@@ -598,3 +598,32 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-054（通道消费机制：投递行只服务 Webhook、WS 连接驱动直读、过滤清单不收窄 WS 面）/ D-A-055（状态事件接线：发射面 dead + requeued、同源豁免、agent.offline/recovered 不在本任务发射面）。
 - 遗留：KI-003 收窄（agent.offline / agent.recovered 待生产者任务）；event subscribe / replay CLI 与订阅 HTTP 路由随 T-P2-09（KI-005）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。
+
+## 2026-11-14（T-P2-09 /api/agent/v1 消息、会话、事件、用量接口）
+
+### 交付内容（分支 feature/T-P2-09-agent-rest）
+
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（契约登记 + 路由主体 + 测试草稿，约 1500 行未提交），本会话核实接口与契约登记后在断点上续作完成，并修复测试草稿四处缺陷（见「测试收尾修复」）。
+- 契约（CHG-008 additive，纯新增）：`contracts/openapi/openchat.agent.v1.yaml` 登记 13 条 `/api/agent/v1` 路由——会话与消息 8 条（conversations 列表 / 历史 / 已读 / sync / 发送 / 撤回 / 仅自己删除 / 搜索，FG-08 / FG-09 / CT-08 / CT-09）与 App 入口同一套响应模型；Webhook 订阅与投递管理 4 条（GET/POST subscriptions、GET deliveries、POST deliveries/{event_id}/replay，FG-15 / CT-15 / KI-005 接线）；用量审计查询 1 条（GET usage，规格 12.2 第 12 项 / CT-21）。新增 usage.schema.json 与 webhook.schema.json 共 8 个 schema def；errors.yaml 新增 OCH-4010（账号名已占用，T-P1-02 UsernameTaken 的 API 映射补登，AuthModels 异常携带登记码）；routes.allowlist.yaml 登记 13 条路由（auth: agent_credential，cli 列登记命令名映射）。
+- server/core：`CallerAuthResolver` 增加 agentOnly 装配开关（D-A-056：Agent 专用入口不回退设备会话库，设备会话令牌打 Agent 入口 OCH-2001，杜绝设备会话越面使用）；`AgentSubscriptionService` 创建侧 webhook 目标校验补齐（url 必填且 https，D-A-050 创建侧守卫，运行期非法目标首投即死信兜底不变）+ `forAccount` 订阅管理查询面；`SubscriptionEventTypeInvalidException`（订阅输入面 OCH-1007，与发射面平台错误 `UnregisteredEventTypeException` 分语境不共用码）；`EventService.deliveriesForAccount`（经订阅表服务端过滤本人投递行、联事件行取 server_seq 升序 keyset 分页）；`WebhookDeliveryService.requeueOwned`（按调用账号手工补投：只对本人 dead 行、重置预算、同一事件 ID 不产生新投递行 H20、返回重置后联查行）；`ApiRequestAuditReader`（api_request 只读查询面，只返回本人行，request_id 升序 keyset 分页，无写入入口）；`AccountDeliveryRow` 投递管理联查行模型。
+- server/jvm：AppRoutes 重构为 `conversationMessageV1(apiPath, ...)` 共享实现（App / Agent 面同一函数，差异只在 apiPath 前缀与注入的管线 / 解析器，手册 2.12 一个字节不各写一套；endpoint 审计字段记录真实调用面前缀）；新增 `agentV1`（消息会话面）、`EventRoutes.agentWebhookV1`（订阅 / 投递 / 补投面）、`UsageRoutes.agentUsageV1`（用量面）；Main 装配双 WritePipeline（共享幂等 / 审计 / 限流 / 序号 / 资源保护口径，差异只在认证适配层 agentOnly）与启动日志 agent 段。
+- 测试：AgentRoutesTest 6 项（双面 agentOnly 认证读写两路 OCH-2001 不回退 / 发送端到端 + source=agent + 幂等重放 + 会话列表历史同步 / 撤回窗口内 + 仅自己删除 + 搜索会话隔离 + 已读 PATCH / 订阅创建 https + 封闭清单 + 列表只本人行 / 投递查询 keyset 分页只本人行 + 补投只本人 dead 行 + 非死信态拒绝 / usage 只本人审计行 + keyset 续页）；WriteInfrastructureTest 新增审计读取面用例（本人行过滤 / 升序 / keyset 位点 / limit 收窄 / 匿名管理行不可见）；AgentSubscriptionServiceTest / WebhookDeliveryServiceTest 扩展（https 守卫 / 封闭清单 / requeueOwned 口径）。
+- 文档：docs/api/routes/ 13 条路由文档按 18 项模板登记（CK-07）；contracts/CHANGELOG.md 登记 CHG-008；CHANGELOG.md 登记 T-P2-09；known-issues KI-005 收窄（HTTP 路由面已接线，CLI 业务命令实现无 P2 任务归属、不注册桩命令，遗留登记）；新增 KI-006（UUID v7 同毫秒非单调纪律登记）。
+
+### 测试收尾修复四处（断点草稿缺陷 / 既有定时炸弹）
+
+1. AgentRoutesTest 断言 `status.value shouldBe "200"`：Ktor HttpStatusCode.value 是 Int，字面量类型错致 6 处断言失败，改 `shouldBe 200`。
+2. AgentRoutesTest `has_more` / `next_cursor` 从 data 段取：分页字段在 meta 段（手册 2.4 三段封装），dataOf 取 null NPE，补 metaOf 助手并改两用例。
+3. AgentRoutesTest 已读位置用 `agentPost` 打 PATCH 路由致 404，补 agentPatch 助手；补投非死信态断言 OCH-4005（重复关系申请）系草稿笔误，T-P2-06 契约口径为 OCH-1007（DeliveryNotDeadException），对齐修正。
+4. 既有测试定时炸弹两处：AppRoutesTest outsider 设备令牌仍以固定 t0（09:00Z）签发、TTL 3600s 被真实时钟 10:00Z 后击穿（T-P2-08 修复同类问题时漏掉的非 Stack 内签发点），改真实时钟签发；WriteInfrastructureTest 审计分页用例以连续两次 `UuidV7.generate()` 断言字典序——同毫秒内 rand_b 随机不保证单调（KI-006），改确定性有序合法 UUID v7 字面量。
+
+### 验证证据
+
+- core 149 + jvm 50 + persistence 49 + contracts 7 全模块测试绿（0 失败 0 错误）。
+- `contract validate / generate / check / diff / routes` 全绿（check 46 文件逐字节复现；diff 判定 additive 57 项，基线不变；routes 22 条双向核对）。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-056（Agent 面仅 Agent 凭证：agentOnly 解析器不回退 + 双管线装配 + conversationMessageV1 共享实现）/ D-A-057（usage 只读面口径：只本人行、如实登记审计覆盖面、参数凭证明细不回显）。
+- 遗留：openchatctl 业务命令（conversation / message / event / usage）实现无 P2 任务归属，不注册桩命令（KI-005 收窄登记）；注册 / 登录 / 资料 / 关系 HTTP 路由在 80 任务清单无归属任务，AC-01 / 02 API 侧仍缺该登记批次（B-003 复评补记，待用户裁决或随首个依赖任务）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。

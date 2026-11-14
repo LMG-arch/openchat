@@ -62,6 +62,8 @@ class CredentialDeactivatedException(message: String) : RuntimeException(message
     val errorCode: OchErrorCode = OchErrorCode.OCH_2004
 }
 
-/** 用户名已被本实例内其他账号占用（冲突语义；API 层错误码映射待契约登记时确定）。 */
+/** 用户名已被本实例内其他账号占用（冲突语义；OCH-4010，T-P2-09 补登 API 错误码映射）。 */
 class UsernameTakenException(username: String) :
-    RuntimeException("用户名已存在: $username")
+    RuntimeException("用户名已存在: $username") {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4010
+}

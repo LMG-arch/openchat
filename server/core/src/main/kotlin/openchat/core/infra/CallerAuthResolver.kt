@@ -26,6 +26,9 @@ enum class CallerKind { DEVICE_SESSION, AGENT_CREDENTIAL }
  *
  * - 先按 Agent 凭证校验；仅当「凭证不存在」（OCH-2001）时回退设备会话库再验一次；
  *   吊销 / 停用 / 过期等明确判定直接抛出，不回退（避免吊销判定被第二次查找稀释）。
+ * - [agentOnly]（T-P2-09）：Agent 专用入口（/api/agent/v1，routes.allowlist auth:
+ *   agent_credential）不回退设备会话库——设备会话与入口类别不匹配返回 OCH-2001
+ *   （OCH-2001 rule：凭证类别与入口不匹配同样返回本码），杜绝设备会话越面使用。
  * - source 由服务端依据凭证类型推导（手册 2.3：不信任客户端自报，客户端传来的
  *   source 字段一律忽略）：Agent 凭证 → agent，设备会话 → app；web 随 T-P1-10 Web
  *   入口落地时区分，admin 凭证体系随管理员任务接入（当前任何账号凭证不得触碰管理员能力）。
@@ -33,6 +36,7 @@ enum class CallerKind { DEVICE_SESSION, AGENT_CREDENTIAL }
 class CallerAuthResolver(
     private val agentCredentials: AgentCredentialService,
     private val deviceSessions: DeviceSessionService,
+    private val agentOnly: Boolean = false,
 ) {
     fun resolve(bearerToken: String?): CallerContext {
         val token = bearerToken?.trim().orEmpty()
@@ -46,6 +50,8 @@ class CallerAuthResolver(
                 kind = CallerKind.AGENT_CREDENTIAL,
             )
         } catch (exc: InvalidCredentialsException) {
+            // Agent 专用入口：该令牌不是任何 Agent 凭证即拒绝，不回退设备会话库（OCH-2001）
+            if (agentOnly) throw exc
             // 该令牌不是任何 Agent 凭证：回退设备会话库（同一中间件内完成两类凭证解析）
             val session = deviceSessions.verifyAccessToken(token)
             return CallerContext(
