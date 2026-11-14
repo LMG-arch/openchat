@@ -135,9 +135,19 @@ object IdentityCert {
         return point
     }
 
-    /** 用身份私钥自签发最小 X.509 v3 证书（CN = 服务器稳定 ID，有效期 [notBefore, notBefore+2 年]）。 */
-    fun selfSign(keyPair: KeyPair, serverId: String, notBefore: Instant): X509Certificate {
-        val tbs = buildTbsCertificate(keyPair, serverId, notBefore)
+    /**
+     * 用身份私钥自签发最小 X.509 v3 证书（CN = 服务器稳定 ID，有效期 [notBefore, notBefore+2 年]）。
+     * [sanIpOctets] 非空时附加 subjectAltName iPAddress 扩展（T-P2-10 / KI-004：TLS 主机名
+     * 校验对 v3 证书只认 SAN——JDK 端点识别不回退 CN，IP 目标必须有 iPAddress 条目；
+     * 服务器身份证书不用此参数，DER 产出与既有字节完全一致）。
+     */
+    fun selfSign(
+        keyPair: KeyPair,
+        serverId: String,
+        notBefore: Instant,
+        sanIpOctets: List<ByteArray> = emptyList(),
+    ): X509Certificate {
+        val tbs = buildTbsCertificate(keyPair, serverId, notBefore, sanIpOctets)
         val signature = Signature.getInstance("SHA256withECDSA").apply {
             initSign(keyPair.private)
             update(tbs)
@@ -174,7 +184,12 @@ object IdentityCert {
 
     // ---- DER 编码（最小实现：只覆盖本证书用到的结构） ------------------------
 
-    private fun buildTbsCertificate(keyPair: KeyPair, serverId: String, notBefore: Instant): ByteArray {
+    private fun buildTbsCertificate(
+        keyPair: KeyPair,
+        serverId: String,
+        notBefore: Instant,
+        sanIpOctets: List<ByteArray>,
+    ): ByteArray {
         val notAfter = notBefore.plusSeconds(2 * 365 * 24 * 3600)
         val serial = BigInteger(63, SecureRandom()).max(BigInteger.ONE)
         val subject = derSequence(
@@ -182,10 +197,15 @@ object IdentityCert {
         )
         val publicKeyInfo = subjectPublicKeyInfo(keyPair.public as ECPublicKey)
         // basicConstraints CA:TRUE（critical）——身份证书是信任锚，不是终端实体
-        val extensions = derTagged(
-            0xA3.toByte(),
-            derSequence(derSequence(derOid("2.5.29.19"), derBool(true), derOctetString(derSequence(derBool(true))))),
+        val extensions = mutableListOf(
+            derSequence(derOid("2.5.29.19"), derBool(true), derOctetString(derSequence(derBool(true)))),
         )
+        // subjectAltName（2.5.29.17，非 critical——RFC 5280 只在 subject 为空时要求 critical）
+        if (sanIpOctets.isNotEmpty()) {
+            val generalNames = derSequence(*sanIpOctets.map { derTagged(0x87.toByte(), it) }.toTypedArray())
+            extensions.add(derSequence(derOid("2.5.29.17"), derOctetString(generalNames)))
+        }
+        val extensionsField = derTagged(0xA3.toByte(), derSequence(*extensions.toTypedArray()))
         return derSequence(
             derTagged(0xA0.toByte(), derInteger(BigInteger.valueOf(2))), // v3
             derInteger(serial),
@@ -194,7 +214,7 @@ object IdentityCert {
             derSequence(derUtcTime(notBefore), derUtcTime(notAfter)),
             subject,
             publicKeyInfo,
-            extensions,
+            extensionsField,
         )
     }
 

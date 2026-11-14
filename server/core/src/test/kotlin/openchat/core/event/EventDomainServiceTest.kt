@@ -416,9 +416,8 @@ class EventDomainServiceTest {
             requests.accept(request.requestId, b, now = t0)
             val conversations = openchat.core.conversation.ConversationService(db)
             val conversationId = db.transaction { connection ->
-                val seq = openchat.core.infra.ServerSequenceAllocator.next(connection, t0)
                 conversations.ensureDirect(
-                    a, b, writeServerSeq = seq, source = Source.APP, traceId = "trace-c", now = t0,
+                    a, b, source = Source.APP, traceId = "trace-c", now = t0,
                 ).conversationId
             }
             val messages = openchat.core.message.MessageService(db)
@@ -430,8 +429,8 @@ class EventDomainServiceTest {
                 )
             }
             val events = EventService(db)
-            // a 的事件流：conversation.direct_created（会话创建写序号）+ message.created
-            // （消息写序号）——事件游标继承产生它的标准写全局序号（D-A-044）
+            // a 的事件流：conversation.direct_created（同写事务内分配器取新序号，T-P2-10
+            // 修正）+ message.created（消息写序号）——事件游标锚点见 D-A-044 及其修正
             val aRows = events.eventsAfter(a, 0L, 10)
             aRows.map { it.eventType } shouldBe listOf("conversation.direct_created", "message.created")
             val creationSeq = aRows[0].serverSeq

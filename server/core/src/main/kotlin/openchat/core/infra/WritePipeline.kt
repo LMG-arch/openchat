@@ -273,6 +273,14 @@ class WritePipeline(
             // ---- 第 8 步（失败路径）：事务已回滚，无部分可见状态；失败仍留一行审计 ----
             val carried = carriedErrorCode(exc)
             val code = carried ?: OchErrorCode.OCH_7002
+            if (carried == null) {
+                // 平台异常必须留服务端日志：稳定文案已向调用方承诺「详情见服务端日志」，
+                // 无此行则承诺落空、排障无门（T-P2-10 排障发现）。细节只进日志，
+                // 不向 HTTP 响应回显（手册 2.5 不泄露内部细节口径不变）。
+                System.err.println(
+                    "[write-pipeline] unexpected failure request_id=$requestId endpoint=${request.endpoint}")
+                exc.printStackTrace()
+            }
             failWithAudit(caller, requestId, request, code, idempotencyKey, now, cause = exc) {
                 // 手册 2.5：已登记错误码的领域异常消息可回显（领域层只写业务语义，不含堆栈 / SQL /
                 // 凭证 / 绝对路径）；无登记码的平台异常一律回显稳定文案，原始文本只进 cause 供日志，

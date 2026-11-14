@@ -27,15 +27,18 @@ class ConversationService(private val db: SqliteDatabase) {
     /**
      * 发起（或返回既有）direct 会话（FR-MSG-012）：双方必须均 active、已建立关系且互不屏蔽。
      * 同一双方重复发起幂等返回同一会话行；无关系 / 已屏蔽分别以明确语义拒绝。
-     * [writeServerSeq] / [source] 为调用方标准写管线的事实（全局序号与调用来源）：
-     * 新会话创建时以序号为锚点发射 conversation.direct_created（计划书 4.2 第 7 步，
-     * 每接收账号一行，D-A-044）；未分配序号的调用（领域测试事务）不发射——事件游标
-     * 必须有全局序号锚点，来源不采信默认值。
+     * [source] 为调用方标准写管线的事实：新会话创建时发射 conversation.direct_created
+     * （计划书 4.2 第 7 步，每接收账号一行）。事件序号在同一写事务内从单一全局分配器
+     * 取新序号（T-P2-10 修正 D-A-044 锚点规则的适用边界）：首条消息写同时产生
+     * direct_created 与 message.created 两个逻辑事件且接收账号重合，唯一索引
+     * (server_seq, recipient_account_id) 守卫「每接收账号每写至多一个事件」——主事实
+     * message.created 保持继承写序号（消息行 server_seq 与事件游标对齐，同步口径不变），
+     * 辅事实 direct_created 不复用写序号而是分配器取新序号，不引入第二套序号机制；
+     * 未在写管线内（source 为空，领域测试事务）不发射——事件来源不采信默认值。
      */
     fun ensureDirect(
         requesterAccountId: String,
         otherRef: String,
-        writeServerSeq: Long? = null,
         source: Source? = null,
         now: String = UtcClock.now(),
         traceId: String = UuidV7.generate(),
@@ -69,8 +72,9 @@ class ConversationService(private val db: SqliteDatabase) {
             statement.executeUpdate()
         }
         // 计划书 4.2 第 7 步：新会话创建对双方可见，conversation.direct_created 发给双方
-        // （幂等重入路径已在上方提前返回，不重复发射）
-        if (writeServerSeq != null && source != null) {
+        // （幂等重入路径已在上方提前返回，不重复发射）。序号在调用方事务内由分配器分配
+        // （[EventService.append] serverSeq 缺省路径，单一全局序号，T-P2-10 修正见上）。
+        if (source != null) {
             EventService(db).append(
                 connection = db.connection,
                 type = EventType.CONVERSATION_DIRECT_CREATED,
@@ -80,7 +84,6 @@ class ConversationService(private val db: SqliteDatabase) {
                 resourceId = conversationId,
                 recipientAccountIds = listOf(a, b),
                 traceId = traceId,
-                serverSeq = writeServerSeq,
                 now = now,
             )
         }

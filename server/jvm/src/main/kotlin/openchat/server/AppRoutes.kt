@@ -445,7 +445,6 @@ private fun Route.conversationMessageV1(
                         conversations.ensureDirect(
                             context.caller.accountId,
                             body.toAccountId,
-                            writeServerSeq = context.serverSeq,
                             source = context.caller.source,
                             traceId = context.requestId,
                             now = context.now,
