@@ -31,6 +31,9 @@ class OchRuntimeConfigTest {
         "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT" to "30",
         "OCH_MESSAGE_RECALL_WINDOW_SECONDS" to "120",
         "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS" to "10000",
+        "OCH_WS_HEARTBEAT_SECONDS" to "30",
+        "OCH_EVENT_PULL_MAX_COUNT" to "200",
+        "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT" to "8",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
     )
 
@@ -54,6 +57,9 @@ class OchRuntimeConfigTest {
         config.paginationSearchLimitIsFallback shouldBe false
         config.recallWindowSeconds shouldBe 120L
         config.webhookDeliveryTimeoutMs shouldBe 10_000L
+        config.wsHeartbeatSeconds shouldBe 30L
+        config.eventPullMaxCount shouldBe 200
+        config.wsConnectionsPerAccount shouldBe 8
     }
 
     @Test
@@ -111,6 +117,7 @@ class OchRuntimeConfigTest {
             "OCH_MEDIA_MAX_FILE_BYTES", "OCH_REG_SELF_ENABLED", "OCH_FEDERATION_DISABLED_NOTICE_ENABLED",
             "OCH_PAGINATION_DEFAULT_LIMIT", "OCH_PAGINATION_MAX_LIMIT",
             "OCH_MESSAGE_RECALL_WINDOW_SECONDS", "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS",
+            "OCH_WS_HEARTBEAT_SECONDS", "OCH_EVENT_PULL_MAX_COUNT", "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }

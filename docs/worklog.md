@@ -552,3 +552,27 @@
 
 - D-A-047—051（签名密钥口径 / 退避常量与补投语义 / 临界区外 HTTP / https 强制与 H07 停投 / 投递状态事件不发射防自指循环）。
 - 遗留：KI-003（状态事件随 T-P2-08）、KI-004（mock-agent https 随 T-P2-10）、KI-005（event subscribe / replay CLI 随 T-P2-09）；B-002（Android SDK）不变。
+
+## 2026-11-14（T-P2-07 WebSocket 事件通道：认证 / 心跳 / 断线游标补拉 / 连接数限制 / 吊销断链）
+
+### 交付内容（分支 feature/T-P2-07-ws-event-channel）
+
+- `WsConnectionRegistry`（core/event）：连接登记表（CFG-33 单账号上限注册时检查，超限抛 WsConnectionLimitException OCH-5003 拒绝新连接不踢已有连接）；订阅 CredentialInvalidationBus 实现凭证吊销 / 停用 / 轮换立即断链（H07，关闭回调由连接层注册，core 不依赖任何 WebSocket 实现）。
+- `AgentEventPullService`（core/event）：游标补拉（升序、按游标幂等 FG-16）；limit 缺省取 CFG-19 上限，显式超限抛 WsPullLimitException OCH-5005 不静默截断（规格 I.6 手册 2.10）；EventService 新增 latestSeqForAccount（实时推送起点，无事件返回 0）。
+- `EventEnvelopeWire`（core/event）：eventEnvelopeJson 共享序列化——Webhook 与 WebSocket 同一信封 DTO 同一 JSON 产出（手册 2.11「一个字节都不允许各写一套」，H20 同一事件 ID 同一去重语义）；WebhookDeliveryService 改为复用（零行为变更）。
+- server-jvm `AgentWebSocketRoutes`（/ws/agent/v1，FG-16 / CHG-006）：握手 Authorization Bearer Agent 凭证认证（设备会话不适用本通道，D-A-053；缺 / 未知令牌关闭码 4401，吊销 / 停用 / 过期 4403）；连接登记（CFG-33 超限先发 OCH-5003 错误帧再 4429 关闭）；实时推送循环（连接建立时取当前最大序号为起点、按游标轮询增量推送，at-least-once 接收方按 event_id 去重 D-A-053；发送互斥锁串行化并发写帧）；pull 控制帧（坏 JSON / 未知 kind / 缺 cursor / 负游标 / 非正 limit → 错误帧 + 4400 关闭；补拉逐帧带签名（D-A-047 同口径）+ pull_complete 终止帧；CFG-19 超限错误帧 OCH-5005 retryable + CFG-35 退避建议且连接不断开）；吊销断链经失效总线 launch close 4403。
+- Main 装配：WebSockets 插件 CFG-16 ping/pong（超时 = 2 倍心跳）；失效总线从 AgentCredentialService 构造贯通（Webhook 投递以选取时凭证状态校验承担同一判据 D-A-050，不重复订阅）；启动日志补 ws 段。OchRuntimeConfig 新增 CFG-16 / CFG-19 / CFG-33 三个必填变量（缺失或非正整数启动失败点名）。
+- 契约：asyncapi agentWebSocket 通道 description 登记连接与控制帧协议口径（CHG-006 additive，认证 / 心跳 / 推送 / 控制帧 / 关闭码 4400/4401/4403/4429 / 连接数；D-A-052——WS 关闭码为传输层语义不占 OCH- 字典）；contracts/CHANGELOG.md 登记 CHG-006。
+- 测试：AgentWebSocketRoutesTest 9 项（缺凭证与未知令牌 4401 / 已吊销令牌 4403 / pull 升序信封帧逐帧真实 EC 验签 + pull_complete 游标 / CFG-19 超限 OCH-5005 错误帧且连接保持 / CFG-33 超限 4429 且预填连接不受影响（持有连接计数与配额释放语义由 core 层覆盖）/ 连接中途吊销立即 4403 / 断线期间事件重连后全部补齐 / 在线期增量推送 / 未知 kind 4400）；AgentWebSocketGatewayTest 8 项（CFG-33 上限 / 注销释放配额 / 吊销只断对应凭证连接 / 轮换与一键停用断链 / 游标补齐与幂等 / CFG-19 缺省与超限 / latestSeqForAccount / close 解除总线订阅）；OchRuntimeConfigTest 扩展 CFG-16/19/33。
+- 测试收尾修复：CFG-33 路由测试原稿以客户端 cancel 撕断持有连接，ktor 内存引擎下服务端会话无法感知导致 runTest 悬挂 60s（jstack 定位全协程静止等待）；改为预填注册表证明超限拒绝路径，持有连接语义保留在 core 层测试。
+
+### 验证证据
+
+- core 141 项 + jvm 45 + persistence 49 + contracts 7 全模块测试绿（gradle 四模块 0 失败）。
+- `contract validate / generate / check / diff / routes` 全绿（check 38 文件逐字节复现；diff 判定 additive 无新增破坏性）。
+- `dev check` 13 阶段全绿（CK-08 反模式扫描 528 文件、CK-10 路由完整性 9 路由、CK-13 零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-052（WS 关闭码传输层语义 / 控制帧协议登记口径）/ D-A-053（连接级游标轮询推送 + 双通道复用信封与签名实现 + 设备会话不适用 WS）。
+- 遗留：投递状态事件随 T-P2-08（KI-003，D-A-051）；event subscribe / replay CLI 与订阅 HTTP 路由随 T-P2-09（KI-005）；mock-agent HTTPS 端点随 T-P2-10（KI-004）；多实例 WS 轮询与限流 / 锁外置随 T-P5-03 评估。B-002（Android SDK）不变。

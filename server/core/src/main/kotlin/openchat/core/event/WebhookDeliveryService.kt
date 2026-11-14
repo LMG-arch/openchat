@@ -3,7 +3,6 @@ package openchat.core.event
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import openchat.contracts.model.EventEnvelope
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.core.event.WebhookSignature.signedIdentity
@@ -186,25 +185,7 @@ class WebhookDeliveryService(
 
     /** 信封 JSON（契约 EventEnvelope DTO 产出；signature 字段 = 本次投递签名）。 */
     private fun envelopeJson(event: EventRow, signature: String): String =
-        Json.encodeToString(
-            EventEnvelope.serializer(),
-            EventEnvelope(
-                eventId = event.eventId,
-                eventType = event.eventType,
-                eventVersion = event.eventVersion.toLong(),
-                serverId = event.serverId,
-                occurredAt = event.occurredAt,
-                serverCursor = event.serverSeq,
-                recipientAccountId = event.recipientAccountId,
-                actorAccountId = event.actorAccountId,
-                source = event.source,
-                resourceType = event.resourceType,
-                resourceId = event.resourceId,
-                signature = signature,
-                traceId = event.traceId,
-                payload = event.payload?.let { Json.parseToJsonElement(it) },
-            ),
-        )
+        eventEnvelopeJson(event, signature)
 
     // ---------- phase 3：独立事务推进终态 ----------
 

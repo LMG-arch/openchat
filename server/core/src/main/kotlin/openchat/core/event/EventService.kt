@@ -100,6 +100,18 @@ class EventService(private val db: SqliteDatabase) {
         }
     }
 
+    /** 接收账号当前最大全局序号（无事件返回 0；WebSocket 连接建立时确定实时推送起点）。 */
+    fun latestSeqForAccount(accountId: String): Long =
+        db.connection.prepareStatement(
+            "SELECT COALESCE(MAX(server_seq), 0) FROM event WHERE recipient_account_id = ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
+
     /** 接收账号在全局序号之后的事件（游标补拉；升序、limit 截取，事件流 = 全序）。 */
     fun eventsAfter(accountId: String, afterServerSeq: Long, limit: Int): List<EventRow> {
         require(limit > 0) { "事件补拉 limit 必须为正" }
