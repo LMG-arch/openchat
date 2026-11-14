@@ -11,6 +11,7 @@ import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
 import java.security.MessageDigest
+import kotlin.concurrent.withLock
 
 /**
  * 标准写操作执行序列（计划书 4.2 / T-P1-08：审计日志、source 标注、幂等框架、资源保护限流骨架）。
@@ -162,6 +163,22 @@ class WritePipeline(
             )
         }
 
+        // ---- 第 2—8 步：认证起进入进程内写临界区（T-P2-04 / H06） ----
+        // 认证、幂等查询与写事务都读共享连接：并发请求必须整体按序排队——认证判定
+        // 看到的是已提交状态（一键停用后的并发请求被拒绝，13.8）、幂等命中不重复执行
+        // 领域写入、序号在事务内单调分配（规格 13.8 / 20.3：冲突以服务端序号为准）。
+        return db.writeLock.withLock {
+            executeAuthorized(request, resultSerializer, domainCall, now, requestId)
+        }
+    }
+
+    private fun <T> executeAuthorized(
+        request: WriteRequest,
+        resultSerializer: KSerializer<T>,
+        domainCall: (WriteTxContext) -> T,
+        now: String,
+        requestId: String,
+    ): Outcome<T> {
         // ---- 第 2 步：认证（统一中间件；失败无已认证身份，不产生审计行，D-A-026） ----
         val caller = authResolver.resolve(request.authorization)
 

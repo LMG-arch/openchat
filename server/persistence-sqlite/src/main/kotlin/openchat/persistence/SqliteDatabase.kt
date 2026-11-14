@@ -41,27 +41,44 @@ class SqliteDatabase private constructor(
 ) : AutoCloseable {
 
     /**
+     * 进程内写临界区锁（T-P2-04 / H06「并发按序号生效」）：服务端全部请求共享同一
+     * JDBC 连接，autoCommit 切换与事务边界是连接级状态——并发请求不加锁会让事务
+     * 交错、破坏原子性（计划书 4.2 第 6 步），也会让认证 / 幂等查询读到未提交行。
+     * 公平可重入锁把并发写请求按到达序排队，各事务内经 [ServerSequenceAllocator]
+     * 分配全局单调序号，依次生效、互不覆盖（规格 13.8 / 20.3：冲突以服务端序号为准，
+     * 后写入覆盖展示状态但每条请求都保留审计）。SQLite 本就是单写者模型，锁只是把
+     * 这一事实在进程内显式化，不引入第二套序号或锁机制。
+     */
+    val writeLock: java.util.concurrent.locks.ReentrantLock =
+        java.util.concurrent.locks.ReentrantLock(true)
+
+    /**
      * 单连接事务作用域（计划书 4.2 第 6 步：业务表、source、序号与审计同事务写入）。
      * 进入时关闭自动提交，正常返回提交、异常回滚并原样上抛，退出恢复原自动提交状态。
      * 块内经 [connection] 写入的所有语句要么全部生效要么全部丢弃（部分失败不得产生
-     * 部分可见状态，手册 2.7）。
+     * 部分可见状态，手册 2.7）；整个作用域持有 [writeLock]，并发事务按序排队。
      */
     fun <T> transaction(block: (Connection) -> T): T {
-        val previousAutoCommit = connection.autoCommit
-        connection.autoCommit = false
+        writeLock.lock()
         try {
-            val result = block(connection)
-            connection.commit()
-            return result
-        } catch (exc: Throwable) {
+            val previousAutoCommit = connection.autoCommit
+            connection.autoCommit = false
             try {
-                connection.rollback()
-            } catch (rollbackExc: SQLException) {
-                exc.addSuppressed(rollbackExc)
+                val result = block(connection)
+                connection.commit()
+                return result
+            } catch (exc: Throwable) {
+                try {
+                    connection.rollback()
+                } catch (rollbackExc: SQLException) {
+                    exc.addSuppressed(rollbackExc)
+                }
+                throw exc
+            } finally {
+                connection.autoCommit = previousAutoCommit
             }
-            throw exc
         } finally {
-            connection.autoCommit = previousAutoCommit
+            writeLock.unlock()
         }
     }
 
