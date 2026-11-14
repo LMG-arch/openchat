@@ -463,3 +463,209 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/media/uploads:
+    post:
+      operationId: requestMediaUpload
+      tags: [media]
+      summary: 申请上传——媒体资源创建（FR-MED-004 第一步，FG-11 / CT-11）
+      description: >-
+        登记媒体大类、封装格式与声明字节数，受理后返回 media_id（status=pending，FR-MED-004
+        两步可恢复上传）。声明字节超过 CFG-11 返回 OCH-5002 不受理；语音时长超过 CFG-12
+        返回 OCH-1007（不自动裁剪，规格 I.5）。写操作，幂等键必填：同键同参重放返回同一
+        media_id，不重复创建资源。媒体类型与格式必须是契约登记清单内取值（OCH-1006）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/media.schema.json#/$defs/MediaUploadRequest"
+      responses:
+        "200":
+          description: 申请受理（data 承载 MediaAssetView，status=pending）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/media.schema.json#/$defs/MediaAssetView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "413": { $ref: "#/components/responses/capacity" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/media/uploads/{media_id}/content:
+    post:
+      operationId: uploadMediaContent
+      tags: [media]
+      summary: 完成上传——媒体内容受理（FR-MED-004 第二步，FG-11 / CT-11）
+      description: >-
+        上传申请受理时返回的 media_id 对应的原始字节。服务端逐项复核（FR-MED-001）：实测
+        字节数与申请声明一致（不一致 OCH-1007）、不超过 CFG-11（OCH-5002，不写入部分数据
+        不产生脏残留）、实际封装格式与声明一致（魔数字节校验，伪造 / 损坏 OCH-1006）、
+        图片尺寸与语音时长从内容解析并复核（语音超 CFG-12 OCH-1007，图片维度由服务端解析
+        固化）、SHA-256 校验值固化、单账号存储上限 CFG-32（OCH-5004）。全部通过后媒体进入
+        available 并发射 media.upload_completed。写操作，幂等键必填：同键重放返回首次结果；
+        同一 media_id 已 available 时再上传相同字节返回既有结果（内容指纹一致幂等），不同
+        字节返回 OCH-4001 拒绝第二次写入。请求体为 application/octet-stream 原始字节。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: media_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: 内容受理（data 承载 MediaAssetView，status=available，sha256 / 尺寸 / 时长固化）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/media.schema.json#/$defs/MediaAssetView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "413": { $ref: "#/components/responses/capacity" }
+        "415": { $ref: "#/components/responses/capacity" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/media/{media_id}:
+    get:
+      operationId: getMediaAsset
+      tags: [media]
+      summary: 媒体元数据查询（受控读取，FG-11 / CT-11）
+      description: >-
+        返回 media_id 的 MediaAssetView（附录 F MediaAsset 元数据；不含存储位置，文件路径
+        不出服务端）。授权实时判定：仅媒体所有者可读（FR-MED-005 受控访问），非所有者与
+        不存在的 media_id 同形返回 OCH-3001，不暴露资源存在性。删除后的媒体同样拒绝。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: media_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 媒体元数据（data 承载 MediaAssetView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/media.schema.json#/$defs/MediaAssetView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+    delete:
+      operationId: deleteMediaAsset
+      tags: [media]
+      summary: 删除媒体并撤销访问授权（FG-11 / CT-11）
+      description: >-
+        所有者删除自己的媒体（规格第 8 节权限表：删除自己拥有且未被保护的媒体）。行保留
+        status=deleted 可审计，不覆盖原记录（附录 F）；文件从受控存储移除，此后受控读取
+        一律拒绝；已发放的访问授权随之全部失效并发射 media.access_revoked（FG-11 常见误用
+        「删除媒体时漏撤销已发放的访问授权」的守卫点）。非所有者 OCH-3001。写操作幂等：
+        同键重放返回首次结果。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: media_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 删除受理（data 承载 MediaAssetView，status=deleted）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/media.schema.json#/$defs/MediaAssetView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/media/{media_id}/content:
+    get:
+      operationId: readMediaContent
+      tags: [media]
+      summary: 受控读取媒体内容（FG-11 / CT-11 / FR-MED-005）
+      description: >-
+        经鉴权通道返回媒体原始字节（等效短时受控访问机制：每次请求实时鉴权 + 完整性自证，
+        不签发可猜测的永久公开直链，FR-MED-005 / FG-11 边界）。仅媒体所有者可读；授权以
+        服务端实时判定为准（引用关系扩大读取面随引用方任务 additive 扩展），非所有者与
+        不存在 / 已删除同形 OCH-3001。响应为 application/octet-stream 原始字节，
+        X-Openchat-Media-Sha256 头携带内容校验值供调用方核验完整性。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: media_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 媒体原始字节（Content-Type 按登记封装格式；X-Openchat-Media-Sha256 校验值头）
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

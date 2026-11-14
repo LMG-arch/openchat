@@ -19,9 +19,10 @@ class DataRoot private constructor(
     val mediaDir: Path get() = path.resolve("media")
     val backupDefaultDir: Path get() = path.parent.resolve("openchat-backups")
 
-    /** 固定子目录清单（规格 10.16.3），顺序即创建顺序。 */
+    /** 固定子目录清单（规格 10.16.3），顺序即创建顺序。media/originals 为媒体原文件区
+     *  （10.16.3「media/ 内再分原文件与可重建缩略图」；T-P3-01 M024 storage_key 锚定）。 */
     val requiredSubdirs: List<String> = listOf(
-        "db", "media", "media/thumbs", "events", "audit",
+        "db", "media", "media/originals", "media/thumbs", "events", "audit",
         "logs", "cache", "tmp", "settings", "manifests",
     )
 

@@ -26,6 +26,8 @@ import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
+import openchat.core.media.MediaService
+import openchat.core.media.MediaServiceLimits
 import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
@@ -151,6 +153,17 @@ fun buildOpenchatServer(
     val conversations = ConversationService(db)
     val messages = MessageService(db)
     val readPositions = ReadPositionService(db)
+    // 媒体领域服务（T-P3-01 / FR-MED-001 / 004 / 005）：原文件区锚定数据根 media/ 目录
+    // （10.16.3 media/originals，CFG-09 派生只读），上限取 CFG-11 / 12 / 32。
+    val media = MediaService(
+        db = db,
+        mediaDir = db.dataRoot.mediaDir,
+        limits = MediaServiceLimits(
+            maxFileBytes = config.mediaMaxFileBytes,
+            maxVoiceSeconds = config.mediaMaxVoiceSeconds,
+            storageBytesPerAccount = config.storageBytesPerAccount,
+        ),
+    )
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
@@ -226,6 +239,14 @@ fun buildOpenchatServer(
                 recallWindowSeconds = config.recallWindowSeconds,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )
+            mediaAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                media = media,
+                limits = media.limits,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
             // Agent REST 面（T-P2-09）：会话 / 消息与 App 共用同一实现（conversationMessageV1），
             // Webhook 订阅 / 投递 / 补投与用量审计查询为 Agent 专有面；全部仅 Agent 凭证。
             agentV1(
@@ -243,6 +264,14 @@ fun buildOpenchatServer(
                 searchDefaultLimit = config.paginationSearchDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
                 recallWindowSeconds = config.recallWindowSeconds,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
+            mediaAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                media = media,
+                limits = media.limits,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )
             agentWebhookV1(

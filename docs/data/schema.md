@@ -443,6 +443,21 @@ idx_agent_subscription_account (account_id, status)、idx_event_delivery_subscri
 强制事件行不可变。回滚说明（R30）：由新迁移 DROP TABLE event_delivery /
 agent_subscription / event 并 DROP TRIGGER 三个守护触发器。
 
+## M024 · media_asset（附录 F MediaAsset / FR-MED-001 / 004 / FR-ACC-003 / T-P3-01）
+
+| 列 | 约束 |
+|---|---|
+| media_asset | media_id PK，UUID v7 GLOB；owner_account_id FK → account；storage_key 受控存储内部相对键（originals/<media_id>，锚定 OCH_DATA_DIR/media/，10.16.3 media/originals），NOT NULL、≤256 字符、禁路径穿越（`..`、前导 `/`、反斜杠），绝对路径不入库（FR-MED-005 / FG-11） |
+| media_asset | media_type CHECK IN ('image', 'voice')；format CHECK IN ('jpeg', 'png', 'webp', 'wav', 'mp4')（契约 MediaFormat 封闭清单；实际封装由服务端魔数复核，规格 I.5 不采信自报） |
+| media_asset | size_bytes CHECK >= 1（申请声明值，受理时以实测复核 OCH-1007）；width / height / duration_ms 可空 CHECK >= 1，互斥由表级 CHECK 固化：image 必带尺寸不带时长、voice 必带时长不带尺寸 |
+| media_asset | sha256 可空（64 位小写 hex GLOB）：pending 无内容为 NULL；available 固化；deleted 行保留审计（available 撤销校验值不变、pending 撤销无校验值）——表级 CHECK 固化三态一致性 |
+| media_asset | status CHECK IN ('pending', 'available', 'deleted')：pending（已申请未受理）→ available（内容已受理）→ deleted（所有者撤销访问授权，行保留，附录 F 不覆盖原记录） |
+| media_asset | source CHECK IN ('app', 'agent', 'web', 'admin')；credential_id 可空；created_at / updated_at RFC 3339 GLOB；row_version CHECK >= 1 |
+
+索引：idx_media_asset_owner (owner_account_id, status)（配额汇总）、
+uq_media_asset_storage_key (storage_key)（受控存储键唯一）。回滚说明（R30）：由新迁移
+DROP TABLE media_asset，媒体元数据随之丢失。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |

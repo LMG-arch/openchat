@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T10:21:55.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T12:13:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -163,6 +163,57 @@
 `event-envelope.schema.json#/$defs/ResourceType` — 资源类型，snake_case 单数（如 message、moment、group）
 
 标量类型，映射为 Kotlin `string`。
+
+## MediaAssetView
+
+`media.schema.json#/$defs/MediaAssetView` — 媒体资产可查询视图（附录 F MediaAsset：媒体 ID、所有者账号、类型、存储位置、尺寸、时长、状态、校验值）。存储位置是服务端内部事实（数据根目录内相对键），不进入本视图——媒体 URL 不作永久身份、不返回可猜测直链（FR-MED-005 / FG-11 边界）；文件内容一律经 GET /media/{media_id}/content 受控读取。source / credential_id 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| media_type | 是 | #/$defs/MediaType |  |
+| format | 是 | #/$defs/MediaFormat |  |
+| byte_size | 是 | integer | 媒体字节数：申请上传时为声明值，完成上传后为服务端实测值（与声明不一致 OCH-1007，拒绝部分写入不产生脏残留 OCH-5002 口径） |
+| status | 是 | #/$defs/MediaStatus |  |
+| sha256 | 否 | string \| null | 内容 SHA-256 校验值（小写 hex）；pending 状态省略（尚未有内容），available / deleted 在场 |
+| width | 否 | integer \| null | 图片像素宽：由服务端从字节内容解析（服务端事实，不从客户端采信，FR-MED-001）；仅 image 在场，voice 省略 |
+| height | 否 | integer \| null | 图片像素高：由服务端从字节内容解析；仅 image 在场 |
+| duration_ms | 否 | integer \| null | 语音时长（毫秒）：由服务端从字节内容解析并复核 OCH_MEDIA_MAX_VOICE_SECONDS（CFG-12，规格 I.5 服务端必须复核）；仅 voice 在场 |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## MediaFormat
+
+`media.schema.json#/$defs/MediaFormat` — 契约登记的具体封装格式（OCH-1006 的支持类型清单）：image 取 jpeg / png / webp（FR-MED-002 App 上传前压缩目标格式）；voice 取 wav / mp4（Android MediaRecorder MPEG_4 输出即 mp4 容器）。完成上传时服务端按魔数字节复核实际封装与声明一致，伪造 / 损坏 OCH-1006
+
+枚举值：jpeg、png、webp、wav、mp4
+
+## MediaStatus
+
+`media.schema.json#/$defs/MediaStatus` — 附录 F「处理状态可追踪」：pending=已申请尚未上传内容；available=内容已受理且校验值已固化；deleted=所有者已删除（行保留可审计，文件已移除，读取一律拒绝且不暴露存在性）
+
+枚举值：pending、available、deleted
+
+## MediaType
+
+`media.schema.json#/$defs/MediaType` — 媒体大类（附录 F MediaAsset「类型」）：image=图片（消息图片 / 头像 / 动态配图）；voice=语音。动态配图随 P4、转写随 T-P3-04 在同一 MediaAsset 上 additive 扩展
+
+枚举值：image、voice
+
+## MediaUploadRequest
+
+`media.schema.json#/$defs/MediaUploadRequest` — 申请上传（媒体资源创建，FR-MED-004 第一步）：登记媒体大类、封装格式与声明字节数；服务端受理后返回 media_id（pending），内容经 POST /media/uploads/{media_id}/content 上传。声明字节数仅作资源保护预检（OCH-5002 / OCH-5004 提前拒绝），完成上传时以实测为准
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_type | 是 | #/$defs/MediaType |  |
+| format | 是 | #/$defs/MediaFormat |  |
+| byte_size | 是 | integer | 声明内容字节数；超过 CFG-11 返回 OCH-5002 不受理 |
+| width | 否 | integer \| null | image 必填：客户端解析的像素宽（服务端在完成上传时从内容复核） |
+| height | 否 | integer \| null | image 必填：客户端解析的像素高 |
+| duration_ms | 否 | integer \| null | voice 必填：客户端录音时长（毫秒）；超过 CFG-12 返回 OCH-1007 不受理（超长语音按输入错误拒绝，不自动裁剪） |
 
 ## ConversationListPage
 

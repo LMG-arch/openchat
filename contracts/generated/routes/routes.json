@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T10:21:55.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T12:13:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 40,
     "event_types": 66,
-    "routes": 22,
-    "schema_defs": 51
+    "routes": 32,
+    "schema_defs": 56
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -263,6 +263,116 @@
       "method": "GET",
       "notes": "自身接口调用 / 错误 / 审计查询（规格 12.2 第 12 项；手册 2.13 审计查询只返回调用方有权查看的范围）；api_request 审计行只读面，按 request_id 升序 keyset 分页；契约判据（未知字段 / 错误格式）随 CT-21 批次；仅 Agent 凭证",
       "path": "/api/agent/v1/usage",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "media upload",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "申请上传——媒体资源创建（FR-MED-004 第一步）；声明字节 CFG-11 预检 OCH-5002，语音时长 CFG-12 OCH-1007",
+      "path": "/api/app/v1/media/uploads",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "media upload",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "完成上传——octet-stream 内容受理（FR-MED-001 实测大小 / 魔数类型 / SHA-256 校验值 / CFG-32 存储上限）；发射 media.upload_completed",
+      "path": "/api/app/v1/media/uploads/{media_id}/content",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "media get",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "媒体元数据受控读取（不含存储位置）；仅所有者，非所有者与不存在同形 OCH-3001",
+      "path": "/api/app/v1/media/{media_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "media get",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "受控读取媒体内容（FR-MED-005 等效短时受控访问：每次实时鉴权，无永久公开直链）；X-Openchat-Media-Sha256 完整性自证",
+      "path": "/api/app/v1/media/{media_id}/content",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "media delete",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "所有者删除（未被引用）+ 访问授权全部撤销；行保留 status=deleted 审计，发射 media.access_revoked",
+      "path": "/api/app/v1/media/{media_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "media upload",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "Agent 面申请上传（与 App 共用实现，能力对等 FR-MED-006 前置）",
+      "path": "/api/agent/v1/media/uploads",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "media upload",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "Agent 面完成上传（与 App 共用实现）",
+      "path": "/api/agent/v1/media/uploads/{media_id}/content",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "media get",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "Agent 面媒体元数据（与 App 共用实现）",
+      "path": "/api/agent/v1/media/{media_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "media get",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "Agent 面受控读取（FR-MED-005 Agent 媒体获取主路径）",
+      "path": "/api/agent/v1/media/{media_id}/content",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "media delete",
+      "ct": "CT-11",
+      "fg": "FG-11",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "Agent 面删除 + 授权撤销（与 App 共用实现）",
+      "path": "/api/agent/v1/media/{media_id}",
       "surface": "agent"
     }
   ],

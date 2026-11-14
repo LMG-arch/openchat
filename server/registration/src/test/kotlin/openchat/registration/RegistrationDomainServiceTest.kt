@@ -332,9 +332,11 @@ class RegistrationDomainServiceTest {
     fun `banned source is refused until expiry while other sources and existing accounts continue`() {
         openDb().use { db ->
             val registration = service(db)
+            val t0 = "2026-11-14T08:00:00.000Z"
             val bannedAgent = selfRegister(db, registration, source = "10.0.0.10", code = invite(db))
 
-            registration.banSource("10.0.0.10", "批量刷号", expiresAt = "2026-11-14T12:00:00.000Z")
+            // 显式传 now（banSource 缺省取真实时钟，固定到期时间在真实时钟越过 12:00Z 后会击穿——KI-006 同类纪律）
+            registration.banSource("10.0.0.10", "批量刷号", expiresAt = "2026-11-14T12:00:00.000Z", now = t0)
             shouldThrow<RegistrationSourceBannedException> {
                 selfRegister(db, registration, source = "10.0.0.10", code = invite(db))
             }
