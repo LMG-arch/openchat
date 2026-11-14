@@ -32,10 +32,10 @@ class BootstrapMigrationTest {
     }
 
     @Test
-    fun `fresh database boots with M001-M011 applied and version table correct`() {
+    fun `fresh database boots with M001-M012 applied and version table correct`() {
         val root = newRoot()
         SqliteDatabase.open(root).use { db ->
-            db.schemaVersion() shouldBeEqual 11
+            db.schemaVersion() shouldBeEqual 12
             db.appliedMigrations().map { it.name } shouldContainExactlyInAnyOrder listOf(
                 "M001_server_identity",
                 "M002_backup_manifest",
@@ -48,6 +48,7 @@ class BootstrapMigrationTest {
                 "M009_agent_credential",
                 "M010_self_registration",
                 "M011_password_credential",
+                "M012_agent_credential_usage",
             )
             db.appliedMigrations().all { it.checksum.length == 64 } shouldBeEqual true
         }
@@ -85,8 +86,8 @@ class BootstrapMigrationTest {
         SqliteDatabase.open(root).use { db ->
             db.pragma("journal_mode") shouldBeEqual "wal"
             // 重复引导幂等：迁移不重放，版本表不变
-            db.schemaVersion() shouldBeEqual 11
-            db.appliedMigrations().size shouldBeEqual 11
+            db.schemaVersion() shouldBeEqual 12
+            db.appliedMigrations().size shouldBeEqual 12
         }
     }
 
@@ -140,7 +141,7 @@ class BootstrapMigrationTest {
             db.connection.createStatement().use { statement ->
                 statement.executeUpdate(
                     "INSERT INTO schema_migrations (version, name, checksum, applied_at) " +
-                        "VALUES (12, 'M012_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
+                        "VALUES (13, 'M013_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
                 )
             }
         }
@@ -167,13 +168,13 @@ class BootstrapMigrationTest {
     @Test
     fun `failed migration rolls back completely and database stays bootable`() {
         val root = newRoot()
-        // 注入一个语法非法的 M012（仅测试注入，不进 MANIFEST）
-        val bad = Migration(12, "M012_broken", "M011_broken.sql", "CREATE TABLE broken (", "f".repeat(64))
+        // 注入一个语法非法的 M013（仅测试注入，不进 MANIFEST）
+        val bad = Migration(13, "M013_broken", "M011_broken.sql", "CREATE TABLE broken (", "f".repeat(64))
         val registry = MigrationRegistry.ofMigrations(MigrationRegistry.embedded().migrations + bad)
         shouldThrow<PersistenceException> { SqliteDatabase.open(root, registry) }
-        // 半迁移被整体回滚：版本停在 M011，broken 表不存在，随后可用内嵌注册表正常启动
+        // 半迁移被整体回滚：版本停在 M012，broken 表不存在，随后可用内嵌注册表正常启动
         SqliteDatabase.open(root).use { db ->
-            db.schemaVersion() shouldBeEqual 11
+            db.schemaVersion() shouldBeEqual 12
             queryStrings(db, "SELECT name FROM sqlite_master WHERE type='table'") shouldNotContain "broken"
         }
     }
