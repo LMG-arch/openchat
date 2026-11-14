@@ -868,3 +868,25 @@
 ### 遗留
 
 - 多实例限流 / 写锁外置随 T-P5-03；客户端来源展示随客户端任务（B-002）；下一任务 T-P5-02。
+
+## 2026-11-15（T-P5-02 版本兼容层：AC-15 接收侧旧读取面验收）
+
+### 交付内容（分支 feature/T-P5-02-version-compat-layer）
+
+- `VersionCompatibilityTest` 5 项（server/jvm，App 面 + Agent 面 + 媒体双入口生产装配形态）——补齐 T-P2-12 缺席的 AC-15 另一半（接收侧）：
+  - 冻结旧读取面（D-A-080）：仅契约 required 字段集的 OldMessageView / OldSendMessageResult / OldEventEnvelope 解码当前完整响应（媒体消息 media 段 + source + credential_id、引用 quoted_message_id + quote_summary、转发 forward_from_message_id 全在场的历史页）无损，已知字段逐项核对；当前生成模型解码同批行确认新旧读取面视差 = 扩展空间本身；
+  - 事件侧旧 Agent 读取面：message.created Webhook 信封（payload 含 media 引用段）经 13 必填旧信封模型无损解码；未来 additive 字段注入 payload（附录 D 开式载荷）后两代读取面解码一致；信封本体保持 13 字段闭集（D-A-078）；
+  - 规格 10.4 未知类型安全降级：假想未来类型值（poll / poll.created）注入真实响应行与事件信封后经两代读取面解码成功且已知字段无损；接收侧行为面 = mock-agent Decision.Ignore（未知事件类型忽略不失败）；封闭枚举（status / source / sync kind）全部服务端派生、客户端不可注入；
+  - 旧式最小请求（仅历史必填字段，无任何新增可选请求字段）两面受理：App 面 content-only 发送 + Agent 面同形态 + 已读位置仅 last_read_seq + 同步流无参数；
+  - 退役 / 未知主版本（手册 2.14「拒绝新操作并返回可理解错误，不得静默丢失」）：v0 / v9 两面 OCH-4003 统一三段封装拒绝，文案含实际头值；头缺失文案指明 `<缺失>`。
+- 兼容演进纪律不重复实现：CK-12 `contract diff` + compat.baseline.json + tests/contract DiffTest（dev check「契约 diff（兼容基线）」阶段既有）。
+- 契约零改动（无新路由 / 字段 / 错误码 / 事件；版本兼容层 = OpenchatJson ignoreUnknownKeys 强制 + String 型开放扩展字段 + 版本门 OCH-4003 + CK-12 基线守卫的组合验收面）。
+
+### 验证证据
+
+- VersionCompatibilityTest 5 项全过；全模块测试绿（core + persistence + jvm + contracts + mock-agent）。
+- `dev check` 13 阶段全绿（CK-12 兼容基线 diff 阶段在列）；决策 D-A-080 见 `docs/decisions-auto.md`。
+
+### 遗留
+
+- 完整版本兼容文档（12.4 全部契约信息 / 迁移指南）随 T-P5-05 文档任务；下一任务 T-P5-03。
