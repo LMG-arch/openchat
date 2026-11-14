@@ -32,10 +32,10 @@ class BootstrapMigrationTest {
     }
 
     @Test
-    fun `fresh database boots with M001-M018 applied and version table correct`() {
+    fun `fresh database boots with M001-M020 applied and version table correct`() {
         val root = newRoot()
         SqliteDatabase.open(root).use { db ->
-            db.schemaVersion() shouldBeEqual 18
+            db.schemaVersion() shouldBeEqual 20
             db.appliedMigrations().map { it.name } shouldContainExactlyInAnyOrder listOf(
                 "M001_server_identity",
                 "M002_backup_manifest",
@@ -55,6 +55,8 @@ class BootstrapMigrationTest {
                 "M016_relation_request",
                 "M017_relation_remark_block",
                 "M018_write_infrastructure",
+                "M019_conversation",
+                "M020_message",
             )
             db.appliedMigrations().all { it.checksum.length == 64 } shouldBeEqual true
         }
@@ -86,6 +88,8 @@ class BootstrapMigrationTest {
                 "relation_block",
                 "write_idempotency",
                 "server_sequence",
+                "conversation",
+                "message",
             )
         }
     }
@@ -100,8 +104,8 @@ class BootstrapMigrationTest {
         SqliteDatabase.open(root).use { db ->
             db.pragma("journal_mode") shouldBeEqual "wal"
             // 重复引导幂等：迁移不重放，版本表不变
-            db.schemaVersion() shouldBeEqual 18
-            db.appliedMigrations().size shouldBeEqual 18
+            db.schemaVersion() shouldBeEqual 20
+            db.appliedMigrations().size shouldBeEqual 20
         }
     }
 
@@ -155,7 +159,7 @@ class BootstrapMigrationTest {
             db.connection.createStatement().use { statement ->
                 statement.executeUpdate(
                     "INSERT INTO schema_migrations (version, name, checksum, applied_at) " +
-                        "VALUES (19, 'M019_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
+                        "VALUES (21, 'M021_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
                 )
             }
         }
@@ -182,13 +186,13 @@ class BootstrapMigrationTest {
     @Test
     fun `failed migration rolls back completely and database stays bootable`() {
         val root = newRoot()
-        // 注入一个语法非法的 M019（仅测试注入，不进 MANIFEST）
-        val bad = Migration(19, "M019_broken", "M019_broken.sql", "CREATE TABLE broken (", "f".repeat(64))
+        // 注入一个语法非法的 M021（仅测试注入，不进 MANIFEST）
+        val bad = Migration(21, "M021_broken", "M021_broken.sql", "CREATE TABLE broken (", "f".repeat(64))
         val registry = MigrationRegistry.ofMigrations(MigrationRegistry.embedded().migrations + bad)
         shouldThrow<PersistenceException> { SqliteDatabase.open(root, registry) }
-        // 半迁移被整体回滚：版本停在 M017，broken 表不存在，随后可用内嵌注册表正常启动
+        // 半迁移被整体回滚：版本停在 M020，broken 表不存在，随后可用内嵌注册表正常启动
         SqliteDatabase.open(root).use { db ->
-            db.schemaVersion() shouldBeEqual 18
+            db.schemaVersion() shouldBeEqual 20
             queryStrings(db, "SELECT name FROM sqlite_master WHERE type='table'") shouldNotContain "broken"
         }
     }

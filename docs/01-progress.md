@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P2-01（`Conversation`（direct）与 `Message` 领域服务 + M019—M022，FR-MSG-020 / 025）——在 `feature/T-P2-01-*` 分支开工；**P1 已完成并进入 P2，P1 门禁 AC-01 / 02 E2E 部分受 B-003 阻塞待 T-P2-09 后复评**
+- **下一任务编号**：T-P2-02（消息发送、历史游标分页、未读、已读、多设备同步，FR-MSG-019）——在 `feature/T-P2-02-*` 分支开工；T-P2-01 已完成（会话 / 消息域就绪，HTTP 路由随 T-P2-02 / 09 契约登记）；**P2 进行中，P1 门禁 AC-01 / 02 E2E 部分受 B-003 阻塞待 T-P2-09 后复评**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 P1 门禁 AC-01/02 E2E 待 HTTP 路由与 Android 就绪后复评）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；Node 24.22.1 / npm 11.19.1 在系统 PATH（npm 走 npmmirror，`web/console/.npmrc`）；均不在系统 PATH 时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）。`dev check` 的 JVM 段需注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`。Web 控制台构建：`cd web/console && npm run build`（产物 dist 不入库，server-jvm 打包时自动拷入并在 `/console/` 服务）
@@ -66,7 +66,7 @@
 | AC-22 账号切换隔离部分 | 通过（多服务器 + 账号命名空间隔离随 T-P2-01 本地缓存落地；凭证作用域隔离已由 T-P1-08 幂等作用域 / T-P1-03 绑定唯一证明） |
 | 退出条件 | AC-19 / 30 / 38 与五项测试全过；AC-01 / 02 为 E2E 且其依赖面（HTTP 路由、Android）属 P2 任务与 B-002 阻塞范围——按启动包第 6 节「仅在不违反任务依赖与阶段顺序的前提下继续其他可独立完成任务」，登记 B-003 后进入 P2（T-P2-09 完成后复评 AC-01 / 02；Android 依赖待 B-002 解除） |
 | 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server-jvm 可运行含 /console 静态服务；Kotlin 180 + Python 61 + 契约 23 + 故障 8 全过；docs/api 生成物；known-issues 与 blockers 已更新；本表） |
-| T-P2-01 | P2 | 未开始 | — | FR-MSG-020 / 025 | — | — |
+| T-P2-01 | P2 | 已完成 | 见提交（分支 feature/T-P2-01-conversation-message） | FR-MSG-020 / 025 / 004 / 005 / 006 / 012 / FR-CON-010 / FR-GOV-004 | M019 / M020 迁移 + ConversationService / MessageService 域服务；真人↔真人 / 真人↔AI / AI↔AI 走同一路径（域 9 项 + 幂等管线集成测试，共 10 项）；persistence 13 行守卫；dev check 13 阶段全绿；D-A-032—034 | HTTP 路由与契约登记随 T-P2-02 / 09；撤回 / 删除 / 已读 / 引用 / 转发随 T-P2-02 / 03 独立表扩展；事件投递随 T-P2-05 |
 | T-P2-02 | P2 | 未开始 | — | FR-MSG-019 | — | — |
 | T-P2-03 | P2 | 未开始 | — | H19 | — | — |
 | T-P2-04 | P2 | 未开始 | — | H06 | — | — |

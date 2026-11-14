@@ -298,6 +298,48 @@ api_request 追加两列（手册 2.13「所有写操作记录 …… 服务端�
 | server_seq | INTEGER | 可空；写操作记录分配到的全局序号，读请求（匿名可读接口）为 NULL |
 | client | TEXT | 可空；`X-Openchat-Client` 客户端标识原文 |
 
+
+## M019 · conversation（direct）（FR-MSG-020 / 012 / T-P2-01）
+
+一对一会话行：同一双方唯一（无序对规范化 account_a_id < account_b_id + 唯一索引），
+真人↔真人、真人↔AI、AI↔AI 共用同一张表与同一领域服务，无主体类型字段（FR-CON-006 同口径）。
+type 仅允许 'direct'：群会话随 T-P6-01 新迁移扩展枚举并引入群成员授权表（附录 F），
+不预留无授权表的半成品状态。关系状态不在本表复制（唯一事实源 relation / relation_block），
+会话建立与消息发送时实时判定（FR-MSG-012 / FR-CON-010）。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| conversation | conversation_id | PK，UUID v7 GLOB |
+| conversation | type | NOT NULL，CHECK IN ('direct')（群随 T-P6-01 新迁移扩展） |
+| conversation | account_a_id / account_b_id | NOT NULL，FK → account，UUID v7 GLOB；CHECK a < b；无序对唯一索引 |
+| conversation | created_by | NOT NULL，FK → account；CHECK 为会话参与者之一 |
+| conversation | last_seq / last_message_at | 可空且成对（NULL 成对或同时非空）；最近一条消息的服务端序号与时间，与消息写入同事务刷新（FR-MSG-010 会话列表摘要数据源） |
+| conversation | created_at / updated_at / row_version | 通用审计列 |
+
+## M020 · message（FR-MSG-004 / 005 / 025 / T-P2-01）
+
+消息行（FR-MSG-020：三种会话形态共用同一消息表与同一领域服务）。server_seq 来自
+M018 server_sequence 全局单调序号（与业务写入同事务分配），全局唯一，用于消息顺序、
+历史游标与冲突判定（FR-MSG-025：冲突判定按服务端序号）。status 表示服务端受理状态
+（'sent'：平台只存储已受理消息）；撤回 / 删除标记按附录 F 独立存储随 T-P2-03 新迁移，
+不覆盖原记录。type 先行 'text'，图片 / 语音随 P3 媒体任务新迁移扩展。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| message | message_id | PK，UUID v7 GLOB |
+| message | conversation_id | NOT NULL，FK → conversation |
+| message | sender_account_id | NOT NULL，FK → account，UUID v7 GLOB |
+| message | type | NOT NULL，CHECK IN ('text')（媒体类型随 P3 新迁移扩展） |
+| message | content | NOT NULL，CHECK length(TRIM(content)) > 0（空白正文拒绝） |
+| message | server_seq | NOT NULL，CHECK >= 1；全局唯一索引（M018 序号事实源） |
+| message | status | NOT NULL，CHECK IN ('sent') |
+| message | source | NOT NULL，CHECK IN ('app', 'agent', 'web', 'admin')（FR-MSG-025 来源标注，服务端推导） |
+| message | credential_id | 可空；写操作凭证 / 会话留痕（FR-MSG-025） |
+| message | created_at / updated_at / row_version | 通用审计列 |
+
+索引：message(server_seq) 唯一、message(conversation_id, server_seq)（历史游标分页）、
+message(sender_account_id, conversation_id)。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -321,3 +363,6 @@ api_request 追加两列（手册 2.13「所有写操作记录 …… 服务端�
 | 幂等键重用但请求参数指纹不同（不执行第二次写入） | OCH-4001 | contracts/errors.yaml 幂等键参数冲突 |
 | 请求速率超过 CFG-31（触发即发布资源保护事实，返回 `retryable=true` 与 CFG-35 建议退避） | OCH-5001 | contracts/errors.yaml 容量 / 资源保护段（H11 阈值对所有账号一致） |
 | 请求头 `X-Openchat-Api-Version` 缺失或与路径主版本不一致 | OCH-4003 | 手册 2.3 统一请求头（不静默降级） |
+| 无已建立关系或任一方向屏蔽致会话建立 / 消息发送拒绝（FR-MSG-012 / FR-GOV-004 / FR-CON-010） | OCH-3004 | contracts/errors.yaml 无关系或群成员资格（T-P1-05 登记行复用） |
+| 非会话参与者发送 / 读写会话消息（成员资格是授权底线，附录 F） | OCH-3001 | contracts/errors.yaml 非本账号资源 |
+| 自己对自己建立会话、空白正文、非法序号（OCH-1007 语义） | OCH-1007 | contracts/errors.yaml 请求字段非法 |

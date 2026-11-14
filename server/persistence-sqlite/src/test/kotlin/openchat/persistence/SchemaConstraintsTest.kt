@@ -126,6 +126,15 @@ class SchemaConstraintsTest {
             columnsOf(db, "server_sequence") shouldContainExactlyInAnyOrder listOf(
                 "seq_name", "current_value", "updated_at", "row_version",
             )
+            columnsOf(db, "conversation") shouldContainExactlyInAnyOrder listOf(
+                "conversation_id", "type", "account_a_id", "account_b_id", "created_by",
+                "last_seq", "last_message_at", "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "message") shouldContainExactlyInAnyOrder listOf(
+                "message_id", "conversation_id", "sender_account_id", "type", "content",
+                "server_seq", "status", "source", "credential_id",
+                "created_at", "updated_at", "row_version",
+            )
         }
     }
 
@@ -302,6 +311,78 @@ class SchemaConstraintsTest {
                             "VALUES ('$uuid7h', '$uuid7', '$uuid7b', 'pending', 'k1', '$now', '$now')",
                     )
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `conversation and message tables enforce canonical pair type enum and sequence uniqueness`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7b', 'ai', 'active', 'agent', '$now', '$now')",
+                )
+                fun insertConversation(id: String, a: String, b: String, type: String = "direct") {
+                    statement.executeUpdate(
+                        "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, " +
+                            "created_by, created_at, updated_at) " +
+                            "VALUES ('$id', '$type', '$a', '$b', '$a', '$now', '$now')",
+                    )
+                }
+                insertConversation(uuid7c, uuid7, uuid7b)
+                // 守卫失效用例：同一双方第二条 direct 会话必须被唯一索引拒绝（FR-MSG-012 同一双方一个会话）
+                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b) }
+                // 守卫失效用例：无序对规范化底线（account_a_id < account_b_id）
+                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7b, uuid7) }
+                // 守卫失效用例：会话类型超出登记枚举拒绝（group 随 T-P6-01 新迁移扩展）
+                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b, type = "group") }
+                // 守卫失效用例：创建者必须是会话参与者
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, " +
+                            "created_by, created_at, updated_at) " +
+                            "VALUES ('$uuid7d', 'direct', '$uuid7', '$uuid7b', '$uuid7e', '$now', '$now')",
+                    )
+                }
+                // 守卫失效用例：last_seq 与 last_message_at 必须成对（NULL 成对或同时非空）
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, " +
+                            "created_by, last_seq, created_at, updated_at) " +
+                            "VALUES ('$uuid7d', 'direct', '$uuid7', '$uuid7b', '$uuid7', 3, '$now', '$now')",
+                    )
+                }
+
+                fun insertMessage(id: String, conversation: String, sender: String, seqValue: Long,
+                                  type: String = "text", status: String = "sent", source: String = "app",
+                                  content: String = "你好") {
+                    statement.executeUpdate(
+                        "INSERT INTO message (message_id, conversation_id, sender_account_id, type, " +
+                            "content, server_seq, status, source, created_at, updated_at) " +
+                            "VALUES ('$id', '$conversation', '$sender', '$type', '$content', $seqValue, " +
+                            "'$status', '$source', '$now', '$now')",
+                    )
+                }
+                insertMessage(uuid7e, uuid7c, uuid7, 1)
+                // 守卫失效用例：全局序号唯一（服务端单调序号，计划书 4.1）
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7b, 1) }
+                // 守卫失效用例：消息类型 / 状态 / 来源超出登记枚举拒绝
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, type = "image") }
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, status = "recalled") }
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, source = "widget") }
+                // 守卫失效用例：空白正文拒绝
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 2, content = "  ") }
+                // 守卫失效用例：会话外键必须指向真实会话
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7g, uuid7, 2) }
+                // 守卫失效用例：发送者外键必须指向真实账号
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7g, 2) }
+                // 守卫失效用例：序号必须为正
+                shouldThrow<SQLException> { insertMessage(uuid7f, uuid7c, uuid7, 0) }
             }
         }
     }
