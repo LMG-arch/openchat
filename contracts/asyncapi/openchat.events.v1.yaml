@@ -25,6 +25,12 @@ channels:
       机密性与完整性由 HTTPS 承载，签名承担来源认证与防重放）。接收方必须校验时间戳新鲜度
       （建议窗口 300 秒，超出视为重放）并以 event_id 去重（H20）；投递为 at-least-once，
       乱序时按 server_cursor 排序。投递状态机：待投递 → 投递中 → 已确认 / 重试中 / 死信 / 已补投。
+      跨通道去重与同时启用策略（T-P2-08 / CHG-007 / 规格 7.8）：Webhook 与 WebSocket 消费同一
+      事件行（同一事件 ID、类型、版本与去重语义）；同时启用 = 两通道全量投递，服务端不择一
+      投递，同一事件不得触发重复业务副作用由接收方按 event_id 去重保证。Webhook 通道为订阅
+      驱动（投递行 + 投递状态机），event_types 过滤清单只收窄 Webhook 投递面；关于 Webhook
+      通道自身投递状态的事件（agent.webhook_status_changed，死信 / 手工补投转换发射）同源豁免
+      ——不经 Webhook 通道投递（防自指死信循环），仅经 WebSocket 通道与断线补拉可达。
     parameters:
       agent_webhook_url:
         description: Agent 登记的 HTTPS 回调地址
@@ -54,6 +60,12 @@ channels:
       错误帧 `{"kind":"error","code":"<OCH-xxxx>",...}`。连接数——单账号同时连接数上限 =
       OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT（CFG-33），超限拒绝新连接（OCH-5003，关闭码 4429），
       不踢已有连接。协议错误（坏 JSON / 未知 kind / 缺 cursor / 负游标）以关闭码 4400 关闭。
+      跨通道去重与同时启用策略（T-P2-08 / CHG-007 / 规格 7.8）：WebSocket 通道为连接驱动
+      ——认证连接直接消费事件表（在线期游标轮询推送 + 断线 pull 补拉），按账号全量推送，
+      不写投递行、不受 event_types 过滤清单收窄（避免「在线期丢事件、补拉又回来」的撕裂）；
+      与 Webhook 通道同时启用时两通道消费同一事件行（同一事件 ID、类型、版本与去重语义），
+      接收方按 event_id 去重保证同一事件不触发重复业务副作用；Webhook 投递状态事件
+      （agent.webhook_status_changed）仅经本通道与断线补拉可达（同源豁免，D-A-051）。
     messages:
       eventEnvelope:
         $ref: "#/components/messages/EventEnvelope"

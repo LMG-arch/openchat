@@ -1,8 +1,12 @@
 package openchat.core.event
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.core.event.WebhookSignature.signedIdentity
@@ -48,7 +52,11 @@ private data class ClaimedDelivery(
  *   候选选取直接跳过该账号（投递行留在原状态，凭证恢复后续投）；
  * - HTTP 调用不进写临界区（D-A-049）：选取 + 标记 delivering 在持锁事务内完成，
  *   HTTP POST 在锁外执行，结果推进走独立小事务；崩溃遗留的 delivering 行由下一轮
- *   dispatchDue 重投（at-least-once，接收方按 event_id 去重兜底）。
+ *   dispatchDue 重投（at-least-once，接收方按 event_id 去重兜底）；
+ * - 投递状态事件（T-P2-08 / D-A-051 接线）：转入死信与手工补投（dead → requeued）时
+ *   同事务发射 agent.webhook_status_changed（转换驱动，dead 冻结不重复发射）；事件经
+ *   [CrossChannelDeliveryPolicy] 同源豁免——不 fanout 到 Webhook 订阅（防自指死信循环），
+ *   仍落 event 表由 WebSocket 通道与断线补拉消费（H20 同一事件 ID）。
  */
 class WebhookDeliveryService(
     private val db: SqliteDatabase,
@@ -58,6 +66,11 @@ class WebhookDeliveryService(
     private val backoffBaseSeconds: Long,
     private val maxAttempts: Int = MAX_DELIVERY_ATTEMPTS,
     private val maxBackoffSeconds: Long = MAX_BACKOFF_SECONDS,
+    /** 状态事件发射器（注入便于测试断言发射面；缺省为 EventService 同库实例）。 */
+    private val events: EventService = EventService(db),
+
+    /** 订阅读取（状态事件的接收账号来源；FK 保证订阅行存在）。 */
+    private val subscriptions: AgentSubscriptionService = AgentSubscriptionService(db),
 ) {
     init {
         require(backoffBaseSeconds > 0) { "Webhook 退避基数（CFG-35）必须为正整数: $backoffBaseSeconds" }
@@ -94,8 +107,8 @@ class WebhookDeliveryService(
             statement.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
         } ?: throw DeliveryNotFoundException(eventId, subscriptionId)
         if (current != "dead") throw DeliveryNotDeadException(eventId, subscriptionId, current)
-        db.transaction {
-            it.prepareStatement(
+        db.transaction { connection ->
+            val requeued = connection.prepareStatement(
                 "UPDATE event_delivery SET status = 'requeued', attempts = 0, next_retry_at = NULL, " +
                     "error = NULL, updated_at = ? WHERE event_id = ? AND subscription_id = ? AND status = 'dead'",
             ).use { statement ->
@@ -104,6 +117,7 @@ class WebhookDeliveryService(
                 statement.setString(3, subscriptionId)
                 statement.executeUpdate()
             }
+            if (requeued == 1) emitStatusEvent(connection, eventId, subscriptionId, "requeued", null, now)
         }
     }
 
@@ -206,26 +220,8 @@ class WebhookDeliveryService(
                         statement.executeUpdate()
                     }
                     // 目标配置非法是不可恢复错误：直接死信，不烧重试预算（D-A-050）
-                    delivery.targetUrl == null -> connection.prepareStatement(
-                        "UPDATE event_delivery SET status = 'dead', next_retry_at = NULL, " +
-                            "error = ?, updated_at = ? WHERE event_id = ? AND subscription_id = ?",
-                    ).use { statement ->
-                        statement.setString(1, truncateError(result.detail))
-                        statement.setString(2, now)
-                        statement.setString(3, delivery.eventId)
-                        statement.setString(4, delivery.subscriptionId)
-                        statement.executeUpdate()
-                    }
-                    delivery.attempts >= maxAttempts -> connection.prepareStatement(
-                        "UPDATE event_delivery SET status = 'dead', next_retry_at = NULL, " +
-                            "error = ?, updated_at = ? WHERE event_id = ? AND subscription_id = ?",
-                    ).use { statement ->
-                        statement.setString(1, truncateError(result.detail))
-                        statement.setString(2, now)
-                        statement.setString(3, delivery.eventId)
-                        statement.setString(4, delivery.subscriptionId)
-                        statement.executeUpdate()
-                    }
+                    delivery.targetUrl == null -> markDeadAndEmit(connection, delivery, result.detail, now)
+                    delivery.attempts >= maxAttempts -> markDeadAndEmit(connection, delivery, result.detail, now)
                     else -> {
                         val delaySeconds = backoffSeconds(delivery.attempts)
                         connection.prepareStatement(
@@ -243,6 +239,66 @@ class WebhookDeliveryService(
                 }
             }
         }
+    }
+
+    /** 死信推进（同事务发射状态事件，D-A-051）：只在 delivering → dead 实际转换时发射一次。 */
+    private fun markDeadAndEmit(
+        connection: java.sql.Connection,
+        delivery: ClaimedDelivery,
+        detail: String?,
+        now: String,
+    ) {
+        val dead = connection.prepareStatement(
+            "UPDATE event_delivery SET status = 'dead', next_retry_at = NULL, " +
+                "error = ?, updated_at = ? WHERE event_id = ? AND subscription_id = ? " +
+                "AND status = 'delivering'",
+        ).use { statement ->
+            statement.setString(1, truncateError(detail))
+            statement.setString(2, now)
+            statement.setString(3, delivery.eventId)
+            statement.setString(4, delivery.subscriptionId)
+            statement.executeUpdate()
+        }
+        if (dead == 1) {
+            emitStatusEvent(
+                connection, delivery.eventId, delivery.subscriptionId, "dead",
+                truncateError(detail), now,
+            )
+        }
+    }
+
+    /**
+     * 发射 agent.webhook_status_changed（T-P2-08 / D-A-051）：必须在与状态推进同一事务内
+     * 调用。actor 与接收账号均取订阅所属账号（平台侧转换事实，不冒充其他账号）；
+     * source = AGENT（封闭字典内最接近 Agent 域事实的登记值，D-A-055）；事件经
+     * [CrossChannelDeliveryPolicy] 同源豁免——不产生 Webhook 投递行，断链循环不可达。
+     */
+    private fun emitStatusEvent(
+        connection: java.sql.Connection,
+        deliveredEventId: String,
+        subscriptionId: String,
+        deliveryState: String,
+        detail: String?,
+        now: String,
+    ) {
+        val subscription = subscriptions.byId(subscriptionId)
+        val payload = buildJsonObject {
+            put("subscription_id", subscriptionId)
+            put("delivery_state", deliveryState)
+            put("delivered_event_id", deliveredEventId)
+            detail?.let { put("detail", it) }
+        }.toString()
+        events.append(
+            connection = connection,
+            type = EventType.AGENT_WEBHOOK_STATUS_CHANGED,
+            actorAccountId = subscription.accountId,
+            source = Source.AGENT,
+            resourceType = "agent_subscription",
+            resourceId = subscriptionId,
+            recipientAccountIds = listOf(subscription.accountId),
+            payload = payload,
+            now = now,
+        )
     }
 
     /** 指数退避（D-A-048）：delay = min(base × 2^(attempts-1), cap)。 */
