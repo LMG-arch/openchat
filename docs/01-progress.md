@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P5-02（AC-15 完整版本兼容层——旧客户端 / 旧 Agent 前向兼容，additive 演进守卫与兼容性基线）——在 `feature/T-P5-02-*` 分支开工；T-P5-01（source 标注与凭证 ID 全量覆盖检查 + 一键停用凭证端到端 H06 / H07）已完成（a2fd83f 合入 develop，报告 docs/coverage/source-coverage.md + D-A-078 / D-A-079）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；T-P4-06 开工前复评已按用户裁决执行一次（2026-11-15）：ANDROID_HOME 仍空、无 sdkmanager / adb、toolchain 无 SDK 缓存，维持跳过，下次复评点 T-P7-02 开工前）**
+- **下一任务编号**：T-P5-03（资源保护——存储 / 连接数 / 媒体 / 补拉四类资源保护 + 多实例锁与限流状态外置评估，H11）——在 `feature/T-P5-03-*` 分支开工；T-P5-02（AC-15 版本兼容层，接收侧旧读取面验收 VersionCompatibilityTest 5 项）已完成（00a864c 合入 develop，D-A-080）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；T-P4-06 开工前复评已按用户裁决执行一次（2026-11-15）：ANDROID_HOME 仍空、无 sdkmanager / adb、toolchain 无 SDK 缓存，维持跳过，下次复评点 T-P7-02 开工前）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -131,7 +131,7 @@
 | T-P4-06 | P4 | 未开始 | — | 附录 G | — | B-002 Android SDK |
 | T-P4-07 | P4 | 已完成 | 0b0995f（合并 b293bfc） | CT-13 / CT-14 | `MomentInterfaceContractTest` 6 项独立契约测试集（双入口装配=生产装配形态）：发布幂等 R10 同键重放同一 moment_id + moment.created 接收面恰可见全集每账号恰一行信封；发布三形态 media 升序缺省受众全部联系人 + 两面读详情 data 逐字段一致 CT-21 读差分；关系解除 / 屏蔽后历史动态立即失效（两面同形 OCH-3002 + 动态流排除 + 互动拒绝 + 解除屏蔽实时恢复，计划书 7.5 DoD / FR-MOM-014A）；互动事件接收面恰可见全集不泄漏 + 点赞取消点赞独立端点语义两清 + 写幂等重放同一回执；CFG-34 两态不漂移（source 可空但审计 / 幂等 / 错误码一条不少）；CT-21 差分统一三段封装恒在场 + 非受众与不存在同形 404 AC-06；契约零改动 69 文件逐字节复现；jvm 79 项 + core + persistence + contracts 全绿；dev check 13 阶段全绿 | — |
 | T-P5-01 | P5 | 已完成 | a2fd83f（合并 develop） | H06 / H07 | 覆盖检查报告 docs/coverage/source-coverage.md（判定口径 / 逐表结果 / 豁免理由 / H07 断链面 / 复现方式）+ SourceCoverageCheckTest 4 项（三分类封闭守卫：实际表恰等于写表 ∪ 仅 source 写表 ∪ 豁免表且两两不交；14 张写表 source + credential_id 双列在场；event 信封副本 source 在场凭证列按冻结契约豁免 D-A-078；source CHECK 白名单守卫失效用例四坏值全拒；全部写表 source NOT NULL）+ OneClickDisableE2ETest（真实 HTTP + WS + Webhook 全装配：停用后 WS 立即 4403 / dispatchDue 返回 0 / 停用凭证真实路由 OCH-2004 / 写停并发恰一种结局已完成不回滚 D-A-079 / 真人不受影响 / 审计行 source + credential_id 全非空且无 OCH-2004 审计行）；契约零改动；persistence 4 + jvm 1 项全过；dev check 13 阶段全绿；D-A-078 / D-A-079 | 多实例限流 / 写锁外置随 T-P5-03；客户端来源展示随客户端任务（B-002） |
-| T-P5-02 | P5 | 未开始 | — | AC-15 | — | — |
+| T-P5-02 | P5 | 已完成 | 00a864c（合并 develop） | AC-15 | VersionCompatibilityTest 5 项接收侧旧读取面验收（App + Agent + 媒体双入口生产装配）：冻结旧读取面（仅契约 required 字段集，D-A-080 保守下界）解码当前完整响应（media / source / credential_id / quoted / quote_summary / forward 全在场）无损 + 事件侧旧 Agent 13 必填信封解码（payload 含 media 引用段 + 未来 additive 注入附录 D 开式载荷两代读取面一致 + 信封本体维持 D-A-078 闭集）+ 规格 10.4 未知类型安全降级（poll / poll.created 注入两代读取面成功，接收侧行为面 = mock-agent Decision.Ignore）+ 旧式最小请求两面受理 + 退役 / 未知主版本 v0 / v9 两面 OCH-4003 可理解拒绝；契约零改动；全模块测试绿；dev check 13 阶段全绿；D-A-080 | 完整版本兼容文档（12.4 契约信息 / 迁移指南）随 T-P5-05 |
 | T-P5-03 | P5 | 未开始 | — | H11 | — | — |
 | T-P5-04 | P5 | 未开始 | — | 故障隔离 | — | — |
 | T-P5-05 | P5 | 未开始 | — | 12.4 节 | — | — |
