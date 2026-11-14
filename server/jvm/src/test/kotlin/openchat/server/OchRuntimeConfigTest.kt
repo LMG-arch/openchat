@@ -22,6 +22,9 @@ class OchRuntimeConfigTest {
         "OCH_REG_DAILY_QUOTA_PER_SOURCE" to "5",
         "OCH_REG_RATE_LIMIT_PER_SOURCE" to "30/60",
         "OCH_LIMIT_RETRY_AFTER_SECONDS" to "5",
+        "OCH_LIMIT_REQUESTS_PER_MINUTE" to "120",
+        "OCH_AUDIT_SOURCE_TAG_ENABLED" to "true",
+        "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS" to "1800",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
     )
 

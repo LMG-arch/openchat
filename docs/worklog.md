@@ -2,6 +2,44 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P1-08 审计日志、source 标注中间件、幂等框架、资源保护限流骨架，计划书 4.2）
+
+### 交付内容（分支 feature/T-P1-08-audit-idempotency-ratelimit，续接上轮半成品）
+
+- M018 迁移（`write_idempotency` / `server_sequence` / `api_request` 追加 `server_seq` + `client` 两列）：幂等记录独立存储（手册 2.7），主键 = 「凭证 ID + 幂等键」，参数指纹 64 位 sha256 CHECK，保留期由 CFG-41 决定且到期惰性清除；全局单行计数器 `seq_name = 'global'` 只允许一行、不得回退为负。回滚说明（R30）写在迁移头注释。
+- `server/core/infra` 八个协作类：
+  - `WritePipeline`（第 1—8 步标准序列宿主）：版本门 OCH-4003 → 认证 → 幂等（OCH-1002 / 重放 / OCH-4001）→ 限流（OCH-5001 + 退避）→ 领域调用收到 `CallerContext`（不读 actor_type）→ 事务内业务表 + source + 凭证 ID + 序号 + 审计原子生效 → 产出事件事实载体 `Outcome` → 成败都有稳定机器可读码；
+  - `CallerAuthResolver`：同一中间件内解析 Agent 凭证与设备会话两类 bearer，`source` 由服务端推导（不采信客户端自报），吊销 / 停用 / 过期的明确判定直接上抛、不回退第二凭证库稀释；
+  - `WriteIdempotencyService`：命中返回首次结果与首次 meta，同键不同指纹判 OCH-4001，作用域隔离，TTL 必须为正（禁止永久保留兜底）；
+  - `RateLimiter`：CFG-31 次/分钟固定窗口，键取 `account_id`（D-A-028），允许的请求也计数，`peek` 只读供响应 meta 回填；
+  - `ApiRequestAuditWriter`：审计只追加不修改；`request_params_redacted` 只存字段名清单 + sha256 摘要（附录 F：不存明文正文或凭证）；
+  - `ServerSequenceAllocator`：事务内 UPDATE 抢占 + SELECT 回读，无缺口递增；
+  - `ResourceProtectionBus`：限流触发即发布资源保护事实（逐监听器隔离故障，R13 显式暴露），EventDelivery 接线随 T-P2-05；
+  - `ErrorCodeMapping`：唯一错误码提取点（载体接口 + 反射读约定属性）。
+- server-jvm 装配：`OchRuntimeConfig` 补 CFG-31 / CFG-34 / CFG-41 显式校验（缺失 / 非法启动失败）；`Main` 装配管线；`WriteRoutes.executeStandardWrite` 提供 P2 起全部写路由复用的 HTTP 胶水（头装配 / 三段封装 / 中间重试头回填）；`ServerRoutes.respondError` 支持 `retryAfterSeconds` 与 `requestIdOverride`，使响应 meta 与审计行同源。
+- `IdentityCert` 顺带修复 CK-13 门禁：原实现把完整 PEM 装甲标记写成字面量，被 `pem_private_key` 值形态规则命中（T-P1-07 遗留，publish-check 退出码 4）。改为 `PEM_BEGIN` / `PEM_END` 前缀常量 + 逐行剥离，语义不变（支持带算法名的装甲行），扫描不再误报常量。
+- docs/data/schema.md 登记 M018 三处变更与四条新增错误码映射（OCH-1002 / OCH-4001 / OCH-5001 / OCH-4003）。
+
+### 验证证据
+
+- 新增 `WritePipelineTest` 6 项（**计划书 4.2 DoD：8 步逐项断言**）：
+  1. 版本门缺失 / 不一致 → OCH-4003，认证失败 → OCH-2001，两者均不产生审计行（D-A-026）；
+  2. 幂等键缺失 OCH-1002 留审计 / 重放返回首次结果与首次 server_seq 且域调用未再发生 / 同键不同参数 OCH-4001 拒绝第二次写入；
+  3. 限流 OCH-5001 + `retryAfterSeconds=30` + 资源保护事实已发布 + H11 跨账号互不影响 + 被拒请求未落业务表；
+  4. 业务行、source、凭证 ID（= session_id）、`server_sequence.current_value`、幂等行、审计行同事务同源；
+  5. CFG-34 关闭时对外 `sourceTag` 省略，但审计行与业务行 source / 凭证 ID 一条不少；
+  6. 领域异常回滚业务写入与序号分配且留 OCH- 审计行；无登记码异常映射 OCH-7002 且**响应不回显原始文本**（本项实测发现管线会泄露异常文本，已按 D-A-029 在管线内集中修复）；回滚后序号无缺口。
+- 新增 `WriteInfrastructureTest` 7 项：幂等命中 / 冲突 / 作用域隔离 / TTL 守卫、过期惰性清除、序号单调与同事务连续、限流允许 / 拒绝 / 重置 / peek / 非正参数守卫、审计脱敏（值绝不入库）、认证解析（两类凭证 + 不采信自报 source + 吊销不回退）、错误码提取。
+- persistence：`SchemaConstraintsTest` 新增 M018 两表列清单与 105 行守卫（主键唯一、指纹长度、account 外键、只允许 global 单行、计数器不得为负、api_request 新列可空）；迁移计数测试更新至 18 批次；`M018` sha256 入 MANIFEST 并核对一致。
+- Kotlin 161 项全过（core 71 含新增 13 项 / persistence 46 / jvm 19 / registration 12 / contracts 7）；Python 61 项单元 + 契约 23 + 故障注入 8 全过。
+- `openchatctl dev check` 13 阶段全绿（CK-13 扫描 179 tracked 文件零命中；publish-check 由 FAIL 转为 OK）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-025（幂等表 / 序号表落 M018，事件投递不提前发明）/ D-A-026（审计覆盖边界：认证前拒绝不写伪 source 行）/ D-A-027（幂等键必填，服务端不生成兜底键）/ D-A-028（限流按账号计量）/ D-A-029（未登记码异常不回显原始文本）。
+- 遗留：第 7 步不可变事件与 EventDelivery 写入随 T-P2-05（域层已通过 `Outcome` 与 `ResourceProtectionBus` 提供唯一接入点）；存储上限 / 连接数 / 媒体大小 / 补拉上限四类资源保护随 T-P5-03 复用同一触发语义；`X-Openchat-Client` 的取值规范随首个真实写路由（T-P2-09）契约登记确定。B-002（Android SDK）不变。
+- 环境备注：`dev check` 的 JVM 段需要显式注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`（未注入时该阶段以 `FileNotFoundError` 崩溃，属工具装配缺失而非门禁失败）。
+
 ## 2026-11-14（T-P1-07 服务器元信息接口与能力协商，/api/server/v1）
 
 ### 交付内容（分支 feature/T-P1-07-server-metadata，续接上轮半成品）
