@@ -173,6 +173,38 @@ class MomentService(
         return visibleToSnapshot(viewerAccountId, moment.authorAccountId, momentId, moment.audienceVersion)
     }
 
+    /**
+     * 动态可见性统一守卫（T-P4-03 鉴权中间件入口 / H18）：详情、互动（点赞 / 评论）等
+     * 单资源读取一律经本入口逐次判定，不可见 / 不存在 / 已删除同形抛
+     * [MomentNotVisibleException]（OCH-3002 404 不暴露存在性）。列表读（动态流 / 个人空间）
+     * 走逐条过滤不抛错（无权限条目不返回，FR-MOM-015）。
+     */
+    fun requireViewable(viewerAccountId: String, momentId: String) {
+        if (!canView(viewerAccountId, momentId)) {
+            throw MomentNotVisibleException("动态不可见: $momentId（OCH-3002）")
+        }
+    }
+
+    /**
+     * 动态图片受众派生授权（T-P4-03 媒体面 / H18 可见性继承）：媒体被任一 active 动态
+     * 引用且请求者对该动态可见即放行——判定复用 [canView]（最新快照 + 关系实时，无缓存），
+     * 受众修改 / 关系解除 / 动态删除后立即失效。无动态引用返回 false（消息引用派生与
+     * 所有者路径不受影响，见 [MediaService] 读守卫）。
+     */
+    fun canViewMedia(viewerAccountId: String, mediaId: String): Boolean {
+        val referencingMoments = db.connection.prepareStatement(
+            "SELECT moment_id FROM moment_media WHERE media_id = ?",
+        ).use { statement ->
+            statement.setString(1, mediaId)
+            statement.executeQuery().use { rs ->
+                val ids = mutableListOf<String>()
+                while (rs.next()) ids.add(rs.getString(1))
+                ids
+            }
+        }
+        return referencingMoments.any { canView(viewerAccountId, it) }
+    }
+
     /** 当前可见账号全集（作者 + 最新快照解析出的受众；事件投递接收面，FR-MOM-011 / 015）。 */
     fun visibleAccountIds(momentId: String, authorAccountId: String, snapshotVersion: Long): List<String> {
         val spec = audienceSpecOf(momentId, snapshotVersion)
