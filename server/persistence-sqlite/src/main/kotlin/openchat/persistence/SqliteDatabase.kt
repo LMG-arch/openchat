@@ -318,4 +318,8 @@ object UtcClock {
     fun now(): String = FORMAT.format(Instant.now())
 
     fun nowFileStamp(): String = FORMAT.format(Instant.now()).replace(":", "").replace("-", "").replace(".", "")
+
+    /** RFC 3339 毫秒时间戳算术（会话 / 凭证 / 邀请码等到期时间统一入口）。 */
+    fun plusSeconds(rfc3339Millis: String, seconds: Long): String =
+        FORMAT.format(Instant.parse(rfc3339Millis).plusSeconds(seconds))
 }

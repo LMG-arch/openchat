@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.equals.shouldBeEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
@@ -86,6 +87,82 @@ class SchemaConstraintsTest {
                 "account_id", "username", "password_hash", "password_salt", "hash_params",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "registration_invite") shouldContainExactlyInAnyOrder listOf(
+                "invite_id", "method", "code_digest", "max_uses", "used_count",
+                "expires_at", "revoked_at", "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "registration_source_ban") shouldContainExactlyInAnyOrder listOf(
+                "source_identifier", "reason", "expires_at",
+                "created_at", "updated_at", "row_version",
+            )
+        }
+    }
+
+    @Test
+    fun `registration invite and source ban tables reject invalid lifecycle values`() {
+        openDb().use { db ->
+            // 邀请方式超出登记枚举（CFG-26）必须被拒绝
+            val validInvite = "INSERT INTO registration_invite (invite_id, method, code_digest, max_uses, " +
+                "used_count, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            val ts = "2026-11-14T00:00:00.000Z"
+            db.connection.prepareStatement(validInvite).use { statement ->
+                statement.setString(1, uuid7)
+                statement.setString(2, "invite_code")
+                statement.setString(3, "digest")
+                statement.setInt(4, 1)
+                statement.setInt(5, 0)
+                statement.setString(6, ts)
+                statement.setString(7, ts)
+                statement.setString(8, ts)
+                statement.executeUpdate()
+            }
+            val failure = shouldThrow<SQLException> {
+                db.connection.prepareStatement(validInvite).use { statement ->
+                    statement.setString(1, uuid7b)
+                    statement.setString(2, "sms_code")
+                    statement.setString(3, "digest-2")
+                    statement.setInt(4, 1)
+                    statement.setInt(5, 0)
+                    statement.setString(6, ts)
+                    statement.setString(7, ts)
+                    statement.setString(8, ts)
+                    statement.executeUpdate()
+                }
+            }
+            failure.message!! shouldContain "CHECK"
+            // 守卫失效用例：used_count 越过 max_uses 必须被拒绝（不读后写判定的数据库底线）
+            shouldThrow<SQLException> {
+                db.connection.prepareStatement(validInvite).use { statement ->
+                    statement.setString(1, uuid7b)
+                    statement.setString(2, "invite_code")
+                    statement.setString(3, "digest-3")
+                    statement.setInt(4, 1)
+                    statement.setInt(5, 2)
+                    statement.setString(6, ts)
+                    statement.setString(7, ts)
+                    statement.setString(8, ts)
+                    statement.executeUpdate()
+                }
+            }
+            // 来源封禁：来源标识与原因非空约束
+            val banSql = "INSERT INTO registration_source_ban " +
+                "(source_identifier, reason, created_at, updated_at) VALUES (?, ?, ?, ?)"
+            db.connection.prepareStatement(banSql).use { statement ->
+                statement.setString(1, "10.0.0.1")
+                statement.setString(2, "批量刷号")
+                statement.setString(3, ts)
+                statement.setString(4, ts)
+                statement.executeUpdate()
+            }
+            shouldThrow<SQLException> {
+                db.connection.prepareStatement(banSql).use { statement ->
+                    statement.setString(1, "10.0.0.2")
+                    statement.setString(2, "")
+                    statement.setString(3, ts)
+                    statement.setString(4, ts)
+                    statement.executeUpdate()
+                }
+            }
         }
     }
 
