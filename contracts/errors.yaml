@@ -309,3 +309,10 @@ errors:
     http_status: 503
     retryable: true
     backoff_seconds_config: CFG-35
+  - code: OCH-7005
+    class: platform
+    summary: 服务器身份不可用
+    trigger_fields: server_identity
+    rule: 稳定服务器身份（M001 单行）未初始化或已退役，依赖身份的接口无法回答；正常路径由启动任务保证身份先行初始化，该错误表示平台级状态异常，重试无法恢复，需运维介入
+    http_status: 503
+    retryable: false

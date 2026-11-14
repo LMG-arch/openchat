@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/server.schema.json",
+  "title": "openchat 服务器元信息模型",
+  "description": "服务器元信息与能力协商（FG-01 / CT-01 / 规格 10.5、10.6、附录 C）。元信息必须显式声明联邦未启用（H12 / AC-38），字段可机读；不得返回账号列表、密钥或管理员信息。字段缺失时省略而不是填假值（手册 2.4）。",
+  "$defs": {
+    "FederationStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "disabled_notice_enabled"],
+      "description": "联邦能力声明（规格 10.6：元信息接口必须声明「联邦能力：未启用」；CFG-53 只控制是否显式写出未启用声明，不是联邦开关）",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "联邦是否启用；首版恒为 false，不做任何跨服协议"
+        },
+        "disabled_notice_enabled": {
+          "type": "boolean",
+          "description": "是否在元信息中显式写出「跨服联邦：未启用」声明；来源 OCH_FEDERATION_DISABLED_NOTICE_ENABLED（CFG-53）"
+        }
+      }
+    },
+    "RegistrationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["self_enabled"],
+      "description": "自助注册政策（FG-01 / FG-03：Agent 在注册前查询注册政策；真人注册通道不受本开关影响）",
+      "properties": {
+        "self_enabled": {
+          "type": "boolean",
+          "description": "Agent 自助注册总开关；来源 OCH_REG_SELF_ENABLED（CFG-25）。关闭时已有账号与凭证完全不受影响"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "已登记的验证方式标识；来源 OCH_REG_SELF_METHOD（CFG-26）。开关关闭时省略"
+        },
+        "daily_quota_per_source": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "每来源每天自助注册配额；来源 OCH_REG_DAILY_QUOTA_PER_SOURCE（CFG-27）。开关关闭时省略"
+        }
+      }
+    },
+    "MediaLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_file_bytes", "max_voice_seconds", "storage_bytes_per_account"],
+      "description": "媒体与存储限制（规格 10.5：元信息公开媒体限制；阈值对所有账号一致，H11）",
+      "properties": {
+        "max_file_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "单个媒体文件大小上限（字节）；来源 OCH_MEDIA_MAX_FILE_BYTES（CFG-11）"
+        },
+        "max_voice_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "单条语音最大时长（秒）；来源 OCH_MEDIA_MAX_VOICE_SECONDS（CFG-12）"
+        },
+        "storage_bytes_per_account": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "单账号媒体存储上限（字节）；来源 OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT（CFG-32）"
+        }
+      }
+    },
+    "CapabilityAdapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "可插拔适配器能力（转写 / 推送）。未配置时整个对象省略：平台不内嵌大模型，未配置不影响核心功能（规格 10.5）",
+      "properties": {
+        "adapter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "已登记的适配器标识；来源 OCH_MEDIA_TRANSCRIBE_ADAPTER（CFG-13）或 OCH_PUSH_ADAPTER（CFG-45）"
+        }
+      }
+    },
+    "RelayEndpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relay_type", "url"],
+      "description": "中继端点（规格附录 C：元信息包含中继端点）。中继地址只是可达别名，不是身份；未接中继时省略（CFG-47 空值为合法降级）",
+      "properties": {
+        "relay_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "已登记的中继类型标识；来源 OCH_RELAY_TYPE（CFG-47）"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "中继服务连接地址；来源 OCH_RELAY_URL（CFG-48）"
+        }
+      }
+    },
+    "CertFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "服务器身份证书指纹，SHA-256 摘要的十六进制小写形式（无分隔符）；来自 M001 server_identity 首次启动生成的身份证书"
+    },
+    "ServerMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server_id",
+        "display_name",
+        "base_url",
+        "cert_fingerprint",
+        "server_version",
+        "contract_version",
+        "federation",
+        "registration",
+        "media"
+      ],
+      "description": "服务器元信息（规格 10.5：服务版本、开放接口版本、注册政策、媒体限制、转写能力、推送能力；10.6：联邦未启用声明 + 稳定服务器 ID + 证书指纹；附录 C：中继端点）",
+      "properties": {
+        "server_id": { "$ref": "common.schema.json#/$defs/ServerId" },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "服务器显示名；来源 OCH_SERVER_DISPLAY_NAME（CFG-02），缺失时回退为 base_url 主机名"
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "服务器基础地址；来源 OCH_SERVER_BASE_URL（CFG-01）。客户端用它拼出 REST 与 WebSocket 地址"
+        },
+        "cert_fingerprint": { "$ref": "#/$defs/CertFingerprint" },
+        "server_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "服务端实现版本（语义化版本）；与语义化 tag、CHANGELOG 对齐"
+        },
+        "contract_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "开放接口契约版本；来源 contracts/version.yaml（X-Openchat-Api-Version 头声明主版本，与路径版本不一致返回 OCH-4003）"
+        },
+        "federation": { "$ref": "#/$defs/FederationStatus" },
+        "registration": { "$ref": "#/$defs/RegistrationPolicy" },
+        "media": { "$ref": "#/$defs/MediaLimits" },
+        "transcription": { "$ref": "#/$defs/CapabilityAdapter" },
+        "push": { "$ref": "#/$defs/CapabilityAdapter" },
+        "relay": { "$ref": "#/$defs/RelayEndpoint" }
+      }
+    }
+  }
+}

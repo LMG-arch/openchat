@@ -290,7 +290,7 @@ def _validate_allowlist(model: ContractModel) -> list[str]:
         method = route["method"].lower()
         if method not in ALLOWED_METHODS:
             _fail(problems, where, f"route {route['path']}: method '{route['method']}' not allowed (PUT excluded, manual 2.2)")
-        if not route["path"].startswith(valid_prefixes):
+        if not route["path"].startswith(tuple(valid_prefixes)):
             _fail(problems, where, f"route {route['path']}: path must start with a registered prefix")
         if route["surface"] not in surfaces:
             _fail(problems, where, f"route {route['path']}: unknown surface '{route['surface']}'")

@@ -2,6 +2,28 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P1-07 服务器元信息接口与能力协商，/api/server/v1）
+
+### 交付内容（分支 feature/T-P1-07-server-metadata，续接上轮半成品）
+
+- 契约登记（CHG-002，纯 additive）：`GET /api/server/v1/metadata` 进 routes.allowlist（auth: none、幂等不适用、cli: server info）与 OpenAPI server surface；`contracts/schemas/server.schema.json` 新增 ServerMetadata / FederationStatus / RegistrationPolicy / MediaLimits / CapabilityAdapter / RelayEndpoint / CertFingerprint 七个共享模型；errors.yaml 按手册 2.5 登记流程新增 OCH-7005（服务器身份不可用，503 不可重试，D-A-023）；生成物重新产出（DTO 6 个新模型、routes.json、文档参考源）。
+- 生成器修正：contractgen/model.py 共享 schema 从硬编码文件名清单改为 glob 扫描（新增 server.schema.json 自然纳入）；contractgen/validate.py 前缀校验 startswith 传 tuple（原传 list 使路由校验恒空未暴露——首个路由登记时发现）。
+- `ServerMetadataService`（server/core）：稳定身份只读 M001 server_identity 单行（H13：地址只是别名）；身份无行 / 已退役抛 `ServerIdentityUnavailableException`（OCH-7005），不降级不填假身份；联邦恒未启用（H12 / AC-38 机读字段）；注册政策 / 媒体限制 / 适配器 / 中继端点全部来自部署配置（CFG-01/02/11/12/25/26/27/32/13/45/47/48/53），未配置项字段省略。
+- server-jvm 落地：`OchRuntimeConfig`（缺失 / 非法聚合点名启动失败；CFG-01 端口成分作监听端口 D-A-022；CFG-02 缺省回退主机名；CFG-47/48 成对校验）；`ServerIdentityBootstrap`（CFG-04 私钥由部署方提供，缺失即启动失败；首次启动生成 UUID v7 稳定 ID + 自签证书，指纹入 M001，重启幂等）；`IdentityCert`（手写最小 DER X.509 v3 + SHA256withECDSA，JDK CertificateFactory 解析 + 验签双确认；公钥由私钥标量做 P-256 点乘推导——修复上轮把曲线生成元当公钥的错误，推导错误被 selfSign 验签当场拒绝）；`ServerRoutes`（统一三段封装 data/meta/error、版本门 OCH-4003、request_id 缺失回填 UUID v7）。
+- CLI 补齐（R13 / CK-10）：`openchatctl server info` / `server health` 真实 HTTP 客户端（urllib，--server 必填、--json 三段同构输出、--timeout）；退出码按手册 6.4：0 / 1（服务器登记错误封装，打印 OCH- 码与 doc_url）/ 2 / 5（不可达）；health 校验 AC-38（联邦声明为启用即 exit 1）。新增 14 项 Python 单元测试（本地回环真 HTTP + 失效用例）。
+- CK-08 规则修正（D-A-024）：联邦规则从「提及即禁」收窄为「启用 / 实现信号」（词边界 + 未 / 不否定放行 + 值启用判定），规格 10.6 强制要求的未启用声明代码合法；守卫失效注入用例（cross-server federation enabled）实测仍退出码 4，禁令未放宽。
+- docs/api/routes/get-api-server-v1-metadata.md 按 18 项模板登记。
+
+### 验证证据
+
+- `dev check` 13 阶段全绿（含 Gradle 全模块 + CK-13 扫描 157 tracked 文件零命中 + CK-14）；契约段：CK-02 22 文件逐字节复现、CK-03/04 双向核对、CK-12 additive 9 项（新 schema def + OCH-7005）、CK-07/10 文档与 CLI 映射齐备。
+- 测试：Python 61 项单元（含 server CLI 14 项）+ 契约 23 项 + 故障注入 8 项全过；Kotlin：server/jvm 19 项（元信息路由 6 项含版本门 / OCH-7005 / DTO 往返、身份引导 5 项、配置装配 8 项）+ core 元信息域 5 项（含 OCH-7005 守卫失效）全过。
+
+### 决策与遗留
+
+- 决策见 docs/decisions-auto.md：D-A-021（隐私链接随 T-P1-10 补登）、D-A-022（监听端口取 CFG-01 端口成分）、D-A-023（新增 OCH-7005 走手册 2.5 登记流程）、D-A-024（CK-08 联邦规则收窄为启用 / 实现信号）。
+- 遗留：能力变更 / 注册开关变更事件投递随 T-P2-05+ 接线；限流与 api_request 中间件随 T-P1-08。B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-04 注册双通道共用创建服务）
 
 ### 交付内容（分支 feature/T-P1-04-registration，续接上轮半成品）

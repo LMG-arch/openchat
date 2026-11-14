@@ -1,5 +1,5 @@
 {
-  "_comment": "CK-08 禁止能力静态规则表（手册 R11 / 冻结决策）：自动内容识别、社交行为级限制、发言配额、情绪识别、跨服联邦、内嵌大模型。数据文件，不属于代码扫描范围。",
+  "_comment": "CK-08 禁止能力静态规则表（手册 R11 / 冻结决策）：自动内容识别、社交行为级限制、发言配额、情绪识别、跨服联邦、内嵌大模型。数据文件，不属于代码扫描范围。联邦规则检测「启用 / 实现联邦」信号，不匹配「未启用」声明本身——规格 10.6 / AC-38 强制元信息显式声明联邦未启用，声明代码（federation.enabled=false、联邦未启用、disabled_notice）是合法且必须的；把联邦置为启用或实现跨服协议的表达仍被拦截（D-A-024）。",
   "patterns": [
     { "label": "自动内容识别", "regex": "自动内容识别" },
     { "label": "内容自动识别", "regex": "内容自动识别" },
@@ -7,9 +7,9 @@
     { "label": "emotion recognition", "regex": "emotion[_ -]?recognition" },
     { "label": "发言配额", "regex": "发言配额" },
     { "label": "speech quota", "regex": "speech[_ -]?quota" },
-    { "label": "跨服联邦", "regex": "跨服联邦" },
-    { "label": "服务器联邦", "regex": "服务器联邦" },
-    { "label": "federation", "regex": "\\bfederation\\b" },
+    { "label": "启用联邦（R11：任何启用表达，前置未 / 不否定放行；标识符内的 Enabled 因词边界排除）", "regex": "(?<![未不])(?:启用|开启|\\benable[sd]?\\b|\\bturn[_. -]?on\\b)[^\\n]{0,6}(?:cross[_. -]?server[_. -]?)?(?:联邦|federation)" },
+    { "label": "联邦已启用（R11；federation.enabled=false 声明放行）", "regex": "(?:cross[_. -]?server[_. -]?)?(?:联邦|federation)\\s*(?:is\\s+)?(?:已)?(?:启用|开启)|federation\\s+enabled?\\b" },
+    { "label": "跨服联邦协议实现信号（R11）", "regex": "(?:联邦|federation)[_. -]?(?:协议|protocol|handshake)" },
     { "label": "内嵌大模型", "regex": "内嵌大?模型" },
     { "label": "embedded LLM", "regex": "embedded[_ -]?llm" },
     { "label": "社交行为级限制", "regex": "社交行为级限制" },

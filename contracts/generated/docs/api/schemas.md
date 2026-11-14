@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-13T16:51:51.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -163,3 +163,74 @@
 `event-envelope.schema.json#/$defs/ResourceType` — 资源类型，snake_case 单数（如 message、moment、group）
 
 标量类型，映射为 Kotlin `string`。
+
+## CapabilityAdapter
+
+`server.schema.json#/$defs/CapabilityAdapter` — 可插拔适配器能力（转写 / 推送）。未配置时整个对象省略：平台不内嵌大模型，未配置不影响核心功能（规格 10.5）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| adapter | 否 | string | 已登记的适配器标识；来源 OCH_MEDIA_TRANSCRIBE_ADAPTER（CFG-13）或 OCH_PUSH_ADAPTER（CFG-45） |
+
+## CertFingerprint
+
+`server.schema.json#/$defs/CertFingerprint` — 服务器身份证书指纹，SHA-256 摘要的十六进制小写形式（无分隔符）；来自 M001 server_identity 首次启动生成的身份证书
+
+标量类型，映射为 Kotlin `string`。
+
+## FederationStatus
+
+`server.schema.json#/$defs/FederationStatus` — 联邦能力声明（规格 10.6：元信息接口必须声明「联邦能力：未启用」；CFG-53 只控制是否显式写出未启用声明，不是联邦开关）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| enabled | 是 | boolean | 联邦是否启用；首版恒为 false，不做任何跨服协议 |
+| disabled_notice_enabled | 是 | boolean | 是否在元信息中显式写出「跨服联邦：未启用」声明；来源 OCH_FEDERATION_DISABLED_NOTICE_ENABLED（CFG-53） |
+
+## MediaLimits
+
+`server.schema.json#/$defs/MediaLimits` — 媒体与存储限制（规格 10.5：元信息公开媒体限制；阈值对所有账号一致，H11）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| max_file_bytes | 是 | integer | 单个媒体文件大小上限（字节）；来源 OCH_MEDIA_MAX_FILE_BYTES（CFG-11） |
+| max_voice_seconds | 是 | integer | 单条语音最大时长（秒）；来源 OCH_MEDIA_MAX_VOICE_SECONDS（CFG-12） |
+| storage_bytes_per_account | 是 | integer | 单账号媒体存储上限（字节）；来源 OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT（CFG-32） |
+
+## RegistrationPolicy
+
+`server.schema.json#/$defs/RegistrationPolicy` — 自助注册政策（FG-01 / FG-03：Agent 在注册前查询注册政策；真人注册通道不受本开关影响）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| self_enabled | 是 | boolean | Agent 自助注册总开关；来源 OCH_REG_SELF_ENABLED（CFG-25）。关闭时已有账号与凭证完全不受影响 |
+| method | 否 | string | 已登记的验证方式标识；来源 OCH_REG_SELF_METHOD（CFG-26）。开关关闭时省略 |
+| daily_quota_per_source | 否 | integer | 每来源每天自助注册配额；来源 OCH_REG_DAILY_QUOTA_PER_SOURCE（CFG-27）。开关关闭时省略 |
+
+## RelayEndpoint
+
+`server.schema.json#/$defs/RelayEndpoint` — 中继端点（规格附录 C：元信息包含中继端点）。中继地址只是可达别名，不是身份；未接中继时省略（CFG-47 空值为合法降级）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| relay_type | 是 | string | 已登记的中继类型标识；来源 OCH_RELAY_TYPE（CFG-47） |
+| url | 是 | string | 中继服务连接地址；来源 OCH_RELAY_URL（CFG-48） |
+
+## ServerMetadata
+
+`server.schema.json#/$defs/ServerMetadata` — 服务器元信息（规格 10.5：服务版本、开放接口版本、注册政策、媒体限制、转写能力、推送能力；10.6：联邦未启用声明 + 稳定服务器 ID + 证书指纹；附录 C：中继端点）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | common.schema.json#/$defs/ServerId |  |
+| display_name | 是 | string | 服务器显示名；来源 OCH_SERVER_DISPLAY_NAME（CFG-02），缺失时回退为 base_url 主机名 |
+| base_url | 是 | string | 服务器基础地址；来源 OCH_SERVER_BASE_URL（CFG-01）。客户端用它拼出 REST 与 WebSocket 地址 |
+| cert_fingerprint | 是 | #/$defs/CertFingerprint |  |
+| server_version | 是 | string | 服务端实现版本（语义化版本）；与语义化 tag、CHANGELOG 对齐 |
+| contract_version | 是 | string | 开放接口契约版本；来源 contracts/version.yaml（X-Openchat-Api-Version 头声明主版本，与路径版本不一致返回 OCH-4003） |
+| federation | 是 | #/$defs/FederationStatus |  |
+| registration | 是 | #/$defs/RegistrationPolicy |  |
+| media | 是 | #/$defs/MediaLimits |  |
+| transcription | 否 | #/$defs/CapabilityAdapter |  |
+| push | 否 | #/$defs/CapabilityAdapter |  |
+| relay | 否 | #/$defs/RelayEndpoint |  |

@@ -2,46 +2,53 @@
 # Source: generation manifest (contract 0.1.0)
 # contracts/generated/ is read-only (manual 3.4); hand edits are
 # detected by `openchatctl contract check` and reported as CK-02 failures.
-# Generated at: 2026-11-13T16:51:51.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+# Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 #
 {
   "contract_version": "0.1.0",
   "event_contract_version": 1,
   "files": {
-    "README.md": "a0f6993ef9257b502e32123cb977829cf5b957b0794f50fa02febd3e6f1734b0",
-    "docs/api/errors.md": "cc273e779790a925c9e33d965eca15fb872df5c34f3b268152cc79c85cdff268",
-    "docs/api/events.md": "a7cf5eb1d3918a1c7147c3efdb9f84787a1ce170c232de033b3fa46958ee3149",
-    "docs/api/schemas.md": "7c013cf646d5ee5340c14cd79c1ddca4e6fe4ad397abf813b1281b3db4412fe6",
-    "kotlin/openchat/contracts/ApiVersions.kt": "0a6f6258a50bdf9944bbd992c6ccd9c0b05d8622322a3e74d5ee2a7b1e300829",
-    "kotlin/openchat/contracts/OpenchatJson.kt": "71490cf0ebed97acc0ca807b248d83a96e28c45c43bc0379130c853fef223ce1",
-    "kotlin/openchat/contracts/error/OchErrorCode.kt": "cb188c2f9d631d635dac40bb2c52ebdec391c8ebddb9553c5a3bdd5f7f35809f",
-    "kotlin/openchat/contracts/event/EventType.kt": "a802d432d8efe007b77379c34d5df56e6741698f2a6d210444b47088cbf949c4",
-    "kotlin/openchat/contracts/model/ErrorBody.kt": "be0c2a9fdfa8b1eac6f53b6e4d7e880e3e4971e2d935e6b3730998cdf6710dab",
-    "kotlin/openchat/contracts/model/EventEnvelope.kt": "f60d5d665eb293e8524f5695520e8609026209a17637d64298bd0a449ed4b3da",
-    "kotlin/openchat/contracts/model/Meta.kt": "72a79531443d57c4dc07e6c82df2b3c871874e6a3230b7a431085bba232cb60d",
-    "kotlin/openchat/contracts/model/RateLimitInfo.kt": "ee37973e973b635caa51c4dc9e566898e78a8f16a8c02f09233b8d0c6b05378a",
-    "kotlin/openchat/contracts/model/ResponseEnvelope.kt": "1ac5577041eb536f472700100d32d5d6c6332e33c80fa9280b34288994382731",
-    "kotlin/openchat/contracts/model/Source.kt": "5cc498798484a31da091d389de8cd5b2899d36b8cc5f062cf304551f8e735827",
-    "routes/routes.json": "05c621b42003ea199c2bade8d52d7f30b493b00450cf90b577ba34818cf902ff"
+    "README.md": "75d7081b8906203f0a2871a5ec517e58f540c932b5b34b7aabb20991de0e930a",
+    "docs/api/errors.md": "9306a99a46bd97141482de7d4efb6be313329b587ec81418dc1197250ec14d78",
+    "docs/api/events.md": "e69f4712510664092c5d6d1d88288a03e80ffc8eac9b28c1200775fd0d229772",
+    "docs/api/schemas.md": "800bbd60bcbf7f0be3511d4d756615e807edf17791c0bedb382a44b95d572b64",
+    "kotlin/openchat/contracts/ApiVersions.kt": "740ad86efe906b98203f30a5ae2571627a3e4b9840feecbdbc7917ee539590b3",
+    "kotlin/openchat/contracts/OpenchatJson.kt": "27dffdb2f3e3fa5bcaa8524c451442ab45b794ce47676652a5e396e3cb89b8ef",
+    "kotlin/openchat/contracts/error/OchErrorCode.kt": "0ee8ae4db1a4df8e05785929b78f2102dd2d7f1a3a624d0f02a633ed0a5dbdd0",
+    "kotlin/openchat/contracts/event/EventType.kt": "ef0e5b03202f599a242b9d5b4435845fd6820a889303f7d8b6dbf33b66a7b822",
+    "kotlin/openchat/contracts/model/CapabilityAdapter.kt": "8c349df094993bc344f77b7460690aa055732816b2406e16da45ad9fc6bdd81f",
+    "kotlin/openchat/contracts/model/ErrorBody.kt": "80c5ba92a6e2406b59bbf0b68fbb12c683757ae0972a8d013df6ac62472ef4e1",
+    "kotlin/openchat/contracts/model/EventEnvelope.kt": "e7c112c56bcbe1a5a114235b26628c844ab3a34c9d8df34935c7e445f289559a",
+    "kotlin/openchat/contracts/model/FederationStatus.kt": "e9b0b047c9aa9a4e8ec7217d8bc1ea2949125d2a80ad45f92e11ec3415356372",
+    "kotlin/openchat/contracts/model/MediaLimits.kt": "b82e78d9c47c99d7fbe761f7a10af2a684e57a6ff2e9e665c6435c76f25404d8",
+    "kotlin/openchat/contracts/model/Meta.kt": "05803736abab54769f28a51bc9aca714f98c7048992425ad20920d61c4a256e9",
+    "kotlin/openchat/contracts/model/RateLimitInfo.kt": "29503b45484e3dc3d471989470331e571c0e82164426d9a58aaf6dd292e22368",
+    "kotlin/openchat/contracts/model/RegistrationPolicy.kt": "b30c756cee87cf1543db43ee23cadad433c4ea68f303e72b1b35679657bd1191",
+    "kotlin/openchat/contracts/model/RelayEndpoint.kt": "76b7226cdee671ebebdf6659501fed79cf30c048d902e687947970e38218eda0",
+    "kotlin/openchat/contracts/model/ResponseEnvelope.kt": "d66eb8c904c46bd0f63f297c92beb9de3bcdf79b3362b3557ebb720cf5e34852",
+    "kotlin/openchat/contracts/model/ServerMetadata.kt": "0568a6b977242181da9cef665436c6dcb25f0891317c333dd5c801889c43d7c7",
+    "kotlin/openchat/contracts/model/Source.kt": "33dabc53c03b360d4fbd10da1696827f57a6c8c9fa3d50b083bab0530b3aae3d",
+    "routes/routes.json": "fd8669838fe2c13e7d2c647d9fde63f0a4fbb3a31ce9ee951b87d983dc4f86a2"
   },
-  "generated_at": "2026-11-13T16:51:51.000Z",
+  "generated_at": "2026-11-14T01:42:36.000Z",
   "generator": "openchatctl contractgen 0.1.0",
   "read_only": true,
   "rules": "contracts/generated/ 只读（手册 3.4）。手工修改会被 openchatctl contract check 的复现 + 哈希比对发现，判定 CK-02 失败；需要改变生成结果时只能改契约源或生成器本身。",
   "sources": {
     "asyncapi/openchat.events.v1.yaml": "e570994b6623bcb38bb378db99e9143ce565b2fde005efb7006721f46feb0e1c",
-    "errors.yaml": "59f30d8a5206c4237a135ef3466624ced9b3b1282a119f2cb2ee293e89a387d0",
+    "errors.yaml": "9d70b8d043dd4a65d433f5b15d89b13763a589dc28888b7b7670b46ef591a6ad",
     "events.yaml": "071c038e9310b17eb45aeb45a691cdd90410efe4681a25646194a745aa4857f8",
     "openapi/openchat.admin.v1.yaml": "f7b42ca12b7a7e36e6fd417f06f9c11c72c099862b73ac20648f6487d3ebe5a1",
     "openapi/openchat.agent.v1.yaml": "cc83c532f614b0b1ad1c88d80765f695aaf1b5e9f8485bc6c744dda1782c4943",
     "openapi/openchat.app.v1.yaml": "22a600e6a1656b870371fe35d479b92c59a101e2bca159c09d0878bc8e1921d7",
     "openapi/openchat.relay.v1.yaml": "bf9cd37703d90277522b9d5438deaaa766da1e47bd4506caea7d70354dd10623",
-    "openapi/openchat.server.v1.yaml": "9a4c59c700a7aecb2c2f51f00a2ceab89ca8112854eabfddb3903f9760db93ac",
-    "routes.allowlist.yaml": "eeef0e45395c2f99fd637bbdcee112e9301734b4f9893c76004020659f212187",
+    "openapi/openchat.server.v1.yaml": "7fbf89d0f384129595308a5d53e755ef736440a75add27b58ac9fbb742911c4d",
+    "routes.allowlist.yaml": "a6352f6a46054bcda3d887411a2254c0eeca75deec02737af103cc28d8ba6b9f",
     "schemas/common.schema.json": "e43f74990547131be2cd3d1fe313a8dc513ec1a817e4dc654cd6154ae147204d",
     "schemas/envelope.schema.json": "c39c2e63e19718e3da231304c5674113821b819be11fa0927f614703ea732159",
     "schemas/error.schema.json": "6a1883e86db71b80ba8a5f391c7a9ea443f5143917f4660cf40e50327fdb4803",
     "schemas/event-envelope.schema.json": "d53eb1fbc44a97bfa672dc98a65698cad2ba91a2c216b5a8e8529dde9c2461e9",
+    "schemas/server.schema.json": "3d07e29727b751e16a28cca2cbfa17c36344b91ed9158e1bb732bf51d87905c3",
     "version.yaml": "efb80cc5e5c354d1e95d5507b2db77890a230112ede73f0ec653231d2f6d1bc9"
   }
 }
