@@ -2,6 +2,32 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P1-11 权限矩阵自动化断言与水平越权测试）
+
+### 交付内容（分支 feature/T-P1-11-permission-matrix）
+
+- `server/core` 新增 `PermissionMatrixTest`（规格第 8 节权限矩阵自动化断言集，9 项）：
+  1. **整表对齐**：`PERMISSION_MATRIX_MAP` 恰 12 个凭证能力行 + 注册行 + 管理员专属行 = `PERMISSION_MATRIX_ROW_COUNT`(14)，`DEFAULT_PERMISSION_SET` 与能力行键集恰等，无能力名携带管理员前缀（防漂移守卫）；
+  2. **矩阵第 1 行（注册账号）**：双通道走同一创建路径产物结构一致；human 与 ai 账号签发的凭证权限集合完全相同（H02：类型不影响能力）；注册不产生管理员权限——请求 `admin.ban` 的权限集合直接拒绝（AC-30 语义 / H08）；
+  3. **矩阵第 2 行（修改资料）**：设备会话入口（source=app）与 Agent 凭证入口（source=agent）同字段语义一致；**伪造作者守卫**：写行 source / credential_id 是 `CallerAuthResolver` 从 bearer 推导的真实调用者（不信任客户端自报），不是调用方可控任意值；
+  4. **水平越权（H05）**：B 账号凭证访问 A 账号的资料写 / 在线状态写能力全部 `CredentialScopeException`（OCH-3005），被拒后目标账号数据不变；
+  5. **凭证越权**：权限集合缺所需权限被拒、含权限的能力本账号放行；
+  6. **矩阵第 5 行（好友申请）**：非接收方凭证以接收方名义接受 → 权限层拒绝 + 域层第二道（accept 只认接收方）拒绝；接收方本人的 Agent 凭证（绑定接收方）通过 `requirePermission` 后可代为接受（「接收方本人或其 Agent」）；
+  7. **矩阵第 11 行（凭证管理）**：`credential.manage` 仅绑定账号可达，他人凭证拒绝；
+  8. **矩阵第 14 行（管理员专属）**：四类管理员前缀（admin. / server. / backup. / relay.）签发侧全部拒绝；即使伪造出携带管理员能力的凭证对象绕过签发，校验侧 `requirePermission` 仍拒绝并带 H08 标注；
+  9. **判据「越权被拒并留痕」**：越权者的 Agent 凭证经标准写管线（WritePipeline 8 步）对他人账号发起资料写 → 领域调用内 `requirePermission` 拒绝 → 管线第 8 步收敛为 `PipelineRejection(OCH-3005)`，审计行存在（result=OCH-3005、幂等键可追溯、account_id 记真实调用者而非被冒充账号），目标资料未被改写。
+
+### 验证证据
+
+- `PermissionMatrixTest` 9/9 通过（真实 SQLite，测试夹具播种 M001 身份行供关系申请域使用）。
+- 回归：`:server:core:test` `:server:jvm:test` 全绿（无退化）；`openchatctl dev check` 13 阶段全绿（CK-13 扫描 201 tracked 文件零命中；CK-08 反模式扫描无命中——测试中的越权调用均走真实守卫，非禁止能力）。
+- 契约零变更：本任务为测试集，不新增接口 / 字段 / 错误码 / 事件。
+
+### 决策与遗留
+
+- 矩阵中随业务面尚未实现的行（消息 P2、动态 P4、群 P6、举报处置 P6、注销 P6、备份 P7）不在本测试集预造断言——白名单硬门禁下不提前实现，也不伪造断言；各 T 任务完成时在对应测试集覆盖其矩阵行，本测试集的整表对齐守卫保证能力名不漂移。
+- 无新增决策（守卫机制全部复用既有登记实现）；B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-10 统一 Web 平台骨架：总览 / 账号与凭证 / 自助注册配置 / 服务器设置 / 管理员与角色）
 
 ### 交付内容（分支 feature/T-P1-10-web-console-skeleton，续接上轮半成品 npm 脚手架）
