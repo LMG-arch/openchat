@@ -559,3 +559,9 @@
 - **问题**：手册 2.10 要求五类触发「返回 OCH-5xxx 与 retryable=true、给出建议退避、写入资源保护事件、meta.rate_limit 回填限额」，但接线时出现两处与字面不一致的真实缺口：(a) 媒体内容路由的 Content-Length 预检与流式封顶（T-P3-06 受理门）发生在标准写管线认证之前，此时无已认证身份，资源保护事件要求接收账号（event 表 recipient_account_id NOT NULL）无法归属；(b) 冻结契约错误码字典中 OCH-5002 / OCH-5004 登记 retryable=false（413），与「retryable=true」字面冲突。
 - **决定**：(a) 五类触发的**身份归属点**全部接线落事件行：速率（管线第 4 步）、媒体大小与存储（管线第 8 步领域异常携带登记限额发布）、WS 连接数与补拉（WS 面认证后发布），事件行接收账号 = 被限流账号自身；传输层受理门（认证前）触发不落事件行——与 D-A-026「认证失败不产生审计行，无已认证身份」同一口径，响应面仍完整（OCH-5002 + meta.rate_limit 回填，meta.rate_limit 不依赖事件行）。(b) retryable 与建议退避按冻结契约封闭清单执行：OCH-5001 / 5003 / 5005 可重试（429 + retry_after_seconds = CFG-35），OCH-5002 / 5004 不可重试（413，整改请求本身——缩小文件 / 清理存储——后才可成功，非时间退避可恢复；响应不带 retry_after_seconds）。「retryable=true」按其适用类（速率 / 连接数 / 补拉）满足，AC 条文不放宽、契约一字不改。
 - **依据**：手册 2.10、手册 2.5（错误码字典单点映射）、D-A-026（无已认证身份不落审计行先例）、contracts 生成物 OchErrorCode（413/false 封闭登记）、event 表 recipient_account_id NOT NULL（M023）、规格 I.3.7（阈值一致性 H11 无分档）；冲突裁决取最保守（契约优先于手册字面、归属点按既有审计口径、不新增错误码与事件类型）。
+
+### D-A-083 T-P5-05 文档落位与守卫形式：总索引入 docs/api/、指南入 docs/ 根、机械化守卫以单元测试承担
+
+- **问题**：手册 3.1 将 `docs/api/` 登记为「只读，由命令重建」，但 CK-07 / CK-10 自 T-P1-07 起要求 `docs/api/routes/*.md` 逐路由手工文档存在且与白名单同名同步——既有实践已是「生成参考（errors / events / schemas）+ 手工路由文档」混合面；T-P5-05 需产出五项文档交付物，落位与守卫形式需裁决。
+- **决定**：(a) 文档站总索引 `docs/api/index.md` 落在 docs/api/（延续 routes 手工维护先例，作为站点入口导览）；四份指南（events-guide / error-codes / self-registration-guide / version-migration）落 `docs/` 根（计划书 T-P5-05 产物位置 `docs/`）；(b) 手工文档与生成物表述冲突时以契约源 `contracts/` 与生成物为准，文档头部明示；(c) 不在冻结 CK 清单（CK-01—14）外新增 CK 检查项，12.4 完备性守卫以 `tests/unit/test_docs_api.py` 10 项机械化断言承担（18 项模板逐字比对 / 错误码与事件登记全覆盖 / 指南锚点在场），复用 CK-07 的 route_doc_rel 命名实现避免双套命名漂移。
+- **依据**：计划书 7.6 T-P5-05（产物 `docs/`，DoD「每个资源补齐 12.4 全部契约信息」）、手册 3.1 / 4.1 / 4.2、CK-07 既有实践；冲突裁决取最保守（不动冻结 CK 清单、不新建文档生成链路——手册 3.3 的「docs build 生成接口文档源」已由 contractgen docs.py 承担生成参考部分，本次交付的是生成器不承载的导览与指南类内容）。
