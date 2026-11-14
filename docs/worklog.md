@@ -824,3 +824,25 @@
 ### 遗留
 
 - 点赞 / 评论 HTTP 路由随 T-P4-04（互动域守卫已收敛到 requireViewable）；Agent 动态面随 T-P4-05；CT-13 / CT-14 独立契约测试集随 T-P4-07；B-002（Android SDK）不变。
+
+## 2026-11-15（T-P4-07 动态模块独立契约测试集：CT-13 / CT-14 双面契约与 CT-21 差分）
+
+### 交付内容（分支 feature/T-P4-07-moment-contract-tests）
+
+- `MomentInterfaceContractTest` 6 项独立契约测试集（server/jvm，双入口装配 = 生产装配形态 D-A-056 先例：momentAppV1 / momentInteractionAppV1 / momentAgentV1 / momentInteractionAgentV1 同装，全管线 / 审计 / 幂等 / 限流真实协作）：
+  - 发布幂等（CT-13 / R10 / FG-13 逐字判据）：Agent 重试同一幂等 ID 返回同一 moment_id；moment.created 接收面 = 发布时点可见账号全集（all_contacts → 甲乙，丙无关系不在内）且每接收账号恰一行信封（附录 D），重放不再重复发射；
+  - 发布三形态（FR-MOM-001 / 009 / 012）：纯文 / 纯图 / 图文经 Agent 面发布，media 段按 position 升序，三形态缺省受众全部联系人事件接收面恰甲乙；同一账号 App 面设备会话与 Agent 面凭证读详情 data 逐字段一致（CT-21 读差分）；
+  - 关系解除 / 屏蔽后历史动态立即失效（计划书 7.5 T-P4-07 完成判据 / FR-MOM-014A）：解除关系后详情两面同形 OCH-3002、动态流立即排除、互动两面同形 OCH-3002（CT-21）；重建关系后任一方向屏蔽立即失效；解除屏蔽关系仍在实时恢复可见；
+  - 互动事件接收面恰可见全集（CT-14 / FR-MOM-011 / 015）：点赞 / 取消点赞 / 评论 / 删评论经两面混合调用，moment.liked / unliked / commented / comment_deleted 接收面 = 互动时点可见账号全集每账号恰一行，丙全程不出现在任何接收面；点赞与取消点赞两个独立端点语义两清（取消成功 data null、再取消 OCH-4001）；写幂等同键重放同一回执 / 同一 comment_id；
+  - CFG-34 两态不漂移（规格 930 / 2129）：开关关闭时 source 字段可空但审计行、幂等同键重放、错误码语义（空动态 OCH-1007）一条不少；开启时 source=app / agent 原判据不变；
+  - CT-21 差分与统一三段封装：同一违规（非受众点赞）经 App 面与 Agent 面错误码 / HTTP 状态 / 错误体一致；违规响应 data null / meta（request_id、api_version）/ error（code、message、doc_url）恒在场；非受众与不存在动态同形 404 OCH-3002 不暴露存在性（AC-06）。
+- 契约零改动（本任务为既有登记路由族的跨面契约验收面，无新路由 / 字段 / 错误码 / 事件）。
+
+### 验证证据
+
+- MomentInterfaceContractTest 6 项全过；core + persistence + jvm + contracts 全模块测试绿；契约 69 文件逐字节复现（CK-02）。
+- `dev check` 13 阶段全绿（CK-10 58 路由全登记 / CLI 映射 / CT 标注；CK-13 扫描 385 文件零命中；CK-14 分支合规）。
+
+### 遗留
+
+- T-P4-06（Android 动态页）维持 B-002 阻塞，解除后补做；下一任务 T-P5-01。
