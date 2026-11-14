@@ -39,8 +39,15 @@ data class Conversation(
 /** 会话操作输入非法（OCH-1007 语义：自己对自己建立会话等）。 */
 class ConversationFieldException(message: String) : RuntimeException(message)
 
-/** 账号不存在或不在可交互状态（注销中 / 已注销不得建立会话，FR-STS-004）。 */
-class ConversationAccountUnavailableException(message: String) : RuntimeException(message)
+/**
+ * 账号不存在或不在可交互状态（注销中 / 已注销不得建立会话，FR-STS-004）。
+ * 映射 OCH-3004（关系与成员资格类拒绝）：既有 31 个登记码无「账号不可交互」专项码，
+ * 不发明新码；不区分「不存在 / 注销中 / 已注销」，避免账号状态枚举探测。
+ */
+class ConversationAccountUnavailableException(message: String) : RuntimeException(message) {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_3004
+}
 
 /**
  * 双方尚无已建立关系，不得发起会话或发送消息（FR-MSG-012）。
@@ -61,9 +68,12 @@ class ConversationBlockedException(message: String) : RuntimeException(message) 
         openchat.contracts.error.OchErrorCode.OCH_3004
 }
 
-/** 会话不存在（按 ID 建立成员关系 / 查询时）。 */
+/** 会话不存在（按 ID 建立成员关系 / 查询时）。映射 OCH-3001：不存在与非成员不可见对外同一语义，不泄露会话存在性。 */
 class ConversationNotFoundException(conversationId: String) :
-    RuntimeException("会话不存在: $conversationId")
+    RuntimeException("会话不存在: $conversationId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_3001
+}
 
 /** 非参与者读写会话资源（OCH-3001 语义：消息读取 / 发送成员校验底线）。 */
 class ConversationNotMemberException(message: String) : RuntimeException(message) {

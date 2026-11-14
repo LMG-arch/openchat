@@ -25,6 +25,9 @@ class OchRuntimeConfigTest {
         "OCH_LIMIT_REQUESTS_PER_MINUTE" to "120",
         "OCH_AUDIT_SOURCE_TAG_ENABLED" to "true",
         "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS" to "1800",
+        "OCH_PAGINATION_DEFAULT_LIMIT" to "50",
+        "OCH_PAGINATION_MAX_LIMIT" to "200",
+        "OCH_PAGINATION_SESSION_DEFAULT_LIMIT" to "30",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
     )
 
@@ -40,6 +43,32 @@ class OchRuntimeConfigTest {
         config.displayName shouldBe "home.example.internal" // CFG-02 缺省回退主机名（登记的回退来源）
         config.transcribeAdapter shouldBe null
         config.relayType shouldBe null
+        config.paginationDefaultLimit shouldBe 50
+        config.paginationMaxLimit shouldBe 200
+        config.paginationSessionDefaultLimit shouldBe 30
+        config.paginationSessionLimitIsFallback shouldBe false
+    }
+
+    @Test
+    fun `pagination session limit falls back to default limit with fallback flag`() {
+        val config = OchRuntimeConfig.fromEnv { name ->
+            if (name == "OCH_PAGINATION_SESSION_DEFAULT_LIMIT") null else env(name)
+        }
+        config.paginationSessionDefaultLimit shouldBe 50 // 回落 CFG-39，非代码兜底
+        config.paginationSessionLimitIsFallback shouldBe true
+    }
+
+    @Test
+    fun `pagination max limit below default limit fails startup naming both variables`() {
+        val failure = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { name ->
+                if (name == "OCH_PAGINATION_MAX_LIMIT") "10" else env(name)
+            }
+        }
+        val message = failure.message!!
+        require(message.contains("OCH_PAGINATION_MAX_LIMIT") && message.contains("OCH_PAGINATION_DEFAULT_LIMIT")) {
+            "应同时点名 CFG-40 与 CFG-39，实际:\n$message"
+        }
     }
 
     @Test
@@ -64,6 +93,7 @@ class OchRuntimeConfigTest {
         listOf(
             "OCH_DATA_DIR", "OCH_SERVER_BASE_URL", "OCH_SERVER_IDENTITY_KEY_PATH",
             "OCH_MEDIA_MAX_FILE_BYTES", "OCH_REG_SELF_ENABLED", "OCH_FEDERATION_DISABLED_NOTICE_ENABLED",
+            "OCH_PAGINATION_DEFAULT_LIMIT", "OCH_PAGINATION_MAX_LIMIT",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }

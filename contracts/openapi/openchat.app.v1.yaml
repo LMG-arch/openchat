@@ -100,4 +100,229 @@ components:
         application/json:
           schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
 # 业务路径按 T 任务逐个登记；每次登记必须同步 routes.allowlist.yaml 与 contracts/CHANGELOG.md。
-paths: {}
+paths:
+  /api/app/v1/conversations:
+    get:
+      operationId: listConversations
+      tags: [conversation]
+      summary: 会话列表：最近消息摘要、未读与已读位置（FG-08 / CT-08）
+      description: >-
+        当前账号的一对一会话列表（FR-MSG-010），只可见自己的会话（FR-CON-004 同口径）。
+        游标分页：排序键为 COALESCE(last_message_at, created_at) 倒序、conversation_id 倒序
+        （手册 2.6 登记排序键，禁止 offset）；默认条数由部署配置 CFG-42（回落 CFG-39）提供，
+        上限 CFG-40，超限返回 OCH-1004 不静默截断；未登记查询参数一律拒绝（OCH-1005）。
+        多设备一致：read_position 以服务端为唯一事实源（FR-MSG-019）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明续页游标；畸形或伪造返回 OCH-4004
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+          description: 本页条数；缺省用配置默认值，超过 CFG-40 返回 OCH-1004
+      responses:
+        "200":
+          description: 会话列表页（data.items 承载 ConversationSummary）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/ConversationListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/conversations/{conversation_id}/messages:
+    get:
+      operationId: listConversationMessages
+      tags: [conversation]
+      summary: 会话历史游标分页与已读位置（FG-08 / CT-08）
+      description: >-
+        会话历史消息（FR-MSG-001），按服务端序号倒序游标分页：cursor 绑定 server_seq
+        （before），保证不漏项、不重复（手册 2.6）；非会话参与者 OCH-3001（附录 F）。
+        data 同时携带调用账号的已读位置与未读数（FR-MSG-019 跨设备一致，FR-MSG-010）。
+        limit 缺省用部署配置 CFG-42（回落 CFG-39），上限 CFG-40；超限 OCH-1004。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明游标（绑定 server_seq 的 before 位点）；畸形或伪造返回 OCH-4004
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "200":
+          description: 历史消息页（data.items 承载 MessageView，data.read_position / data.unread_count 同场）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageHistoryPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/conversations/{conversation_id}/read_position:
+    patch:
+      operationId: markConversationRead
+      tags: [conversation]
+      summary: 推进已读位置（FR-MSG-019，跨设备一致）
+      description: >-
+        把调用账号在本会话的已读位置推进到 last_read_seq；服务端为唯一事实源（FR-MSG-019），
+        单调不回退——回退值被忽略并返回当前状态（不得用客户端时间覆盖服务端序号，FG-08）。
+        任何设备提交的推进对全部设备立即生效；未读数随之归零。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/message.schema.json#/$defs/ReadPositionRequest" }
+      responses:
+        "200":
+          description: 已读位置当前状态（含本行同步游标 server_seq）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/ReadPosition"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/messages:
+    post:
+      operationId: sendMessage
+      tags: [conversation]
+      summary: 发送文字消息（FG-09 / CT-09）
+      description: >-
+        向 to_account_id 发送文字消息（FR-MSG-001）：双方必须已建立关系且互不屏蔽
+        （FR-MSG-012 / FR-CON-010，任一方向屏蔽即 OCH-3004）；对方注销中 / 已注销拒绝
+        （FR-STS-004）；正文非空白、长度受契约约束（OCH-1007）。同一双方无既有会话时
+        随本次发送建立（FR-MSG-012 ensureDirect）。幂等键必填：同键同参重放返回首次
+        message_id 与 server_seq，不产生第二条消息（FR-MSG-005 / 006）；同键异参 OCH-4001。
+        事件投递（message.created）随 T-P2-05 接线；已读 / 撤回 / 删除标记随 T-P2-03。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/message.schema.json#/$defs/SendMessageRequest" }
+      responses:
+        "200":
+          description: 发送受理结果（幂等重放返回首次结果）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SendMessageResult"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/sync:
+    get:
+      operationId: syncChanges
+      tags: [conversation]
+      summary: 多设备同步补拉：游标之后的消息与已读位置（FG-08 / CT-08 / FR-MSG-019）
+      description: >-
+        设备会话恢复入口（FR-MSG-019）：按全局服务端序号游标增量拉取本账号相关变更
+        （新消息 + 本账号已读位置推进），按 server_seq 单调排序回放即与服务器一致；
+        游标绑定服务端单调序号，畸形或伪造返回 OCH-4004。撤回 / 删除标记随 T-P2-03
+        additive 扩展；实时推送与事件游标随 T-P2-05 / 07 接线。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 上次同步到达的全局服务端序号（不透明游标）；缺省从最新同步点 0 开始
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+          description: 本页变更条数；缺省用部署配置 CFG-39，上限 CFG-40
+      responses:
+        "200":
+          description: 变更页（data.items 承载 SyncChange）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SyncPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

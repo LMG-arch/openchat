@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/message.schema.json",
+  "title": "openchat 一对一会话与消息模型",
+  "description": "FG-08 / FG-09 会话列表、消息发送、历史游标分页、已读位置与多设备同步（FR-MSG-004 / 010 / 019 / 020 / 025）。三段封装中的集合统一放 data.items（手册 2.4）；游标绑定服务端单调序号（手册 2.6）；已读位置以服务端为唯一事实源，跨设备一致（FR-MSG-019）。",
+  "$defs": {
+    "MessageContent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "文字消息正文；非空白、长度上限由本契约登记（服务端按 OCH-1007 拒绝超限）"
+    },
+    "MessageView": {
+      "type": "object",
+      "description": "消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留",
+      "required": ["message_id", "conversation_id", "sender_account_id", "type", "content", "server_seq", "status", "created_at"],
+      "properties": {
+        "message_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "sender_account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "type": { "type": "string", "maxLength": 32, "description": "消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展" },
+        "content": { "$ref": "#/$defs/MessageContent" },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq" },
+        "status": { "type": "string", "maxLength": 32, "description": "服务端受理状态（平台只存储已受理消息；撤回 / 删除为独立标记，随 T-P2-03 登记）" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "credential_id": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "SendMessageRequest": {
+      "type": "object",
+      "description": "发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）",
+      "required": ["to_account_id", "content"],
+      "properties": {
+        "to_account_id": { "$ref": "common.schema.json#/$defs/UuidV7", "description": "收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010）" },
+        "content": { "$ref": "#/$defs/MessageContent" }
+      }
+    },
+    "SendMessageResult": {
+      "type": "object",
+      "description": "发送受理结果；幂等重放返回首次结果（FR-MSG-006）",
+      "required": ["message_id", "conversation_id", "server_seq", "created_at"],
+      "properties": {
+        "message_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7", "description": "消息所在一对一会话（同一双方唯一；无既有会话时随本次发送建立，FR-MSG-012）" },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq" },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "credential_id": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] }
+      }
+    },
+    "ReadPosition": {
+      "type": "object",
+      "description": "已读位置（FR-MSG-019）：服务端为唯一事实源，按（会话, 账号）一行存储，全部设备共享同一游标；单调不回退（不得用客户端时间覆盖服务端序号，FG-08）；server_seq 为该行最后一次推进时分配的全局序号，用作多设备同步游标",
+      "required": ["conversation_id", "account_id", "last_read_seq", "server_seq", "updated_at"],
+      "properties": {
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "last_read_seq": { "$ref": "common.schema.json#/$defs/ServerSeq", "description": "已读到的消息服务端序号；只前进不回退" },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq", "description": "本行最后一次推进时的全局写入序号（同步游标锚点）" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "credential_id": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "ReadPositionRequest": {
+      "type": "object",
+      "description": "推进已读位置请求；只允许单调前进，回退值被忽略并返回当前状态（FR-MSG-019）",
+      "required": ["last_read_seq"],
+      "properties": {
+        "last_read_seq": { "$ref": "common.schema.json#/$defs/ServerSeq", "description": "已读到的消息服务端序号；必须不超过会话最新消息序号（OCH-1007）" }
+      }
+    },
+    "MessageHistoryPage": {
+      "type": "object",
+      "description": "会话历史游标分页响应（FR-MSG-001 / 010）：items 按服务端序号倒序；meta.has_more / meta.next_cursor 承载分页游标（手册 2.4）；默认条数由部署配置 CFG-42（回落 CFG-39）提供，上限 CFG-40，超限返回 OCH-1004 不静默截断",
+      "required": ["items", "unread_count"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/MessageView" } },
+        "read_position": { "anyOf": [{ "$ref": "#/$defs/ReadPosition" }, { "type": "null" }], "description": "调用账号在本会话的已读位置；从未标记已读时省略（手册 2.4：字段缺失时省略而不是填假值）" },
+        "unread_count": { "type": "integer", "minimum": 0, "description": "调用账号未读数 = 已读位置之后、非本人发送的消息数（FR-MSG-010，服务端推导，不落库）" }
+      }
+    },
+    "ConversationSummary": {
+      "type": "object",
+      "description": "会话列表项（FR-MSG-010）：最近消息摘要、时间、未读与已读位置",
+      "required": ["conversation_id", "type", "counterpart_account_id", "unread_count", "created_at"],
+      "properties": {
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "type": { "type": "string", "maxLength": 32, "description": "会话类型；首版登记 direct，群会话随 T-P6-01 additive 扩展（FR-MSG-020）" },
+        "counterpart_account_id": { "$ref": "common.schema.json#/$defs/UuidV7", "description": "对方参与者（direct）" },
+        "last_seq": { "anyOf": [{ "$ref": "common.schema.json#/$defs/ServerSeq" }, { "type": "null" }] },
+        "last_message_at": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }] },
+        "last_message_sender_account_id": { "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }] },
+        "last_message_content": { "anyOf": [{ "$ref": "#/$defs/MessageContent" }, { "type": "null" }], "description": "最近一条消息正文（摘要数据源 FR-MSG-010）；无消息时省略" },
+        "unread_count": { "type": "integer", "minimum": 0 },
+        "read_position": { "anyOf": [{ "$ref": "#/$defs/ReadPosition" }, { "type": "null" }], "description": "调用账号的已读位置；从未标记已读时省略" },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "ConversationListPage": {
+      "type": "object",
+      "description": "会话列表分页响应：排序键 = COALESCE(last_message_at, created_at) 倒序、conversation_id 倒序（契约登记的排序键，手册 2.6）",
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ConversationSummary" } }
+      }
+    },
+    "SyncChangeKind": {
+      "type": "string",
+      "enum": ["message", "read_position"],
+      "description": "多设备同步变更类别；撤回 / 删除标记随 T-P2-03 additive 扩展（FR-MSG-019）"
+    },
+    "SyncChange": {
+      "type": "object",
+      "description": "多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息与已读位置推进；变更按 server_seq 单调排序，设备按序回放即与服务器一致",
+      "required": ["kind", "server_seq"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/SyncChangeKind" },
+        "server_seq": { "$ref": "common.schema.json#/$defs/ServerSeq" },
+        "message": { "anyOf": [{ "$ref": "#/$defs/MessageView" }, { "type": "null" }], "description": "kind=message 时在场" },
+        "read_position": { "anyOf": [{ "$ref": "#/$defs/ReadPosition" }, { "type": "null" }], "description": "kind=read_position 时在场（本账号的已读位置推进）" }
+      }
+    },
+    "SyncPage": {
+      "type": "object",
+      "description": "多设备同步补拉响应：meta.cursor 回显起始游标，meta.has_more / meta.next_cursor 承载续拉游标",
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/SyncChange" } }
+      }
+    }
+  }
+}

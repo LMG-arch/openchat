@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T01:42:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T05:19:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -163,6 +163,133 @@
 `event-envelope.schema.json#/$defs/ResourceType` — 资源类型，snake_case 单数（如 message、moment、group）
 
 标量类型，映射为 Kotlin `string`。
+
+## ConversationListPage
+
+`message.schema.json#/$defs/ConversationListPage` — 会话列表分页响应：排序键 = COALESCE(last_message_at, created_at) 倒序、conversation_id 倒序（契约登记的排序键，手册 2.6）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## ConversationSummary
+
+`message.schema.json#/$defs/ConversationSummary` — 会话列表项（FR-MSG-010）：最近消息摘要、时间、未读与已读位置
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| type | 是 | string | 会话类型；首版登记 direct，群会话随 T-P6-01 additive 扩展（FR-MSG-020） |
+| counterpart_account_id | 是 | common.schema.json#/$defs/UuidV7 | 对方参与者（direct） |
+| last_seq | 否 | common.schema.json#/$defs/ServerSeq \| null |  |
+| last_message_at | 否 | common.schema.json#/$defs/Timestamp \| null |  |
+| last_message_sender_account_id | 否 | common.schema.json#/$defs/UuidV7 \| null |  |
+| last_message_content | 否 | #/$defs/MessageContent \| null | 最近一条消息正文（摘要数据源 FR-MSG-010）；无消息时省略 |
+| unread_count | 是 | integer |  |
+| read_position | 否 | #/$defs/ReadPosition \| null | 调用账号的已读位置；从未标记已读时省略 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## MessageContent
+
+`message.schema.json#/$defs/MessageContent` — 文字消息正文；非空白、长度上限由本契约登记（服务端按 OCH-1007 拒绝超限）
+
+标量类型，映射为 Kotlin `string`。
+
+## MessageHistoryPage
+
+`message.schema.json#/$defs/MessageHistoryPage` — 会话历史游标分页响应（FR-MSG-001 / 010）：items 按服务端序号倒序；meta.has_more / meta.next_cursor 承载分页游标（手册 2.4）；默认条数由部署配置 CFG-42（回落 CFG-39）提供，上限 CFG-40，超限返回 OCH-1004 不静默截断
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+| read_position | 否 | #/$defs/ReadPosition \| null | 调用账号在本会话的已读位置；从未标记已读时省略（手册 2.4：字段缺失时省略而不是填假值） |
+| unread_count | 是 | integer | 调用账号未读数 = 已读位置之后、非本人发送的消息数（FR-MSG-010，服务端推导，不落库） |
+
+## MessageView
+
+`message.schema.json#/$defs/MessageView` — 消息行可查询视图（FR-MSG-004）；source / credential_id 由服务端推导留痕（FR-MSG-025），CFG-34 关闭时值可为 null 但字段定义保留
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| sender_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| type | 是 | string | 消息类型；首版登记 text，图片 / 语音随 P3 媒体任务 additive 扩展 |
+| content | 是 | #/$defs/MessageContent |  |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
+| status | 是 | string | 服务端受理状态（平台只存储已受理消息；撤回 / 删除为独立标记，随 T-P2-03 登记） |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## ReadPosition
+
+`message.schema.json#/$defs/ReadPosition` — 已读位置（FR-MSG-019）：服务端为唯一事实源，按（会话, 账号）一行存储，全部设备共享同一游标；单调不回退（不得用客户端时间覆盖服务端序号，FG-08）；server_seq 为该行最后一次推进时分配的全局序号，用作多设备同步游标
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| last_read_seq | 是 | common.schema.json#/$defs/ServerSeq | 已读到的消息服务端序号；只前进不回退 |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq | 本行最后一次推进时的全局写入序号（同步游标锚点） |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## ReadPositionRequest
+
+`message.schema.json#/$defs/ReadPositionRequest` — 推进已读位置请求；只允许单调前进，回退值被忽略并返回当前状态（FR-MSG-019）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| last_read_seq | 是 | common.schema.json#/$defs/ServerSeq | 已读到的消息服务端序号；必须不超过会话最新消息序号（OCH-1007） |
+
+## SendMessageRequest
+
+`message.schema.json#/$defs/SendMessageRequest` — 发送文字消息请求（FR-MSG-001 / 005 / 012）；写操作必带 X-Openchat-Idempotency-Key（手册 2.3），重复请求返回首次结果（FR-MSG-006）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| to_account_id | 是 | common.schema.json#/$defs/UuidV7 | 收件账号；双方必须已建立关系且互不屏蔽（FR-MSG-012 / FR-CON-010） |
+| content | 是 | #/$defs/MessageContent |  |
+
+## SendMessageResult
+
+`message.schema.json#/$defs/SendMessageResult` — 发送受理结果；幂等重放返回首次结果（FR-MSG-006）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| message_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 | 消息所在一对一会话（同一双方唯一；无既有会话时随本次发送建立，FR-MSG-012） |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| credential_id | 否 | string \| null |  |
+
+## SyncChange
+
+`message.schema.json#/$defs/SyncChange` — 多设备同步变更（FR-MSG-019）：按全局服务端序号归并，游标之后的新消息与已读位置推进；变更按 server_seq 单调排序，设备按序回放即与服务器一致
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| kind | 是 | #/$defs/SyncChangeKind |  |
+| server_seq | 是 | common.schema.json#/$defs/ServerSeq |  |
+| message | 否 | #/$defs/MessageView \| null | kind=message 时在场 |
+| read_position | 否 | #/$defs/ReadPosition \| null | kind=read_position 时在场（本账号的已读位置推进） |
+
+## SyncChangeKind
+
+`message.schema.json#/$defs/SyncChangeKind` — 多设备同步变更类别；撤回 / 删除标记随 T-P2-03 additive 扩展（FR-MSG-019）
+
+枚举值：message、read_position
+
+## SyncPage
+
+`message.schema.json#/$defs/SyncPage` — 多设备同步补拉响应：meta.cursor 回显起始游标，meta.has_more / meta.next_cursor 承载续拉游标
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
 
 ## CapabilityAdapter
 

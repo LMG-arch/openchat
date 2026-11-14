@@ -142,6 +142,35 @@ class MessageService(private val db: SqliteDatabase) {
         }
     }
 
+    /**
+     * 本账号相关会话（direct 参与方）在全局序号之后的新消息（多设备同步数据源，
+     * FR-MSG-019 / T-P2-02）：按 server_seq 升序，最多 [limit] 条。
+     */
+    fun changesForAccount(accountId: String, afterServerSeq: Long, limit: Int): List<Message> {
+        require(limit > 0) { "同步 limit 必须为正" }
+        if (afterServerSeq < 0) {
+            throw MessageFieldException("同步游标非法（不能为负）: $afterServerSeq")
+        }
+        return db.connection.prepareStatement(
+            "SELECT m.message_id, m.conversation_id, m.sender_account_id, m.type, m.content, " +
+                "m.server_seq, m.status, m.source, m.credential_id, m.created_at, m.updated_at, " +
+                "m.row_version FROM message m " +
+                "JOIN conversation c ON c.conversation_id = m.conversation_id " +
+                "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND m.server_seq > ? " +
+                "ORDER BY m.server_seq ASC LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.setString(2, accountId)
+            statement.setLong(3, afterServerSeq)
+            statement.setInt(4, limit)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<Message>()
+                while (rs.next()) out.add(mapRow(rs))
+                out
+            }
+        }
+    }
+
     /** 会话内消息数（测试与备份核对辅助）。 */
     fun countFor(conversationId: String): Long {
         db.connection.prepareStatement(

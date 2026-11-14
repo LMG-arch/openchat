@@ -4,6 +4,35 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P2-02 消息 API：发送 / 历史 / 已读 / 同步登记）
+
+- **变更 ID**：CHG-003
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P2-02
+- **影响 FG / CT**：FG-08 / FG-09 / CT-08 / CT-09
+- **变更内容**：登记会话与消息五个端点（全部 auth: session）——
+  - `contracts/routes.allowlist.yaml`：新增 `GET /api/app/v1/conversations`、
+    `GET /api/app/v1/conversations/{conversation_id}/messages`、
+    `PATCH /api/app/v1/conversations/{conversation_id}/read_position`（幂等）、
+    `POST /api/app/v1/messages`（幂等）、`GET /api/app/v1/sync`；
+  - `contracts/openapi/openchat.app.v1.yaml`：五条 paths 登记（keyset 游标分页、
+    已读位置单调不回退、幂等键必填语义写入 description）；
+  - `contracts/schemas/message.schema.json`：新增共享模型 MessageContent / MessageView /
+    SendMessageRequest / SendMessageResult / ReadPosition / ReadPositionRequest /
+    MessageHistoryPage / ConversationSummary / ConversationListPage / SyncChangeKind /
+    SyncChange / SyncPage；
+  - 生成物重新产出（DTO、routes/routes.json、docs/api 参考源）。
+- **是否破坏性**：否（纯新增：新路由 + 新 schema，未改动既有字段、枚举、错误码、事件）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；错误码不新增——消息域全部复用已登记码
+  （OCH-3001 成员资格与不泄露存在性、OCH-3004 关系 / 屏蔽 / 注销拒绝、OCH-1007
+  字段超限、OCH-1004 limit 超限、OCH-1005 过滤参数未登记、OCH-4004 游标无效、
+  OCH-4001 幂等冲突），不存在既有判据覆盖不了的场景
+- **文档与测试同步情况**：生成 docs/api 同步产出；CT-08 / CT-09 判据由
+  AppRoutesTest（8 项）与 ReadPositionSyncDomainServiceTest（6 项）覆盖；
+  server-jvm 路由实现与契约登记同批提交
+- **提交标识**：见本仓库 feature/T-P2-02-message-api 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P1-07 服务器元信息接口登记）
 
 - **变更 ID**：CHG-002
