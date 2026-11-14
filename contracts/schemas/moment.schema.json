@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openchat.local/contracts/schemas/moment.schema.json",
   "title": "openchat 空间动态模型",
-  "description": "FG-13 空间动态与受众（FR-MOM-001—009 / 012 / 013 / 014 / 014A / 016 / 附录 11 / T-P4-02 App 面）。发布三形态（纯文字 / 纯图片 / 图文），空动态禁止（正文空白且无媒体 OCH-1007）；单条上限 CFG-36（冻结默认 2,000 字，Unicode 字符计数）与 CFG-37（冻结默认 9 张）由服务端运行时复核，超出 OCH-1007 显式拒绝不静默截断。受众三态（全部联系人 / 指定联系人 / 仅自己，FR-MOM-012），发布时缺省全部联系人；修改受众保存新版本受众快照并重新鉴权（FR-MOM-014 / H18），audience_version 为最新快照版本，历史快照永不删除可追溯。服务端逐次按最新受众快照鉴权（FR-MOM-013）：非受众读取动态返回 404 OCH-3002 不暴露存在性；关系解除或屏蔽后历史动态立即失效（FR-MOM-014A 实时判定无缓存）。动态图片通过 MediaAsset ID 引用（附录 F），仅限作者自有 available 图片媒体（非自有 / 不存在同形 OCH-3001，T-P4-01 D-A-073），文件内容一律经 GET /media/{media_id}/content 受控读取（FR-MED-005）。评论与点赞可见性继承原动态受众（FR-MOM-015），互动入口随 FG-14 登记。",
+  "description": "FG-13 空间动态与受众（FR-MOM-001—009 / 012 / 013 / 014 / 014A / 016 / 附录 11 / T-P4-02 App 面）。发布三形态（纯文字 / 纯图片 / 图文），空动态禁止（正文空白且无媒体 OCH-1007）；单条上限 CFG-36（冻结默认 2,000 字，Unicode 字符计数）与 CFG-37（冻结默认 9 张）由服务端运行时复核，超出 OCH-1007 显式拒绝不静默截断。受众三态（全部联系人 / 指定联系人 / 仅自己，FR-MOM-012），发布时缺省全部联系人；修改受众保存新版本受众快照并重新鉴权（FR-MOM-014 / H18），audience_version 为最新快照版本，历史快照永不删除可追溯。服务端逐次按最新受众快照鉴权（FR-MOM-013）：非受众读取动态返回 404 OCH-3002 不暴露存在性；关系解除或屏蔽后历史动态立即失效（FR-MOM-014A 实时判定无缓存）。动态图片通过 MediaAsset ID 引用（附录 F），仅限作者自有 available 图片媒体（非自有 / 不存在同形 OCH-3001，T-P4-01 D-A-073），文件内容一律经 GET /media/{media_id}/content 受控读取（FR-MED-005）。评论与点赞可见性继承原动态受众（FR-MOM-015），互动入口随 FG-14 登记。互动接口（点赞 / 取消点赞 / 评论 / 删除自己评论，FG-14 / T-P4-04）走 /api/app/v1/interactions/*：所有互动入口在服务端按最新受众快照逐次鉴权（FR-MOM-013），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性；通知与事件接收面取动态当前可见账号全集，不泄漏给无权限账号（FR-MOM-011 / 015）。",
   "$defs": {
     "MomentAudienceScope": {
       "type": "string",
@@ -89,6 +89,57 @@
           "type": "array",
           "items": { "$ref": "#/$defs/MomentView" }
         }
+      }
+    },
+    "MomentLikeRequest": {
+      "type": "object",
+      "description": "点赞请求（FR-MOM-010，FG-14）：对指定动态点赞。调用者必须对该动态可见（FR-MOM-015 可见性继承原动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性。重复点赞 OCH-4001（moment_like PK (moment_id, account_id) 唯一约束，附录 11「需唯一约束」）；点赞成功发射 moment.liked（接收面 = 点赞时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）。取消点赞与点赞不得共用一个接口且不区分语义（FG-14），分别登记为 POST /interactions/likes 与 DELETE /interactions/likes/{moment_id}",
+      "required": ["moment_id"],
+      "properties": {
+        "moment_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "目标动态 ID"
+        }
+      }
+    },
+    "MomentLikeView": {
+      "type": "object",
+      "description": "点赞回执视图（FR-MOM-010 / 附录 11 Like：动态 ID、操作账号、时间、source）：操作者对自己刚完成的点赞得到回执。取消点赞回执 data 为 JSON null（手册 2.4）。source 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留",
+      "required": ["moment_id", "account_id", "created_at"],
+      "properties": {
+        "moment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "MomentCommentRequest": {
+      "type": "object",
+      "description": "评论请求（FR-MOM-010，FG-14）：对指定动态发表评论。调用者必须对该动态可见（FR-MOM-015 可见性继承原动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性。评论正文不得为空白（OCH-1007）；评论成功发射 moment.commented（接收面 = 评论时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）",
+      "required": ["moment_id", "content"],
+      "properties": {
+        "moment_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "目标动态 ID"
+        },
+        "content": {
+          "type": "string",
+          "description": "评论正文（FR-MOM-010）：不得为空白（OCH-1007）"
+        }
+      }
+    },
+    "MomentCommentView": {
+      "type": "object",
+      "description": "评论回执视图（FR-MOM-010 / 附录 11 Comment：动态 ID、操作账号、内容、时间、source）：评论作者对自己刚发表的评论得到回执。评论删除为软删除（status=deleted 行保留审计、删除不覆盖原文，M027 口径），已删除评论不再出现在任何视图；删除自己评论回执 data 为 JSON null（手册 2.4）。评论删除仅限评论作者本人（FR-MOM-007 / 附录 11「作者权限校验」，非本人 / 不存在 / 已删除同形 OCH-3001 不暴露存在性）。source 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留",
+      "required": ["comment_id", "moment_id", "author_account_id", "content", "created_at", "updated_at"],
+      "properties": {
+        "comment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "moment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "author_account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "content": { "type": "string" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
       }
     },
     "MomentDraftSaveRequest": {

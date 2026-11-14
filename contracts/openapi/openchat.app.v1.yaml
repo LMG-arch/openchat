@@ -1014,3 +1014,174 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/interactions/likes:
+    post:
+      operationId: likeMoment
+      tags: [moment]
+      summary: 点赞动态（FR-MOM-010，FG-14 / CT-14）
+      description: >-
+        对指定动态点赞（FR-MOM-010）。调用者必须对该动态可见（FR-MOM-015 可见性继承原
+        动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露
+        存在性。重复点赞 OCH-4001（moment_like 唯一约束，附录 11「需唯一约束」）。点赞与
+        取消点赞不得共用一个接口且不区分语义（FG-14）。点赞成功发射 moment.liked（接收面 =
+        点赞时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/moment.schema.json#/$defs/MomentLikeRequest"
+      responses:
+        "200":
+          description: 点赞受理（data 承载 MomentLikeView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentLikeView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "415": { $ref: "#/components/responses/capacity" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/interactions/likes/{moment_id}:
+    delete:
+      operationId: unlikeMoment
+      tags: [moment]
+      summary: 取消点赞（FR-MOM-010，FG-14 / CT-14）
+      description: >-
+        取消对指定动态的点赞（FR-MOM-010）。调用者必须对该动态可见（FR-MOM-015，FR-MOM-013
+        逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性；未点赞的动态
+        取消点赞 OCH-4001（点赞与取消点赞语义两清，FG-14）。取消点赞成功发射 moment.unliked
+        （接收面 = 取消时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）。写操作，
+        幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: moment_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 取消点赞受理（data 为 JSON null）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data: { type: "null" }
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/interactions/comments:
+    post:
+      operationId: commentOnMoment
+      tags: [moment]
+      summary: 发表评论（FR-MOM-010，FG-14 / CT-14）
+      description: >-
+        对指定动态发表评论（FR-MOM-010）。调用者必须对该动态可见（FR-MOM-015 可见性继承
+        原动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露
+        存在性。评论正文不得为空白（OCH-1007）。评论成功发射 moment.commented（接收面 =
+        评论时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/moment.schema.json#/$defs/MomentCommentRequest"
+      responses:
+        "200":
+          description: 评论受理（data 承载 MomentCommentView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentCommentView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "415": { $ref: "#/components/responses/capacity" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/interactions/comments/{comment_id}:
+    delete:
+      operationId: deleteOwnMomentComment
+      tags: [moment]
+      summary: 删除自己的评论（FR-MOM-010 / 007，FG-14 / CT-14）
+      description: >-
+        删除调用者自己发表的评论（FR-MOM-007 / 附录 11「作者权限校验」：删除评论只限自己
+        评论，FG-14）。非本人 / 不存在 / 已删除同形 OCH-3001 不暴露存在性。评论删除为软删除：
+        status=deleted 行保留审计、删除不覆盖原文，已删除评论不再出现在任何视图。删除成功
+        发射 moment.comment_deleted（接收面 = 删除时点动态可见账号全集，不泄漏给无权限账号
+        FR-MOM-011 / 015）。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: comment_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 删除受理（data 为 JSON null）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data: { type: "null" }
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

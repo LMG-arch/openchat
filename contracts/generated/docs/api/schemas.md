@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T16:40:06.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T17:29:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -486,6 +486,29 @@
 | scope | 是 | #/$defs/MomentAudienceScope |  |
 | target_account_ids | 否 | array | 指定联系人的目标账号清单（本实例账号 ID）；仅 scope=specified 时携带 |
 
+## MomentCommentRequest
+
+`moment.schema.json#/$defs/MomentCommentRequest` — 评论请求（FR-MOM-010，FG-14）：对指定动态发表评论。调用者必须对该动态可见（FR-MOM-015 可见性继承原动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性。评论正文不得为空白（OCH-1007）；评论成功发射 moment.commented（接收面 = 评论时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| moment_id | 是 | common.schema.json#/$defs/UuidV7 | 目标动态 ID |
+| content | 是 | string | 评论正文（FR-MOM-010）：不得为空白（OCH-1007） |
+
+## MomentCommentView
+
+`moment.schema.json#/$defs/MomentCommentView` — 评论回执视图（FR-MOM-010 / 附录 11 Comment：动态 ID、操作账号、内容、时间、source）：评论作者对自己刚发表的评论得到回执。评论删除为软删除（status=deleted 行保留审计、删除不覆盖原文，M027 口径），已删除评论不再出现在任何视图；删除自己评论回执 data 为 JSON null（手册 2.4）。评论删除仅限评论作者本人（FR-MOM-007 / 附录 11「作者权限校验」，非本人 / 不存在 / 已删除同形 OCH-3001 不暴露存在性）。source 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| comment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| moment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| author_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| content | 是 | string |  |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
 ## MomentContent
 
 `moment.schema.json#/$defs/MomentContent` — 动态正文（FR-MOM-001）：纯图片动态为空串。长度上限 OCH_CONTENT_MAX_MOMENT_CHARS（CFG-36，冻结默认 2,000 字）由服务端按 Unicode 字符计数运行时复核（超出 OCH-1007 显式拒绝，不静默截断），不写死进契约以保留部署可调；空动态禁止 = 正文空白且无媒体即拒绝（OCH-1007）
@@ -510,6 +533,25 @@
 | content | 是 | #/$defs/MomentContent |  |
 | media_ids | 是 | array |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## MomentLikeRequest
+
+`moment.schema.json#/$defs/MomentLikeRequest` — 点赞请求（FR-MOM-010，FG-14）：对指定动态点赞。调用者必须对该动态可见（FR-MOM-015 可见性继承原动态受众，FR-MOM-013 逐次鉴权），不可见 / 不存在 / 已删除同形 404 OCH-3002 不暴露存在性。重复点赞 OCH-4001（moment_like PK (moment_id, account_id) 唯一约束，附录 11「需唯一约束」）；点赞成功发射 moment.liked（接收面 = 点赞时点动态可见账号全集，不泄漏给无权限账号 FR-MOM-011 / 015）。取消点赞与点赞不得共用一个接口且不区分语义（FG-14），分别登记为 POST /interactions/likes 与 DELETE /interactions/likes/{moment_id}
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| moment_id | 是 | common.schema.json#/$defs/UuidV7 | 目标动态 ID |
+
+## MomentLikeView
+
+`moment.schema.json#/$defs/MomentLikeView` — 点赞回执视图（FR-MOM-010 / 附录 11 Like：动态 ID、操作账号、时间、source）：操作者对自己刚完成的点赞得到回执。取消点赞回执 data 为 JSON null（手册 2.4）。source 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| moment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| source | 否 | common.schema.json#/$defs/Source \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## MomentListPage
 

@@ -608,6 +608,16 @@
       "FG-09",
       "message delete"
     ],
+    "DELETE /api/app/v1/interactions/comments/{comment_id}": [
+      "CT-14",
+      "FG-14",
+      "moment comment"
+    ],
+    "DELETE /api/app/v1/interactions/likes/{moment_id}": [
+      "CT-14",
+      "FG-14",
+      "moment unlike"
+    ],
     "DELETE /api/app/v1/media/{media_id}": [
       "CT-11",
       "FG-11",
@@ -772,6 +782,16 @@
       "CT-15",
       "FG-15",
       "event subscribe"
+    ],
+    "POST /api/app/v1/interactions/comments": [
+      "CT-14",
+      "FG-14",
+      "moment comment"
+    ],
+    "POST /api/app/v1/interactions/likes": [
+      "CT-14",
+      "FG-14",
+      "moment like"
     ],
     "POST /api/app/v1/media/uploads": [
       "CT-11",
@@ -1353,6 +1373,37 @@
         "scope"
       ]
     },
+    "moment.schema.json#/$defs/MomentCommentRequest": {
+      "fields": {
+        "content": "string",
+        "moment_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "content",
+        "moment_id"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentCommentView": {
+      "fields": {
+        "author_account_id": "common.schema.json#/$defs/UuidV7",
+        "comment_id": "common.schema.json#/$defs/UuidV7",
+        "content": "string",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "moment_id": "common.schema.json#/$defs/UuidV7",
+        "source": "common.schema.json#/$defs/Source|null",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "author_account_id",
+        "comment_id",
+        "content",
+        "created_at",
+        "moment_id",
+        "updated_at"
+      ]
+    },
     "moment.schema.json#/$defs/MomentContent": {
       "kind": "string"
     },
@@ -1375,6 +1426,29 @@
         "content",
         "media_ids",
         "updated_at"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentLikeRequest": {
+      "fields": {
+        "moment_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "moment_id"
+      ]
+    },
+    "moment.schema.json#/$defs/MomentLikeView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "moment_id": "common.schema.json#/$defs/UuidV7",
+        "source": "common.schema.json#/$defs/Source|null"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "created_at",
+        "moment_id"
       ]
     },
     "moment.schema.json#/$defs/MomentListPage": {

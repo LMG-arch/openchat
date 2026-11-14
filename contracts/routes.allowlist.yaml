@@ -415,3 +415,42 @@ routes:
     idempotent: true
     auth: session
     notes: 草稿清除（FR-MOM-008）：仅本人草稿；无草稿幂等返回
+  # ---- T-P4-04 动态互动 HTTP 接口（FG-14 / CT-14 / CHG-013 additive）：App 面；
+  # 领域层 MomentInteractionService（T-P4-01）同一实现，互动入口守卫经
+  # MomentService.requireViewable 收敛单点（T-P4-03）；Agent 面随 T-P4-05。
+  - method: POST
+    path: /api/app/v1/interactions/likes
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moment like
+    idempotent: true
+    auth: session
+    notes: 点赞动态（FR-MOM-010）：调用者对动态可见（FR-MOM-015 可见性继承原动态受众，逐次鉴权 FR-MOM-013），不可见 / 不存在 / 已删除同形 OCH-3002；重复点赞 OCH-4001（唯一约束，附录 11）；发射 moment.liked（接收面 = 点赞时点可见账号全集 FR-MOM-011 / 015，不泄漏给无权限账号）
+  - method: DELETE
+    path: /api/app/v1/interactions/likes/{moment_id}
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moment unlike
+    idempotent: true
+    auth: session
+    notes: 取消点赞（FR-MOM-010）：与点赞语义两清不得共用接口（FG-14）；可见性同点赞；未点赞取消 OCH-4001；发射 moment.unliked（接收面 = 取消时点可见账号全集）
+  - method: POST
+    path: /api/app/v1/interactions/comments
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moment comment
+    idempotent: true
+    auth: session
+    notes: 发表评论（FR-MOM-010）：可见性继承原动态受众（FR-MOM-015，逐次鉴权 FR-MOM-013），不可见同形 OCH-3002；空白正文 OCH-1007；发射 moment.commented（接收面 = 评论时点可见账号全集，不泄漏给无权限账号）
+  - method: DELETE
+    path: /api/app/v1/interactions/comments/{comment_id}
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moment comment
+    idempotent: true
+    auth: session
+    notes: 删除自己的评论（FR-MOM-007 / 附录 11 作者权限校验，删除评论只限自己评论 FG-14）：非本人 / 不存在 / 已删除同形 OCH-3001；软删除 status=deleted 行保留审计不覆盖原文；发射 moment.comment_deleted（接收面 = 删除时点可见账号全集）
