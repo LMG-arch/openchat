@@ -41,18 +41,26 @@ data class IssuedDeviceSession(
 
 /** 用户名或密码错误 / 令牌无法解析：不区分「用户名不存在」与「密码错误」（OCH-2001）。 */
 class InvalidCredentialsException(message: String = "用户名或密码错误") :
-    RuntimeException(message)
+    RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_2001
+}
 
 /** 访问令牌或会话已超过过期时间（OCH-2002）。 */
 class SessionExpiredException(sessionId: String) :
-    RuntimeException("会话已过期，须重新认证: $sessionId")
+    RuntimeException("会话已过期，须重新认证: $sessionId") {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_2002
+}
 
 /** 会话已被单独撤销（OCH-2003，FR-ACC-017 平台可分别禁用某台设备会话）。 */
 class SessionRevokedException(sessionId: String) :
-    RuntimeException("设备会话已撤销: $sessionId")
+    RuntimeException("设备会话已撤销: $sessionId") {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_2003
+}
 
 /** 会话或凭据已停用（轮换后旧值失效 / 账号已注销；OCH-2004）。 */
-class CredentialDeactivatedException(message: String) : RuntimeException(message)
+class CredentialDeactivatedException(message: String) : RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_2004
+}
 
 /** 用户名已被本实例内其他账号占用（冲突语义；API 层错误码映射待契约登记时确定）。 */
 class UsernameTakenException(username: String) :

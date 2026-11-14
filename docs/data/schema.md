@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M011 批次）
+# openchat 数据库列清单（M001—M012 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -134,7 +134,13 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | source | TEXT | CHECK ∈ {app, agent, web, admin} |
 | token_hash | TEXT | NOT NULL UNIQUE，length > 0（H23：令牌本体不入库） |
 | expires_at / revoked_at | TEXT | 可空；RFC 3339 毫秒 |
+| last_used_at | TEXT | 可空；最近一次校验通过时间（M012，FG-06 最近使用查询） |
+| disabled_at | TEXT | 可空；停用状态（M012，SEC-019 一键停用；吊销优先判定） |
+| previous_token_hash | TEXT | 可空；轮换前一次凭证值的哈希（M012，一凭证只保留一步前值；旧值判定 OCH-2004） |
 | created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`(account_id)`；`previous_token_hash` 部分唯一索引（`WHERE previous_token_hash IS NOT NULL`，
+同一凭证值不得被两份凭证同时认领）。
 
 ## M010 · self_registration（规格 11 / FR-ACC-005：自助注册渠道留痕）
 
@@ -162,6 +168,20 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 
 索引：`(username)` 唯一。
 
+## M012 · agent_credential 追加列（规格 11 / FG-06 / SEC-019 / T-P1-03）
+
+不新建表：在原 `agent_credential` 上追加三列与一个部分唯一索引，凭证绑定关系与哈希口径不变。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| last_used_at | TEXT | 可空；最近一次校验通过时间（SEC-019「凭证最近使用记录」，FG-06 凭证页可查） |
+| disabled_at | TEXT | 可空；停用状态（FR-ACC-014 一键停用 / 单独停用；与吊销 revoked_at 区分，两态并存时吊销优先） |
+| previous_token_hash | TEXT | 可空；轮换前一次凭证值的哈希（FR-ACC-012 轮换后旧值立即失效；旧值判定 OCH-2004） |
+
+索引：`idx_agent_credential_previous_token` 为 `previous_token_hash` 的部分唯一索引
+（`WHERE previous_token_hash IS NOT NULL`），保证同一凭证值不会被两份凭证同时认领；
+只保留一步前值——更早的旧值按「未知凭证」回答 OCH-2001，不泄露轮换代数。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -169,3 +189,9 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | OCH_DATA_DIR / 派生路径配置非法、相对路径、根目录内含 secrets/ 或 backups/ | OCH-1007 | CFG-64 / CFG-08 / CFG-09 缺失非法行为 |
 | 迁移执行失败、已应用迁移校验值漂移、降级运行、数据库完整性校验未通过、WAL 无法启用 | OCH-7002 | 手册 2.5 平台错误段 |
 | 快照创建 / 校验失败、备份输出目录落在数据根目录内、拒绝覆盖已有快照 | OCH-7001 | 规格 10.11 / CFG-10 |
+| 每账号 Agent 凭证数量达到 CFG-30 上限 | OCH-1007 | 31 个登记码中无「凭证数量超限」专项码，禁止发明新码；message 点名 CFG-30 与上限值 |
+| 凭证值无法解析 / 不存在 / 口令或用户名不匹配 | OCH-2001 | contracts/errors.yaml 未认证 |
+| 凭证或会话超过过期时间 | OCH-2002 | contracts/errors.yaml 凭证过期 |
+| 凭证已吊销（含吊销即断 WebSocket、停 Webhook、拒绝新写，H07） | OCH-2003 | contracts/errors.yaml 凭证已吊销 |
+| 凭证已停用、轮换后旧值失效、账号已注销 | OCH-2004 | contracts/errors.yaml 凭证已停用 |
+| 凭证不属于目标账号、权限集合不足、请求管理员能力 | OCH-3005 | contracts/errors.yaml 凭证越权（H05 / H08） |

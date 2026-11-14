@@ -75,7 +75,8 @@ class SchemaConstraintsTest {
             )
             columnsOf(db, "agent_credential") shouldContainExactlyInAnyOrder listOf(
                 "credential_id", "account_id", "permission_set", "source", "token_hash",
-                "expires_at", "revoked_at", "created_at", "updated_at", "row_version",
+                "expires_at", "revoked_at", "last_used_at", "disabled_at", "previous_token_hash",
+                "created_at", "updated_at", "row_version",
             )
             columnsOf(db, "self_registration") shouldContainExactlyInAnyOrder listOf(
                 "registration_id", "source_identifier", "invite_digest", "account_id",
@@ -345,6 +346,41 @@ class SchemaConstraintsTest {
                                                       created_at, updated_at)
                         VALUES ('$uuid7', '$uuid7', '{"chat":true}', 'admin', 'sha256:c',
                                 NULL, '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：M012 last_used_at / disabled_at 非法时间戳必须被拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO agent_credential (credential_id, account_id, permission_set,
+                                                      source, token_hash, last_used_at,
+                                                      created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7', '["chat.send"]', 'admin', 'sha256:c',
+                                '2026-11-14T08:30:00Z', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO agent_credential (credential_id, account_id, permission_set,
+                                                      source, token_hash, disabled_at,
+                                                      created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7', '["chat.send"]', 'admin', 'sha256:c',
+                                'not-a-timestamp', '$now', '$now')
+                        """.trimIndent(),
+                    )
+                }
+                // 守卫失效用例：M012 previous_token_hash 空串必须被拒绝（length > 0）
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        """
+                        INSERT INTO agent_credential (credential_id, account_id, permission_set,
+                                                      source, token_hash, previous_token_hash,
+                                                      created_at, updated_at)
+                        VALUES ('$uuid7', '$uuid7', '["chat.send"]', 'admin', 'sha256:c',
+                                '', '$now', '$now')
                         """.trimIndent(),
                     )
                 }

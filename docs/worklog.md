@@ -161,6 +161,30 @@
 - 决策见 `docs/decisions-auto.md` D-A-014 / D-A-015。
 - 遗留：无新增阻塞；B-002（Android SDK）不变。
 
+## 2026-11-14（T-P1-03 AgentCredential 签发 / 轮换 / 停用 / 吊销 / 最近使用 / 一键停用）
+
+### 交付内容（分支 feature/T-P1-03-agent-credential）
+
+- M012 迁移：`agent_credential` 追加 `last_used_at` / `disabled_at` / `previous_token_hash` 三列（RFC 3339 GLOB CHECK、前值 length > 0 CHECK）与 `previous_token_hash` 部分唯一索引（同一凭证值不得被两份凭证同时认领）；MANIFEST 追加 sha256；SchemaConstraintsTest 扩展列清单与守卫失效用例。
+- `AgentCredentialService`（规格 11 / FR-ACC-012—014 / H05—H07）：
+  - 签发：必填有效期（D-A-016）、CFG-30 上限统计只算仍可用凭证（停用释放名额，禁止静默复用旧凭证）、注销中 / 已注销账号拒绝签发（FR-STS-004）、权限集合非空无重复且管理员能力直接拒绝（H08 / OCH-3005）；
+  - 轮换：同 credential_id 只换凭证值，前值哈希入 `previous_token_hash`，旧值立即失效判 OCH-2004，`last_used_at` 清零，广播 ROTATED 事件；
+  - 校验（认证中间件唯一入口）：判定顺序 不存在 OCH-2001 → 吊销 OCH-2003（优先）→ 停用 OCH-2004 → 过期 OCH-2002；前值识别为「轮换后旧值失效」不泄露轮换代数；空 `expires_at` fail closed（D-A-016）；校验通过刷新最近使用时间，失败不刷新；
+  - 停用 / 吊销：幂等且不重复广播；已吊销凭证不再被改为停用（吊销优先不被改写）；一键停用 / 全吊销只作用于目标账号；
+  - `requirePermission`：凭证必须属于目标账号（H05 水平越权守卫）、管理员能力任何账号凭证不可达（H08）、权限集合必须包含所需权限。
+- `CredentialInvalidationBus`（H07 失效传播）：领域层只发布「凭证状态已变」事实；WebSocket 连接层与 Webhook 投递层各自订阅（T-P2-06 / T-P2-07 落地时接入，无需改动凭据服务）；同步广播逐监听器隔离故障，部分失败抛 `CredentialInvalidationPropagationException`（状态已提交不回滚，R13 显式暴露传播故障）；事件类型取契约登记的 account.credential_rotated / deactivated / revoked（CK-04 白名单内）。
+- AuthModels 各认证异常补 `errorCode` 属性（OCH-2001—2004），错误码映射登记进 docs/data/schema.md；CFG-30 超限映射 OCH-1007（31 个登记码无专项码，不发明新码）。
+
+### 验证证据
+
+- Kotlin 86 项全过（core 44 含凭证域 21 项：绑定唯一性 / 多凭证并存 / 只存哈希全表扫描 / 轮换旧值立即失效 / 轮换拒绝吊销凭证 / 轮换清零最近使用 / 过期边界 / 空 expires_at fail closed / 参数守卫 / CFG-30 上限与名额释放 / 管理员能力拒绝 / 跨账号越权 / 失效传播与故障隔离 / 幂等不重复广播 / 一键停用账号隔离 / 全吊销 / 注销期签发拒绝 / 最近使用与来源可查 / 失败不刷新 / 不泄露存在性 / 权限矩阵整表对账 / JSON 往返防手改；persistence 42 含 M012 列与 GLOB / 前值唯一守卫）。
+- `openchatctl dev check` 13 阶段全绿（CK-13 扫描 136 tracked 文件零命中；CK-08 / CK-02 的 FAILED 输出为守卫失效用例预期打印，非门禁失败）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-016（有效期必填）/ D-A-017（迁移编号顺延）。
+- 遗留：凭证失效到 WebSocket 断连 / Webhook 停投递的接线在 T-P2-06 / T-P2-07（连接层尚未存在，域层已通过失效总线提供唯一接入点）；Agent 凭证 HTTP 路由随 T-P1-07 / T-P2-09 契约登记。B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-02 认证模块：密码强哈希与设备会话）
 
 ### 交付内容（分支 feature/T-P1-02-credential-session）
