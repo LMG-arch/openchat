@@ -401,3 +401,11 @@
 - **问题**：D-A-044 锚点规则「事件游标继承产生它的标准写全局序号」在「一条写同时产生多个逻辑事件且接收账号重合」时不完备：会话首条消息写（conversationMessageV1 对新会话先 ensureDirect 再 send）同事务产生 conversation.direct_created 与 message.created，若 direct_created 也继承写序号，则两事件对同一接收账号共享同一 (server_seq, recipient_account_id)——违反 M023 唯一索引守卫「每接收账号每写至多一个事件」，请求 7002 失败（端到端验收暴露的既有缺陷，非 mock-agent 特有）。
 - **我的决定**：`ConversationService.ensureDirect` 移除 `writeServerSeq` 入参——direct_created 在同一写事务内经 `EventService.append` 缺省路径向 `ServerSequenceAllocator` 取新序号（单一全局序号机制，不引入第二套序号），主事实 message.created 保持继承写序号（消息行 server_seq 与事件游标对齐的同步口径不变）；direct_created 是会话创建的辅事实，序号只要求全局单调、在事务内即可。领域测试事务（无写管线）行为不变（source 为空不发射）。写管线第 8 步失败路径补一行服务端 stderr 日志（平台异常 request_id + endpoint + 堆栈只进日志，不向 HTTP 响应回显——稳定文案承诺「详情见服务端日志」此前无此行承诺落空）。CallerAuthResolver 的 Authorization 头按 RFC 6750 剥离 `Bearer ` 前缀（RFC 7235 scheme 大小写不敏感，契约 securitySchemes scheme=bearer 的标准形态；裸令牌保持接受——既有调用面测试 / openchatctl 以裸值传递，两种形态无歧义）。
 - **依据**：M023 唯一索引、D-A-044 及其适用边界、计划书 4.2 第 7 步、手册 2.5、契约 securitySchemes；冲突裁决取最保守（主事实锚点不动，辅事实取新序号，同步口径不受影响）。
+
+## 2026-11-14（T-P3-01）
+
+### D-A-061 媒体受控读取为派生模型：授权 = 所有权实时鉴权，不设独立媒体授权表
+
+- **问题**：T-P3-01 判据含「访问授权撤销」，附录 F MediaAsset 有所有权与状态字段但无独立授权表——若设 `media_grant` 表（被授权账号 × 媒体 × 有效期），P3 无任何任务生产「授权他人读取」的输入面（消息引用媒体随 T-P3-05，动态随 P4，均以引用行为准），独立表在无生产者时是空接口（违反硬约束 5）；且「撤销访问授权」若指撤销他人授权，则该授权的产生路径不存在。
+- **我的决定**：受控读取为派生模型——授权即所有权本身：`readContent / metadataFor` 每次请求实时鉴权 `owner_account_id == 调用方`（无缓存、无独立授权表，撤销即刻生效）；非所有者 / 不存在 / 已删除同形 OCH-3001（不暴露资源存在性，错误码字典口径）；「访问授权撤销」落地为所有者删除（`DELETE /media/{media_id}`）：available 行置 deleted（行保留审计不覆盖原记录，附录 F）+ 移除受控存储文件 + 发射 media.access_revoked（附录 D 既有登记，每资源至多一次，重复撤销幂等）；pending 行撤销的是上传授权本身（无文件无校验值，M024 CHECK 允许 deleted 携带 NULL 校验值）。内容不落公开 URL：MediaAssetView 不含存储位置，内容一律经 GET /media/{media_id}/content 实时鉴权下发并附 X-Openchat-Media-Sha256 校验值头（接收方逐字节完整性自证）。消息 / 动态对媒体的引用授权（他人经引用读取）随引用方任务（T-P3-05 / P4）以引用行派生判定登记，不在本任务预留空表。
+- **依据**：附录 F（MediaAsset 判据「所有权、引用与处理状态可追踪」）、FR-MED-005（受控读取 / 不产生永久公开直链）、FG-11、计划书 5.2 媒体批次判据（越权读取被拒）、硬约束 5（禁止空接口）、错误码字典 OCH-3001；冲突裁决取最保守（宁可窄实现不预留无生产者结构，撤销语义以删除覆盖 P3 全部真实场景）。

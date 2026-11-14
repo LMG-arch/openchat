@@ -240,3 +240,95 @@ routes:
     idempotent: false
     auth: agent_credential
     notes: 自身接口调用 / 错误 / 审计查询（规格 12.2 第 12 项；手册 2.13 审计查询只返回调用方有权查看的范围）；api_request 审计行只读面，按 request_id 升序 keyset 分页；契约判据（未知字段 / 错误格式）随 CT-21 批次；仅 Agent 凭证
+  # ---- T-P3-01 媒体模块（FG-11 / CT-11 / CHG-009 additive）：App 面与 Agent 面共用
+  # server/core MediaService 同一实现（手册 2.12 / R06）；差异只在认证适配层。
+  - method: POST
+    path: /api/app/v1/media/uploads
+    surface: app
+    fg: FG-11
+    ct: CT-11
+    cli: media upload
+    idempotent: true
+    auth: session
+    notes: 申请上传——媒体资源创建（FR-MED-004 第一步）；声明字节 CFG-11 预检 OCH-5002，语音时长 CFG-12 OCH-1007
+  - method: POST
+    path: /api/app/v1/media/uploads/{media_id}/content
+    surface: app
+    fg: FG-11
+    ct: CT-11
+    cli: media upload
+    idempotent: true
+    auth: session
+    notes: 完成上传——octet-stream 内容受理（FR-MED-001 实测大小 / 魔数类型 / SHA-256 校验值 / CFG-32 存储上限）；发射 media.upload_completed
+  - method: GET
+    path: /api/app/v1/media/{media_id}
+    surface: app
+    fg: FG-11
+    ct: CT-11
+    cli: media get
+    idempotent: false
+    auth: session
+    notes: 媒体元数据受控读取（不含存储位置）；仅所有者，非所有者与不存在同形 OCH-3001
+  - method: GET
+    path: /api/app/v1/media/{media_id}/content
+    surface: app
+    fg: FG-11
+    ct: CT-11
+    cli: media get
+    idempotent: false
+    auth: session
+    notes: 受控读取媒体内容（FR-MED-005 等效短时受控访问：每次实时鉴权，无永久公开直链）；X-Openchat-Media-Sha256 完整性自证
+  - method: DELETE
+    path: /api/app/v1/media/{media_id}
+    surface: app
+    fg: FG-11
+    ct: CT-11
+    cli: media delete
+    idempotent: true
+    auth: session
+    notes: 所有者删除（未被引用）+ 访问授权全部撤销；行保留 status=deleted 审计，发射 media.access_revoked
+  - method: POST
+    path: /api/agent/v1/media/uploads
+    surface: agent
+    fg: FG-11
+    ct: CT-11
+    cli: media upload
+    idempotent: true
+    auth: agent_credential
+    notes: Agent 面申请上传（与 App 共用实现，能力对等 FR-MED-006 前置）
+  - method: POST
+    path: /api/agent/v1/media/uploads/{media_id}/content
+    surface: agent
+    fg: FG-11
+    ct: CT-11
+    cli: media upload
+    idempotent: true
+    auth: agent_credential
+    notes: Agent 面完成上传（与 App 共用实现）
+  - method: GET
+    path: /api/agent/v1/media/{media_id}
+    surface: agent
+    fg: FG-11
+    ct: CT-11
+    cli: media get
+    idempotent: false
+    auth: agent_credential
+    notes: Agent 面媒体元数据（与 App 共用实现）
+  - method: GET
+    path: /api/agent/v1/media/{media_id}/content
+    surface: agent
+    fg: FG-11
+    ct: CT-11
+    cli: media get
+    idempotent: false
+    auth: agent_credential
+    notes: Agent 面受控读取（FR-MED-005 Agent 媒体获取主路径）
+  - method: DELETE
+    path: /api/agent/v1/media/{media_id}
+    surface: agent
+    fg: FG-11
+    ct: CT-11
+    cli: media delete
+    idempotent: true
+    auth: agent_credential
+    notes: Agent 面删除 + 授权撤销（与 App 共用实现）

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/media.schema.json",
+  "title": "openchat 媒体模型",
+  "description": "FG-11 媒体上传与受控读取（FR-MED-001 / 004 / 005 / FR-ACC-003 / T-P3-01）。上传分为「媒体资源创建（申请上传）」与「内容上传（完成上传）」两个可恢复步骤（FR-MED-004）；读取走受控通道（每次请求实时鉴权，不暴露永久公开直链 FR-MED-005）；媒体通过 MediaAsset ID 引用，文件路径不进契约与正文（附录 F）。单文件上限 OCH_MEDIA_MAX_FILE_BYTES（CFG-11，19.2 冻结值 20 MB）由服务端运行时复核（OCH-5002）；实际类型经魔数字节校验，伪造类型 OCH-1006（FR-MED-001）；校验值为 SHA-256。",
+  "$defs": {
+    "MediaType": {
+      "type": "string",
+      "enum": ["image", "voice"],
+      "description": "媒体大类（附录 F MediaAsset「类型」）：image=图片（消息图片 / 头像 / 动态配图）；voice=语音。动态配图随 P4、转写随 T-P3-04 在同一 MediaAsset 上 additive 扩展"
+    },
+    "MediaFormat": {
+      "type": "string",
+      "enum": ["jpeg", "png", "webp", "wav", "mp4"],
+      "description": "契约登记的具体封装格式（OCH-1006 的支持类型清单）：image 取 jpeg / png / webp（FR-MED-002 App 上传前压缩目标格式）；voice 取 wav / mp4（Android MediaRecorder MPEG_4 输出即 mp4 容器）。完成上传时服务端按魔数字节复核实际封装与声明一致，伪造 / 损坏 OCH-1006"
+    },
+    "MediaStatus": {
+      "type": "string",
+      "enum": ["pending", "available", "deleted"],
+      "description": "附录 F「处理状态可追踪」：pending=已申请尚未上传内容；available=内容已受理且校验值已固化；deleted=所有者已删除（行保留可审计，文件已移除，读取一律拒绝且不暴露存在性）"
+    },
+    "MediaAssetView": {
+      "type": "object",
+      "description": "媒体资产可查询视图（附录 F MediaAsset：媒体 ID、所有者账号、类型、存储位置、尺寸、时长、状态、校验值）。存储位置是服务端内部事实（数据根目录内相对键），不进入本视图——媒体 URL 不作永久身份、不返回可猜测直链（FR-MED-005 / FG-11 边界）；文件内容一律经 GET /media/{media_id}/content 受控读取。source / credential_id 由服务端推导留痕，CFG-34 关闭时值可为 null 但字段定义保留",
+      "required": ["media_id", "media_type", "format", "byte_size", "status", "created_at", "updated_at"],
+      "properties": {
+        "media_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "media_type": { "$ref": "#/$defs/MediaType" },
+        "format": { "$ref": "#/$defs/MediaFormat" },
+        "byte_size": { "type": "integer", "minimum": 1, "description": "媒体字节数：申请上传时为声明值，完成上传后为服务端实测值（与声明不一致 OCH-1007，拒绝部分写入不产生脏残留 OCH-5002 口径）" },
+        "status": { "$ref": "#/$defs/MediaStatus" },
+        "sha256": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }], "description": "内容 SHA-256 校验值（小写 hex）；pending 状态省略（尚未有内容），available / deleted 在场" },
+        "width": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "图片像素宽：由服务端从字节内容解析（服务端事实，不从客户端采信，FR-MED-001）；仅 image 在场，voice 省略" },
+        "height": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "图片像素高：由服务端从字节内容解析；仅 image 在场" },
+        "duration_ms": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "语音时长（毫秒）：由服务端从字节内容解析并复核 OCH_MEDIA_MAX_VOICE_SECONDS（CFG-12，规格 I.5 服务端必须复核）；仅 voice 在场" },
+        "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "credential_id": { "anyOf": [{ "type": "string", "maxLength": 64 }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "MediaUploadRequest": {
+      "type": "object",
+      "description": "申请上传（媒体资源创建，FR-MED-004 第一步）：登记媒体大类、封装格式与声明字节数；服务端受理后返回 media_id（pending），内容经 POST /media/uploads/{media_id}/content 上传。声明字节数仅作资源保护预检（OCH-5002 / OCH-5004 提前拒绝），完成上传时以实测为准",
+      "required": ["media_type", "format", "byte_size"],
+      "anyOf": [
+        {
+          "required": ["width", "height"],
+          "properties": {
+            "media_type": { "const": "image" },
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "required": ["duration_ms"],
+          "properties": {
+            "media_type": { "const": "voice" },
+            "duration_ms": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ],
+      "properties": {
+        "media_type": { "$ref": "#/$defs/MediaType" },
+        "format": { "$ref": "#/$defs/MediaFormat" },
+        "byte_size": { "type": "integer", "minimum": 1, "description": "声明内容字节数；超过 CFG-11 返回 OCH-5002 不受理" },
+        "width": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "image 必填：客户端解析的像素宽（服务端在完成上传时从内容复核）" },
+        "height": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "image 必填：客户端解析的像素高" },
+        "duration_ms": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }], "description": "voice 必填：客户端录音时长（毫秒）；超过 CFG-12 返回 OCH-1007 不受理（超长语音按输入错误拒绝，不自动裁剪）" }
+      }
+    }
+  }
+}

@@ -4,6 +4,37 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P3-01 媒体模块 MediaAsset 两步上传 / 受控读取 / 授权撤销登记）
+
+- **变更 ID**：CHG-009
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P3-01
+- **影响 FG / CT**：FG-11 / CT-11 / FR-MED-001 / 004 / 005 / FR-ACC-003 / FR-MED-006 前置（Agent 对等）/ 手册 2.12 R06
+- **变更内容**：`contracts/openapi/openchat.app.v1.yaml` 与 `contracts/openapi/openchat.agent.v1.yaml`
+  各登记 5 条媒体路由（双入口同一模型，R06 能力对等）——POST /media/uploads（申请上传，
+  FR-MED-004 第一步）、POST /media/uploads/{media_id}/content（完成上传，octet-stream 内容
+  受理，FR-MED-001 实测校验）、GET /media/{media_id}（元数据受控读取）、
+  GET /media/{media_id}/content（内容受控读取，响应附 X-Openchat-Media-Sha256 校验值头）、
+  DELETE /media/{media_id}（删除 + 访问授权撤销）。
+  新增 schema：media.schema.json（MediaUploadRequest / MediaAssetView / MediaType / MediaFormat /
+  MediaStatus / MediaLimits——声明值仅作资源保护预检，服务端从字节内容复核为权威，规格 I.5；
+  MediaAssetView 不含存储位置，媒体 URL 不作永久身份、不返回可猜测直链）。
+  `contracts/routes.allowlist.yaml` 登记 10 条路由（App 面 auth: session、Agent 面
+  auth: agent_credential，cli 列登记 media upload / get / delete 命令名）。
+  契约零新增错误码与事件类型：媒体域全部复用已登记码（OCH-1001 / 1005 / 1006 / 1007 / 3001 /
+  4001 / 4003 / 4004 / 5002 / 5004）与已登记事件（media.upload_completed /
+  media.access_revoked，附录 D 既有登记）。
+- **是否破坏性**：否（纯新增：新路由 + 新 schema，未改动既有字段、枚举、错误码、事件）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；compat.baseline.json 快照随
+  契约变更由生成器更新（补齐 CHG-003—008 期间缺登记的 OCH-4007 / 4010 / 7005 与对应 schema）
+- **用户裁决结论**：无新增用户裁决；自动裁决 D-A-061——受控读取为派生模型（所有者实时鉴权，
+  不设独立媒体授权表：授权 = 所有权本身，非所有者 / 不存在 / 已删除同形 OCH-3001 不暴露
+  存在性；授权撤销 = 删除，行保留审计，media.access_revoked 每资源至多一次）
+- **文档与测试同步情况**：docs/api/routes/ 10 条路由文档按 18 项模板登记（CK-07）；生成物
+  重新产出（contract check 51 文件逐字节复现）；MediaServiceTest 6 项 + MediaRoutesTest 4 项 +
+  MediaInspectorTest 2 项 + SchemaConstraintsTest M024 守卫批次全过
+- **提交标识**：见本仓库 feature/T-P3-01-media-module 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P2-09 Agent REST 会话 / 消息 / 事件 / 用量接口登记）
 
 - **变更 ID**：CHG-008

@@ -160,6 +160,11 @@ class SchemaConstraintsTest {
                 "conversation_id", "account_id", "last_read_seq", "server_seq", "source",
                 "credential_id", "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "media_asset") shouldContainExactlyInAnyOrder listOf(
+                "media_id", "owner_account_id", "media_type", "format", "storage_key",
+                "size_bytes", "width", "height", "duration_ms", "sha256", "status",
+                "source", "credential_id", "created_at", "updated_at", "row_version",
+            )
         }
     }
 
@@ -923,6 +928,92 @@ class SchemaConstraintsTest {
                     statement.executeUpdate(
                         "UPDATE agent_subscription SET status = 'archived' WHERE subscription_id = '$uuid7e'",
                     )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `media_asset enforces status checksum consistency type pairing and storage key safety`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                fun insertMedia(
+                    id: String,
+                    type: String,
+                    format: String,
+                    storageKey: String,
+                    size: Long = 100,
+                    width: Long? = 320,
+                    height: Long? = 240,
+                    durationMs: Long? = null,
+                    sha256: String? = "a".repeat(64),
+                    status: String = "available",
+                ) {
+                    statement.executeUpdate(
+                        "INSERT INTO media_asset (media_id, owner_account_id, media_type, format, storage_key, " +
+                            "size_bytes, width, height, duration_ms, sha256, status, source, credential_id, " +
+                            "created_at, updated_at, row_version) VALUES " +
+                            "('$id', '$uuid7', '$type', '$format', '$storageKey', $size, " +
+                            "${width ?: "NULL"}, ${height ?: "NULL"}, ${durationMs ?: "NULL"}, " +
+                            "${sha256?.let { "'$it'" } ?: "NULL"}, '$status', 'app', NULL, '$now', '$now', 1)",
+                    )
+                }
+
+                // 附录 F / M024：三态校验值一致性——pending 不得携带校验值
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7b, "image", "png", "originals/$uuid7b", status = "pending")
+                }
+                // available 必须固化校验值
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7c, "image", "png", "originals/$uuid7c", sha256 = null)
+                }
+                // 类型 / 封装配对封闭清单（契约 MediaFormat / MediaType）
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7d, "image", "gif", "originals/$uuid7d")
+                }
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7d, "audio", "wav", "originals/$uuid7d")
+                }
+                // image / voice 维度互斥（image 带时长 / voice 带尺寸均拒绝）
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7e, "image", "png", "originals/$uuid7e", durationMs = 500)
+                }
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7e, "voice", "wav", "originals/$uuid7e", width = 1, height = 1, durationMs = 500)
+                }
+                // 非法状态枚举
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7f, "image", "png", "originals/$uuid7f", status = "archived")
+                }
+                // storage_key 禁路径穿越与绝对路径（FR-ACC-003 受控存储边界）
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7g, "image", "png", "../escape/$uuid7g")
+                }
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7g, "image", "png", "/abs/$uuid7g")
+                }
+                // 受控存储键唯一（同一 storage_key 不得指向两份资产）
+                insertMedia(uuid7g, "image", "png", "originals/$uuid7g")
+                shouldThrow<SQLException> {
+                    insertMedia(uuid7h, "image", "png", "originals/$uuid7g")
+                }
+                // 悬空外键：owner 必须是真实账号
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO media_asset (media_id, owner_account_id, media_type, format, storage_key, " +
+                            "size_bytes, width, height, duration_ms, sha256, status, source, credential_id, " +
+                            "created_at, updated_at, row_version) VALUES " +
+                            "('$uuid7h', '$uuid7f', 'image', 'png', 'originals/$uuid7h', 100, 1, 1, NULL, " +
+                            "'${"a".repeat(64)}', 'available', 'app', NULL, '$now', '$now', 1)",
+                    )
+                }
+                // 非法媒体 ID（非 UUID v7）
+                shouldThrow<SQLException> {
+                    insertMedia("not-a-uuid", "image", "png", "originals/not-a-uuid")
                 }
             }
         }

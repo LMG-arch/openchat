@@ -12,10 +12,10 @@ import org.junit.jupiter.api.Test
 class MigrationRegistryTest {
 
     @Test
-    fun `embedded registry holds eighteen contiguous migrations with hex checksums`() {
+    fun `embedded registry holds twenty-four contiguous migrations with hex checksums`() {
         val registry = MigrationRegistry.embedded()
-        registry.migrations shouldHaveSize 23
-        registry.latestVersion shouldBeEqual 23
+        registry.migrations shouldHaveSize 24
+        registry.latestVersion shouldBeEqual 24
         registry.migrations.forEachIndexed { index, migration ->
             migration.version shouldBeEqual index + 1
             migration.checksum shouldMatch Regex("^[0-9a-f]{64}$")

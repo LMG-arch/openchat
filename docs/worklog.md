@@ -677,3 +677,31 @@
 
 - 决策：无新编号决策（本任务为既有契约纪律的验收面收拢，口径全部沿用已登记决策与手册章节；测试中两处断言初值按实现登记口径修正——缺必填字段 OCH-1001 而非 1007、发送响应 data 字段集以契约模型为准）。
 - 遗留：T-P2-11 维持 B-002 阻塞；AC-15 完整版本兼容层随 T-P5-02（本阶段以契约测试集 + OpenchatJson 前向兼容 + DiffTest 覆盖契约面）；B-002 / B-003 不变。下一任务 T-P3-01。
+
+## 2026-11-14（T-P3-01 媒体模块：MediaAsset 两步上传 / 受控读取 / 访问授权撤销）
+
+### 交付内容（分支 feature/T-P3-01-media-module）
+
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（契约登记 CHG-009 + M024 迁移 + MediaService / MediaInspector / MediaRoutes 主体 + MediaInspectorTest 草稿约 1400 行未提交），本会话核实实现后续作完成：修复迁移守卫测试（M024 入列）、修复 MediaInspectorTest WebP 夹具缺陷、补 MediaServiceTest 6 项 / MediaRoutesTest 4 项 / SchemaConstraintsTest M024 守卫批次、修复 MediaRoutes 版本门缺陷（见下）、补齐契约 CHANGELOG CHG-009 / decisions D-A-061 / 主 CHANGELOG / 进度表。
+- 契约（CHG-009 additive，纯新增）：App 面与 Agent 面各登记 5 条媒体路由（uploads 申请 / uploads/{media_id}/content 受理 / GET 元数据 / GET content 内容 / DELETE 撤销，双入口同一模型 R06）；新增 media.schema.json 六个 schema def（MediaUploadRequest / MediaAssetView / MediaType / MediaFormat / MediaStatus / MediaLimits）；routes.allowlist.yaml 登记 10 条路由。零新增错误码与事件类型（复用 OCH-1001/1005/1006/1007/3001/4001/4003/4004/5002/5004 与 media.upload_completed / media.access_revoked 既有登记）；compat.baseline.json 由生成器随契约变更更新（补齐 CHG-003—008 期间缺登记的 OCH-4007/4010/7005 与对应 schema 快照）。
+- server/persistence：M024_media_asset 迁移（UUID v7 GLOB、类型 / 封装封闭清单、image 与 voice 维度互斥表级 CHECK、三态校验值一致性 CHECK（pending 无校验值 / available 固化 / deleted 保留）、storage_key 禁路径穿越与绝对路径、受控存储键唯一、FK → account）；DataRoot.requiredSubdirs 增加 media/originals（10.16.3 媒体原文件区，storage_key 锚定）。
+- server/core：`MediaService`（requestUpload 逐项守卫：声明大小 CFG-11 OCH-5002 → voice 时长 CFG-12 OCH-1007 → 配对封闭清单 OCH-1006 → 单账号存储总量 CFG-32 OCH-5004 按未删除行汇总；completeUpload 实测大小与声明不一致 OCH-1007、MediaInspector 魔数复核不采信自报、尺寸 / 时长以服务端解析为权威覆盖声明值、SHA-256 固化、同字节重传幂等 / 异字节 OCH-4001、受理失败异常路径清理已写文件不留孤儿；readContent / metadataFor 所有者实时鉴权（D-A-061 派生模型：授权即所有权，非所有者 / 不存在 / 已删除同形 OCH-3001）；delete 幂等撤销、available 撤销移除文件并发 media.access_revoked 每资源至多一次）+ `MediaInspector`（JPEG SOF 段扫描 / PNG IHDR / WebP VP8X·VP8·VP8L 尺寸解析，WAV fmt+data / MP4 moov·mvhd 时长解析，纯函数无 IO）。
+- server/jvm：`MediaRoutes.mediaV1` 双入口共用实现（mediaAppV1 / mediaAgentV1，差异只在认证适配层与管线装配，R06）；写路由走标准写管线（幂等指纹含 media_id 与实测字节数）；受理前 Content-Length 预检 + 流式读取全程封顶（OCH-5002 不读入超限体内存、空体 OCH-1001）；GET content 直出 octet-stream 附 X-Openchat-Media-Sha256 校验值响应头（接收方逐字节自证）；Main 装配 MediaService（mediaDir = OCH_DATA_DIR/media，上限取 CFG-11/12/32）。
+- 测试：MediaServiceTest 6 项（申请守卫矩阵 / 实测校验 + 校验值 + 幂等 / 语音服务端解析与超限拒绝 / 失败受理无脏残留且可重试 / 受控读取越权·不存在·已删除同形 / 撤销幂等 + 配额释放）；MediaRoutesTest 4 项（App 面全链路 + 校验值头 + 越权 403 / 输入门矩阵 OCH-2001·4003·1005·1007·5002·1006·1001 / 申请幂等重放 data 段一致同键异参 OCH-4001 / Agent 面 agentOnly + source=agent + Agent 凭证可走 App 面）；MediaInspectorTest 2 项；SchemaConstraintsTest M024 守卫批次（三态一致性 / 配对封闭清单 / 维度互斥 / storage_key 穿越 / 键唯一 / 悬空 FK / 非 UUID v7）。
+
+### 本会话修复的断点缺陷
+
+1. **MediaRoutes 版本门缺陷**：mediaV1 以 `ApiVersions.APP_V1`（完整路径 /api/app/v1）作版本门比对值，与头值 "v1" 恒不等——全部 GET 恒 OCH-4003（路由测试暴露）。修复：路由前缀与 endpoint 审计用完整 apiPath（与 AppRoutes apiPath 口径一致），版本门比对路径主版本 "v1"（手册 2.1），与既有路由同口径。
+2. **MediaInspectorTest WebP 夹具缺陷**：VP8X chunk 体写成 8 字节保留 + 6 字节画布（实为 4 字节 flags/保留 + 3+3 字节宽高-1），解析器按规范偏移读到保留零字节返回 1×1——夹具错非解析器错，修正夹具（chunk 体 10 字节，RIFF size 30 恰合）。
+3. 迁移守卫测试三处（BootstrapMigrationTest / MigrationRegistryTest / BackupSnapshotTest）按 M024 入列更新版本计数与注入迁移编号（future/broken 用例顺延 M025）。
+
+### 验证证据
+
+- core 157 + jvm 62（含 MediaRoutesTest 4）+ persistence 50 + contracts 7 + mock-agent 8 全模块测试绿（0 失败 0 错误）。
+- `contract validate / check / diff / routes` 全绿（check 51 文件逐字节复现；diff 判定 additive 无未登记破坏性变更；routes 32 条双向核对）。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-061（媒体受控读取为派生模型：授权 = 所有权实时鉴权，不设独立媒体授权表——P3 无授权他人读取的输入面生产者，独立表属空接口；「访问授权撤销」落地为所有者删除：行保留审计 + 文件移除 + media.access_revoked 每资源至多一次；消息 / 动态对媒体的引用授权随引用方任务 T-P3-05 / P4 以引用行派生判定登记）。
+- 遗留：媒体内容当前整体读入内存（CFG-11 上限 20 MB 内可接受；流式直通存储随 T-P5-03 资源保护评估）；缩略图区（media/thumbs）随图片处理任务；AC-04 / AC-17 的 Agent 授权读取与上传对等 E2E 随 T-P3-05；B-002（Android SDK）不变——T-P3-02 / T-P3-03（客户端图片 / 语音链路）维持阻塞，下一不受影响任务为 T-P3-04（转写适配器）。

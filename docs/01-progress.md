@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P3-01（计划书 7.4 节：`MediaAsset` + M019—M022 迁移、上传申请 / 完成、受控读取、访问授权撤销——判据 20 MB 上限、类型校验、校验值、越权读取被拒；依赖 T-P1-08 已就绪）——在 `feature/T-P3-01-*` 分支开工；**T-P2-11 维持 B-002 阻塞（Android SDK 缺失，T-P2-12 开工时复评：ANDROID_HOME 空、无 SDK 目录，未解决，不自行下载）**；T-P2-12 已完成（契约测试集 CT-08/09/15/16/21 收拢为独立验收面，见进度表）；**P2 阶段门禁记录见下方（T-P2-11 缺席，Android 依赖）**
+- **下一任务编号**：T-P3-04（计划书 7.4 节：`Transcription` 任务、模拟 / 真实适配器、转写完成 / 失败 / 不支持事件——判据转写失败不破坏原媒体、事件语义清晰；依赖 T-P3-01 已就绪）——在 `feature/T-P3-04-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01 已完成（媒体模块 MediaAsset 两步上传 / 受控读取 / 授权撤销，见进度表）
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 AC-01/02 API 侧缺注册等路由登记批次，待用户裁决或随首个依赖任务）
 
@@ -100,7 +100,7 @@
 | T-P2-10 | P2 | 已完成 | 见提交（分支 feature/T-P2-10-mock-agent-loop） | AC-03 | tools/mock-agent 独立模拟 Agent（只经开放 HTTP / WS 接口，零 server 内部依赖）：AgentLoop（event_id 去重 H20 / 自回环守卫 / 回复幂等键 reply-<event_id>）+ CallbackServer（JDK HttpsServer TLS 回调，证书注入不放宽校验）+ WsChannel + Main READY 同步点失败非零退出；MockAgentLoopE2ETest 真实外部进程 java -jar 全链路（真人 App 面发送 → Webhook HTTPS + WS 双通道独立投递 → 去重只回复一次 → source=agent 落历史 → 投递行 confirmed）；D-A-058 装配抽取验收面=生产面 + D-A-059 回调证书 SAN（KI-004 解决）+ D-A-060 事件序号锚点修正（M023 唯一索引既有缺陷）+ Bearer 前缀剥离；mock-agent 8 + core 149 + jvm 52 + persistence 49 + contracts 7 全绿；契约零改动；dev check 13 阶段全绿 | — |
 | T-P2-11 | P2 | 未开始 | — | 附录 G | — | B-002 Android SDK（T-P2-12 时复评仍缺，维持阻塞） |
 | T-P2-12 | P2 | 已完成 | 见提交（分支 feature/T-P2-12-contract-tests） | CT-08/09/15/16/21 | OpenInterfaceContractTest 6 项（版本门两面 OCH-4003 / 未知字段前向兼容 + OCH-1001 / 五类错误统一三段封装 + 错误码字典单点 HTTP 映射 / 双通道同一性 event_id·type·version·cursor 完全一致 H20 / CT-21 能力对等差分成功响应·历史读·错误码一致）；契约零改动；dev check 13 阶段全绿 | AC-15 完整版本兼容层随 T-P5-02 |
-| T-P3-01 | P3 | 未开始 | — | M019—M022 | — | — |
+| T-P3-01 | P3 | 已完成 | 见提交（分支 feature/T-P3-01-media-module） | M024 / FR-MED-001 / 004 / 005 / FG-11 / CT-11 | M024 迁移 + MediaService / MediaInspector（两步上传实测校验 / 魔数复核 / SHA-256 固化 / 同字节幂等 / 所有者实时鉴权 / 授权撤销）+ MediaRoutes 双入口共用实现 + MediaServiceTest 6 + MediaRoutesTest 4 + MediaInspectorTest 2 + SchemaConstraintsTest M024 守卫；dev check 13 阶段全绿；CHG-009 additive；D-A-061 | 媒体内容整体读入内存（20 MB 内可接受，流式直通随 T-P5-03）；缩略图随图片处理任务；AC-04/17 Agent 授权读取 E2E 随 T-P3-05 |
 | T-P3-02 | P3 | 未开始 | — | AC-14 | — | B-002 Android SDK |
 | T-P3-03 | P3 | 未开始 | — | FR-AUD-001 | — | B-002 Android SDK |
 | T-P3-04 | P3 | 未开始 | — | 转写适配器 | — | — |

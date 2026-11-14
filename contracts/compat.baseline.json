@@ -146,6 +146,18 @@
       "retryable": false,
       "summary": "服务器 ID 冲突"
     },
+    "OCH-4007": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "撤回窗口已过"
+    },
+    "OCH-4010": {
+      "class": "conflict",
+      "http_status": 409,
+      "retryable": false,
+      "summary": "账号名已占用"
+    },
     "OCH-5001": {
       "class": "capacity",
       "http_status": 429,
@@ -223,6 +235,12 @@
       "http_status": 503,
       "retryable": true,
       "summary": "队列满"
+    },
+    "OCH-7005": {
+      "class": "platform",
+      "http_status": 503,
+      "retryable": false,
+      "summary": "服务器身份不可用"
     }
   },
   "event_contract_version": 1,
@@ -568,7 +586,168 @@
     "/api/server/v1",
     "/ws/agent/v1"
   ],
-  "routes": {},
+  "routes": {
+    "DELETE /api/agent/v1/media/{media_id}": [
+      "CT-11",
+      "FG-11",
+      "media delete"
+    ],
+    "DELETE /api/agent/v1/messages/{message_id}": [
+      "CT-09",
+      "FG-09",
+      "message recall"
+    ],
+    "DELETE /api/agent/v1/messages/{message_id}/self_view": [
+      "CT-09",
+      "FG-09",
+      "message delete"
+    ],
+    "DELETE /api/app/v1/media/{media_id}": [
+      "CT-11",
+      "FG-11",
+      "media delete"
+    ],
+    "DELETE /api/app/v1/messages/{message_id}": [
+      "CT-09",
+      "FG-09",
+      "message recall"
+    ],
+    "DELETE /api/app/v1/messages/{message_id}/self_view": [
+      "CT-09",
+      "FG-09",
+      "message delete"
+    ],
+    "GET /api/agent/v1/conversations": [
+      "CT-08",
+      "FG-08",
+      "conversation list"
+    ],
+    "GET /api/agent/v1/conversations/{conversation_id}/messages": [
+      "CT-08",
+      "FG-08",
+      "conversation history"
+    ],
+    "GET /api/agent/v1/media/{media_id}": [
+      "CT-11",
+      "FG-11",
+      "media get"
+    ],
+    "GET /api/agent/v1/media/{media_id}/content": [
+      "CT-11",
+      "FG-11",
+      "media get"
+    ],
+    "GET /api/agent/v1/messages/search": [
+      "CT-09",
+      "FG-09",
+      "message search"
+    ],
+    "GET /api/agent/v1/sync": [
+      "CT-08",
+      "FG-08",
+      "conversation sync"
+    ],
+    "GET /api/agent/v1/usage": [
+      "CT-21",
+      "FG-15",
+      "usage query"
+    ],
+    "GET /api/agent/v1/webhooks/deliveries": [
+      "CT-15",
+      "FG-15",
+      "event deliveries"
+    ],
+    "GET /api/agent/v1/webhooks/subscriptions": [
+      "CT-15",
+      "FG-15",
+      "event subscribe"
+    ],
+    "GET /api/app/v1/conversations": [
+      "CT-08",
+      "FG-08",
+      "conversation list"
+    ],
+    "GET /api/app/v1/conversations/{conversation_id}/messages": [
+      "CT-08",
+      "FG-08",
+      "conversation history"
+    ],
+    "GET /api/app/v1/media/{media_id}": [
+      "CT-11",
+      "FG-11",
+      "media get"
+    ],
+    "GET /api/app/v1/media/{media_id}/content": [
+      "CT-11",
+      "FG-11",
+      "media get"
+    ],
+    "GET /api/app/v1/messages/search": [
+      "CT-09",
+      "FG-09",
+      "message search"
+    ],
+    "GET /api/app/v1/sync": [
+      "CT-08",
+      "FG-08",
+      "conversation sync"
+    ],
+    "GET /api/server/v1/metadata": [
+      "CT-01",
+      "FG-01",
+      "server info"
+    ],
+    "PATCH /api/agent/v1/conversations/{conversation_id}/read_position": [
+      "CT-08",
+      "FG-08",
+      "conversation read"
+    ],
+    "PATCH /api/app/v1/conversations/{conversation_id}/read_position": [
+      "CT-08",
+      "FG-08",
+      "conversation read"
+    ],
+    "POST /api/agent/v1/media/uploads": [
+      "CT-11",
+      "FG-11",
+      "media upload"
+    ],
+    "POST /api/agent/v1/media/uploads/{media_id}/content": [
+      "CT-11",
+      "FG-11",
+      "media upload"
+    ],
+    "POST /api/agent/v1/messages": [
+      "CT-09",
+      "FG-09",
+      "message send"
+    ],
+    "POST /api/agent/v1/webhooks/deliveries/{event_id}/replay": [
+      "CT-15",
+      "FG-15",
+      "event replay"
+    ],
+    "POST /api/agent/v1/webhooks/subscriptions": [
+      "CT-15",
+      "FG-15",
+      "event subscribe"
+    ],
+    "POST /api/app/v1/media/uploads": [
+      "CT-11",
+      "FG-11",
+      "media upload"
+    ],
+    "POST /api/app/v1/media/uploads/{media_id}/content": [
+      "CT-11",
+      "FG-11",
+      "media upload"
+    ],
+    "POST /api/app/v1/messages": [
+      "CT-09",
+      "FG-09",
+      "message send"
+    ]
+  },
   "schema_defs": {
     "common.schema.json#/$defs/AccountDisplayName": {
       "kind": "string"
@@ -711,6 +890,491 @@
     },
     "event-envelope.schema.json#/$defs/ResourceType": {
       "kind": "string"
+    },
+    "media.schema.json#/$defs/MediaAssetView": {
+      "fields": {
+        "byte_size": "integer",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "credential_id": "string|null",
+        "duration_ms": "integer|null",
+        "format": "#/$defs/MediaFormat",
+        "height": "integer|null",
+        "media_id": "common.schema.json#/$defs/UuidV7",
+        "media_type": "#/$defs/MediaType",
+        "sha256": "string|null",
+        "source": "common.schema.json#/$defs/Source|null",
+        "status": "#/$defs/MediaStatus",
+        "updated_at": "common.schema.json#/$defs/Timestamp",
+        "width": "integer|null"
+      },
+      "kind": "object",
+      "required": [
+        "byte_size",
+        "created_at",
+        "format",
+        "media_id",
+        "media_type",
+        "status",
+        "updated_at"
+      ]
+    },
+    "media.schema.json#/$defs/MediaFormat": {
+      "enum_values": [
+        "jpeg",
+        "png",
+        "webp",
+        "wav",
+        "mp4"
+      ],
+      "kind": "string"
+    },
+    "media.schema.json#/$defs/MediaStatus": {
+      "enum_values": [
+        "pending",
+        "available",
+        "deleted"
+      ],
+      "kind": "string"
+    },
+    "media.schema.json#/$defs/MediaType": {
+      "enum_values": [
+        "image",
+        "voice"
+      ],
+      "kind": "string"
+    },
+    "media.schema.json#/$defs/MediaUploadRequest": {
+      "fields": {
+        "byte_size": "integer",
+        "duration_ms": "integer|null",
+        "format": "#/$defs/MediaFormat",
+        "height": "integer|null",
+        "media_type": "#/$defs/MediaType",
+        "width": "integer|null"
+      },
+      "kind": "object",
+      "required": [
+        "byte_size",
+        "format",
+        "media_type"
+      ]
+    },
+    "message.schema.json#/$defs/ConversationListPage": {
+      "fields": {
+        "items": "array<#/$defs/ConversationSummary>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "message.schema.json#/$defs/ConversationSummary": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "counterpart_account_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "last_message_at": "common.schema.json#/$defs/Timestamp|null",
+        "last_message_content": "#/$defs/MessageContent|null",
+        "last_message_sender_account_id": "common.schema.json#/$defs/UuidV7|null",
+        "last_seq": "common.schema.json#/$defs/ServerSeq|null",
+        "read_position": "#/$defs/ReadPosition|null",
+        "type": "string",
+        "unread_count": "integer"
+      },
+      "kind": "object",
+      "required": [
+        "conversation_id",
+        "counterpart_account_id",
+        "created_at",
+        "type",
+        "unread_count"
+      ]
+    },
+    "message.schema.json#/$defs/MessageContent": {
+      "kind": "string"
+    },
+    "message.schema.json#/$defs/MessageDeleteType": {
+      "enum_values": [
+        "self_view"
+      ],
+      "kind": "string"
+    },
+    "message.schema.json#/$defs/MessageHistoryPage": {
+      "fields": {
+        "items": "array<#/$defs/MessageView>",
+        "read_position": "#/$defs/ReadPosition|null",
+        "unread_count": "integer"
+      },
+      "kind": "object",
+      "required": [
+        "items",
+        "unread_count"
+      ]
+    },
+    "message.schema.json#/$defs/MessageRecallInfo": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "credential_id": "string|null",
+        "message_id": "common.schema.json#/$defs/UuidV7",
+        "recalled_at": "common.schema.json#/$defs/Timestamp",
+        "recalled_by": "common.schema.json#/$defs/UuidV7",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "source": "common.schema.json#/$defs/Source|null"
+      },
+      "kind": "object",
+      "required": [
+        "conversation_id",
+        "message_id",
+        "recalled_at",
+        "recalled_by",
+        "server_seq"
+      ]
+    },
+    "message.schema.json#/$defs/MessageStatus": {
+      "enum_values": [
+        "sent",
+        "recalled"
+      ],
+      "kind": "string"
+    },
+    "message.schema.json#/$defs/MessageTombstoneInfo": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "credential_id": "string|null",
+        "delete_type": "#/$defs/MessageDeleteType",
+        "deleted_at": "common.schema.json#/$defs/Timestamp",
+        "message_id": "common.schema.json#/$defs/UuidV7",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "source": "common.schema.json#/$defs/Source|null"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "conversation_id",
+        "delete_type",
+        "deleted_at",
+        "message_id",
+        "server_seq"
+      ]
+    },
+    "message.schema.json#/$defs/MessageView": {
+      "fields": {
+        "content": "#/$defs/MessageContent",
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "credential_id": "string|null",
+        "forward_from_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "message_id": "common.schema.json#/$defs/UuidV7",
+        "quote_summary": "#/$defs/MessageContent|null",
+        "quoted_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "sender_account_id": "common.schema.json#/$defs/UuidV7",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "source": "common.schema.json#/$defs/Source|null",
+        "status": "#/$defs/MessageStatus",
+        "type": "string"
+      },
+      "kind": "object",
+      "required": [
+        "content",
+        "conversation_id",
+        "created_at",
+        "message_id",
+        "sender_account_id",
+        "server_seq",
+        "status",
+        "type"
+      ]
+    },
+    "message.schema.json#/$defs/ReadPosition": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "credential_id": "string|null",
+        "last_read_seq": "common.schema.json#/$defs/ServerSeq",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "source": "common.schema.json#/$defs/Source|null",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "conversation_id",
+        "last_read_seq",
+        "server_seq",
+        "updated_at"
+      ]
+    },
+    "message.schema.json#/$defs/ReadPositionRequest": {
+      "fields": {
+        "last_read_seq": "common.schema.json#/$defs/ServerSeq"
+      },
+      "kind": "object",
+      "required": [
+        "last_read_seq"
+      ]
+    },
+    "message.schema.json#/$defs/SearchPage": {
+      "fields": {
+        "items": "array<#/$defs/MessageView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "message.schema.json#/$defs/SendMessageRequest": {
+      "fields": {
+        "content": "#/$defs/MessageContent",
+        "forward_from_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "quoted_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "to_account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "to_account_id"
+      ]
+    },
+    "message.schema.json#/$defs/SendMessageResult": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "credential_id": "string|null",
+        "message_id": "common.schema.json#/$defs/UuidV7",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "source": "common.schema.json#/$defs/Source|null"
+      },
+      "kind": "object",
+      "required": [
+        "conversation_id",
+        "created_at",
+        "message_id",
+        "server_seq"
+      ]
+    },
+    "message.schema.json#/$defs/SyncChange": {
+      "fields": {
+        "kind": "#/$defs/SyncChangeKind",
+        "message": "#/$defs/MessageView|null",
+        "read_position": "#/$defs/ReadPosition|null",
+        "recall": "#/$defs/MessageRecallInfo|null",
+        "self_delete": "#/$defs/MessageTombstoneInfo|null",
+        "server_seq": "common.schema.json#/$defs/ServerSeq"
+      },
+      "kind": "object",
+      "required": [
+        "kind",
+        "server_seq"
+      ]
+    },
+    "message.schema.json#/$defs/SyncChangeKind": {
+      "enum_values": [
+        "message",
+        "read_position",
+        "recall",
+        "self_delete"
+      ],
+      "kind": "string"
+    },
+    "message.schema.json#/$defs/SyncPage": {
+      "fields": {
+        "items": "array<#/$defs/SyncChange>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "server.schema.json#/$defs/CapabilityAdapter": {
+      "fields": {
+        "adapter": "string"
+      },
+      "kind": "object",
+      "required": []
+    },
+    "server.schema.json#/$defs/CertFingerprint": {
+      "kind": "string"
+    },
+    "server.schema.json#/$defs/FederationStatus": {
+      "fields": {
+        "disabled_notice_enabled": "boolean",
+        "enabled": "boolean"
+      },
+      "kind": "object",
+      "required": [
+        "disabled_notice_enabled",
+        "enabled"
+      ]
+    },
+    "server.schema.json#/$defs/MediaLimits": {
+      "fields": {
+        "max_file_bytes": "integer",
+        "max_voice_seconds": "integer",
+        "storage_bytes_per_account": "integer"
+      },
+      "kind": "object",
+      "required": [
+        "max_file_bytes",
+        "max_voice_seconds",
+        "storage_bytes_per_account"
+      ]
+    },
+    "server.schema.json#/$defs/RegistrationPolicy": {
+      "fields": {
+        "daily_quota_per_source": "integer",
+        "method": "string",
+        "self_enabled": "boolean"
+      },
+      "kind": "object",
+      "required": [
+        "self_enabled"
+      ]
+    },
+    "server.schema.json#/$defs/RelayEndpoint": {
+      "fields": {
+        "relay_type": "string",
+        "url": "string"
+      },
+      "kind": "object",
+      "required": [
+        "relay_type",
+        "url"
+      ]
+    },
+    "server.schema.json#/$defs/ServerMetadata": {
+      "fields": {
+        "base_url": "string",
+        "cert_fingerprint": "#/$defs/CertFingerprint",
+        "contract_version": "string",
+        "display_name": "string",
+        "federation": "#/$defs/FederationStatus",
+        "media": "#/$defs/MediaLimits",
+        "push": "#/$defs/CapabilityAdapter",
+        "registration": "#/$defs/RegistrationPolicy",
+        "relay": "#/$defs/RelayEndpoint",
+        "server_id": "common.schema.json#/$defs/ServerId",
+        "server_version": "string",
+        "transcription": "#/$defs/CapabilityAdapter"
+      },
+      "kind": "object",
+      "required": [
+        "base_url",
+        "cert_fingerprint",
+        "contract_version",
+        "display_name",
+        "federation",
+        "media",
+        "registration",
+        "server_id",
+        "server_version"
+      ]
+    },
+    "usage.schema.json#/$defs/UsagePage": {
+      "fields": {
+        "items": "array<#/$defs/UsageRequestView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "usage.schema.json#/$defs/UsageRequestView": {
+      "fields": {
+        "endpoint": "string",
+        "idempotency_key": "string|null",
+        "occurred_at": "common.schema.json#/$defs/Timestamp",
+        "request_id": "common.schema.json#/$defs/UuidV7",
+        "result": "string",
+        "server_seq": "common.schema.json#/$defs/ServerSeq|null"
+      },
+      "kind": "object",
+      "required": [
+        "endpoint",
+        "occurred_at",
+        "request_id",
+        "result"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookDeliveryListPage": {
+      "fields": {
+        "items": "array<#/$defs/WebhookDeliveryView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookDeliveryView": {
+      "fields": {
+        "attempts": "integer",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "error": "string|null",
+        "event_id": "common.schema.json#/$defs/UuidV7",
+        "event_type": "string",
+        "next_retry_at": "common.schema.json#/$defs/Timestamp|null",
+        "server_seq": "common.schema.json#/$defs/ServerSeq",
+        "status": "string",
+        "subscription_id": "common.schema.json#/$defs/UuidV7",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "attempts",
+        "created_at",
+        "event_id",
+        "event_type",
+        "server_seq",
+        "status",
+        "subscription_id",
+        "updated_at"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookReplayResult": {
+      "fields": {
+        "items": "array<#/$defs/WebhookDeliveryView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookSubscribeRequest": {
+      "fields": {
+        "event_types": "array<string>",
+        "url": "string"
+      },
+      "kind": "object",
+      "required": [
+        "url"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookSubscriptionListPage": {
+      "fields": {
+        "items": "array<#/$defs/WebhookSubscriptionView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "webhook.schema.json#/$defs/WebhookSubscriptionView": {
+      "fields": {
+        "channel": "string",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "event_types": "array<string>",
+        "status": "string",
+        "subscription_id": "common.schema.json#/$defs/UuidV7",
+        "target_config": "object",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "channel",
+        "created_at",
+        "status",
+        "subscription_id",
+        "updated_at"
+      ]
     }
   }
 }
