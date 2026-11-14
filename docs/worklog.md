@@ -846,3 +846,25 @@
 ### 遗留
 
 - T-P4-06（Android 动态页）维持 B-002 阻塞，解除后补做；下一任务 T-P5-01。
+
+## 2026-11-15（T-P5-01 source 标注与凭证 ID 全量覆盖检查 + 一键停用凭证端到端 H06 / H07）
+
+### 交付内容（分支 feature/T-P5-01-source-coverage-disable）
+
+- 覆盖检查报告 `docs/coverage/source-coverage.md`（判定口径 / 逐表覆盖结果 / 事件表豁免理由 / H07 断链面证据 / 复现方式 / 已知边界，所有写表条目均有来源依据）。
+- `SourceCoverageCheckTest` 4 项（persistence-sqlite，机读覆盖检查）：
+  - 表集合封闭守卫：实际表集合恰等于「写表 ∪ 仅 source 写表 ∪ 豁免表」三分类并集且两两不交——新写表未登记即失败，不静默漏检；
+  - 14 张写表（账号资料 / 在线 / 凭证 / 消息四表 / 媒体 / 动态三表 / 备份 / 主题 / 审计）`source` + `credential_id` 双列在场；信封副本表 `event` source 在场且凭证列**不在场**（D-A-078：冻结契约 EventEnvelope 13 字段闭集 additionalProperties=false 不含 credential_id，加列即死列且破坏 H20 双通道序列化同一性）；
+  - `source` CHECK 白名单守卫失效用例：app / agent / web / admin 四值可写，unknown / APP / 空串 / internal 全被拒——列在场但无约束即为空壳覆盖；
+  - 全部写表 `source` NOT NULL（规格 175 / 176：CFG-34 开关只门控对外展示，库层恒有来源）。
+- `OneClickDisableE2ETest` 1 项（server/jvm，真实 HTTP 路由 + WS + Webhook 全装配）：一键停用 `disableAllForAccount` 后——连接中 WS 经失效总线立即 4403 断链（H07）；凭证全停用后 `dispatchDue` 返回 0 不选取任何投递（停 Webhook）；同账号另一份已停用凭证经真实 `/api/agent/v1/messages` 路由 401 / OCH-2004（拒新写）；写与停用并发竞争恰一种结局（写入先提交 200 已完成结果不回滚且 message 行 source=agent + credential_id 落库；停用先提交 OCH-2004，无第三态，D-A-079）；设备会话真人写路径照常 200（作用域隔离 T-P2-04 先例）；全部审计行 source 与 credential_id 非空且无 OCH-2004 审计行（认证阶段拒绝无已认证身份，D-A-026 口径）。
+- 契约零改动（覆盖检查为库层结构验收面，无新路由 / 字段 / 错误码 / 事件）。
+
+### 验证证据
+
+- persistence 4 项 + jvm 1 项全过；core + persistence + jvm + contracts 全模块测试绿（dev test unit 全模块）。
+- `dev check` 13 阶段全绿；决策 D-A-078 / D-A-079 见 `docs/decisions-auto.md`；报告见 `docs/coverage/source-coverage.md`。
+
+### 遗留
+
+- 多实例限流 / 写锁外置随 T-P5-03；客户端来源展示随客户端任务（B-002）；下一任务 T-P5-02。
