@@ -1,10 +1,13 @@
 package openchat.core.message
 
+import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
 import openchat.core.conversation.ConversationService
+import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
+import openchat.persistence.UuidV7
 import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
@@ -44,6 +47,7 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         credentialId: String?,
         windowSeconds: Long,
         now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
     ): RecallRecord {
         val message = messages.byId(messageId)
         if (!ConversationService(db).isMember(message.conversationId, callerAccountId)) {
@@ -79,6 +83,21 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
             statement.setString(6, now)
             statement.executeUpdate()
         }
+        // 计划书 4.2 第 7 步：撤回对双方生效（FR-MSG-013），message.recalled 发给双方
+        // （每接收账号一行，共享本写全局序号，D-A-044；幂等重放路径已在上方提前返回）
+        val conversation = ConversationService(db).byId(message.conversationId)
+        EventService(db).append(
+            connection = connection,
+            type = EventType.MESSAGE_RECALLED,
+            actorAccountId = callerAccountId,
+            source = source,
+            resourceType = "message",
+            resourceId = messageId,
+            recipientAccountIds = listOf(conversation.accountAId, conversation.accountBId),
+            traceId = traceId,
+            serverSeq = writeServerSeq,
+            now = now,
+        )
         return findRecall(messageId)!!
     }
 
@@ -95,6 +114,7 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         source: Source,
         credentialId: String?,
         now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
     ): TombstoneRecord {
         val message = messages.byId(messageId)
         if (!ConversationService(db).isMember(message.conversationId, callerAccountId)) {
@@ -116,6 +136,20 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
             statement.setString(6, now)
             statement.executeUpdate()
         }
+        // 计划书 4.2 第 7 步：仅自己删除只影响本账号（H19），message.self_deleted
+        // 只发给本账号（每接收账号一行，共享本写全局序号，D-A-044）
+        EventService(db).append(
+            connection = connection,
+            type = EventType.MESSAGE_SELF_DELETED,
+            actorAccountId = callerAccountId,
+            source = source,
+            resourceType = "message",
+            resourceId = messageId,
+            recipientAccountIds = listOf(callerAccountId),
+            traceId = traceId,
+            serverSeq = writeServerSeq,
+            now = now,
+        )
         return findTombstone(messageId, callerAccountId)!!
     }
 

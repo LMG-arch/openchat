@@ -398,6 +398,51 @@ quote_summary（可空，length 1—4000）、forward_from_message_id（可空�
 索引：idx_message_recall_account_seq (recalled_by, server_seq)、
 idx_message_tombstone_account_seq (account_id, server_seq)（同步补拉按账号序号扫描）。
 
+## M023 · event_delivery（附录 D / 计划书 4.2 第 7 步 / T-P2-05）
+
+不可变事件与投递：event 表每接收账号一行（附录 D Event 模型「接收账号 ID」），信封
+字段全集——事件 ID、类型、事件版本、稳定服务器 ID、发生时间、服务端游标、接收账号 ID、
+发起账号 ID、source、资源类型与 ID、签名或投递凭证、追踪 ID、可选业务载荷。server_seq
+继承产生该事件的标准写在 M018 分配的全局序号（D-A-044：事件游标与业务写同一全局序号，
+不另立第二套序号、不二次分配）；同一写的多个接收账号行共享同一 server_seq，唯一索引
+(server_seq, recipient_account_id) 守卫「每接收账号每写至多一个事件」。不可变性由触发器
+强制（任何 UPDATE / DELETE 直接 ABORT，附录 F「独立存储，不靠覆盖原记录实现」）；
+signature 本层写空串占位（Webhook 签名随 T-P2-06 填充）。载荷变化只允许新增可选字段
+（附录 D 兼容规则；contracts/schemas/event-envelope.schema.json EventPayload
+additionalProperties=true，契约测试 ModelJsonTest 证明未知字段不破坏旧消费者）。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| event | event_id | PK，UUID v7；同一接收账号的 Webhook / WebSocket 投递共用同一事件 ID（附录 D / H20） |
+| event | event_type | NOT NULL；必须在 contracts/events.yaml 登记（CK-04，EventType 契约枚举编译期封闭） |
+| event | event_version | NOT NULL，CHECK >= 1；载荷破坏性变化升版本 |
+| event | server_id | NOT NULL；稳定服务器 ID（M001 server_identity 单行，未初始化发射拒绝 OCH-7005） |
+| event | occurred_at | NOT NULL，UTC 时间 GLOB |
+| event | server_seq | NOT NULL，CHECK >= 1；继承产生该事件的标准写全局序号（M018，D-A-044） |
+| event | recipient_account_id | NOT NULL，FK → account；每接收账号一行 |
+| event | actor_account_id | NOT NULL，FK → account；发起账号 |
+| event | source | NOT NULL，CHECK IN ('app', 'agent', 'web', 'admin')（FR-MSG-025 同口径） |
+| event | resource_type / resource_id | NOT NULL；资源类型 snake_case 与资源 ID |
+| event | signature | NOT NULL，length ≤ 4096；签名或投递凭证占位（本层空串，T-P2-06 填充） |
+| event | trace_id | NOT NULL；与写操作 request_id 贯通（手册 2.13） |
+| event | payload | 可空，json_valid；开式载荷，允许未知字段 |
+| agent_subscription | subscription_id | PK，UUID v7；订阅绑定账号（附录 F），account_id FK → account |
+| agent_subscription | channel | NOT NULL，CHECK IN ('webhook', 'websocket')（首版登记两通道，T-P2-06 / 07 分别投递） |
+| agent_subscription | target_config | NOT NULL，json_valid + object（目标配置） |
+| agent_subscription | event_types | 可空 JSON 数组；只允许登记事件 id（CK-04），NULL / 空 = 全部登记类型，过滤清单只收窄投递面 |
+| agent_subscription | version / status / row_version | version CHECK >= 1；status CHECK IN ('active', 'paused', 'removed')（removed 终态不可复活，D-A-045） |
+| event_delivery | event_id + subscription_id | 复合 PK；FK → event / agent_subscription；按（事件, 订阅）一行，重复投递不产生新业务副作用（附录 D EventDelivery 判据） |
+| event_delivery | status | NOT NULL，CHECK IN ('pending', 'delivering', 'confirmed', 'retrying', 'dead', 'requeued')（附录 E Webhook 投递状态机全序登记；投递推进随 T-P2-06 / 07，本层只写 pending 初态） |
+| event_delivery | attempts / next_retry_at / error | attempts CHECK >= 0；next_retry_at 可空 UTC GLOB；error 可空 |
+
+索引：idx_event_recipient_seq (recipient_account_id, server_seq)（游标补拉）、
+idx_event_resource (resource_type, resource_id)、uq_event_write_recipient
+(server_seq, recipient_account_id)（每接收账号每写至多一个事件）、
+idx_agent_subscription_account (account_id, status)、idx_event_delivery_subscription
+(subscription_id, status)（投递扫描）。触发器 trg_event_no_update / trg_event_no_delete
+强制事件行不可变。回滚说明（R30）：由新迁移 DROP TABLE event_delivery /
+agent_subscription / event 并 DROP TRIGGER 三个守护触发器。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -424,3 +469,6 @@ idx_message_tombstone_account_seq (account_id, server_seq)（同步补拉按账�
 | 无已建立关系或任一方向屏蔽致会话建立 / 消息发送拒绝（FR-MSG-012 / FR-GOV-004 / FR-CON-010） | OCH-3004 | contracts/errors.yaml 无关系或群成员资格（T-P1-05 登记行复用） |
 | 非会话参与者发送 / 读写会话消息（成员资格是授权底线，附录 F） | OCH-3001 | contracts/errors.yaml 非本账号资源 |
 | 自己对自己建立会话、空白正文、非法序号（OCH-1007 语义） | OCH-1007 | contracts/errors.yaml 请求字段非法 |
+| 订阅通道 / 状态枚举非法、订阅版本非正、目标配置非 JSON 对象、对已移除（removed 终态）订阅请求状态变更（OCH-1007 语义） | OCH-1007 | contracts/errors.yaml 请求字段非法（D-A-045：removed 终态不可复活） |
+| 事件发射时服务器身份未初始化或已退役（M001 server_identity 无行 / 非 active） | OCH-7005 | contracts/errors.yaml 服务器身份不可用（复用 T-P1-07 同名异常，不另立码） |
+| 事件载荷非合法 JSON（DB CHECK json_valid 拒绝） | OCH-7002 | contracts/errors.yaml 平台段（载荷由服务端构造，坏载荷属平台缺陷，管线 catch-all 同码） |

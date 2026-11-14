@@ -2,6 +2,28 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P2-05 事件模块：不可变事件 / 投递 / 订阅 / 游标）
+
+### 交付内容（分支 feature/T-P2-05-event-delivery）
+
+- M023 迁移：event（每接收账号一行，信封字段全集，触发器强制 UPDATE / DELETE 一律 ABORT——不可变是 schema 级保证而非纪律约定）、agent_subscription（绑定账号，channel 首版登记 webhook / websocket，event_types 过滤 JSON 数组，removed 终态）、event_delivery（按事件 × 订阅复合 PK，附录 E 投递状态机全序登记，本层只写 pending 初态）；唯一索引 uq_event_write_recipient (server_seq, recipient_account_id)；MANIFEST 追加 sha256。
+- `server/core/event`：EventService.append（与业务写同事务追加事件并为每接收账号 active 订阅 fanout 投递行；事件游标继承标准写全局序号，不二次分配 D-A-044）+ eventsAfter（游标补拉，升序 / limit / 接收账号隔离）+ deliveriesFor；AgentSubscriptionService（创建校验 CK-04 封闭清单 / 通道枚举 / JSON 目标配置，状态机 active↔paused、removed 终态不可复活 D-A-045）；复用 servermeta ServerIdentityUnavailableException（OCH-7005），不另立同名异常。
+- 计划书 4.2 第 7 步接线（T-P1-08 遗留项）：ensureDirect → conversation.direct_created（双方）、sendText → message.created（双方）、recall → message.recalled（双方）、tombstone → message.self_deleted（仅本账号，H19）、markRead → message.read（仅本账号，无状态变化路径不发射）；trace_id 与写操作 request_id 贯通（手册 2.13），事件与业务写同事务原子生效。
+- WritePipeline 第 7 步注释更新为已接线口径（领域服务经 EventService.append 在第 6 步事务内写入，管线 Outcome 保持事件事实载体）。
+- 测试：EventDomainServiceTest 8 项（信封字段全集 / 每接收账号一行共享写序号 / 非标准写分配恰一序号 / 唯一守卫拒绝重复发射 / 游标补拉与隔离 / 过滤清单收窄投递面 + 双通道共用事件 ID / 坏输入与坏载荷整体回滚 / 业务回滚不留孤儿事件不消费序号 / 领域写路径端到端发射）；AgentSubscriptionServiceTest 3 项（创建校验与空清单语义 / CK-04 越界拒绝 / 状态机含终态不可复活）；SchemaConstraintsTest 扩展 M023 三表列清单与不可变触发器 / 唯一守卫失效用例；BootstrapMigrationTest 更新至 23 批次（broken 注入与降级守卫改用 M024 槽位）。
+- 契约侧零改动（events.yaml / 信封 schema 于前置任务已登记）：载荷新增可选字段不破坏旧消费者由 ModelJsonTest 既有断言（未知载荷字段 / 未知顶层字段解码）覆盖（T-P2-05 DoD 判据）。
+
+### 验证证据
+
+- core 124 + persistence 49 + jvm + contracts 全模块测试绿（0 失败）。
+- `dev check` 13 阶段全绿（CK-02 契约 38 文件逐字节复现、CK-07 路由文档齐、CK-13 零命中）。
+- 回滚原子性证明：业务写抛异常后 event / event_delivery / server_sequence 三表均无残留（EventDomainServiceTest）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-044（事件游标继承写序号，不二次分配）/ D-A-045（订阅 removed 终态不可复活）/ D-A-046（过滤清单只收窄投递面，CK-04 编译期封闭）。
+- 遗留：Webhook 签名 / 时间戳 / 退避 / 死信推进随 T-P2-06（本层 signature 空串占位、delivery 停留 pending）；WebSocket 断线游标补拉随 T-P2-07（eventsAfter 已就绪）；订阅 HTTP 路由随 T-P2-09 契约登记；B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P2-04 幂等 / 序号模块：并发写入冲突与双控制来源记录）
 
 ### 交付内容（分支 feature/T-P2-04-idempotency-seq-conflict）

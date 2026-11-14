@@ -1,0 +1,217 @@
+package openchat.core.event
+
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.infra.ServerSequenceAllocator
+import openchat.core.infra.wire
+import openchat.core.servermeta.ServerIdentityUnavailableException
+import openchat.persistence.SqliteDatabase
+import openchat.persistence.UtcClock
+import openchat.persistence.UuidV7
+
+/**
+ * 不可变事件服务（附录 D / 计划书 4.2 第 7 步 / T-P2-05）。
+ *
+ * 判据锚点：
+ * - 信封字段全集：事件 ID、类型、事件版本、稳定服务器 ID、发生时间、服务端游标、
+ *   接收账号 ID、发起账号 ID、source、资源类型与 ID、签名或投递凭证、追踪 ID、可选
+ *   业务载荷——每接收账号一行（附录 D Event 模型「接收账号 ID」）；server_seq 继承
+ *   产生该事件的标准写在 M018 分配的全局序号（D-A-044：事件游标与业务写同一全局
+ *   序号，不另立第二套序号、不二次分配——[serverSeq] 为空时（非标准写的连接层 /
+ *   服务器层事实）才在调用方事务内分配一次）；同一写的多个接收账号行共享同一
+ *   server_seq，唯一索引 (server_seq, recipient_account_id) 守卫每接收账号每写至多
+ *   一个事件；
+ * - 事件不可变（附录 F）：event 表触发器拒绝 UPDATE / DELETE，修正历史只能写新事件；
+ * - 类型登记封闭（CK-04）：只允许发射 contracts/events.yaml 登记的事件类型
+ *   （[EventType] 由契约生成，编译期封闭）；
+ * - 投递 fanout：每接收账号的 active 订阅各写一行 event_delivery（初态 pending，
+ *   按事件 × 订阅唯一——重复投递不产生新业务副作用，附录 D EventDelivery 判据），
+ *   event_types 过滤清单只收窄投递面；同一接收账号的 Webhook / WebSocket 订阅共用
+ *   同一事件 ID（附录 D / H20）；
+ * - 签名或投递凭证：本层写空串占位（信封字段在场），Webhook 签名随 T-P2-06 填充，
+ *   不在本层发明未登记的签名机制。
+ */
+class EventService(private val db: SqliteDatabase) {
+
+    /**
+     * 追加事件：必须在与业务写同一事务的连接内调用（计划书 4.2 第 6—7 步；事件与业务
+     * 写原子生效，业务回滚不留孤儿事件）。为每个接收账号各写一行（[serverSeq] 缺省时
+     * 在调用方事务内分配一次全局序号），并为每个接收账号的 active 订阅 fanout 投递行。
+     */
+    fun append(
+        connection: java.sql.Connection,
+        type: EventType,
+        actorAccountId: String,
+        source: Source,
+        resourceType: String,
+        resourceId: String,
+        recipientAccountIds: List<String>,
+        traceId: String = UuidV7.generate(),
+        serverSeq: Long? = null,
+        payload: String? = null,
+        now: String = UtcClock.now(),
+    ): List<EventRow> {
+        require(recipientAccountIds.isNotEmpty()) { "事件至少需要一个接收账号" }
+        require(recipientAccountIds.toSet().size == recipientAccountIds.size) {
+            "接收账号不得重复: $recipientAccountIds"
+        }
+        val serverId = serverId()
+        // 一次事件发射 = 一个逻辑事件事实 = 一个全局序号（各接收账号行共享，D-A-044）
+        val seq = serverSeq ?: ServerSequenceAllocator.next(connection, now)
+        return recipientAccountIds.map { recipient ->
+            val eventId = UuidV7.generate()
+            connection.prepareStatement(
+                "INSERT INTO event (event_id, event_type, event_version, server_id, occurred_at, " +
+                    "server_seq, recipient_account_id, actor_account_id, source, resource_type, " +
+                    "resource_id, signature, trace_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)",
+            ).use { statement ->
+                statement.setString(1, eventId)
+                statement.setString(2, type.id)
+                statement.setInt(3, type.version)
+                statement.setString(4, serverId)
+                statement.setString(5, now)
+                statement.setLong(6, seq)
+                statement.setString(7, recipient)
+                statement.setString(8, actorAccountId)
+                statement.setString(9, source.wire())
+                statement.setString(10, resourceType)
+                statement.setString(11, resourceId)
+                statement.setString(12, traceId)
+                statement.setString(13, payload)
+                statement.executeUpdate()
+            }
+            fanoutDeliveries(connection, eventId, recipient, type, now)
+            EventRow(
+                eventId = eventId,
+                eventType = type.id,
+                eventVersion = type.version,
+                serverId = serverId,
+                occurredAt = now,
+                serverSeq = seq,
+                recipientAccountId = recipient,
+                actorAccountId = actorAccountId,
+                source = source,
+                resourceType = resourceType,
+                resourceId = resourceId,
+                signature = "",
+                traceId = traceId,
+                payload = payload,
+            )
+        }
+    }
+
+    /** 接收账号在全局序号之后的事件（游标补拉；升序、limit 截取，事件流 = 全序）。 */
+    fun eventsAfter(accountId: String, afterServerSeq: Long, limit: Int): List<EventRow> {
+        require(limit > 0) { "事件补拉 limit 必须为正" }
+        if (afterServerSeq < 0) {
+            throw IllegalArgumentException("事件游标非法（不能为负）: $afterServerSeq")
+        }
+        return db.connection.prepareStatement(
+            "SELECT event_id, event_type, event_version, server_id, occurred_at, server_seq, " +
+                "recipient_account_id, actor_account_id, source, resource_type, resource_id, " +
+                "signature, trace_id, payload FROM event WHERE recipient_account_id = ? AND server_seq > ? " +
+                "ORDER BY server_seq ASC LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.setLong(2, afterServerSeq)
+            statement.setInt(3, limit)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<EventRow>()
+                while (rs.next()) out.add(mapRow(rs))
+                out
+            }
+        }
+    }
+
+    /** 一个事件的全部投递行（投递服务 / 排障读取；按订阅稳定排序）。 */
+    fun deliveriesFor(eventId: String): List<DeliveryRow> =
+        db.connection.prepareStatement(
+            "SELECT event_id, subscription_id, status, attempts, next_retry_at, error, " +
+                "created_at, updated_at FROM event_delivery WHERE event_id = ? ORDER BY subscription_id",
+        ).use { statement ->
+            statement.setString(1, eventId)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<DeliveryRow>()
+                while (rs.next()) out.add(mapDelivery(rs))
+                out
+            }
+        }
+
+    /** 按事件 × 订阅唯一 fanout（INSERT OR IGNORE：重复投递不产生新业务副作用）。 */
+    private fun fanoutDeliveries(
+        connection: java.sql.Connection,
+        eventId: String,
+        recipient: String,
+        type: EventType,
+        now: String,
+    ) {
+        val subscriptions = subscriptionService.activeFor(recipient, "webhook") +
+            subscriptionService.activeFor(recipient, "websocket")
+        subscriptions.forEach { subscription ->
+            val allowed = subscription.eventTypes
+            if (allowed != null && type.id !in allowed) return@forEach
+            connection.prepareStatement(
+                "INSERT OR IGNORE INTO event_delivery (event_id, subscription_id, status, attempts, " +
+                    "created_at, updated_at) VALUES (?, ?, 'pending', 0, ?, ?)",
+            ).use { statement ->
+                statement.setString(1, eventId)
+                statement.setString(2, subscription.subscriptionId)
+                statement.setString(3, now)
+                statement.setString(4, now)
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    private val subscriptionService: AgentSubscriptionService = AgentSubscriptionService(db)
+
+    private fun serverId(): String =
+        db.connection.prepareStatement(
+            "SELECT server_id FROM server_identity WHERE id = 1 AND status = 'active'",
+        ).use { statement ->
+            statement.executeQuery().use { rs ->
+                if (!rs.next()) {
+                    throw ServerIdentityUnavailableException(
+                        "事件发射失败：服务器身份未初始化或已退役（M001 server_identity）",
+                    )
+                }
+                rs.getString(1)
+            }
+        }
+
+    private fun mapRow(rs: java.sql.ResultSet): EventRow = EventRow(
+        eventId = rs.getString("event_id"),
+        eventType = rs.getString("event_type"),
+        eventVersion = rs.getInt("event_version"),
+        serverId = rs.getString("server_id"),
+        occurredAt = rs.getString("occurred_at"),
+        serverSeq = rs.getLong("server_seq"),
+        recipientAccountId = rs.getString("recipient_account_id"),
+        actorAccountId = rs.getString("actor_account_id"),
+        source = Source.valueOf(
+            when (rs.getString("source")) {
+                "app" -> "APP"
+                "agent" -> "AGENT"
+                "web" -> "WEB"
+                "admin" -> "ADMIN"
+                else -> throw IllegalStateException("source 枚举非法: ${rs.getString("source")}")
+            },
+        ),
+        resourceType = rs.getString("resource_type"),
+        resourceId = rs.getString("resource_id"),
+        signature = rs.getString("signature"),
+        traceId = rs.getString("trace_id"),
+        payload = rs.getString("payload"),
+    )
+
+    private fun mapDelivery(rs: java.sql.ResultSet): DeliveryRow = DeliveryRow(
+        eventId = rs.getString("event_id"),
+        subscriptionId = rs.getString("subscription_id"),
+        status = rs.getString("status"),
+        attempts = rs.getInt("attempts"),
+        nextRetryAt = rs.getString("next_retry_at"),
+        error = rs.getString("error"),
+        createdAt = rs.getString("created_at"),
+        updatedAt = rs.getString("updated_at"),
+    )
+}

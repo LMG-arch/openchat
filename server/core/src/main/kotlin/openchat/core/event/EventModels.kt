@@ -1,0 +1,68 @@
+package openchat.core.event
+
+import openchat.contracts.model.Source
+
+/** 事件行（event 表，附录 D 信封字段全集；不可变——修正历史只能写新事件）。 */
+data class EventRow(
+    val eventId: String,
+    val eventType: String,
+    val eventVersion: Int,
+    val serverId: String,
+    val occurredAt: String,
+    val serverSeq: Long,
+    val recipientAccountId: String,
+    val actorAccountId: String,
+    val source: Source,
+    val resourceType: String,
+    val resourceId: String,
+    val signature: String,
+    val traceId: String,
+    val payload: String?,
+)
+
+/** 投递行（event_delivery，按事件 × 订阅一行：重复投递不产生新业务副作用）。 */
+data class DeliveryRow(
+    val eventId: String,
+    val subscriptionId: String,
+    val status: String,
+    val attempts: Int,
+    val nextRetryAt: String?,
+    val error: String?,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+/** 订阅行（agent_subscription，附录 F：订阅绑定账号、接入方式、目标配置、事件类型、版本、状态）。 */
+data class SubscriptionRow(
+    val subscriptionId: String,
+    val accountId: String,
+    val channel: String,
+    val targetConfig: String,
+    val eventTypes: List<String>?,
+    val version: Long,
+    val status: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val rowVersion: Long,
+)
+
+/** 事件类型未登记（CK-04：只有 events.yaml 登记的类型才允许发射）。 */
+class UnregisteredEventTypeException(typeId: String) :
+    RuntimeException("事件类型未在 contracts/events.yaml 登记（CK-04），禁止发射: $typeId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_7002
+}
+
+/** 订阅不存在。 */
+class SubscriptionNotFoundException(subscriptionId: String) :
+    RuntimeException("订阅不存在: $subscriptionId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_3001
+}
+
+/** 订阅已 removed（终态），不得再变更状态。 */
+class SubscriptionRemovedException(subscriptionId: String) :
+    RuntimeException("订阅已移除（终态），不得变更状态: $subscriptionId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_1007
+}

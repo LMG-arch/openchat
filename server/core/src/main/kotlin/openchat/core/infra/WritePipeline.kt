@@ -27,8 +27,9 @@ import kotlin.concurrent.withLock
  *     （管线传入 [CallerContext]，不读取 actor_type，计划书 4.2 第 5 步）；
  *  6. 事务：业务表、source、凭证 ID、服务端序号与审计行同一事务原子生效；
  *  7. 事件事实：提交后产出 [Outcome]（事件信封身份 / 主体 / 序号字段的同源事实）；
- *     限流触发经 [ResourceProtectionBus] 产出资源保护事实。不可变事件与 EventDelivery
- *     写入随 T-P2-05 接线（P2 批次实体，不在本任务发明，D-A-025）；
+ *     不可变事件与 EventDelivery 由领域服务经 EventService.append 在第 6 步同一事务内
+ *     写入（T-P2-05 接线，D-A-044：事件游标继承本写全局序号；业务回滚不留孤儿事件）；
+ *     限流触发经 [ResourceProtectionBus] 产出资源保护事实。
  *  8. 返回稳定机器可读错误码或成功结果；失败事务回滚，不产生部分可见的假状态，
  *     失败本身仍追加一行审计（result = OCH- 错误码）。
  *

@@ -1,5 +1,8 @@
 package openchat.core.conversation
 
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.event.EventService
 import openchat.core.relation.AccountRef
 import openchat.core.relation.PairState
 import openchat.core.relation.RelationService
@@ -24,8 +27,19 @@ class ConversationService(private val db: SqliteDatabase) {
     /**
      * 发起（或返回既有）direct 会话（FR-MSG-012）：双方必须均 active、已建立关系且互不屏蔽。
      * 同一双方重复发起幂等返回同一会话行；无关系 / 已屏蔽分别以明确语义拒绝。
+     * [writeServerSeq] / [source] 为调用方标准写管线的事实（全局序号与调用来源）：
+     * 新会话创建时以序号为锚点发射 conversation.direct_created（计划书 4.2 第 7 步，
+     * 每接收账号一行，D-A-044）；未分配序号的调用（领域测试事务）不发射——事件游标
+     * 必须有全局序号锚点，来源不采信默认值。
      */
-    fun ensureDirect(requesterAccountId: String, otherRef: String, now: String = UtcClock.now()): Conversation {
+    fun ensureDirect(
+        requesterAccountId: String,
+        otherRef: String,
+        writeServerSeq: Long? = null,
+        source: Source? = null,
+        now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
+    ): Conversation {
         val localServerId = AccountRef.localServerId(db)
         val other = AccountRef.resolveLocal(otherRef, localServerId, otherRef)
         if (other == requesterAccountId) {
@@ -41,17 +55,34 @@ class ConversationService(private val db: SqliteDatabase) {
         }
         val (a, b) = RelationService.canonical(requesterAccountId, other)
         directByPair(a, b)?.let { return it }
+        val conversationId = UuidV7.generate()
         db.connection.prepareStatement(
             "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, created_by, " +
                 "created_at, updated_at) VALUES (?, 'direct', ?, ?, ?, ?, ?)",
         ).use { statement ->
-            statement.setString(1, UuidV7.generate())
+            statement.setString(1, conversationId)
             statement.setString(2, a)
             statement.setString(3, b)
             statement.setString(4, requesterAccountId)
             statement.setString(5, now)
             statement.setString(6, now)
             statement.executeUpdate()
+        }
+        // 计划书 4.2 第 7 步：新会话创建对双方可见，conversation.direct_created 发给双方
+        // （幂等重入路径已在上方提前返回，不重复发射）
+        if (writeServerSeq != null && source != null) {
+            EventService(db).append(
+                connection = db.connection,
+                type = EventType.CONVERSATION_DIRECT_CREATED,
+                actorAccountId = requesterAccountId,
+                source = source,
+                resourceType = "conversation",
+                resourceId = conversationId,
+                recipientAccountIds = listOf(a, b),
+                traceId = traceId,
+                serverSeq = writeServerSeq,
+                now = now,
+            )
         }
         return directByPair(a, b)!!
     }

@@ -1,9 +1,11 @@
 package openchat.core.message
 
+import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
 import openchat.core.conversation.ConversationBlockedException
 import openchat.core.conversation.ConversationNotEstablishedException
 import openchat.core.conversation.ConversationService
+import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.core.relation.PairState
 import openchat.core.relation.RelationService
@@ -52,6 +54,7 @@ class MessageService(private val db: SqliteDatabase) {
         quoteSummary: String? = null,
         forwardFromMessageId: String? = null,
         now: String = UtcClock.now(),
+        traceId: String = UuidV7.generate(),
     ): Message {
         if (content.isBlank()) {
             throw MessageFieldException("消息正文不能为空白（OCH-1007）")
@@ -111,6 +114,20 @@ class MessageService(private val db: SqliteDatabase) {
         }
         // 会话最近消息游标与消息行同事务刷新（FR-MSG-010 会话列表摘要数据源）
         conversations.touchLastMessage(conversationId, serverSeq, now, now)
+        // 计划书 4.2 第 7 步：不可变事件与投递行同事务写入（D-A-044：每接收账号一行，
+        // 共享本写全局序号；message.created 发给双方——发送方多设备同步、接收方投递）
+        EventService(db).append(
+            connection = connection,
+            type = EventType.MESSAGE_CREATED,
+            actorAccountId = senderAccountId,
+            source = source,
+            resourceType = "message",
+            resourceId = messageId,
+            recipientAccountIds = listOf(senderAccountId, recipient),
+            traceId = traceId,
+            serverSeq = serverSeq,
+            now = now,
+        )
         return byId(messageId)
     }
 

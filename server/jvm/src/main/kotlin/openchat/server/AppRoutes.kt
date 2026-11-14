@@ -318,6 +318,7 @@ fun Route.appV1(
                         writeServerSeq = context.serverSeq,
                         source = context.caller.source,
                         credentialId = context.caller.credentialRef,
+                        traceId = context.requestId,
                         now = context.now,
                     )
                     row.toView(sourceTagEnabled)
@@ -388,7 +389,14 @@ fun Route.appV1(
                 ) { context ->
                     // 无既有会话随本次发送建立（FR-MSG-012）；关系 / 屏蔽 / 状态守卫在领域层实时判定
                     val conversation =
-                        conversations.ensureDirect(context.caller.accountId, body.toAccountId, context.now)
+                        conversations.ensureDirect(
+                            context.caller.accountId,
+                            body.toAccountId,
+                            writeServerSeq = context.serverSeq,
+                            source = context.caller.source,
+                            traceId = context.requestId,
+                            now = context.now,
+                        )
                     // 引用（FR-MSG-016）：原消息可读守卫 + 发送时正文快照；
                     // 转发（FR-MSG-017）：原消息可读守卫 + 服务端复制正文 + 保留来源
                     val original = when {
@@ -411,6 +419,7 @@ fun Route.appV1(
                         quotedMessageId = quotedId,
                         quoteSummary = original?.takeIf { quotedId != null }?.content,
                         forwardFromMessageId = forwardId,
+                        traceId = context.requestId,
                         now = context.now,
                     )
                     SendMessageResult(
@@ -447,6 +456,7 @@ fun Route.appV1(
                         source = context.caller.source,
                         credentialId = context.caller.credentialRef,
                         windowSeconds = recallWindowSeconds,
+                        traceId = context.requestId,
                         now = context.now,
                     )
                     record.toView(sourceTagEnabled)
@@ -475,6 +485,7 @@ fun Route.appV1(
                         writeServerSeq = context.serverSeq,
                         source = context.caller.source,
                         credentialId = context.caller.credentialRef,
+                        traceId = context.requestId,
                         now = context.now,
                     )
                     record.toView(sourceTagEnabled)
