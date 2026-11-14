@@ -10,7 +10,9 @@ import java.util.Base64
  *
  * 口径：
  * - 必填：CFG-64 数据根目录、CFG-01 基础地址、CFG-04 身份私钥路径、CFG-11 / 12 / 32 媒体与存储、
- *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关；
+ *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关、
+ *   CFG-31 请求速率上限（T-P1-08 资源保护骨架）、CFG-34 来源标注开关（T-P1-08 审计）、
+ *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
  * - CFG-13 / 45 / 47 / 48 可空为合法降级（适配器 / 中继未配置）；CFG-47 与 CFG-48 必须成对；
@@ -31,6 +33,9 @@ data class OchRuntimeConfig(
     val rateLimitRequests: Int,
     val rateLimitWindowSeconds: Long,
     val retryAfterSeconds: Long,
+    val rateLimitRequestsPerMinute: Int,
+    val auditSourceTagEnabled: Boolean,
+    val idempotencyResultTtlSeconds: Long,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
     val pushAdapter: String?,
@@ -81,6 +86,12 @@ data class OchRuntimeConfig(
                 "OCH_REG_DAILY_QUOTA_PER_SOURCE", required("OCH_REG_DAILY_QUOTA_PER_SOURCE"))
             val rateRaw = required("OCH_REG_RATE_LIMIT_PER_SOURCE")
             val retryAfterSeconds = requirePositive("OCH_LIMIT_RETRY_AFTER_SECONDS", required("OCH_LIMIT_RETRY_AFTER_SECONDS"))
+            val rateLimitRequestsPerMinute = requirePositive(
+                "OCH_LIMIT_REQUESTS_PER_MINUTE", required("OCH_LIMIT_REQUESTS_PER_MINUTE")).toInt()
+            val auditSourceTagEnabled = requireBool(
+                "OCH_AUDIT_SOURCE_TAG_ENABLED", required("OCH_AUDIT_SOURCE_TAG_ENABLED"))
+            val idempotencyResultTtlSeconds = requirePositive(
+                "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS", required("OCH_IDEMPOTENCY_RESULT_TTL_SECONDS"))
             val federationNoticeEnabled = requireBool(
                 "OCH_FEDERATION_DISABLED_NOTICE_ENABLED", required("OCH_FEDERATION_DISABLED_NOTICE_ENABLED"))
             val transcribeAdapter = env("OCH_MEDIA_TRANSCRIBE_ADAPTER")?.trim().ifBlankToNull()
@@ -169,6 +180,9 @@ data class OchRuntimeConfig(
                 rateLimitRequests = rateLimitRequests,
                 rateLimitWindowSeconds = rateLimitWindowSeconds,
                 retryAfterSeconds = retryAfterSeconds,
+                rateLimitRequestsPerMinute = rateLimitRequestsPerMinute,
+                auditSourceTagEnabled = auditSourceTagEnabled,
+                idempotencyResultTtlSeconds = idempotencyResultTtlSeconds,
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,

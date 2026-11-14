@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M017 批次）
+# openchat 数据库列清单（M001—M018 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -267,6 +267,37 @@ relation_block（FR-GOV-004 / FR-CON-009）：方向性屏蔽（blocker 阻止 b
 | relation_block | blocker_account_id / blocked_account_id | PK 对；FK → account；CHECK 双方不同 |
 | relation_block | created_at / updated_at / row_version | 通用审计列 |
 
+## M018 · write_idempotency + server_sequence + api_request 追加列（计划书 4.1 / 4.2 / T-P1-08）
+
+write_idempotency（手册 2.7「幂等记录必须独立存储」/ CFG-41）：按「凭证 ID + 幂等键」保存
+首次业务结果与首次 meta，同键重放直接返回首次结果，不再执行第二次领域写入；参数指纹
+（规范化请求参数的 sha256）不同即判 OCH-4001 冲突。保留期由 `OCH_IDEMPOTENCY_RESULT_TTL_SECONDS`
+（CFG-41）决定，到期行在查找路径上惰性清除——到期不可重放识别是该配置的设计语义，
+代码不提供「永久保留」兜底。
+
+server_sequence（计划书 4.1「服务端单调递增 64 位序号」）：全局单行计数器，在写事务内
+用「UPDATE 抢占 + SELECT 回读」分配，无缺口递增；消息顺序、并发写入冲突判定与事件游标
+共用本事实源。序号分配随事务回滚，不产生缺口。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| write_idempotency | caller_scope / idempotency_key | PK 对；caller_scope = 凭证 ID（设备会话取 session_id，Agent 凭证取 credential_id）；key 非空 |
+| write_idempotency | account_id | NOT NULL，FK → account，UUID v7 GLOB |
+| write_idempotency | endpoint | NOT NULL，方法 + 路径模板，length > 0 |
+| write_idempotency | request_fingerprint | NOT NULL，length = 64（sha256 hex） |
+| write_idempotency | result_json / meta_json | NOT NULL 非空；首次业务结果与首次 meta 原文（重放原样返回） |
+| write_idempotency | created_at / expires_at / updated_at / row_version | 通用审计列；expires_at 有查询索引 |
+| server_sequence | seq_name | PK，CHECK seq_name = 'global'（只允许单一全局计数器） |
+| server_sequence | current_value | NOT NULL，CHECK >= 0（单调递增，不回退为负） |
+| server_sequence | updated_at / row_version | 通用审计列 |
+
+api_request 追加两列（手册 2.13「所有写操作记录 …… 服务端序号、客户端标识」）：
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| server_seq | INTEGER | 可空；写操作记录分配到的全局序号，读请求（匿名可读接口）为 NULL |
+| client | TEXT | 可空；`X-Openchat-Client` 客户端标识原文 |
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -286,3 +317,7 @@ relation_block（FR-GOV-004 / FR-CON-009）：方向性屏蔽（blocker 阻止 b
 | 关系 / 申请的幂等键重用但参数不同 | OCH-4001 | contracts/errors.yaml 幂等键参数冲突 |
 | 非参与者处理申请（接收方处理 / 发起方取消之外的路径） | OCH-3001 | contracts/errors.yaml 非本账号资源 |
 | 无关系或屏蔽致交互拒绝（消息 / 动态 / 事件域鉴权复用本表状态） | OCH-3004 | contracts/errors.yaml 无关系或群成员资格 |
+| 写接口缺少 `X-Openchat-Idempotency-Key`（全部写接口必填，服务端不自动兜底） | OCH-1002 | contracts/errors.yaml 请求字段缺失 / 手册 2.3、2.7 |
+| 幂等键重用但请求参数指纹不同（不执行第二次写入） | OCH-4001 | contracts/errors.yaml 幂等键参数冲突 |
+| 请求速率超过 CFG-31（触发即发布资源保护事实，返回 `retryable=true` 与 CFG-35 建议退避） | OCH-5001 | contracts/errors.yaml 容量 / 资源保护段（H11 阈值对所有账号一致） |
+| 请求头 `X-Openchat-Api-Version` 缺失或与路径主版本不一致 | OCH-4003 | 手册 2.3 统一请求头（不静默降级） |

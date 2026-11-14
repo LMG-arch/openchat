@@ -53,6 +53,7 @@ class SchemaConstraintsTest {
             columnsOf(db, "api_request") shouldContainExactlyInAnyOrder listOf(
                 "request_id", "account_id", "credential_id", "source", "endpoint", "result",
                 "idempotency_key", "request_params_redacted", "occurred_at",
+                "server_seq", "client",
                 "created_at", "updated_at", "row_version",
             )
             columnsOf(db, "theme_definition") shouldContainExactlyInAnyOrder listOf(
@@ -117,6 +118,110 @@ class SchemaConstraintsTest {
                 "blocker_account_id", "blocked_account_id",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "write_idempotency") shouldContainExactlyInAnyOrder listOf(
+                "caller_scope", "idempotency_key", "account_id", "endpoint",
+                "request_fingerprint", "result_json", "meta_json",
+                "created_at", "expires_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "server_sequence") shouldContainExactlyInAnyOrder listOf(
+                "seq_name", "current_value", "updated_at", "row_version",
+            )
+        }
+    }
+
+    @Test
+    fun `write infrastructure tables enforce idempotency uniqueness sequence and audit columns`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                // 前置：幂等表外键指向 account，需要先建账号
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+            }
+            fun insertIdempotency(scope: String, key: String, fingerprint: String = "a".repeat(64)) {
+                db.connection.prepareStatement(
+                    "INSERT INTO write_idempotency (caller_scope, idempotency_key, account_id, endpoint, " +
+                        "request_fingerprint, result_json, meta_json, created_at, expires_at, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, scope)
+                    statement.setString(2, key)
+                    statement.setString(3, uuid7)
+                    statement.setString(4, "POST /api/app/v1/thing")
+                    statement.setString(5, fingerprint)
+                    statement.setString(6, "{\"ok\":true}")
+                    statement.setString(7, "{\"server_seq\":1}")
+                    statement.setString(8, now)
+                    statement.setString(9, now)
+                    statement.setString(10, now)
+                    statement.executeUpdate()
+                }
+            }
+            insertIdempotency("cred-1", "key-a")
+            insertIdempotency("cred-2", "key-a") // 同键不同凭证允许：幂等键按「凭证 ID + 幂等键」隔离
+            // 守卫失效用例：同一凭证下幂等键唯一（手册 2.7），重复写入必须被主键拒绝
+            shouldThrow<SQLException> { insertIdempotency("cred-1", "key-a") }
+            // 守卫失效用例：参数指纹必须是 64 位 sha256 hex
+            shouldThrow<SQLException> { insertIdempotency("cred-1", "key-b", fingerprint = "short") }
+            // 守卫失效用例：幂等键不得为空
+            shouldThrow<SQLException> { insertIdempotency("cred-1", "") }
+            // 守卫失效用例：account_id 外键必须指向真实账号
+            shouldThrow<SQLException> {
+                db.connection.prepareStatement(
+                    "INSERT INTO write_idempotency (caller_scope, idempotency_key, account_id, endpoint, " +
+                        "request_fingerprint, result_json, meta_json, created_at, expires_at, updated_at) " +
+                        "VALUES ('s', 'k', '$uuid7b', 'e', '${"b".repeat(64)}', '{}', '{}', '$now', '$now', '$now')",
+                ).use { it.executeUpdate() }
+            }
+
+            // server_sequence：全局单行计数器，序号单调分配（分配语句与领域层 allocator 同口径）
+            fun allocate(): Long {
+                db.connection.prepareStatement(
+                    "INSERT INTO server_sequence (seq_name, current_value, updated_at) " +
+                        "VALUES ('global', 0, ?) ON CONFLICT(seq_name) DO NOTHING",
+                ).use { it.setString(1, now); it.executeUpdate() }
+                db.connection.prepareStatement(
+                    "UPDATE server_sequence SET current_value = current_value + 1, updated_at = ? " +
+                        "WHERE seq_name = 'global'",
+                ).use { it.setString(1, now); it.executeUpdate() }
+                db.connection.createStatement().use { statement ->
+                    statement.executeQuery("SELECT current_value FROM server_sequence WHERE seq_name = 'global'")
+                        .use { rs -> rs.next(); return rs.getLong(1) }
+                }
+            }
+            allocate() shouldBeEqual 1L
+            allocate() shouldBeEqual 2L
+            // 守卫失效用例：只允许 global 单行，禁止第二计数器
+            shouldThrow<SQLException> {
+                db.connection.createStatement().use { statement ->
+                    statement.executeUpdate(
+                        "INSERT INTO server_sequence (seq_name, current_value, updated_at) " +
+                            "VALUES ('other', 0, '$now')",
+                    )
+                }
+            }
+            // 守卫失效用例：计数器不得回退为负
+            shouldThrow<SQLException> {
+                db.connection.createStatement().use { statement ->
+                    statement.executeUpdate("UPDATE server_sequence SET current_value = -1 WHERE seq_name = 'global'")
+                }
+            }
+
+            // api_request 追加列：server_seq / client 可空（读请求无序号）
+            db.connection.prepareStatement(
+                "INSERT INTO api_request (request_id, source, endpoint, result, request_params_redacted, " +
+                    "occurred_at, created_at, updated_at, server_seq, client) " +
+                    "VALUES ('$uuid7c', 'app', 'GET /api/app/v1/x', 'ok', '{}', '$now', '$now', '$now', NULL, 'cli/0.1')",
+            ).use { it.executeUpdate() }
+            db.connection.prepareStatement("SELECT server_seq, client FROM api_request WHERE request_id = ?").use { statement ->
+                statement.setString(1, uuid7c)
+                statement.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getObject(1).shouldBeNull()
+                    rs.getString(2) shouldBeEqual "cli/0.1"
+                }
+            }
         }
     }
 

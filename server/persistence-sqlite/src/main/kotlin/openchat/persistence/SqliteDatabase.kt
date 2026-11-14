@@ -40,6 +40,31 @@ class SqliteDatabase private constructor(
     val connection: Connection,
 ) : AutoCloseable {
 
+    /**
+     * 单连接事务作用域（计划书 4.2 第 6 步：业务表、source、序号与审计同事务写入）。
+     * 进入时关闭自动提交，正常返回提交、异常回滚并原样上抛，退出恢复原自动提交状态。
+     * 块内经 [connection] 写入的所有语句要么全部生效要么全部丢弃（部分失败不得产生
+     * 部分可见状态，手册 2.7）。
+     */
+    fun <T> transaction(block: (Connection) -> T): T {
+        val previousAutoCommit = connection.autoCommit
+        connection.autoCommit = false
+        try {
+            val result = block(connection)
+            connection.commit()
+            return result
+        } catch (exc: Throwable) {
+            try {
+                connection.rollback()
+            } catch (rollbackExc: SQLException) {
+                exc.addSuppressed(rollbackExc)
+            }
+            throw exc
+        } finally {
+            connection.autoCommit = previousAutoCommit
+        }
+    }
+
     fun schemaVersion(): Int {
         ensureSchemaMigrationsTable()
         connection.createStatement().use { statement ->

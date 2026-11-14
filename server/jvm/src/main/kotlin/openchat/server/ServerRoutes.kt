@@ -94,6 +94,8 @@ suspend fun <T> ApplicationCall.respondEnvelope(
 suspend fun ApplicationCall.respondError(
     code: OchErrorCode,
     details: JsonElement? = null,
+    retryAfterSeconds: Long? = null,
+    requestIdOverride: String? = null,
     message: () -> String,
 ) {
     val errorBody = ErrorBody(
@@ -101,7 +103,7 @@ suspend fun ApplicationCall.respondError(
         message = message(),
         details = details,
         retryable = code.retryable,
-        retryAfterSeconds = null,
+        retryAfterSeconds = retryAfterSeconds,
         docUrl = "docs/api/errors#${code.code.lowercase()}",
     )
     val body = OpenchatJson.encodeToString(
@@ -113,7 +115,8 @@ suspend fun ApplicationCall.respondError(
                 OpenchatJson.encodeToJsonElement(
                     Meta.serializer(),
                     Meta(
-                        requestId = request.headers["X-Openchat-Request-Id"]?.trim()?.takeIf { it.isNotEmpty() }
+                        requestId = requestIdOverride
+                            ?: request.headers["X-Openchat-Request-Id"]?.trim()?.takeIf { it.isNotEmpty() }
                             ?: UuidV7.generate(),
                         apiVersion = SERVER_API_VERSION,
                     ),

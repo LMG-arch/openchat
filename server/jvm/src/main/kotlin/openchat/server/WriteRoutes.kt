@@ -1,0 +1,66 @@
+package openchat.server
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.header
+import kotlinx.serialization.KSerializer
+import openchat.contracts.error.OchErrorCode
+import openchat.contracts.model.Meta
+import openchat.contracts.model.RateLimitInfo
+import openchat.core.infra.RateLimiter
+import openchat.core.infra.WritePipeline
+import openchat.core.infra.carriedErrorCode
+
+/**
+ * 标准写操作 HTTP 胶水（计划书 4.2 / T-P1-08）：把请求头装配为 [WritePipeline.WriteRequest]，
+ * 执行 8 步标准序列并把结果映射为统一三段封装（手册 2.4）。
+ *
+ * P2 起的所有写路由复用本装配：版本门 / 认证 / 幂等 / 限流 / 事务审计在管线内完成，
+ * 路由只需提供 endpoint、已校验参数的字段清单与规范化参数指纹源（契约先行：只允许
+ * 契约登记的字段进指纹源，未登记过滤参数由路由层拒绝——手册 2.6）。
+ */
+suspend fun <T> ApplicationCall.executeStandardWrite(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    endpoint: String,
+    pathVersion: String = SERVER_API_VERSION,
+    paramFields: List<String>,
+    paramsDigestSeed: String,
+    resultSerializer: KSerializer<T>,
+    domainCall: (WritePipeline.WriteTxContext) -> T,
+) {
+    val request = WritePipeline.WriteRequest(
+        pathVersion = pathVersion,
+        headerVersion = request.header("X-Openchat-Api-Version"),
+        requestId = request.header("X-Openchat-Request-Id"),
+        endpoint = endpoint,
+        authorization = request.header("Authorization"),
+        idempotencyKey = request.header("X-Openchat-Idempotency-Key"),
+        client = request.header("X-Openchat-Client"),
+        paramFields = paramFields,
+        paramsDigestSeed = paramsDigestSeed,
+    )
+    try {
+        val outcome = pipeline.execute(request, resultSerializer, domainCall)
+        val remaining = rateLimiter.peek(outcome.accountId, System.currentTimeMillis())
+        val meta = Meta(
+            requestId = outcome.requestId,
+            apiVersion = pathVersion,
+            serverSeq = outcome.serverSeq,
+            rateLimit = RateLimitInfo(
+                limit = remaining.limit,
+                remaining = remaining.remaining,
+            ),
+        )
+        respondEnvelope(HttpStatusCode.OK, meta, outcome.result, resultSerializer)
+    } catch (exc: Throwable) {
+        // 手册 2.5：message 由管线统一清洗（已登记码回显领域语义，未登记码回显稳定文案），
+        // 传输层不再二次加工，避免两处口径漂移。
+        val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
+        respondError(
+            code,
+            retryAfterSeconds = (exc as? WritePipeline.ErrorCodeCarrier)?.retryAfterSeconds,
+            requestIdOverride = (exc as? WritePipeline.PipelineRejection)?.requestId,
+        ) { exc.message ?: code.code }
+    }
+}
