@@ -12,6 +12,10 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
 
+    // 语音转写适配器 SPI（T-P3-04 / 计划书 3.3 合法路径 core → 外部适配器；D-A-064）。
+    // media-asr 只依赖 contracts，方向无环。
+    implementation(project(":adapters:media-asr"))
+
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotlinx.coroutines.test)

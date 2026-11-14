@@ -458,6 +458,21 @@ agent_subscription / event 并 DROP TRIGGER 三个守护触发器。
 uq_media_asset_storage_key (storage_key)（受控存储键唯一）。回滚说明（R30）：由新迁移
 DROP TABLE media_asset，媒体元数据随之丢失。
 
+## M025 · media_transcription（附录 E 语音转写状态机 / FR-AUD-004 / 005 / 006 / T-P3-04）
+
+| 列 | 约束 |
+|---|---|
+| media_transcription | media_id PK，UUID v7 GLOB，FK → media_asset（一个 voice 媒体至多一个转写任务）；转写状态与语音消息状态分离（规格 13.3），任务独立成行不写 media_asset——转写失败不破坏原媒体（FR-AUD-005，M024 行与受控文件在本表零写路径） |
+| media_transcription | state CHECK IN ('pending', 'processing', 'succeeded', 'failed', 'unsupported')（附录 E：待处理 → 处理中 → 成功 / 失败 / 不支持；processing 崩溃遗留行由下一轮重取，同 Webhook delivering 先例 D-A-049） |
+| media_transcription | text 可空（≥1 字符）：仅 succeeded 在场；reason 可空（≥1 字符）：仅 failed / unsupported 在场——表级 CHECK 固化状态与字段一致性（succeeded 必带文本不带原因；failed / unsupported 必带原因不带文本；pending / processing 两者皆无） |
+| media_transcription | adapter NOT NULL、≤64 字符（CFG-13 登记适配器标识，进备份；转写服务凭证只存服务端不入库，FR-AUD-006）；created_at / updated_at RFC 3339 GLOB；row_version CHECK >= 1 |
+
+索引：idx_media_transcription_state (state, updated_at)（轮次领取扫描）。触发面：voice
+媒体 available 同事务入队（CFG-13 未配置 = 不入队，合法降级）。事件面：非成功终态转换
+统一发射 message.transcription_failed（payload.status 区分 failed / unsupported，D-A-063）。
+回滚说明（R30）：由新迁移 DROP TABLE media_transcription，转写任务状态随之丢失
+（原媒体不受影响，FR-AUD-005）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |

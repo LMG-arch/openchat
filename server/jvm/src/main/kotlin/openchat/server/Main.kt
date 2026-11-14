@@ -26,8 +26,10 @@ import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
+import openchat.adapters.mediaasr.TranscriptionRegistry
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
+import openchat.core.media.TranscriptionService
 import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
@@ -153,6 +155,14 @@ fun buildOpenchatServer(
     val conversations = ConversationService(db)
     val messages = MessageService(db)
     val readPositions = ReadPositionService(db)
+    // 语音转写任务服务（T-P3-04 / FR-AUD-004—006 / 规格 13.3）：适配器由 CFG-13 解析
+    // （空 = 不启用转写，合法降级；未登记标识已在 OchRuntimeConfig 启动校验拒绝），
+    // 后台轮次独立推进，转写失败不阻断上传送达、不破坏原媒体（FR-AUD-005）。
+    val transcription = TranscriptionService(
+        db = db,
+        mediaDir = db.dataRoot.mediaDir,
+        adapter = config.transcribeAdapter?.let { TranscriptionRegistry.require(it) },
+    )
     // 媒体领域服务（T-P3-01 / FR-MED-001 / 004 / 005）：原文件区锚定数据根 media/ 目录
     // （10.16.3 media/originals，CFG-09 派生只读），上限取 CFG-11 / 12 / 32。
     val media = MediaService(
@@ -163,6 +173,7 @@ fun buildOpenchatServer(
             maxVoiceSeconds = config.mediaMaxVoiceSeconds,
             storageBytesPerAccount = config.storageBytesPerAccount,
         ),
+        transcription = transcription,
     )
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
@@ -191,6 +202,29 @@ fun buildOpenchatServer(
             } catch (exc: Throwable) {
                 // 逐轮隔离：一轮失败不终止投递循环（FG-15：不得因单个 Agent 无限重试阻塞队列）
                 println("webhook dispatch round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
+            }
+        },
+        WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS.coerceAtMost(webhookPollSeconds),
+        webhookPollSeconds,
+        java.util.concurrent.TimeUnit.SECONDS,
+    )
+
+    // 语音转写推进循环（T-P3-04 / 附录 E 状态机）：轮次节奏与 Webhook 投递一致（复用
+    // webhookPollSeconds，只作调度间隔，不新增配置变量）；未配置 CFG-13 时 dispatchDue
+    // 恒空转，逐轮异常隔离不终止循环。
+    val transcriptionScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "transcription-dispatch").apply { isDaemon = true }
+    }
+    transcriptionScheduler.scheduleWithFixedDelay(
+        {
+            try {
+                val dispatched = transcription.dispatchDue(openchat.persistence.UtcClock.now())
+                if (dispatched > 0) {
+                    println("transcription dispatch round processed=$dispatched")
+                }
+            } catch (exc: Throwable) {
+                // 逐轮隔离：一轮失败不终止转写循环（FR-AUD-005 原媒体零依赖）
+                println("transcription dispatch round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
             }
         },
         WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS.coerceAtMost(webhookPollSeconds),
@@ -246,6 +280,7 @@ fun buildOpenchatServer(
                 media = media,
                 limits = media.limits,
                 sourceTagEnabled = config.auditSourceTagEnabled,
+                transcription = transcription,
             )
             // Agent REST 面（T-P2-09）：会话 / 消息与 App 共用同一实现（conversationMessageV1），
             // Webhook 订阅 / 投递 / 补投与用量审计查询为 Agent 专有面；全部仅 Agent 凭证。
@@ -273,6 +308,7 @@ fun buildOpenchatServer(
                 media = media,
                 limits = media.limits,
                 sourceTagEnabled = config.auditSourceTagEnabled,
+                transcription = transcription,
             )
             agentWebhookV1(
                 pipeline = agentPipeline,

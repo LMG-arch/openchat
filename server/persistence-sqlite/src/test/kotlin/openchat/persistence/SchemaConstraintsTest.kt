@@ -165,6 +165,10 @@ class SchemaConstraintsTest {
                 "size_bytes", "width", "height", "duration_ms", "sha256", "status",
                 "source", "credential_id", "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "media_transcription") shouldContainExactlyInAnyOrder listOf(
+                "media_id", "state", "text", "reason", "adapter",
+                "created_at", "updated_at", "row_version",
+            )
         }
     }
 
@@ -1014,6 +1018,75 @@ class SchemaConstraintsTest {
                 // 非法媒体 ID（非 UUID v7）
                 shouldThrow<SQLException> {
                     insertMedia("not-a-uuid", "image", "png", "originals/not-a-uuid")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `media_transcription enforces state machine field consistency and ownership foreign key`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO media_asset (media_id, owner_account_id, media_type, format, storage_key, " +
+                        "size_bytes, width, height, duration_ms, sha256, status, source, credential_id, " +
+                        "created_at, updated_at, row_version) VALUES " +
+                        "('$uuid7b', '$uuid7', 'voice', 'wav', 'originals/$uuid7b', 100, NULL, NULL, 1000, " +
+                        "'${"a".repeat(64)}', 'available', 'app', NULL, '$now', '$now', 1)",
+                )
+                fun insertTask(mediaId: String, state: String, text: String?, reason: String?) {
+                    statement.executeUpdate(
+                        "INSERT INTO media_transcription (media_id, state, text, reason, adapter, " +
+                            "created_at, updated_at, row_version) VALUES " +
+                            "('$mediaId', '$state', ${text?.let { "'$it'" } ?: "NULL"}, " +
+                            "${reason?.let { "'$it'" } ?: "NULL"}, 'simulated', '$now', '$now', 1)",
+                    )
+                }
+
+                // 附录 E / M025：状态与字段一致性——succeeded 必带文本不带原因
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "succeeded", null, null)
+                }
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "succeeded", "文本", "不该有原因")
+                }
+                // failed / unsupported 必带原因不带文本
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "failed", null, null)
+                }
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "failed", "不该有文本", "原因")
+                }
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "unsupported", null, null)
+                }
+                // pending / processing 两者皆无
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "pending", "不该有文本", null)
+                }
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "processing", null, "不该有原因")
+                }
+                // 状态封闭清单（附录 E 五态）
+                shouldThrow<SQLException> {
+                    insertTask(uuid7c, "retrying", null, null)
+                }
+                // FK：media_id 必须是真实媒体资产行
+                shouldThrow<SQLException> {
+                    insertTask(uuid7d, "pending", null, null)
+                }
+                // 一媒体一任务（主键幂等）
+                insertTask(uuid7b, "pending", null, null)
+                shouldThrow<SQLException> {
+                    insertTask(uuid7b, "pending", null, null)
+                }
+                // 非法媒体 ID（非 UUID v7）
+                shouldThrow<SQLException> {
+                    insertTask("not-a-uuid", "pending", null, null)
                 }
             }
         }

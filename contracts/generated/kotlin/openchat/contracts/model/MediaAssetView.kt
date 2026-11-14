@@ -2,7 +2,7 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T12:13:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
@@ -42,5 +42,8 @@ data class MediaAssetView(
     @SerialName("created_at")
     val createdAt: String,
     @SerialName("updated_at")
-    val updatedAt: String
+    val updatedAt: String,
+    /** 语音转写任务状态段（T-P3-04 / FR-AUD-004）：仅 voice 媒体且 CFG-13 已配置时在场（转写状态独立更新，规格 13.3）；pending / processing 期本段只有状态无结果，接收方以 message.transcription_completed / message.transcription_failed 事件获知终态 */
+    @SerialName("transcription")
+    val transcription: MediaTranscriptionView? = null
 )

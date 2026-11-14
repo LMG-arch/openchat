@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T12:13:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -183,6 +183,7 @@
 | credential_id | 否 | string \| null |  |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| transcription | 否 | #/$defs/MediaTranscriptionView \| null | 语音转写任务状态段（T-P3-04 / FR-AUD-004）：仅 voice 媒体且 CFG-13 已配置时在场（转写状态独立更新，规格 13.3）；pending / processing 期本段只有状态无结果，接收方以 message.transcription_completed / message.transcription_failed 事件获知终态 |
 
 ## MediaFormat
 
@@ -195,6 +196,47 @@
 `media.schema.json#/$defs/MediaStatus` — 附录 F「处理状态可追踪」：pending=已申请尚未上传内容；available=内容已受理且校验值已固化；deleted=所有者已删除（行保留可审计，文件已移除，读取一律拒绝且不暴露存在性）
 
 枚举值：pending、available、deleted
+
+## MediaTranscriptionCompletedPayload
+
+`media.schema.json#/$defs/MediaTranscriptionCompletedPayload` — message.transcription_completed 事件载荷（T-P3-04，事件语义：语音转写成功，接收方以 media_id 对齐资源、以事件 ID 去重 H20）：转写文本经事件同步给媒体所有者（当前接收面 = 所有者；会话参与者分发随消息-媒体引用任务 T-P3-05）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| status | 是 | #/$defs/MediaTranscriptionStatus |  |
+| text | 是 | string | 转写文本（与元数据读取返回一致） |
+| adapter | 是 | string |  |
+
+## MediaTranscriptionFailedPayload
+
+`media.schema.json#/$defs/MediaTranscriptionFailedPayload` — message.transcription_failed 事件载荷（T-P3-04）：非成功终态统一发射本事件，payload.status 区分 failed（适配器调用失败）与 unsupported（适配器不支持该语音）——事件类型清单不扩（白名单硬门禁），语义由 status 字段承载（D-A-063）。转写失败不破坏原媒体（FR-AUD-005）：media_id 资源仍可受控读取
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| media_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| status | 是 | #/$defs/MediaTranscriptionStatus |  |
+| reason | 是 | string | 失败 / 不支持原因（稳定文案，不含内部堆栈） |
+| adapter | 是 | string |  |
+
+## MediaTranscriptionStatus
+
+`media.schema.json#/$defs/MediaTranscriptionStatus` — 语音转写任务状态（规格 13.3 / 附录 E 语音转写状态机，T-P3-04）：pending=已入队未处理；processing=适配器调用中；succeeded=转写成功（text 在场）；failed=转写失败（reason 在场，原语音不受影响 FR-AUD-005）；unsupported=适配器不支持该语音（reason 在场）。状态与语音消息状态分离；CFG-13 未配置时无任务行（合法降级，语音照常收发）
+
+枚举值：pending、processing、succeeded、failed、unsupported
+
+## MediaTranscriptionView
+
+`media.schema.json#/$defs/MediaTranscriptionView` — 语音转写任务可查询视图（T-P3-04 / FR-AUD-004）：状态、文本、原因与适配器标识。仅 voice 媒体在场（任务随 voice 媒体 available 同事务入队）；CFG-13 未配置或非 voice 媒体时媒体元数据不带本段。转写文本纳入搜索（FR-MSG-015）随消息-媒体引用任务落地
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| status | 是 | #/$defs/MediaTranscriptionStatus |  |
+| text | 否 | string \| null | 转写文本：仅 succeeded 在场；转写结果以 message.transcription_completed 事件与元数据读取同步（规格 981 行第 6 项） |
+| reason | 否 | string \| null | 失败 / 不支持原因：仅 failed / unsupported 在场（FR-AUD-004 状态语义） |
+| adapter | 是 | string | 产生本行结果的适配器标识（CFG-13 登记值）；凭证不入库不出服务端（FR-AUD-006） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## MediaType
 

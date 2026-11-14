@@ -409,3 +409,23 @@
 - **问题**：T-P3-01 判据含「访问授权撤销」，附录 F MediaAsset 有所有权与状态字段但无独立授权表——若设 `media_grant` 表（被授权账号 × 媒体 × 有效期），P3 无任何任务生产「授权他人读取」的输入面（消息引用媒体随 T-P3-05，动态随 P4，均以引用行为准），独立表在无生产者时是空接口（违反硬约束 5）；且「撤销访问授权」若指撤销他人授权，则该授权的产生路径不存在。
 - **我的决定**：受控读取为派生模型——授权即所有权本身：`readContent / metadataFor` 每次请求实时鉴权 `owner_account_id == 调用方`（无缓存、无独立授权表，撤销即刻生效）；非所有者 / 不存在 / 已删除同形 OCH-3001（不暴露资源存在性，错误码字典口径）；「访问授权撤销」落地为所有者删除（`DELETE /media/{media_id}`）：available 行置 deleted（行保留审计不覆盖原记录，附录 F）+ 移除受控存储文件 + 发射 media.access_revoked（附录 D 既有登记，每资源至多一次，重复撤销幂等）；pending 行撤销的是上传授权本身（无文件无校验值，M024 CHECK 允许 deleted 携带 NULL 校验值）。内容不落公开 URL：MediaAssetView 不含存储位置，内容一律经 GET /media/{media_id}/content 实时鉴权下发并附 X-Openchat-Media-Sha256 校验值头（接收方逐字节完整性自证）。消息 / 动态对媒体的引用授权（他人经引用读取）随引用方任务（T-P3-05 / P4）以引用行派生判定登记，不在本任务预留空表。
 - **依据**：附录 F（MediaAsset 判据「所有权、引用与处理状态可追踪」）、FR-MED-005（受控读取 / 不产生永久公开直链）、FG-11、计划书 5.2 媒体批次判据（越权读取被拒）、硬约束 5（禁止空接口）、错误码字典 OCH-3001；冲突裁决取最保守（宁可窄实现不预留无生产者结构，撤销语义以删除覆盖 P3 全部真实场景）。
+
+## 2026-11-14（T-P3-04）
+
+### D-A-062 转写状态独立成行（M025 media_transcription）：不写 media_asset——转写失败不破坏原媒体
+
+- **问题**：T-P3-04 判据「转写失败不破坏原媒体（FR-AUD-005）」有两种落法——把转写状态写进 media_asset 既有行（加列 / 复用状态字段），或独立任务表；前者让转写域对媒体域产生写路径，任何转写侧缺陷（含适配器异常、CHECK 冲突、并发覆盖）都可能波及媒体行与上传送达，且「转写状态与语音消息状态分离」（规格 13.3）在单一行上无法表达（media_asset.status 是资源三态：pending / available / deleted，语义不同源）。
+- **我的决定**：独立 M025 `media_transcription` 表（media_id 主键、FK → media_asset、五态封闭清单、状态与字段一致性表级 CHECK），本任务任何路径对 media_asset 行与受控存储文件零写；转写进度只影响任务行本身。CFG-13（OCH_MEDIA_TRANSCRIBE_ADAPTER）空值 = 不启用转写（装配侧传 null adapter，语音照常收发不入队，合法降级——规格附录 I「平台不内嵌大模型，经适配器接入」）；填了未登记标识启动失败并列出可用值（TranscriptionRegistry 白名单唯一事实源，禁止静默回退第三方服务）。适配器 SPI 纯输入输出判定（不写库、不发事件、不碰文件），异常收敛为失败终态（原因记稳定文案不含堆栈）；后台推进三段式（持锁领取标 processing → 锁外适配器调用 → 独立事务终态+事件），与 Webhook 投递同构（D-A-049 先例；崩溃遗留 processing 行下一轮重取；调度轮次复用 webhookPollSeconds，不新增配置变量）。
+- **依据**：FR-AUD-005、规格 13.3、附录 E 语音转写状态机、附录 I CFG-13、硬约束 5（禁空接口——TranscriptionRegistry 即真实适配器扩展点）、计划书 media-asr-adapter 模块（本地模拟实现可支持完整开发测试）；冲突裁决取最保守（宁可独立表隔离写路径，不为省一张表让转写域触碰媒体行）。
+
+### D-A-063 事件语义：非成功终态统一发射 message.transcription_failed，payload.status 区分 failed / unsupported
+
+- **问题**：附录 E 有三个非成功终态（failed / unsupported）而事件字典只有 message.transcription_completed / message.transcription_failed 两个已登记类型——若为 unsupported 新增第三事件类型即扩白名单（需用户裁决且附录 D 无此登记）；若只发 failed 不带区分，接收方无法区分「重试可能成功」与「内容本身不支持」。
+- **我的决定**：事件类型清单不扩（白名单硬门禁）——非成功终态统一发射既有 message.transcription_failed，payload.status 字段区分 failed / unsupported（MediaTranscriptionFailedPayload，status 枚举复用 MediaTranscriptionStatus 五态封闭清单）；reason 记稳定文案不含内部堆栈（手册 2.4）。成功终态发射 message.transcription_completed 载荷含转写文本。同步双面：事件只推终态（pending / processing 期接收方无事件），全量状态与结果经元数据读取轮询获得（GET /media/{media_id} 的 transcription 段 additive 登记，规格 981 行第 6 项「状态查询与结果同步」）——事件不承载中间态，避免状态机抖动放大成事件洪泛。接收面当前 = 媒体所有者（转写入队随所有者受理产生，会话参与者分发随消息-媒体引用任务 T-P3-05 以引用行派生登记，本任务不预留无生产者结构）。
+- **依据**：附录 D 既有事件登记、白名单硬门禁 2、规格 981 行 / 13.3、手册 2.4 / 2.9；冲突裁决取最保守（不扩事件清单，语义由已登记封闭枚举字段承载）。
+
+### D-A-064 转写适配器模块布局：SPI 入 adapters/media-asr（计划书 3.3 media-asr-adapter 位），check-deps 矩阵补合法路径 core → 外部适配器
+
+- **问题**：计划书 3.3 顶层路径表把 `adapters/media-asr/`（media-asr-adapter，只依赖 contracts）登记为推送与媒体 / 转写插件位，且计划书 123 行明确「开发模式提供本地模拟转写适配器」；但同一节「依赖方向唯一合法路径」写的是「接口层 → server/core → persistence / 媒体 / 外部适配器」——转写适配器的归属有两种读法：全部实现在 server/core（media-asr 保持空骨架），或 SPI + 模拟适配器入 adapters/media-asr、server/core 经依赖使用。若 SPI 留在 core 而模拟适配器入 media-asr，则 media-asr 须 import core 类型（openchat.core.media）——违反其「只依赖 contracts」登记，被 check-deps import 层拒绝；两处各写一份 SPI 类型则属重复死代码（硬约束 5）。
+- **我的决定**：SPI（TranscriptionAdapter / TranscriptionRequest / TranscriptionResult）+ SimulatedTranscriptionAdapter + TranscriptionRegistry 整体入 `adapters/media-asr`（package openchat.adapters.mediaasr，只依赖 contracts，类型自包含——SimulatedTranscriptionAdapter 内联私有 SHA-256，不引用 MediaService）；server/core TranscriptionService 经依赖 import SPI 类型（纯消费，方向无环）；`tools/openchatctl/modules.py` ALLOWED_DEPS 给 `:server:core` 补 `:adapters:media-asr`——与 T-P1-04 先例（core → persistence-sqlite，同为矩阵列与合法路径句取并集）同口径：模块表的「允许依赖」列与合法路径句冲突时按合法路径句取并集，适配器模块自身依赖约束（只 contracts）不变；server-jvm 装配（Main / OchRuntimeConfig 校验）与 server-jvm 测试 import mediaasr 本就在其允许集。不新增第二套 SPI 类型，不改 adapters/media-asr 既有依赖登记。
+- **依据**：计划书 3.3（模块表 + 合法路径句 + 123 行模拟转写适配器）、T-P1-04 先例（D-A-018 同类矩阵建模扩展）、硬约束 5（禁空模块 / 死代码——media-asr 空骨架在 T-P3-04 交付「模拟 / 真实适配器」后不得仍为空）；冲突裁决取最保守（不改适配器模块依赖约束、不复制 SPI，check-deps 双层守卫跑通后才成立）。

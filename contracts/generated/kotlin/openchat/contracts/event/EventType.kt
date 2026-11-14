@@ -2,7 +2,7 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T12:13:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T13:10:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.event
 
@@ -90,7 +90,7 @@ enum class EventType(val id: String, val group: String, val version: Int) {
     MESSAGE_SELF_DELETED("message.self_deleted", "message", 1),
     /** [message] 转写完成 */
     MESSAGE_TRANSCRIPTION_COMPLETED("message.transcription_completed", "message", 1),
-    /** [message] 转写失败 */
+    /** [message] 转写失败（payload.status 区分 failed / unsupported，D-A-063） */
     MESSAGE_TRANSCRIPTION_FAILED("message.transcription_failed", "message", 1),
     /** [moment] 受众变更（保存新版本快照并重新鉴权，H18） */
     MOMENT_AUDIENCE_CHANGED("moment.audience_changed", "moment", 1),

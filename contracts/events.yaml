@@ -46,8 +46,8 @@ groups:
     events:
       - { id: message.created,               version: 1, summary: 消息创建 }
       - { id: message.media_processed,       version: 1, summary: 媒体处理完成 }
-      - { id: message.transcription_completed, version: 1, summary: 转写完成 }
-      - { id: message.transcription_failed,  version: 1, summary: 转写失败 }
+      - { id: message.transcription_completed, version: 1, summary: 转写完成, payload_ref: "schemas/media.schema.json#/$defs/MediaTranscriptionCompletedPayload" }
+      - { id: message.transcription_failed,  version: 1, summary: 转写失败（payload.status 区分 failed / unsupported，D-A-063）, payload_ref: "schemas/media.schema.json#/$defs/MediaTranscriptionFailedPayload" }
       - { id: message.recalled,              version: 1, summary: 撤回（2 分钟内对双方生效，H19） }
       - { id: message.quoted,                version: 1, summary: 引用 }
       - { id: message.forwarded,             version: 1, summary: 转发 }
