@@ -44,4 +44,28 @@ class IdentityCertTest {
         val certificate = IdentityCert.selfSign(keyPair, serverId, Instant.now())
         IdentityCert.sha256Fingerprint(certificate) shouldMatch "[0-9a-f]{64}"
     }
+
+    @Test
+    fun `san ip extension is present when requested and absent by default`() {
+        val generator = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
+        }
+        val keyPair = generator.generateKeyPair()
+        val serverId = "01948a2b-7c3d-7f21-9d4e-8f0a1b2cbbbb"
+
+        // 缺省（服务器身份证书路径）：无 SAN——T-P1-07 产出形态不变
+        val identity = IdentityCert.selfSign(keyPair, serverId, Instant.now())
+        val identitySans = identity.subjectAlternativeNames ?: emptyList<List<Any?>>()
+        identitySans.none { (it[0] as Int) == 7 } shouldBe true // GeneralName iPAddress
+
+        // SAN 路径（T-P2-10 / KI-004 回调证书）：JDK 标准解析出 iPAddress 条目
+        val callback = IdentityCert.selfSign(
+            keyPair, serverId, Instant.now(),
+            sanIpOctets = listOf(byteArrayOf(127, 0, 0, 1)),
+        )
+        val ips = callback.subjectAlternativeNames.orEmpty()
+            .filter { (it[0] as Int) == 7 } // GeneralName iPAddress
+            .map { it[1] as String }
+        ips shouldBe listOf("127.0.0.1")
+    }
 }

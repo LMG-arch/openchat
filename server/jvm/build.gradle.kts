@@ -47,3 +47,15 @@ sourceSets.main {
 tasks.named("processResources") {
     dependsOn(syncWebConsole)
 }
+
+// T-P2-10 AC-03：mock-agent 以「外部进程」（java -jar）参与端到端验收——真实 TCP、真实
+// Webhook 投递循环、真实 WebSocket 推送，判据「不依赖 App 内部代码」。此处只是任务排序
+// 依赖（先有 jar 再跑测试）与 jar 路径传递：不是 project() 依赖，不进计划书 3.3 依赖方向
+// 矩阵（check-deps 只解析 project(...) 声明），mock-agent 代码不会出现在服务器任何 classpath。
+tasks.test {
+    dependsOn(":tools:mock-agent:jar")
+    systemProperty(
+        "openchat.mockagent.jar",
+        rootProject.layout.projectDirectory.file("tools/mock-agent/build/libs/mock-agent.jar").asFile.absolutePath,
+    )
+}

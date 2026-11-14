@@ -39,7 +39,7 @@ class CallerAuthResolver(
     private val agentOnly: Boolean = false,
 ) {
     fun resolve(bearerToken: String?): CallerContext {
-        val token = bearerToken?.trim().orEmpty()
+        val token = normalizeBearer(bearerToken)
         if (token.isEmpty()) throw InvalidCredentialsException("缺少 Authorization bearer 凭证")
         try {
             val credential = agentCredentials.verify(token)
@@ -63,5 +63,21 @@ class CallerAuthResolver(
         }
         // CredentialRevokedException / CredentialExpiredException / CredentialDeactivatedException
         // 直接向上抛（带各自 OCH-2003 / 2002 / 2004 码），不在会话库二次查找。
+    }
+
+    /**
+     * Authorization 头归一化（T-P2-10）：契约 securitySchemes 登记 `scheme: bearer`
+     * （RFC 6750 标准形态 `Bearer <token>`），头值带该前缀时剥离——mock-agent 等按契约
+     * 工作的外部客户端以标准形态调用；scheme 名按 RFC 7235 大小写不敏感匹配。裸令牌
+     * （无前缀）保持原样接受：T-P1-08 起既有调用面（测试 / openchatctl）以裸值传递，
+     * 凭证本体是不含空白的 base64url，两种形态无歧义。剥离只影响解析，认证判定不变。
+     */
+    internal fun normalizeBearer(headerValue: String?): String {
+        val value = headerValue?.trim() ?: return ""
+        val space = value.indexOf(' ')
+        if (space <= 0) return value
+        val scheme = value.substring(0, space)
+        if (!scheme.equals("Bearer", ignoreCase = true)) return value
+        return value.substring(space + 1).trim()
     }
 }

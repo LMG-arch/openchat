@@ -627,3 +627,30 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-056（Agent 面仅 Agent 凭证：agentOnly 解析器不回退 + 双管线装配 + conversationMessageV1 共享实现）/ D-A-057（usage 只读面口径：只本人行、如实登记审计覆盖面、参数凭证明细不回显）。
 - 遗留：openchatctl 业务命令（conversation / message / event / usage）实现无 P2 任务归属，不注册桩命令（KI-005 收窄登记）；注册 / 登录 / 资料 / 关系 HTTP 路由在 80 任务清单无归属任务，AC-01 / 02 API 侧仍缺该登记批次（B-003 复评补记，待用户裁决或随首个依赖任务）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。
+
+## 2026-11-14（T-P2-10 mock-agent 文字闭环：Webhook / WebSocket 收事件 → REST 回复）
+
+### 交付内容（分支 feature/T-P2-10-mock-agent-loop）
+
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（mock-agent 五个源文件 + E2E 测试 + 装配抽取约 950 行未提交），本会话核实实现后续作完成，并在验收运行中发现并修复回调证书 SAN 形态缺陷（见「验收暴露的缺陷与修复」）。
+- tools/mock-agent（独立模拟 Agent，计划书 3.3：只通过开放 HTTP / WS 接口工作，无任何 server 内部代码依赖——依赖面只有 ktor client 与 kotlinx.serialization）：`AgentLoop`（收事件 → event_id 去重 H20 → 只对他人发来的 message.created 经 REST 回复；判定纯函数 decide 与执行副作用分离、单线程执行器顺序化双通道去重门槛、回复幂等键 reply-<event_id>、自回环守卫 actor==自身忽略使闭环有界）；`CallbackServer`（JDK 内置 HttpsServer + TLS 的 Webhook 回调端点，证书由调用方注入 PEM——不自签发证书、不生成临时密钥蒙混，对齐规格 I.5；收到投递读走请求体立即 200，附录 E 接收方快速确认义务）；`WsChannel`（T-P2-07 /ws/agent/v1 实时推送通道，Bearer Agent 凭证握手，信封与 Webhook 同构 H20；断线即退出不内置重连——工具诚实呈现断线事实）；`Options`（启动参数解析，失败用法提示退出码 2 与 openchatctl 同纪律；webhook 通道强制 callback-port / 双 PEM 文件存在性校验）；`Main`（装配顺序：回调先起 → REST 创建 Webhook 订阅（event_types 只订阅 message.created，CK-04 封闭清单内）→ WS 连接 → 打印 READY 同步点；任一应启用通道未就绪非零码退出，禁止带病闭环）。
+- server/jvm：`Main.main` 装配抽取为 `buildOpenchatServer(config, db, webhookTransport, webhookPollSeconds)`（main 与 E2E 共用同一装配，D-A-058：验收面 = 生产装配面）；`HttpWebhookTransport` 可选 `sslContext` 参数（验收装配侧注入信任 mock-agent 自签证书的上下文，javax.net.ssl 标准机制，代码不放宽任何 TLS 校验；生产缺省 null = JVM 默认信任库语义与 T-P2-06 一致）；`IdentityCert.selfSign` 可选 `sanIpOctets`（D-A-059 / KI-004：JDK 端点识别对 v3 证书只认 SAN 不回退 CN，回调证书以合格形态通过标准校验；服务器身份证书路径不传参，DER 产出与 T-P1-07 字节完全一致）；`CallerAuthResolver` Authorization 头按 RFC 6750 剥离 `Bearer ` 前缀（RFC 7235 scheme 大小写不敏感；裸令牌保持接受，既有调用面不变，契约 securitySchemes scheme=bearer 标准形态可直连）。
+- server/core（D-A-060 事件序号锚点修正）：`ConversationService.ensureDirect` 移除 `writeServerSeq` 入参——会话首条消息写同事务产生 direct_created 与 message.created 且接收账号重合，两者若共享写序号即违反 M023 唯一索引（每接收账号每写至多一个事件），端到端验收暴露的既有缺陷；direct_created 作为辅事实在同一写事务内经 EventService.append 缺省路径向 ServerSequenceAllocator 取新序号（单一全局序号机制，不引入第二套序号），主事实 message.created 保持继承写序号（消息行 server_seq 与事件游标对齐的同步口径不变）；`WritePipeline` 第 8 步失败路径补服务端 stderr 日志（平台异常 request_id + endpoint + 堆栈只进日志不回显——稳定文案承诺「详情见服务端日志」此前无此行承诺落空）。
+- 测试：tools/mock-agent `AgentLoopTest` 8 项（他人消息请求回复 / 跨通道同 ID 去重 / 自回环守卫 / 非消息事件不回复 / 坏信封不崩且不消耗合法事件去重资格 / 回复请求体契约形态含转义 / PEM 剥装甲 / URL 改写）；server-jvm `MockAgentLoopE2ETest`（AC-03 端到端：mock-agent 以真实外部进程 java -jar 运行、真实 TCP、真实 Webhook 投递循环 1s 轮询——真人经 App 面设备会话发送 → 双通道（Webhook HTTPS 回调 + WS 推送）独立送达同一事件 → mock-agent 按 event_id 去重只回复一次 → 真人在历史看到 source=agent 回复 → 本人投递行全部 confirmed 附录 E 状态机全链路；判据「不依赖 App 内部代码」由 jar 路径系统属性这一唯一接缝承担，任务排序 dependsOn 不是 project() 依赖不进计划书 3.3 矩阵）；`IdentityCertTest` 扩展 SAN 两形态守卫。
+- 文档：known-issues KI-004 解决登记（本地回环豁免预案未启用）；KI-005 补记 T-P2-10 复评（mock-agent 独立进程不经 openchatctl，CLI 业务命令需求面不变）；decisions-auto D-A-058 / 059 / 060。
+
+### 验收暴露的缺陷与修复
+
+1. **回调证书 SAN 缺失（既有缺陷，E2E 首跑暴露）**：IdentityCert.selfSign 产出证书只有 basicConstraints 扩展，JDK HttpClient 对 IP 目标的主机名校验只认 subjectAltName iPAddress（v3 证书不回退 CN）——服务端 Webhook 投递全部 TLS 握手失败零回执，WS 通道正常（恰好证明双通道独立投递 D-A-054）。修复为证书合格形态（D-A-059），明确不采用「禁用主机名校验」的放宽路径。
+2. 断点草稿注释行合并一处（server-jvm build.gradle.kts 两行注释挤成一行）顺手修正；IdentityCertTest SAN 断言首版误用 subjectAlternativeNames 元素结构（Collection<List<?>> 的 [type, value] 对）修正后通过。
+
+### 验证证据
+
+- mock-agent 8 + core 149 + jvm 52（50 既有 + E2E 1 + SAN 守卫 1）+ persistence 49 + contracts 7 全模块测试绿（0 失败 0 错误）。
+- 契约零改动（46 文件 check 逐字节复现不变——mock-agent 只消费既有已登记接口与 Bearer securitySchemes，无新增路由 / 字段 / 错误码）。
+- `dev check` 13 阶段全绿（见提交前运行记录）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-058（装配抽取 = 验收面即生产装配面 + TLS 信任装配侧注入）/ D-A-059（回调证书 SAN 合格形态，不放宽校验）/ D-A-060（事件序号锚点修正：辅事实分配器取新序号，主事实继承写序号 + Bearer 前缀剥离 + 管线失败日志）。
+- 遗留：AC-03 判据达成（外部模拟 Agent 独立于 App 收事件并文字回复，E2E 真实进程确认）；KI-003（agent.offline / recovered 待生产者任务）与 KI-005（openchatctl 业务命令）不变；B-002（Android SDK）不变。下一任务 T-P2-11（附录 G，B-002 阻塞——Android SDK 缺失，届时按断点登记跳过并推进 P3）。

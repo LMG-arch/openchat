@@ -381,3 +381,23 @@
 - **问题**：规格 12.2 第 12 项要求 Agent 能「查询自身接口错误、用量和必要审计」，但 api_request 审计行只有写管线请求（读路由不经标准写管线不落审计行）——若在文档里宣称「全部接口调用可查」即为虚假口径；且审计行含 idempotency_key / server_seq 等字段，回显面需要明确。
 - **我的决定**：usage 为 api_request 审计行的只读查询面（`ApiRequestAuditReader`，无任何写入入口）：服务端按 account_id 过滤只返回本人行（管理命令审计行 account_id 为空，不出现，手册 2.13「只返回调用方有权查看的范围」）；按 request_id（UUID v7）升序 keyset 游标分页；回显字段限定 requestId / endpoint / result / idempotencyKey / serverSeq / occurredAt——参数与凭证明细不回显（审计行本就只记字段名清单与 sha256 摘要，附录 F）；契约 description 如实登记「读路由不经标准写管线不产生审计行」的覆盖面口径，不虚构全量覆盖。非死信态补投拒绝沿用 T-P2-06 已登记 OCH-1007（DeliveryNotDeadException），不挪用 OCH-4005（重复关系申请）。
 - **依据**：规格 12.2 第 12 项、手册 2.13（审计查询范围 / 审计行只追加）、附录 F、D-A-026（审计口径）；冲突裁决取最保守（宁可如实登记窄覆盖面，不虚构「全部请求可查」）。
+
+## 2026-11-14（T-P2-10）
+
+### D-A-058 端到端验收装配面 = 生产装配面：buildOpenchatServer 装配抽取 + Webhook 传输 TLS 信任装配侧注入
+
+- **问题**：AC-03 判据「外部模拟 Agent 不依赖 App 内部代码即可完成收事件与文字回复」要求验收以真实外部进程（java -jar）、真实 TCP、真实 Webhook 投递循环进行；但 main() 把全部装配内联在启动函数里且 Webhook 传输写死 JVM 默认信任库——验收无法以生产同一装配路径运行，也无法让服务端信任 mock-agent 的本地 HTTPS 回调端点（D-A-050 投递目标强制 https，KI-004）。
+- **我的决定**：`buildOpenchatServer(config, db, webhookTransport, webhookPollSeconds)` 抽取为可复用装配函数（main 与端到端验收共用，验收面即生产装配面，无第二套装配）；`HttpWebhookTransport` 增加可选 `sslContext` 构造参数——验收装配侧传入信任 mock-agent 自签证书的上下文（证书信任走 javax.net.ssl 标准机制，实现内不做任何校验放宽，生产缺省 null = JVM 默认信任库语义与 T-P2-06 一致）；投递循环轮询间隔参数化（验收缩短到 1s，生产常量不变）。server-jvm 测试经任务排序依赖（`dependsOn(":tools:mock-agent:jar")`）先构建 mock-agent jar 再以系统属性传路径启动外部进程——是任务排序与路径传递，不是 project() 依赖，不进计划书 3.3 依赖方向矩阵，mock-agent 代码不出现在服务器任何 classpath。
+- **依据**：AC-03、计划书 3.3、KI-004、D-A-050；冲突裁决取最保守（宁可抽取装配函数，不为验收另起一套嵌入式装配导致验收面 ≠ 生产面）。
+
+### D-A-059 回调端点证书合格形态：IdentityCert.selfSign 可选 subjectAltName iPAddress，TLS 主机名校验不放宽
+
+- **问题**：KI-004 要求 mock-agent 提供本地 HTTPS 回调端点；端到端验收用 `IdentityCert.selfSign` 签 CN=127.0.0.1 的证书时，服务端 HttpClient 投递全部 TLS 握手失败（事件零投递，退避重试烧尽）——JDK 端点识别对 v3 证书只认 subjectAltName（IP 目标必须有 iPAddress 条目，不回退 CN），手写 DER 证书只有 basicConstraints 扩展，形态不合格。可选出路「禁用 HttpClient 主机名校验」属于放宽 TLS 校验，违反本任务注释与 D-A-058 的承诺。
+- **我的决定**：`IdentityCert.selfSign` 增加可选 `sanIpOctets` 参数（subjectAltName 2.5.29.17，iPAddress = context tag 7 原始 4 字节，非 critical——RFC 5280 只在 subject 为空时要求 critical）：证书以合格形态通过标准主机名校验，而不是放宽校验面。服务器身份证书路径不传该参数，DER 产出与 T-P1-07 既有字节完全一致（M001 指纹口径不变）；单测守卫两形态（缺省无 SAN、传入可解析出 127.0.0.1）。该问题在验收运行中暴露，KI-004 的「本地回环豁免」预案不需要——不需要任何豁免。
+- **依据**：KI-004、RFC 5280、D-A-058（不放宽校验）、规格 7.8；冲突裁决取最保守（修证书形态，不改校验行为）。
+
+### D-A-060 事件序号锚点修正：同一写事务多逻辑事件时辅事实经分配器取新序号，主事实保持继承写序号
+
+- **问题**：D-A-044 锚点规则「事件游标继承产生它的标准写全局序号」在「一条写同时产生多个逻辑事件且接收账号重合」时不完备：会话首条消息写（conversationMessageV1 对新会话先 ensureDirect 再 send）同事务产生 conversation.direct_created 与 message.created，若 direct_created 也继承写序号，则两事件对同一接收账号共享同一 (server_seq, recipient_account_id)——违反 M023 唯一索引守卫「每接收账号每写至多一个事件」，请求 7002 失败（端到端验收暴露的既有缺陷，非 mock-agent 特有）。
+- **我的决定**：`ConversationService.ensureDirect` 移除 `writeServerSeq` 入参——direct_created 在同一写事务内经 `EventService.append` 缺省路径向 `ServerSequenceAllocator` 取新序号（单一全局序号机制，不引入第二套序号），主事实 message.created 保持继承写序号（消息行 server_seq 与事件游标对齐的同步口径不变）；direct_created 是会话创建的辅事实，序号只要求全局单调、在事务内即可。领域测试事务（无写管线）行为不变（source 为空不发射）。写管线第 8 步失败路径补一行服务端 stderr 日志（平台异常 request_id + endpoint + 堆栈只进日志，不向 HTTP 响应回显——稳定文案承诺「详情见服务端日志」此前无此行承诺落空）。CallerAuthResolver 的 Authorization 头按 RFC 6750 剥离 `Bearer ` 前缀（RFC 7235 scheme 大小写不敏感，契约 securitySchemes scheme=bearer 的标准形态；裸令牌保持接受——既有调用面测试 / openchatctl 以裸值传递，两种形态无歧义）。
+- **依据**：M023 唯一索引、D-A-044 及其适用边界、计划书 4.2 第 7 步、手册 2.5、契约 securitySchemes；冲突裁决取最保守（主事实锚点不动，辅事实取新序号，同步口径不受影响）。

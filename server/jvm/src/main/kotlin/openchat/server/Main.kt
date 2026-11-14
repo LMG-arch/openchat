@@ -18,6 +18,7 @@ import openchat.core.event.EventService
 import openchat.core.event.WsConnectionRegistry
 import openchat.core.event.WebhookDeliveryService
 import openchat.core.event.WebhookSignature
+import openchat.core.event.WebhookTransport
 import openchat.core.infra.ApiRequestAuditReader
 import openchat.core.infra.ApiRequestAuditWriter
 import openchat.core.infra.CallerAuthResolver
@@ -53,7 +54,42 @@ fun main() {
     val dataRoot = DataRoot.of(Path.of(config.dataDir), resolvedFrom = "OCH_DATA_DIR")
     val db = SqliteDatabase.open(dataRoot)
     ServerIdentityBootstrap.ensure(db, config.identityKeyPath)
+    val server = buildOpenchatServer(config, db)
+    println(
+        "openchat server listening on :${config.listenPort} (base_url=${config.baseUrl}, data=${dataRoot.path}) " +
+            "write-infrastructure ready (rate_limit=${config.rateLimitRequestsPerMinute}/min, " +
+            "idempotency_ttl=${config.idempotencyResultTtlSeconds}s, " +
+            "source_tag=${config.auditSourceTagEnabled}, " +
+            "pagination(default=${config.paginationDefaultLimit}, max=${config.paginationMaxLimit}, " +
+            "session=${config.paginationSessionDefaultLimit}" +
+            "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}, " +
+            "search=${config.paginationSearchDefaultLimit}" +
+            "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
+            "recall_window=${config.recallWindowSeconds}s, " +
+            "agent(rest=conversations/messages/webhooks/usage, auth=agent_credential-only), " +
+            "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
+            "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
+            "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
+            "pull_max=${config.eventPullMaxCount})",
+    )
+    server.start(wait = true)
+}
 
+/**
+ * 装配未启动的嵌入式服务器（T-P2-10 抽取：main 与端到端验收共用同一装配，判据
+ * 「mock-agent 不依赖 App 内部代码」的服务端一侧为真实 TCP / 真实投递循环）。
+ *
+ * [webhookTransport] 可注入（端到端验收以信任 mock-agent 自签证书的 TLS 客户端装配，
+ * 真实 HTTPS POST 与握手全程发生；生产部署保持默认 JVM 信任库语义 D-A-058——证书信任
+ * 走 javax.net.ssl.trustStore 标准机制，代码内不放宽 TLS 校验）；[webhookPollSeconds]
+ * 为投递循环轮询间隔（验收可缩短）。
+ */
+fun buildOpenchatServer(
+    config: OchRuntimeConfig,
+    db: SqliteDatabase,
+    webhookTransport: WebhookTransport = HttpWebhookTransport(config.webhookDeliveryTimeoutMs),
+    webhookPollSeconds: Long = WEBHOOK_DISPATCH_POLL_SECONDS,
+): io.ktor.server.engine.EmbeddedServer<*, *> {
     val metadataService = ServerMetadataService(
         db,
         ServerMetadataSettings(
@@ -125,7 +161,7 @@ fun main() {
     // Webhook 重试与死信策略列入其生效与影响）；HTTP 调用在写临界区之外逐行推进（D-A-049）。
     val webhookDelivery = WebhookDeliveryService(
         db = db,
-        transport = HttpWebhookTransport(config.webhookDeliveryTimeoutMs),
+        transport = webhookTransport,
         signer = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private),
         backoffBaseSeconds = config.retryAfterSeconds,
     )
@@ -144,8 +180,8 @@ fun main() {
                 println("webhook dispatch round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
             }
         },
-        WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS,
-        WEBHOOK_DISPATCH_POLL_SECONDS,
+        WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS.coerceAtMost(webhookPollSeconds),
+        webhookPollSeconds,
         java.util.concurrent.TimeUnit.SECONDS,
     )
 
@@ -227,22 +263,5 @@ fun main() {
             )
         }
     }
-    println(
-        "openchat server listening on :${config.listenPort} (base_url=${config.baseUrl}, data=${dataRoot.path}) " +
-            "write-infrastructure ready (rate_limit=${config.rateLimitRequestsPerMinute}/min, " +
-            "idempotency_ttl=${config.idempotencyResultTtlSeconds}s, " +
-            "source_tag=${config.auditSourceTagEnabled}, " +
-            "pagination(default=${config.paginationDefaultLimit}, max=${config.paginationMaxLimit}, " +
-            "session=${config.paginationSessionDefaultLimit}" +
-            "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}, " +
-            "search=${config.paginationSearchDefaultLimit}" +
-            "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
-            "recall_window=${config.recallWindowSeconds}s, " +
-            "agent(rest=conversations/messages/webhooks/usage, auth=agent_credential-only), " +
-            "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
-            "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
-            "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
-            "pull_max=${config.eventPullMaxCount})",
-    )
-    server.start(wait = true)
+    return server
 }
