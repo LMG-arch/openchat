@@ -35,7 +35,10 @@ import openchat.persistence.UuidV7
  * - 删除评论只限自己评论（FR-MOM-007 / 附录 11「作者权限校验」）：非本人 / 不存在 /
  *   已删除同形 OCH-3001；软删除行保留审计、删除不覆盖原文（M027 口径）。
  *
- * T-P4-04 只登记 App 面（routes.allowlist surface: app）；Agent 面互动接口随 T-P4-05。
+ * T-P4-04 只登记 App 面（routes.allowlist surface: app）；Agent 面（T-P4-05）：与 App 面
+ * 共用本实现（R06 / 手册 2.12），差异只在认证适配层——Agent 面仅 Agent 凭证（agentOnly
+ * 解析器 + agentOnly 管线由装配侧保证，D-A-056 先例），接收方无论由真人还是 Agent 驱动
+ * 均可点赞 / 评论（FR-MOM-011，能力对等 R06）。
  */
 
 /** 路径主版本（手册 2.1；版本门比对头与主版本，路由前缀用完整 apiPath）。 */
@@ -67,6 +70,17 @@ fun Route.momentInteractionAppV1(
     sourceTagEnabled: Boolean,
 ) = momentInteractionV1(
     ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, interactions, sourceTagEnabled,
+)
+
+/** Agent 面入口（T-P4-05）：仅 Agent 凭证（agentOnly 解析器 + 管线由装配侧保证）。 */
+fun Route.momentInteractionAgentV1(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    interactions: MomentInteractionService,
+    sourceTagEnabled: Boolean,
+) = momentInteractionV1(
+    ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, interactions, sourceTagEnabled,
 )
 
 private fun Route.momentInteractionV1(

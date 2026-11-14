@@ -54,7 +54,10 @@ import openchat.persistence.UuidV7
  *   不返回不暴露存在性（FR-MOM-015）；
  * - 草稿（FR-MOM-008）：按调用账号单行 upsert / 恢复 / 清除（附录 11 Draft 无独立 ID）。
  *
- * T-P4-02 只登记 App 面（routes.allowlist surface: app）；Agent 面动态接口随 T-P4-05。
+ * T-P4-02 只登记 App 面（routes.allowlist surface: app）；Agent 面（T-P4-05）：与 App 面
+ * 共用本实现（R06 / 手册 2.12「双入口一个字节不允许各写一套」），差异只在认证适配层——
+ * Agent 面仅 Agent 凭证（agentOnly 解析器 + agentOnly 管线由装配侧保证，D-A-056 先例），
+ * 作者归属始终取凭证绑定账号（AC-09 作者归属明确），source 标注同 CFG-34 门控口径。
  */
 
 /** 路径主版本（手册 2.1；版本门比对头与主版本，路由前缀用完整 apiPath）。 */
@@ -90,6 +93,22 @@ fun Route.momentAppV1(
     sourceTagEnabled: Boolean,
 ) = momentV1(
     ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, moments, media,
+    cursorCodec, feedDefaultLimit, maxLimit, sourceTagEnabled,
+)
+
+/** Agent 面入口（T-P4-05）：仅 Agent 凭证（agentOnly 解析器 + 管线由装配侧保证）。 */
+fun Route.momentAgentV1(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    moments: MomentService,
+    media: MediaService,
+    cursorCodec: OpaqueCursorCodec,
+    feedDefaultLimit: Int,
+    maxLimit: Int,
+    sourceTagEnabled: Boolean,
+) = momentV1(
+    ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, moments, media,
     cursorCodec, feedDefaultLimit, maxLimit, sourceTagEnabled,
 )
 
