@@ -37,9 +37,12 @@ MODULE_PACKAGES: dict[str, str] = {
 # Allowed project() dependencies per module (plan 3.3 matrix).
 # Conditional Android modules are listed for completeness; they are only built
 # when an Android SDK is present (settings.gradle.kts).
+# :server:core -> :adapters:media-asr follows plan 3.3's single legal path
+# "server/core -> persistence / media / external adapters" (D-A-064); the adapter
+# module itself still depends on contracts only, so the direction stays acyclic.
 ALLOWED_DEPS: dict[str, set[str]] = {
     ":contracts": set(),
-    ":server:core": {":contracts", ":server:persistence-sqlite"},
+    ":server:core": {":contracts", ":server:persistence-sqlite", ":adapters:media-asr"},
     ":server:registration": {":contracts", ":server:core"},
     ":server:group": {":contracts", ":server:core"},
     ":server:governance": {":contracts", ":server:core"},

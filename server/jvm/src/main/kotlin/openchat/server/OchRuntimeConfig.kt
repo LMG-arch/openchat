@@ -227,6 +227,15 @@ data class OchRuntimeConfig(
                 problems.add("OCH_RELAY_URL 已配置而 OCH_RELAY_TYPE 缺失（CFG-48 依赖 CFG-47）")
             }
 
+            // CFG-13：空值合法降级（不启用转写）；填了未登记标识启动失败并列出可用标识，
+            // 禁止回退到未登记的第三方服务（规格附录 I CFG-13「缺失 / 非法」口径）
+            if (transcribeAdapter != null && transcribeAdapter !in openchat.adapters.mediaasr.TranscriptionRegistry.ALL) {
+                problems.add(
+                    "OCH_MEDIA_TRANSCRIBE_ADAPTER 未登记: $transcribeAdapter" +
+                        "（可用值: ${openchat.adapters.mediaasr.TranscriptionRegistry.ALL.keys.sorted().joinToString(", ")}）",
+                )
+            }
+
             if (problems.isNotEmpty()) {
                 throw ConfigValidationException(problems.joinToString("\n") { "- $it" })
             }

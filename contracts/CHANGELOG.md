@@ -4,6 +4,37 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P3-04 语音转写适配器：元数据转写段与事件载荷登记）
+
+- **变更 ID**：CHG-010
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P3-04
+- **影响 FG / CT**：FR-AUD-001 / 004 / 005 / 006 / 规格 13.3 / 附录 E 语音转写状态机 / 附录 D 事件面
+- **变更内容**：`contracts/schemas/media.schema.json` 新增四个 schema def——
+  MediaTranscriptionStatus（五态：pending / processing / succeeded / failed / unsupported，
+  附录 E 状态机；状态与语音消息状态分离，规格 13.3）、MediaTranscriptionView（任务可查询
+  视图：状态 / 文本 / 原因 / 适配器标识 / 时间戳，FR-AUD-004；凭证不入库不出服务端，
+  FR-AUD-006）、MediaTranscriptionCompletedPayload（message.transcription_completed 载荷，
+  含转写文本）、MediaTranscriptionFailedPayload（message.transcription_failed 载荷，
+  payload.status 区分 failed / unsupported——事件类型清单不扩，白名单硬门禁，D-A-063）。
+  `MediaAssetView` additive 增加可选 `transcription` 段（仅 voice 媒体且 CFG-13 已配置时
+  在场；pending / processing 期只有状态无结果，终态经事件同步，规格 981 行第 6 项）。
+  `contracts/events.yaml` 为既有登记事件 message.transcription_completed /
+  message.transcription_failed 补 payload_ref 指向（事件本身零新增，附录 D 既有登记；
+  transcription_failed summary 文字补 D-A-063 说明）。契约零新增路由、错误码。
+- **是否破坏性**：否（纯 additive：新 schema def + 既有视图新增可选字段 + 既有事件补
+  payload_ref；未改动既有字段、枚举、错误码、事件类型清单）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive（6 项 additive 变更）；
+  compat.baseline.json 快照随契约变更由生成器更新
+- **用户裁决结论**：无新增用户裁决；自动裁决 D-A-062（转写状态独立成行 M025 不写
+  media_asset——转写失败不破坏原媒体）与 D-A-063（非成功终态统一发射
+  message.transcription_failed，payload.status 区分 failed / unsupported——事件类型
+  清单不扩，白名单硬门禁）
+- **文档与测试同步情况**：docs/data/schema.md M025 段登记；生成物重新产出（contract
+  check 55 文件逐字节复现）；TranscriptionServiceTest 8 项 + MediaRoutesTest 转写元数据
+  用例 + OchRuntimeConfigTest CFG-13 用例 + SchemaConstraintsTest M025 守卫批次全过
+- **提交标识**：见本仓库 feature/T-P3-04-transcription-adapter 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P3-01 媒体模块 MediaAsset 两步上传 / 受控读取 / 授权撤销登记）
 
 - **变更 ID**：CHG-009

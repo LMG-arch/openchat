@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P3-04（计划书 7.4 节：`Transcription` 任务、模拟 / 真实适配器、转写完成 / 失败 / 不支持事件——判据转写失败不破坏原媒体、事件语义清晰；依赖 T-P3-01 已就绪）——在 `feature/T-P3-04-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01 已完成（媒体模块 MediaAsset 两步上传 / 受控读取 / 授权撤销，见进度表）
+- **下一任务编号**：T-P3-05（计划书 7.4 节：FR-MED-006 媒体引用，消息-媒体引用授权派生模型，AC-04 / 17 Agent 授权读取与上传对等 E2E 随之复评）——在 `feature/T-P3-05-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**；T-P3-01（媒体模块）、T-P3-04（转写适配器）已完成（见进度表）
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 AC-01/02 API 侧缺注册等路由登记批次，待用户裁决或随首个依赖任务）
 
@@ -103,7 +103,7 @@
 | T-P3-01 | P3 | 已完成 | 见提交（分支 feature/T-P3-01-media-module） | M024 / FR-MED-001 / 004 / 005 / FG-11 / CT-11 | M024 迁移 + MediaService / MediaInspector（两步上传实测校验 / 魔数复核 / SHA-256 固化 / 同字节幂等 / 所有者实时鉴权 / 授权撤销）+ MediaRoutes 双入口共用实现 + MediaServiceTest 6 + MediaRoutesTest 4 + MediaInspectorTest 2 + SchemaConstraintsTest M024 守卫；dev check 13 阶段全绿；CHG-009 additive；D-A-061 | 媒体内容整体读入内存（20 MB 内可接受，流式直通随 T-P5-03）；缩略图随图片处理任务；AC-04/17 Agent 授权读取 E2E 随 T-P3-05 |
 | T-P3-02 | P3 | 未开始 | — | AC-14 | — | B-002 Android SDK |
 | T-P3-03 | P3 | 未开始 | — | FR-AUD-001 | — | B-002 Android SDK |
-| T-P3-04 | P3 | 未开始 | — | 转写适配器 | — | — |
+| T-P3-04 | P3 | 已完成 | 见提交（分支 feature/T-P3-04-transcription-adapter） | FR-AUD-001 / 004 / 005 / 006 / 附录 E / 规格 13.3 | CHG-010 additive 契约登记（四个转写 schema def + MediaAssetView 可选 transcription 段 + 既有两事件补 payload_ref，事件清单零新增）；M025 迁移 + adapters/media-asr SPI / 模拟适配器 / Registry（D-A-064 模块布局）+ TranscriptionService（同事务入队 / 三段式推进 / 失败不破坏原媒体 D-A-062 / 事件语义 D-A-063）+ TranscriptionServiceTest 8 + MediaRoutesTest 转写用例 + OchRuntimeConfigTest CFG-13 + SchemaConstraintsTest M025 守卫；dev check 13 阶段全绿；check-deps 矩阵补合法路径 core → 外部适配器 | 转写文本纳入搜索随 T-P3-05；真实转写服务适配器随接入登记 Registry；AC-05 E2E 维持 B-002 |
 | T-P3-05 | P3 | 未开始 | — | FR-MED-006 | — | — |
 | T-P3-06 | P3 | 未开始 | — | 媒体异常 | — | — |
 | T-P4-01 | P4 | 未开始 | — | M023—M027 | — | — |

@@ -705,3 +705,32 @@
 
 - 决策见 `docs/decisions-auto.md` D-A-061（媒体受控读取为派生模型：授权 = 所有权实时鉴权，不设独立媒体授权表——P3 无授权他人读取的输入面生产者，独立表属空接口；「访问授权撤销」落地为所有者删除：行保留审计 + 文件移除 + media.access_revoked 每资源至多一次；消息 / 动态对媒体的引用授权随引用方任务 T-P3-05 / P4 以引用行派生判定登记）。
 - 遗留：媒体内容当前整体读入内存（CFG-11 上限 20 MB 内可接受；流式直通存储随 T-P5-03 资源保护评估）；缩略图区（media/thumbs）随图片处理任务；AC-04 / AC-17 的 Agent 授权读取与上传对等 E2E 随 T-P3-05；B-002（Android SDK）不变——T-P3-02 / T-P3-03（客户端图片 / 语音链路）维持阻塞，下一不受影响任务为 T-P3-04（转写适配器）。
+
+## 2026-11-14（T-P3-04 语音转写适配器：模拟 / 真实适配器、转写完成 / 失败 / 不支持事件）
+
+### 交付内容（分支 feature/T-P3-04-transcription-adapter）
+
+- 断点续接说明：本任务开工时工作树已有上一会话半成品断点（契约 CHG-010 登记 + M025 迁移 + TranscriptionService / TranscriptionAdapter 主体 + 测试草稿，全部未提交），本会话核实实现后续作完成：适配器模块布局修正（SPI 迁入 adapters/media-asr，D-A-064）、修复 Main.kt 注释行合并缺陷、补齐契约 CHANGELOG CHG-010 / decisions D-A-062—064 / 主 CHANGELOG / 进度表。
+- 契约（CHG-010 additive，纯新增）：media.schema.json 新增四个 schema def（MediaTranscriptionStatus 五态 / MediaTranscriptionView / MediaTranscriptionCompletedPayload / MediaTranscriptionFailedPayload）；MediaAssetView additive 增加可选 transcription 段（仅 voice 且 CFG-13 已配置时在场）；events.yaml 为既有 message.transcription_completed / failed 补 payload_ref（事件类型清单零新增）。零新增路由与错误码。
+- adapters/media-asr（计划书 3.3 media-asr-adapter 位）：TranscriptionAdapter SPI（纯输入输出判定，不写库不发事件不碰原媒体文件）+ SimulatedTranscriptionAdapter（确定性模拟，规格 666 行开发模式必备）+ TranscriptionRegistry（CFG-13 白名单唯一事实源，未登记标识启动失败列出可用值）；模块只依赖 contracts（D-A-064）。
+- server/persistence：M025_media_transcription 迁移（media_id 主键 FK→media_asset 一媒体一任务、附录 E 五态封闭清单、状态与字段一致性表级 CHECK、UUID v7 GLOB、idx (state, updated_at) 轮次领取扫描；转写状态独立成行不写 media_asset——转写失败不破坏原媒体，D-A-062）。
+- server/core：TranscriptionService（voice 媒体 available 同事务入队、CFG-13 未配置空操作合法降级；三段式推进 D-A-049 同构——持锁领取标 processing / 原语音已删除行直接终止 / 锁外适配器调用故障隔离异常收敛失败终态 / 独立事务终态 + 同事务事件；状态查询所有者实时鉴权非所有者同形 OCH-3001）；事件语义 D-A-063（成功发射 message.transcription_completed 含文本；非成功终态统一发射 message.transcription_failed，payload.status 区分 failed / unsupported；事件推终态 + 元数据 transcription 段轮询查全量，规格 981 行 / 13.3）。
+- server/jvm：Main 装配（CFG-13 解析、后台调度循环复用 webhookPollSeconds 不新增配置变量、逐轮异常隔离）；MediaRoutes 受理响应与元数据读取带 transcription 段；OchRuntimeConfig 启动校验（未登记 CFG-13 标识启动失败列出可用值）。
+- 测试：TranscriptionServiceTest 8 项（voice 入队 image 与未配置不入队 / 成功终态固化文本发 transcription_completed 且媒体完好 / 适配器失败原语音逐字节可读发 transcription_failed——FR-AUD-005 判据 / unsupported 终态 payload.status 区分 / 入队幂等与崩溃遗留 processing 重取 / forMedia 所有者实时鉴权无行返回 null / 已删除语音 stranded 任务不经适配器直接终止 / Registry 未登记拒绝与模拟适配器确定性）+ MediaRoutesTest 转写元数据用例（受理响应 pending 段 / 轮询 pending→succeeded / Agent 面同口径 / 非所有者同形拒绝 / image 不带段）+ OchRuntimeConfigTest CFG-13 三形态 + SchemaConstraintsTest M025 守卫批次（列集 / 状态字段一致性 / 封闭清单 / FK / 主键幂等 / 非 UUID v7）。
+
+### 本会话修复的断点缺陷
+
+1. **适配器模块布局**：SPI 与模拟适配器原写进 server/core——计划书 3.3 将 adapters/media-asr 登记为转写插件位且「开发模式提供本地模拟转写适配器」，留空骨架违反交付与硬约束 5；迁入 adapters/media-asr（只依赖 contracts，类型自包含），check-deps 矩阵按 T-P1-04 先例补合法路径 core → 外部适配器（D-A-064）。
+2. **Main.kt 注释行合并**：转写调度循环插入时把 WebSocket 通道两行注释挤成一行，恢复原注释行。
+
+### 验证证据
+
+- core（157+8）+ persistence 50 + jvm 63 + contracts 7 + mock-agent 8 全模块测试绿（0 失败 0 错误）；Python 单元 61 项全过（含 modules.py 矩阵扩展后 check-deps 守卫）。
+- `contract validate / check / diff / routes` 全绿（check 55 文件逐字节复现；diff 判定 additive 6 项无破坏性变更；routes 32 条双向核对不变）。
+- `check-deps` 17 模块方向矩阵与 Kotlin import 层全绿（含 media-asr 新布局）。
+- `dev check` 13 阶段全绿（CK-13 扫描 322 tracked 文件零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-062（转写状态独立成行 M025 不写 media_asset——转写失败不破坏原媒体）/ D-A-063（非成功终态统一 transcription_failed、payload.status 区分——事件清单不扩）/ D-A-064（SPI 入 adapters/media-asr、check-deps 矩阵补合法路径）。
+- 遗留：转写文本纳入搜索（FR-MSG-015）随消息-媒体引用任务 T-P3-05 落地；真实转写服务适配器随其接入在 TranscriptionRegistry 登记；AC-05（录音 / 播放 / 转写状态 E2E）依赖 Android 客户端维持 B-002 阻塞；B-002 / B-003 不变。下一任务 T-P3-05（FR-MED-006 媒体引用）。

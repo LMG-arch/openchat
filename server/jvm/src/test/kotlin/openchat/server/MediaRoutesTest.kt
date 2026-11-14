@@ -19,9 +19,11 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import openchat.adapters.mediaasr.SimulatedTranscriptionAdapter
 import openchat.core.account.AccountService
 import openchat.core.account.ActorType
 import openchat.core.account.RegisterChannel
@@ -35,6 +37,7 @@ import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
+import openchat.core.media.TranscriptionService
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
@@ -112,13 +115,18 @@ class MediaRoutesTest {
         return out.toByteArray()
     }
 
-    private inner class Stack {
+    private inner class Stack(private val withTranscription: Boolean = false) {
         val db: SqliteDatabase
         val credentials: AgentCredentialService
         val accountA: String
         val accountB: String
         val deviceTokenA: String
         val agentTokenA: String
+        val mediaDir: Path = Path.of("build", "test-data", "mediaroutes-${System.nanoTime()}-media")
+            .toAbsolutePath().also { Files.createDirectories(it) }
+
+        /** CFG-13 装配的转写任务服务（T-P3-04）；null = 未启用转写（既有用例口径不变）。 */
+        val transcription: TranscriptionService?
 
         init {
             val dir = Path.of("build", "test-data", "mediaroutes-${System.nanoTime()}").toAbsolutePath()
@@ -144,6 +152,11 @@ class MediaRoutesTest {
             agentTokenA = credentials.issue(
                 accountA, maxPerAccount = 5, ttlSeconds = 3_600, now = UtcClock.now(),
             ).token
+            transcription = if (withTranscription) {
+                TranscriptionService(db = db, mediaDir = mediaDir, adapter = SimulatedTranscriptionAdapter())
+            } else {
+                null
+            }
         }
 
         /** 装配 App 面 + Agent 面媒体路由（生产装配口径：两入口共用 mediaV1）。 */
@@ -153,9 +166,9 @@ class MediaRoutesTest {
             val agentResolver = CallerAuthResolver(credentials, DeviceSessionService(db), agentOnly = true)
             val media = MediaService(
                 db = db,
-                mediaDir = Path.of("build", "test-data", "mediaroutes-${System.nanoTime()}-media")
-                    .toAbsolutePath().also { Files.createDirectories(it) },
+                mediaDir = mediaDir,
                 limits = limits,
+                transcription = transcription,
             )
             test.application {
                 routing {
@@ -176,6 +189,7 @@ class MediaRoutesTest {
                         media = media,
                         limits = limits,
                         sourceTagEnabled = true,
+                        transcription = transcription,
                     )
                     mediaAgentV1(
                         pipeline = WritePipeline(
@@ -194,6 +208,7 @@ class MediaRoutesTest {
                         media = media,
                         limits = limits,
                         sourceTagEnabled = true,
+                        transcription = transcription,
                     )
                 }
             }
@@ -213,12 +228,17 @@ class MediaRoutesTest {
         version: String? = "v1",
         width: Long? = 320,
         height: Long? = 240,
+        durationMs: Long? = 1000,
     ): HttpResponse = post(path) {
         header(HttpHeaders.Authorization, "Bearer $token")
         version?.let { header("X-Openchat-Api-Version", it) }
         header("X-Openchat-Idempotency-Key", idempotencyKey)
         contentType(ContentType.Application.Json)
-        val dims = if (mediaType == "image") ""","width":$width,"height":$height""" else ""
+        val dims = when (mediaType) {
+            "image" -> ""","width":$width,"height":$height"""
+            "voice" -> ""","duration_ms":$durationMs"""
+            else -> ""
+        }
         setBody("""{"media_type":"$mediaType","format":"$format","byte_size":$byteSize$dims}""")
     }
 
@@ -484,4 +504,98 @@ class MediaRoutesTest {
             appFaceView["source"]!!.jsonPrimitive.content shouldBe "agent"
         }
     }
+    // ---------- 语音转写元数据面（T-P3-04 / FR-AUD-004 / 规格 13.3 状态独立更新） ----------
+
+    /** 最小合法 WAV：16bit PCM 单声道 8000Hz，静音载荷。 */
+    private fun wavBytes(dataLength: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val riffSize = 36 + dataLength
+        out.write("RIFF".toByteArray(Charsets.US_ASCII))
+        out.write(
+            byteArrayOf(
+                (riffSize and 0xFF).toByte(), ((riffSize shr 8) and 0xFF).toByte(),
+                ((riffSize shr 16) and 0xFF).toByte(), ((riffSize shr 24) and 0xFF).toByte(),
+            ),
+        )
+        out.write("WAVE".toByteArray(Charsets.US_ASCII))
+        out.write("fmt ".toByteArray(Charsets.US_ASCII))
+        out.write(byteArrayOf(0x10, 0x00, 0x00, 0x00))
+        out.write(
+            byteArrayOf(
+                0x01, 0x00, 0x01, 0x00,
+                (8000 and 0xFF).toByte(), ((8000 shr 8) and 0xFF).toByte(), 0x00, 0x00,
+                0x80.toByte(), 0x3E, 0x00, 0x00, // byteRate 16000
+                0x02, 0x00, 0x10, 0x00,
+            ),
+        )
+        out.write("data".toByteArray(Charsets.US_ASCII))
+        out.write(
+            byteArrayOf(
+                (dataLength and 0xFF).toByte(), ((dataLength shr 8) and 0xFF).toByte(),
+                ((dataLength shr 16) and 0xFF).toByte(), ((dataLength shr 24) and 0xFF).toByte(),
+            ),
+        )
+        out.write(ByteArray(dataLength))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `voice metadata exposes transcription status and result after dispatch`() {
+        val stack = Stack(withTranscription = true)
+        val content = wavBytes(16000) // 1 s @8000Hz 16bit
+        testApplication {
+            val client = stack.install(this)
+            val requested = client.requestUpload(
+                "/api/app/v1/media/uploads", stack.deviceTokenA, "voice", "wav", content.size,
+            )
+            requested.status.value shouldBe 200
+            val mediaId = dataOf(requested.bodyAsText())["media_id"]!!.jsonPrimitive.content
+            val completed = client.uploadContent(
+                "/api/app/v1/media/uploads/$mediaId/content", stack.deviceTokenA, mediaId, content,
+            )
+            completed.status.value shouldBe 200
+
+            // 受理响应即带 pending 转写段（与 available 同事务入队，FR-AUD-004 起点）
+            dataOf(completed.bodyAsText())["transcription"]!!.jsonObject["status"]!!
+                .jsonPrimitive.content shouldBe "pending"
+            // 元数据轮询：pending（状态独立更新，规格 13.3——不依赖事件也能查）
+            val pending = client.getMedia("/api/app/v1/media/$mediaId", stack.deviceTokenA)
+            dataOf(pending.bodyAsText())["transcription"]!!.jsonObject["status"]!!
+                .jsonPrimitive.content shouldBe "pending"
+
+            stack.transcription!!.dispatchDue(UtcClock.now()) shouldBe 1
+
+            val done = client.getMedia("/api/app/v1/media/$mediaId", stack.deviceTokenA)
+            val view = dataOf(done.bodyAsText())["transcription"]!!.jsonObject
+            view["status"]!!.jsonPrimitive.content shouldBe "succeeded"
+            view["text"]!!.jsonPrimitive.content shouldContain "[simulated]"
+            view["adapter"]!!.jsonPrimitive.content shouldBe "simulated"
+
+            // Agent 面同口径（R06 / 手册 2.12）：Agent 凭证读同一元数据带同一转写段
+            val agentView = client.getMedia("/api/agent/v1/media/$mediaId", stack.agentTokenA)
+            dataOf(agentView.bodyAsText())["transcription"]!!.jsonObject["status"]!!
+                .jsonPrimitive.content shouldBe "succeeded"
+
+            // 非所有者元数据同形拒绝 OCH-3001（转写段不泄露存在性）
+            val tokenB = DeviceSessionService(stack.db).issue(
+                stack.accountB, deviceId = "device-b", sessionTtlSeconds = 3600, now = UtcClock.now(),
+            ).accessToken
+            client.getMedia("/api/app/v1/media/$mediaId", tokenB).let {
+                it.status.value shouldBe 403
+                errorCode(it.bodyAsText()) shouldBe "OCH-3001"
+            }
+
+            // image 元数据不带转写段（explicitNulls=false 省略，契约 anyOf null 语义）
+            val image = client.requestUpload(
+                "/api/app/v1/media/uploads", stack.deviceTokenA, "image", "png", 33,
+            )
+            val imageId = dataOf(image.bodyAsText())["media_id"]!!.jsonPrimitive.content
+            client.uploadContent(
+                "/api/app/v1/media/uploads/$imageId/content", stack.deviceTokenA, imageId, pngBytes(1, 1),
+            )
+            val imageView = client.getMedia("/api/app/v1/media/$imageId", stack.deviceTokenA)
+            dataOf(imageView.bodyAsText()).containsKey("transcription") shouldBe false
+        }
+    }
+
 }

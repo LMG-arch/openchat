@@ -47,6 +47,12 @@ class MediaService(
     private val db: SqliteDatabase,
     private val mediaDir: Path,
     val limits: MediaServiceLimits,
+    /**
+     * 语音转写任务服务（T-P3-04）：voice 媒体 available 同事务入队（附录 E 状态机起点；
+     * CFG-13 未配置时装配侧传 null，语音照常收发不入队）。null 允许既有调用面
+     * （单测 / 不启用转写的装配）零改动。
+     */
+    private val transcription: TranscriptionService? = null,
 ) {
 
     /**
@@ -209,23 +215,21 @@ class MediaService(
                 "\"format\":\"${asset.format}\",\"byte_size\":${content.size},\"sha256\":\"$digest\"}",
             now = now,
         )
+        // 语音转写任务入队（T-P3-04 / FR-AUD-004）：与 available 同事务（附录 E 起点）；
+        // 未配置 CFG-13 时为空操作。转写处理本身不在本事务内（不得因转写失败阻断
+        // 消息送达，规格附录 I CFG-13），由 TranscriptionService 后台轮次独立推进。
+        if (asset.mediaType == "voice") {
+            transcription?.enqueue(connection, mediaId, now)
+        }
         return byId(mediaId)
     }
 
+    /** 按 ID 读取媒体行；不存在返回 null（[byId] 的可空形态，跨服务共享行读取）。 */
+    fun byIdOrNull(mediaId: String): MediaAsset? = rowById(db, mediaId)
+
     /** 按 ID 读取媒体行；不存在抛 [MediaAccessDeniedException]（不暴露存在性）。 */
-    fun byId(mediaId: String): MediaAsset {
-        db.connection.prepareStatement(
-            "SELECT media_id, owner_account_id, media_type, format, storage_key, size_bytes, " +
-                "width, height, duration_ms, sha256, status, source, credential_id, " +
-                "created_at, updated_at, row_version FROM media_asset WHERE media_id = ?",
-        ).use { statement ->
-            statement.setString(1, mediaId)
-            statement.executeQuery().use { rs ->
-                if (!rs.next()) throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
-                return mapRow(rs)
-            }
-        }
-    }
+    fun byId(mediaId: String): MediaAsset =
+        byIdOrNull(mediaId) ?: throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
 
     /**
      * 元数据读取（GET /media/{media_id}）：所有者实时鉴权（FR-MED-005）；pending /
@@ -331,7 +335,39 @@ class MediaService(
         return asset
     }
 
-    private fun mapRow(rs: java.sql.ResultSet): MediaAsset = MediaAsset(
+    private fun mapRow(rs: java.sql.ResultSet): MediaAsset = MediaServiceRowMapper.map(rs)
+
+    companion object {
+        /** 原文件相对键前缀（10.16.3 media/originals 原文件区）。 */
+        const val STORAGE_PREFIX = "originals/"
+
+        /** 按 ID 读取媒体行（共享单连接，供转写等跨服务行读取）；不存在返回 null。 */
+        fun rowById(db: SqliteDatabase, mediaId: String): MediaAsset? {
+            db.connection.prepareStatement(
+                "SELECT media_id, owner_account_id, media_type, format, storage_key, size_bytes, " +
+                    "width, height, duration_ms, sha256, status, source, credential_id, " +
+                    "created_at, updated_at, row_version FROM media_asset WHERE media_id = ?",
+            ).use { statement ->
+                statement.setString(1, mediaId)
+                statement.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    return MediaServiceRowMapper.map(rs)
+                }
+            }
+        }
+
+        fun sha256Hex(content: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+
+        private fun setNullableLong(statement: java.sql.PreparedStatement, index: Int, value: Long?) {
+            if (value == null) statement.setNull(index, java.sql.Types.BIGINT) else statement.setLong(index, value)
+        }
+    }
+}
+
+/** 行映射共享（实例与静态读取路径同列集，避免两处漂移）。 */
+private object MediaServiceRowMapper {
+    fun map(rs: java.sql.ResultSet): MediaAsset = MediaAsset(
         mediaId = rs.getString("media_id"),
         ownerAccountId = rs.getString("owner_account_id"),
         mediaType = rs.getString("media_type"),
@@ -356,18 +392,6 @@ class MediaService(
         "web" -> "WEB"
         "admin" -> "ADMIN"
         else -> throw MediaFieldException("source 枚举非法: $wire")
-    }
-
-    companion object {
-        /** 原文件相对键前缀（10.16.3 media/originals 原文件区）。 */
-        const val STORAGE_PREFIX = "originals/"
-
-        fun sha256Hex(content: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
-
-        private fun setNullableLong(statement: java.sql.PreparedStatement, index: Int, value: Long?) {
-            if (value == null) statement.setNull(index, java.sql.Types.BIGINT) else statement.setLong(index, value)
-        }
     }
 }
 

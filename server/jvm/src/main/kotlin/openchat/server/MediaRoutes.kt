@@ -29,6 +29,8 @@ import openchat.core.media.MediaAsset
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
 import openchat.core.media.MediaTooLargeException
+import openchat.core.media.TranscriptionService
+import openchat.core.media.toView
 import openchat.persistence.UuidV7
 import java.io.ByteArrayOutputStream
 
@@ -136,7 +138,8 @@ fun Route.mediaAppV1(
     media: MediaService,
     limits: MediaServiceLimits,
     sourceTagEnabled: Boolean,
-) = mediaV1(ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, media, limits, sourceTagEnabled)
+    transcription: TranscriptionService? = null,
+) = mediaV1(ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, media, limits, sourceTagEnabled, transcription)
 
 /** Agent 面入口：仅 Agent 凭证（agentOnly 解析器 + 管线由装配侧保证）。 */
 fun Route.mediaAgentV1(
@@ -146,7 +149,8 @@ fun Route.mediaAgentV1(
     media: MediaService,
     limits: MediaServiceLimits,
     sourceTagEnabled: Boolean,
-) = mediaV1(ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, media, limits, sourceTagEnabled)
+    transcription: TranscriptionService? = null,
+) = mediaV1(ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, media, limits, sourceTagEnabled, transcription)
 
 /** 路径主版本（手册 2.1；版本门比对头与主版本，路由前缀用完整 apiPath）。 */
 private const val MEDIA_API_VERSION = "v1"
@@ -159,6 +163,7 @@ private fun Route.mediaV1(
     media: MediaService,
     limits: MediaServiceLimits,
     sourceTagEnabled: Boolean,
+    transcription: TranscriptionService?,
 ) {
     route(apiPath) {
 
@@ -217,7 +222,12 @@ private fun Route.mediaV1(
                         credentialId = context.caller.credentialRef,
                         traceId = context.requestId,
                         now = context.now,
-                    ).toView(sourceTagEnabled)
+                    ).toView(
+                        sourceTagEnabled,
+                        // voice 完成受理即入队（T-P3-04），受理响应带 pending 转写段；
+                        // 非 voice / CFG-13 未配置时不出现在响应中
+                        transcription?.forMedia(mediaId, context.caller.accountId)?.toView(),
+                    )
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -229,7 +239,12 @@ private fun Route.mediaV1(
             try {
                 val mediaId = requireMediaId(call)
                 call.executeMediaRead(authResolver, MediaAssetView.serializer()) { caller ->
-                    media.metadataFor(mediaId, caller.accountId).toView(sourceTagEnabled)
+                    // 语音转写状态段（T-P3-04 / FR-AUD-004）：与元数据同口径所有者实时鉴权；
+                    // 无任务行（image / CFG-13 未配置）不出现在响应中
+                    media.metadataFor(mediaId, caller.accountId).toView(
+                        sourceTagEnabled,
+                        transcription?.forMedia(mediaId, caller.accountId)?.toView(),
+                    )
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -289,7 +304,10 @@ private fun Route.mediaV1(
 
 // ---------- 领域行 → 契约出参映射（source / credential_id 统一受 CFG-34 门控） ----------
 
-private fun MediaAsset.toView(sourceTagEnabled: Boolean): MediaAssetView = MediaAssetView(
+private fun MediaAsset.toView(
+    sourceTagEnabled: Boolean,
+    transcription: openchat.contracts.model.MediaTranscriptionView? = null,
+): MediaAssetView = MediaAssetView(
     mediaId = mediaId,
     mediaType = MediaType.valueOf(mediaType.uppercase()),
     format = MediaFormat.valueOf(format.uppercase()),
@@ -303,4 +321,5 @@ private fun MediaAsset.toView(sourceTagEnabled: Boolean): MediaAssetView = Media
     credentialId = if (sourceTagEnabled) credentialId else null,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    transcription = transcription,
 )

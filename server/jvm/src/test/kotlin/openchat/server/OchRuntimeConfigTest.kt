@@ -162,4 +162,26 @@ class OchRuntimeConfigTest {
         }
         failure.message!!.contains("OCH_MEDIA_MAX_FILE_BYTES")
     }
+
+    @Test
+    fun `transcription adapter accepts registered identifier and rejects unknown with available list`() {
+        // CFG-13 已登记标识装配通过（T-P3-04）
+        val configured = OchRuntimeConfig.fromEnv {
+            if (it == "OCH_MEDIA_TRANSCRIBE_ADAPTER") "simulated" else env(it)
+        }
+        configured.transcribeAdapter shouldBe "simulated"
+
+        // 未登记标识启动失败并列出可用标识，禁止回退到未登记的第三方服务
+        val failure = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv {
+                if (it == "OCH_MEDIA_TRANSCRIBE_ADAPTER") "whisper-pro" else env(it)
+            }
+        }
+        failure.message!!.contains("OCH_MEDIA_TRANSCRIBE_ADAPTER")
+        failure.message!!.contains("可用值: simulated")
+
+        // 空值 = 合法降级（不启用转写，语音照常收发）
+        OchRuntimeConfig.fromEnv { if (it == "OCH_MEDIA_TRANSCRIBE_ADAPTER") "  " else env(it) }
+            .transcribeAdapter shouldBe null
+    }
 }
