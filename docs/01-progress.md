@@ -4,9 +4,9 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P4-07（CT-13 / CT-14 独立契约测试集——动态模块 App / Agent 双面契约测试：发布三形态 / 受众演进 H18 / 互动可见性继承 / 事件接收面恰可见全集 / 双入口差分 CT-21，对照手册 CT-13 / CT-14 判据行；T-P4-06（Android 动态页，附录 G）维持 B-002 阻塞——T-P4-06 开工前复评已于本任务收尾执行一次（2026-11-15）：ANDROID_HOME 仍空、无 sdkmanager / adb、toolchain 无 SDK 缓存，维持跳过，解除后补做）——在 `feature/T-P4-07-*` 分支开工；**T-P3-02 / T-P3-03 / T-P4-06 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载）**
+- **下一任务编号**：T-P5-01（source 标注与凭证 ID 全量覆盖检查、一键停用凭证端到端 H06 / H07——覆盖检查报告，所有写表均有来源；并发写入与停用后立即断链可测）——在 `feature/T-P5-01-*` 分支开工；T-P4-07（CT-13 / CT-14 独立契约测试集）已完成（0b0995f 合入 develop）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；T-P4-06 开工前复评已按用户裁决执行一次（2026-11-15）：ANDROID_HOME 仍空、无 sdkmanager / adb、toolchain 无 SDK 缓存，维持跳过，下次复评点 T-P7-02 开工前）**
 - **当前分支**：develop
-- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，T-P4-06 复评已按用户裁决执行完毕，下次复评点为 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
+- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
 ## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
 
@@ -129,7 +129,7 @@
 | T-P4-04 | P4 | 已完成 | 99c0304（合并 b186720） | FG-14 / CT-14 / FR-MOM-007 / 010 / 011 / 013 / 015 / H18 / 附录 11 | CHG-013 additive 契约登记（moment.schema.json 四 def MomentLikeRequest / MomentLikeView / MomentCommentRequest / MomentCommentView，附录 11 字段集 source 受 CFG-34 门控；openapi 四条路径 /api/app/v1/interactions/*；allowlist 四条 additive；事件与错误码清单零新增）+ `MomentInteractionRoutes` 四条写路由全走标准写管线（点赞回执 / 取消点赞 data null 语义两清 / 评论回执 / 删除自己评论 data null）+ Main 装配回接（互动守卫经 requireViewable 单点，事件接收面 = 事件时点可见账号全集）；MomentInteractionRoutesTest 4 项（重复点赞与未点赞取消 OCH-4001、幂等重放、非受众同形 OCH-3002、删除评论只限本人 OCH-3001、软删除行保留原文审计、受众收窄立即失效、事件接收面恰可见全集不泄漏）；契约 69 文件逐字节复现；core+persistence+jvm+contracts 全绿；dev check 13 阶段全绿；docs/api 四条条目 CK-07/CK-10 齐；D-A-076 | 读接口（评论 / 点赞列表）随 T-P4-06 additive；Agent 互动面随 T-P4-05；CT-14 独立契约测试集随 T-P4-07 |
 | T-P4-05 | P4 | 已完成 | 见提交（分支 feature/T-P4-05-agent-moment-api） | FR-MOM-001 / 011 / 016 / AC-09 / CT-21 / R06 / 手册 2.12 | CHG-014 additive 契约登记（openapi.agent.v1.yaml 13 条路径：动态九条 + 互动四条，security 全 agentCredential；allowlist 13 条 additive；schema def / 事件类型 / 错误码清单零新增全复用既有字典）+ server/jvm 双入口复用同一实现（momentAgentV1 / momentInteractionAgentV1 调既有 momentV1 / momentInteractionV1，agentPipeline / agentOnly 解析器 OCH-2001 D-A-056 先例）+ Main 装配回接（作者归属恒取凭证绑定账号 AC-09，source=agent 同 CFG-34 门控）；MomentAgentRoutesTest 4 项（设备会话 OCH-2001、CT-21 两面 data 逐字段一致差分、Agent 驱动互动 FR-MOM-011、受众收窄立即失效两面同形、动态流 / 个人空间逐观察者分化、草稿镜像）；契约 65→69 文件逐字节复现；core+persistence+jvm+contracts 全绿；dev check 13 阶段全绿；D-A-077 | 举报面与动态转发保守不实现随对应治理任务（任务名「举报」如实记录，FR-MOM-010 维持不进入已确认范围）；CT-13 / CT-14 独立契约测试集随 T-P4-07 |
 | T-P4-06 | P4 | 未开始 | — | 附录 G | — | B-002 Android SDK |
-| T-P4-07 | P4 | 未开始 | — | CT-13 / CT-14 | — | — |
+| T-P4-07 | P4 | 已完成 | 0b0995f（合并 b293bfc） | CT-13 / CT-14 | `MomentInterfaceContractTest` 6 项独立契约测试集（双入口装配=生产装配形态）：发布幂等 R10 同键重放同一 moment_id + moment.created 接收面恰可见全集每账号恰一行信封；发布三形态 media 升序缺省受众全部联系人 + 两面读详情 data 逐字段一致 CT-21 读差分；关系解除 / 屏蔽后历史动态立即失效（两面同形 OCH-3002 + 动态流排除 + 互动拒绝 + 解除屏蔽实时恢复，计划书 7.5 DoD / FR-MOM-014A）；互动事件接收面恰可见全集不泄漏 + 点赞取消点赞独立端点语义两清 + 写幂等重放同一回执；CFG-34 两态不漂移（source 可空但审计 / 幂等 / 错误码一条不少）；CT-21 差分统一三段封装恒在场 + 非受众与不存在同形 404 AC-06；契约零改动 69 文件逐字节复现；jvm 79 项 + core + persistence + contracts 全绿；dev check 13 阶段全绿 | — |
 | T-P5-01 | P5 | 未开始 | — | H06 / H07 | — | — |
 | T-P5-02 | P5 | 未开始 | — | AC-15 | — | — |
 | T-P5-03 | P5 | 未开始 | — | H11 | — | — |
