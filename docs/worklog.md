@@ -2,6 +2,28 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P2-01 一对一会话与消息领域服务）
+
+### 交付内容（分支 feature/T-P2-01-conversation-message）
+
+- M019 conversation 迁移：direct 会话无序对规范化（account_a_id < account_b_id CHECK + 唯一索引，同一双方一个会话），不含主体类型字段（FR-CON-006 同口径）；created_by 必须是参与者；last_seq / last_message_at 成对 CHECK（最近消息游标，FR-MSG-010 摘要数据源）。type 仅 'direct'——群会话随 T-P6-01 新迁移扩展枚举并引入群成员授权表（附录 F），不预留无授权表的半成品值（D-A-032）。
+- M020 message 迁移：server_seq 全局唯一索引（M018 server_sequence 事实源，冲突判定按服务端序号 FR-MSG-025）；source NOT NULL 契约枚举 + credential_id 凭证留痕；status 仅 'sent'（平台只存已受理消息；撤回 / 删除标记按附录 F 独立存储随 T-P2-03 新迁移）；type 仅 'text'（媒体随 P3 新迁移扩展）；content length(TRIM)>0（空白正文底线）。索引：conversation_id+server_seq（历史游标）、sender+conversation。
+- `ConversationService`（server/core/conversation）：ensureDirect（双方 active FR-STS-004 → 关系 ESTABLISHED 才放行 FR-MSG-012，BLOCKED → OCH-3004；同一双方幂等复用同一行）；byId / directByPair / isMember / requireMember（非参与者 OCH-3001）/ listFor（只可见自己的会话 FR-CON-004，按最近消息倒序）/ touchLastMessage（与消息行同事务刷新游标）。
+- `MessageService`（server/core/message）：sendText 在调用方写事务（标准写管线第 6 步或测试事务）内执行——守卫序：成员资格（OCH-3001）→ 双方 active（FR-STS-004）→ 关系仍已建立（FR-CON-010 实时判定，OCH-3004）→ 任一方向屏蔽拒绝（FR-GOV-004）→ 正文非空白（OCH-1007）；消息行 + 会话游标同事务原子生效，失败整体回滚；history(conversationId, beforeServerSeq, limit) 领域读能力（游标分页默认值与接口随 T-P2-02）。
+- 幂等零重复实现（D-A-033）：FR-MSG-005 / 006 全部由 M018 WritePipeline / write_idempotency 承担，域层只参与管线事务；会话 / 消息行不复制关系状态（D-A-034），发送时实时判定 relation / relation_block。
+- SchemaConstraintsTest 扩展 M019 / M020 列清单 + 13 行守卫失效用例（无序对唯一与规范化、type / status / source 枚举、created_by 参与者、last_seq 成对、server_seq 全局唯一、空白正文、会话与账号外键、序号为正）；BootstrapMigrationTest / MigrationRegistryTest / BackupSnapshotTest 更新至 20 批次（注入用例版本号顺延 19→21）。
+- docs/data/schema.md 登记 M019 / M020 列清单与四条错误码映射（OCH-3004 / OCH-3001 / OCH-1007 复用已登记码，不发明新码）。
+
+### 验证证据
+
+- `:server:core:test :server:persistence-sqlite:test` 全绿（ConversationMessageDomainServiceTest 10 项：三主体组合同一路径 / 无序对唯一与自会话拒绝 / 关系与屏蔽双方向守卫 / 解除即时失效与重建恢复 / 注销账号不可收发 / 非成员 OCH-3001 / 序号单调与游标原子与回滚无残留 / source 凭证留痕 / 会话列表隔离；**幂等管线集成测试以真实 WritePipeline 证明**：同键同参重放返回首次 message_id 与 server_seq 且无重复行、同键异参 OCH-4001、CFG-34 开启时业务行 source / credential_id 由真实调用者推导、回滚后序号无缺口）。
+- `openchatctl dev check` 13 阶段全绿（CK-13 扫描 202 tracked 文件零命中；CK-08 503 code 文件无禁止能力；CK-10 白名单 1 路由不变；契约零变更）。
+
+### 决策与遗留
+
+- 决策见 docs/decisions-auto.md D-A-032（迁移编号顺延 + 枚举只登记当日实现形态）/ D-A-033（幂等不重复实现，域层只参与管线事务）/ D-A-034（会话行不复制关系状态，发送时实时判定）。
+- 遗留：消息 / 会话 HTTP 路由与契约登记随 T-P2-02 / T-P2-09（历史分页默认值取 CFG-39，App 与 Agent 双入口复用本服务）；撤回 / 删除 / 已读 / 引用 / 转发随 T-P2-02 / 03 以独立表扩展（附录 F）；FR-CON-010 的历史读取侧失效随 T-P2-02 接口层鉴权接线；事件投递随 T-P2-05。B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P1-11 权限矩阵自动化断言与水平越权测试）
 
 ### 交付内容（分支 feature/T-P1-11-permission-matrix）
