@@ -44,6 +44,27 @@
 - 决策见 `docs/decisions-auto.md` D-A-019（屏蔽致申请拒绝不套用 OCH-4005；申请过期触发策略未登记配置，expired 状态由调用方显式触发；裸 UUID 本地不存在按 FR-CON-014 明确拒绝不模糊匹配）。
 - 遗留：关系 / 申请 HTTP 路由与事件投递随 T-P1-07 / T-P2-09 契约登记；FR-CON-010 的消息 / 动态受众 / 群成员资格 / 事件权限同步失效由各消费域按本表状态判定（接线随 T-P2 各任务，域层已提供唯一事实源）。B-002（Android SDK）不变。
 
+## 2026-11-14（T-P1-06 账号发现：ID 精确搜索与二维码 / 邀请码 / 邀请链接解析）
+
+### 交付内容（分支 feature/T-P1-06-discovery，续接上轮半成品）
+
+- `AccountDiscoveryService`（发现领域服务，FR-CON-004 / 005 / 10.6）：`searchByExactId` 只按精确 ID 解析（裸 UUID 或 `<uuid>@<serverId>` 全局标识，复用关系域 `AccountRef.resolveLocal`，跨服 OCH-3003 同口径）；`mintInvite` 一次产出三种同源表示（二维码 JSON 载荷 / Base64URL 邀请码 / `<base>/invite/<code>` 邀请链接）；`resolveInvite` / `resolveQrContent` 同一校验链：载荷解码 → 本实例 server_id 与证书指纹比对（10.6 保留字段，未来联邦协商复用）→ 账号 active 可发现守卫。
+- `InviteMaterialCodec`：strict JSON 编解码（未知键即拒绝，与 API 载荷的 ignoreUnknownKeys 刻意相反——发现材料是安全敏感的机器可读凭证载体）；载荷字段集白名单恰为五键（type / server_id / account_id / cert_fingerprint / base_url），结构性保证 DoD：二维码不含长期管理员密码——携带口令 / 密钥 / token 的材料不可构造；缺字段、type 不符、非 JSON、非法 Base64URL、链接形态非法统一 OCH-1007 语义拒绝。
+- 材料无状态不入库：签发人自行分发，可发现性由账号状态实时判定（注销中 / 已注销不可发现、不可签发，旧材料自然失效）；M001 server_identity 单行为身份事实源，未初始化即平台级错误；base_url 取 CFG-01（缺失由配置层启动失败，服务不兜底）。
+- 只有 active 账号可被发现（复用 `AccountService.byId` + 状态守卫）；返回公开展示信息（actor_type / displayName / signature / avatarMediaId，FR-CON-001 / 015：类型标识不改变能力）。
+- server/core 增加 kotlinx-serialization-json 依赖（根构建已统一应用 serialization 编译器插件，无新增插件）。
+- 测试 5 项含守卫失效用例：精确搜索不模糊不枚举、三表示同源往返与逐字节可复现、字段集白名单与超集 / 缺字段 / type / 非 JSON 拒绝、他服 server_id 与指纹不匹配 OCH-3003 不降级本地解析、注销中不可发现不可签发。
+
+### 验证证据
+
+- `:server:core:test` 全绿（发现域 5 项 + 既有 58 项回归）。
+- `openchatctl dev check` 13 阶段全绿（OPENCHATCTL_GRADLE_HOME / OPENCHATCTL_JAVA_HOME 注入，CK-13 扫描 154 tracked 文件零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-020（二维码 / 邀请材料线格式键名取 snake_case；材料解析错误统一 OCH-1007 语义；材料无状态不入库）。
+- 遗留：发现与邀请材料 HTTP 路由随 T-P1-07 / T-P2-09 契约登记（`/invite/<code>` 链接形态已可解析，路由未登记前白名单不含）；连接二维码（连接材料另行编码）随服务器元信息 / 部署任务（T-P1-07）落地。B-002（Android SDK）不变。
+
 ## 2026-11-13（首轮运行）
 
 ### T-P0-01 开工确认表
