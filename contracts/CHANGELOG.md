@@ -4,6 +4,28 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P2-06 Webhook 投递签名机制登记）
+
+- **变更 ID**：CHG-005
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P2-06
+- **影响 FG / CT**：FG-15 / CT-15
+- **变更内容**：`contracts/asyncapi/openchat.events.v1.yaml` agentWebhook 通道 description
+  登记 Webhook 签名机制口径（D-A-047）——signature 字段值 `t=<unix秒>,v1=<base64(DER)>`、
+  签名密钥为服务器身份密钥（CFG-04，SHA256withECDSA / P-256）、签名串 = 时间戳行 + 信封
+  身份字段换行拼接、接收方防重放窗口 300 秒、at-least-once 投递语义与接收方按 event_id
+  去重、投递状态机六态；无任何结构变更（不新增字段 / 路由 / 错误码 / 事件类型）。
+- **是否破坏性**：否（描述性登记；信封 schema、事件字典、路由白名单零改动）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；D-A-047 自动裁决——签名密钥复用 CFG-04 服务器身份
+  私钥（附录 I 明文把 Webhook 签名列于其生效与影响），不为订阅另发明密钥存储（数据目录
+  不含密钥，CFG-64 / H23）；时间戳编入 signature 字段值内而非新增信封字段（信封
+  additionalProperties:false，零结构契约变更）
+- **文档与测试同步情况**：生成物重新产出（asyncapi 拷贝逐字节一致）；签名 / 防重放 / 篡改
+  拒绝由 WebhookSignatureTest 与 WebhookDeliveryServiceTest 覆盖；CT-15 判据（签名、时间戳、
+  防重放、超时、退避、死信、补投齐备）由 WebhookDeliveryServiceTest 全部覆盖
+- **提交标识**：见本仓库 feature/T-P2-06-webhook-delivery 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P2-02 消息 API：发送 / 历史 / 已读 / 同步登记）
 
 - **变更 ID**：CHG-003

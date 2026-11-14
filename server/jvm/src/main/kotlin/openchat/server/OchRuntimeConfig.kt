@@ -13,7 +13,8 @@ import java.util.Base64
  *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关、
  *   CFG-31 请求速率上限（T-P1-08 资源保护骨架）、CFG-34 来源标注开关（T-P1-08 审计）、
  *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）、CFG-39 / 40 分页默认与上限（T-P2-02，
- *   CFG-40 必须 >= CFG-39）、CFG-38 消息撤回窗口（T-P2-03，缺失或非正整数启动失败）；
+ *   CFG-40 必须 >= CFG-39）、CFG-38 消息撤回窗口（T-P2-03，缺失或非正整数启动失败）、
+ *   CFG-14 Webhook 单次投递超时（T-P2-06，缺失或非正整数启动失败）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
  * - CFG-42 / CFG-44 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 / I.10 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
@@ -48,6 +49,8 @@ data class OchRuntimeConfig(
     val paginationSearchLimitIsFallback: Boolean,
     /** CFG-38 消息撤回窗口（秒，19.2 冻结值 120）；撤回判定只经本值 + 服务端时间（R28）。 */
     val recallWindowSeconds: Long,
+    /** CFG-14 Webhook 单次投递超时（毫秒）；传输层整体超时，禁止不限时等待（规格 I.6）。 */
+    val webhookDeliveryTimeoutMs: Long,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
     val pushAdapter: String?,
@@ -132,6 +135,8 @@ data class OchRuntimeConfig(
             }
             val recallWindowSeconds = requirePositive(
                 "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
+            val webhookDeliveryTimeoutMs = requirePositive(
+                "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS", required("OCH_WEBHOOK_DELIVERY_TIMEOUT_MS"))
             if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
                 paginationMaxLimit < paginationDefaultLimit
             ) {
@@ -236,6 +241,7 @@ data class OchRuntimeConfig(
                 paginationSearchDefaultLimit = paginationSearchDefaultLimit,
                 paginationSearchLimitIsFallback = paginationSearchLimitIsFallback,
                 recallWindowSeconds = recallWindowSeconds,
+                webhookDeliveryTimeoutMs = webhookDeliveryTimeoutMs,
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,

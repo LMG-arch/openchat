@@ -307,3 +307,35 @@
 - **问题**：订阅过滤清单若能扩大事件类型集合（订阅者声明未登记类型即「生效」），等于绕过 CK-04 白名单硬门禁；若在发射时按订阅逐个校验类型登记，又会把契约责任下沉到每次发射。
 - **我的决定**：可发射集合 = contracts/events.yaml（生成 EventType 枚举，编译期封闭，append 只接受枚举值）；订阅 event_types 必须全部是登记事件 id（越界即拒绝），过滤语义是「只收窄」：null / 空数组 = 全部登记类型，非空 = 交集子集。fanout 时同一接收账号的双通道订阅共用同一事件 ID（附录 D / H20）。
 - **依据**：CK-04（未登记类型一律不实现 / 不发射）、contracts/events.yaml 头注、附录 D 双通道同 ID 判据。
+
+## 2026-11-14（T-P2-06）
+
+### D-A-047 Webhook 签名复用服务器身份私钥（CFG-04），时间戳编入 signature 字段值内：不新增信封字段、不为订阅另存密钥
+
+- **问题**：规格 7.8 / 手册 2.11 / FG-15 要求 Webhook 签名、时间戳、防重放齐备，但未规定算法与密钥来源；信封 schema additionalProperties:false 无时间戳字段；数据目录不含密钥（CFG-64 / H23）排除了「每订阅保存签名密钥」的方案。
+- **我的决定**：签名密钥 = 服务器身份私钥（CFG-04 `OCH_SERVER_IDENTITY_KEY_PATH`，附录 I 明文把「Webhook 签名」列入其生效与影响），SHA256withECDSA / P-256 与身份证书同密钥对，接收方以服务器公开身份（证书指纹 / 元信息）验签；signature 字段值 = `t=<unix秒>,v1=<base64(DER)>`，时间戳编入字段值内实现零结构契约变更（CHG-005 additive 描述登记）；签名串 = `t=<unix秒>` 换行 + 信封身份字段按 schema 顺序换行拼接——payload 与 signature 自身不进签名串（payload 为开式 JSON 无跨语言规范序列化形式，传输机密性与完整性由 HTTPS 承载，签名承担来源认证与防重放）；防重放由接收方校验时间戳新鲜度（常量 300 秒窗口）并以 event_id 去重（H20）。
+- **依据**：附录 I CFG-04 明文、CFG-64 密钥边界、规格 7.8 / 手册 2.11 / FG-15、信封 schema additionalProperties:false；冲突裁决取最保守（不发明未登记密钥存储与未登记信封字段）。
+
+### D-A-048 指数退避基数取 CFG-35；最大尝试次数 / 退避上限为代码常量；手工补投只对死信行适用并重置尝试预算
+
+- **问题**：CFG-14 只登记单次投递超时；重试次数与退避节奏无独立登记变量。附录 I CFG-35「生效与影响」明文包含「Webhook 重试与死信策略」。死信后的恢复语义（哪些状态可补投、补投是否重置预算）未在基线中细化。
+- **我的决定**：退避 delay = min(CFG-35 × 2^(n-1), 3600s)；最大自动尝试次数 8 与退避上限 3600s 为代码常量（附录 I 无对应登记变量，不发明 OCH_ 变量，CK-03 字典封闭）；手工补投（requeue）只对死信行适用（pending / retrying / confirmed 拒绝，OCH-1007 语义）——pending 行本来就会自动投、confirmed 行重放超出死信恢复的原始语义且放大重复副作用面；补投重置 attempts 为 0（操作者明示重试给全新预算），重投仍按 (event, subscription) 主键去重、同一事件 ID。
+- **依据**：附录 I CFG-14 / CFG-35 明文、附录 E Webhook 投递状态机、FG-15（死信与手工补投必须齐备）；冲突裁决取最保守（宁可常量并留痕，不发明未登记配置变量）。
+
+### D-A-049 HTTP 调用不进写临界区：选取与标记在持锁事务内、POST 在锁外、终态推进独立小事务；delivering 遗留行下一轮重投
+
+- **问题**：HTTP POST 是秒级网络 I/O，若在 db.writeLock / 事务内进行，单个慢 Agent 会阻塞全部业务写（违反 FG-15「不得因单个 Agent 无限重试阻塞队列」与 D-A-042 写临界区纪律）；「标记 delivering 后进程崩溃」会产生永久卡死的投递行。
+- **我的决定**：三段式——phase 1 持锁事务内选取到期候选（pending / requeued / retrying 到期 / 崩溃遗留 delivering，按订阅 × server_seq 升序）并标记 delivering、累计 attempts；phase 2 锁外逐行 POST（单行异常只记该行失败）；phase 3 逐行独立小事务推进终态。delivering 遗留行纳入候选（重投，attempts 沿用已累计值）——at-least-once 语义，重复由接收方按 event_id 去重（H20）兜底；单实例投递循环（Main 后台守护线程 scheduleWithFixedDelay），多实例部署随 T-P5-03 与锁 / 限流外置一并评估（D-A-042 同口径）。
+- **依据**：FG-15 队列不阻塞判据、D-A-042 临界区纪律、附录 E 状态机、H20 去重语义；冲突裁决取最保守（宁可 at-least-once + 接收方去重，不让网络 I/O 进写临界区）。
+
+### D-A-050 投递目标必须 https 且配置非法直接死信；接收账号凭证全部不可用即停止选取投递（H07）
+
+- **问题**：规格 7.8「Webhook 面向具有公网 HTTPS 服务的 Agent」；订阅目标配置（target_config JSON）目前只做 json_object 形状校验（T-P2-05），配置错误若按普通失败重试会烧光预算后死信，且重试期不断对外发起无效请求。H07 / FR-ACC-014 要求凭证停用 / 吊销后立即停止 Webhook 投递，但投递行与凭证无外键关联。
+- **我的决定**：dispatch 选取时解析 target_config.url——缺失 / 非法 / 非 https 一律视为不可恢复配置错误：本轮不发起传输、直接死信并记 error（不烧重试预算）；订阅创建侧的 https 输入校验随 T-P2-09 契约登记路由补齐。候选选取排除「全部 Agent 凭证 revoked / disabled / 过期」的账号（H07 立即停止投递的实现口径）：投递行冻结在原状态，凭证恢复后续投，不做超时清理（事件保留期随 CFG-17 / 18 由事件清理任务统一处理）。
+- **依据**：规格 7.8、H07、FR-ACC-014、附录 I CFG-17 / 18（事件清理另有归口）；冲突裁决取最保守（无效配置不重试、无凭证不外发）。
+
+### D-A-051 投递状态事件（agent.webhook_status_changed 等）本任务不发射：自指投递风暴风险，随 T-P2-08 跨通道策略一并接线
+
+- **问题**：events.yaml 已登记 agent.webhook_status_changed / agent.offline / agent.recovered（附录 D Agent 组），FG-15 提及「投递状态事件」；但向 webhook 订阅投递「该 webhook 自身的死信通知」会形成自指：死信通知投递失败 → 又产生状态事件 → 无界循环。
+- **我的决定**：T-P2-06 只推进 event_delivery 状态机，不发射投递状态事件；接线随 T-P2-08（跨通道去重与同时启用策略，H20）——届时按「状态事件只走 WebSocket 通道投递 / 或对同源 webhook 投递豁免」取最保守方案并登记；本任务的 known-issues 与 T-P2-05 遗留项均已挂此归属。
+- **依据**：附录 D Agent 组事件登记、H20、FG-15；冲突裁决取最保守（宁可延迟接线，不引入无界自指循环）。

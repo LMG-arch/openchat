@@ -15,7 +15,16 @@ channels:
   agentWebhook:
     address: "{agent_webhook_url}"
     title: Agent Webhook 事件推送
-    description: 平台向已配置的 HTTPS 地址推送与 WebSocket 完全相同的事件结构（规格附录 C）。
+    description: >-
+      平台向已配置的 HTTPS 地址推送与 WebSocket 完全相同的事件结构（规格附录 C）。
+      Webhook 签名机制（T-P2-06 / 手册 2.11）：信封 signature 字段值为
+      `t=<unix秒>,v1=<base64(DER 签名)>`；签名用服务器身份密钥（CFG-04，SHA256withECDSA / P-256），
+      签名串 = `t=<unix秒>` 换行 + 信封身份字段按 schema 字段顺序换行拼接（event_id、event_type、
+      event_version、server_id、occurred_at、server_cursor、recipient_account_id、actor_account_id、
+      source、resource_type、resource_id、trace_id；payload 与 signature 自身不在签名串内——传输
+      机密性与完整性由 HTTPS 承载，签名承担来源认证与防重放）。接收方必须校验时间戳新鲜度
+      （建议窗口 300 秒，超出视为重放）并以 event_id 去重（H20）；投递为 at-least-once，
+      乱序时按 server_cursor 排序。投递状态机：待投递 → 投递中 → 已确认 / 重试中 / 死信 / 已补投。
     parameters:
       agent_webhook_url:
         description: Agent 登记的 HTTPS 回调地址

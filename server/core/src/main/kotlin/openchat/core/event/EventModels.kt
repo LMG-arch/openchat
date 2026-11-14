@@ -66,3 +66,17 @@ class SubscriptionRemovedException(subscriptionId: String) :
     val errorCode: openchat.contracts.error.OchErrorCode =
         openchat.contracts.error.OchErrorCode.OCH_1007
 }
+
+/** 投递记录不存在（手工补投按键查找落空）。 */
+class DeliveryNotFoundException(eventId: String, subscriptionId: String) :
+    RuntimeException("投递记录不存在: event=$eventId subscription=$subscriptionId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_3001
+}
+
+/** 投递记录不在死信态，手工补投只对死信行适用（D-A-048）。 */
+class DeliveryNotDeadException(eventId: String, subscriptionId: String, status: String) :
+    RuntimeException("投递记录不在死信态，不得手工补投: event=$eventId subscription=$subscriptionId status=$status") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_1007
+}

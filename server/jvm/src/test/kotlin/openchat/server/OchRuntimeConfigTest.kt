@@ -30,6 +30,7 @@ class OchRuntimeConfigTest {
         "OCH_PAGINATION_SESSION_DEFAULT_LIMIT" to "30",
         "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT" to "30",
         "OCH_MESSAGE_RECALL_WINDOW_SECONDS" to "120",
+        "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS" to "10000",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
     )
 
@@ -52,6 +53,7 @@ class OchRuntimeConfigTest {
         config.paginationSearchDefaultLimit shouldBe 30
         config.paginationSearchLimitIsFallback shouldBe false
         config.recallWindowSeconds shouldBe 120L
+        config.webhookDeliveryTimeoutMs shouldBe 10_000L
     }
 
     @Test
@@ -108,7 +110,7 @@ class OchRuntimeConfigTest {
             "OCH_DATA_DIR", "OCH_SERVER_BASE_URL", "OCH_SERVER_IDENTITY_KEY_PATH",
             "OCH_MEDIA_MAX_FILE_BYTES", "OCH_REG_SELF_ENABLED", "OCH_FEDERATION_DISABLED_NOTICE_ENABLED",
             "OCH_PAGINATION_DEFAULT_LIMIT", "OCH_PAGINATION_MAX_LIMIT",
-            "OCH_MESSAGE_RECALL_WINDOW_SECONDS",
+            "OCH_MESSAGE_RECALL_WINDOW_SECONDS", "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }
