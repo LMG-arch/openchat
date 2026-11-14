@@ -4,6 +4,36 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-15（T-P4-04 动态互动 HTTP 接口登记）
+
+- **变更 ID**：CHG-013
+- **日期**：2026-11-15
+- **关联任务 ID**：T-P4-04
+- **影响 FG / CT**：FG-14 / CT-14 / FR-MOM-007 / 010 / 011 / 013 / 015 / H18 / 附录 11（Comment / Like「需唯一约束与作者权限校验」）/ 计划书 7.5
+- **变更内容**：动态互动 App 面 HTTP 接口契约登记（领域层 MomentInteractionService
+  T-P4-01 已就绪，守卫收敛单点 T-P4-03）——
+  - `contracts/schemas/moment.schema.json`：新增四 def——MomentLikeRequest（点赞请求，
+    moment_id 必填）、MomentLikeView（点赞回执：动态 ID / 操作账号 / source（CFG-34 门控）/
+    时间）、MomentCommentRequest（评论请求，moment_id + content 必填，空白 OCH-1007）、
+    MomentCommentView（评论回执：标识 / 正文 / source（门控）/ 时间；软删除口径登记）；
+    顶层描述补互动接口路由面与事件接收面口径（可见性继承原动态受众 FR-MOM-015，
+    通知与事件不泄漏给无权限账号 FR-MOM-011 / 015）；
+  - `contracts/openapi/openchat.app.v1.yaml`：新增 4 条路径（POST
+    /api/app/v1/interactions/likes、DELETE /api/app/v1/interactions/likes/{moment_id}、
+    POST /api/app/v1/interactions/comments、DELETE
+    /api/app/v1/interactions/comments/{comment_id}），沿用既有 moment tag；
+  - `contracts/routes.allowlist.yaml`：4 条路由 additive 登记（FG-14 / CT-14，写路由
+    全部幂等键必填）；
+  - 事件类型清单零新增（moment.liked / unliked / commented / comment_deleted 为
+    T-P0 基线既有登记，白名单硬门禁）；错误码零新增（OCH-1002 / 1007 / 3001 / 3002 /
+    4001 / 4003 全部既有登记）。
+- **是否破坏性**：否（additive：新增 schema def 与四条新路由；未改动既有路由 / 必填集 /
+  枚举 / 错误码语义 / 事件类型清单）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；compat.baseline.json
+  快照随契约变更由生成器更新
+- **文档与测试同步**：docs/api 四条条目随本批次登记（CK-07）；路由测试随实现提交
+  （MomentInteractionRoutesTest）；CT-14 独立契约测试集随 T-P4-07。
+
 ## [0.1.0] - 2026-11-15（T-P4-02 空间动态 HTTP 接口登记）
 
 - **变更 ID**：CHG-012

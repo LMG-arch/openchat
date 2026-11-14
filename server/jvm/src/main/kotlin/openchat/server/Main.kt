@@ -34,6 +34,7 @@ import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
+import openchat.core.moment.MomentInteractionService
 import openchat.core.moment.MomentService
 import openchat.core.moment.MomentServiceLimits
 import openchat.core.servermeta.ServerMetadataService
@@ -194,6 +195,9 @@ fun buildOpenchatServer(
     media.attachMomentVisibility { viewerAccountId, mediaId ->
         moments.canViewMedia(viewerAccountId, mediaId)
     }
+    // 动态互动领域服务（T-P4-01 / FR-MOM-010 / 011 / 015）：互动入口可见性守卫经
+    // MomentService.requireViewable 收敛单点（T-P4-03），事件接收面取当前可见全集。
+    val momentInteractions = MomentInteractionService(db, moments)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
@@ -312,6 +316,15 @@ fun buildOpenchatServer(
                 cursorCodec = cursorCodec,
                 feedDefaultLimit = config.paginationMomentDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
+            // 动态互动 App 面（T-P4-04 / FG-14）：点赞 / 取消点赞 / 评论 / 删除自己评论
+            // 四条写路由，互动可见性继承原动态受众，标准写管线复用同一装配。
+            momentInteractionAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                interactions = momentInteractions,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )
             // Agent REST 面（T-P2-09）：会话 / 消息与 App 共用同一实现（conversationMessageV1），

@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T16:40:06.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T17:29:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 41,
-    "schema_defs": 71
+    "routes": 45,
+    "schema_defs": 75
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -472,6 +472,50 @@
       "method": "DELETE",
       "notes": "草稿清除（FR-MOM-008）：仅本人草稿；无草稿幂等返回",
       "path": "/api/app/v1/moment_drafts",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moment like",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "点赞动态（FR-MOM-010）：调用者对动态可见（FR-MOM-015 可见性继承原动态受众，逐次鉴权 FR-MOM-013），不可见 / 不存在 / 已删除同形 OCH-3002；重复点赞 OCH-4001（唯一约束，附录 11）；发射 moment.liked（接收面 = 点赞时点可见账号全集 FR-MOM-011 / 015，不泄漏给无权限账号）",
+      "path": "/api/app/v1/interactions/likes",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moment unlike",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "取消点赞（FR-MOM-010）：与点赞语义两清不得共用接口（FG-14）；可见性同点赞；未点赞取消 OCH-4001；发射 moment.unliked（接收面 = 取消时点可见账号全集）",
+      "path": "/api/app/v1/interactions/likes/{moment_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moment comment",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发表评论（FR-MOM-010）：可见性继承原动态受众（FR-MOM-015，逐次鉴权 FR-MOM-013），不可见同形 OCH-3002；空白正文 OCH-1007；发射 moment.commented（接收面 = 评论时点可见账号全集，不泄漏给无权限账号）",
+      "path": "/api/app/v1/interactions/comments",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moment comment",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "删除自己的评论（FR-MOM-007 / 附录 11 作者权限校验，删除评论只限自己评论 FG-14）：非本人 / 不存在 / 已删除同形 OCH-3001；软删除 status=deleted 行保留审计不覆盖原文；发射 moment.comment_deleted（接收面 = 删除时点可见账号全集）",
+      "path": "/api/app/v1/interactions/comments/{comment_id}",
       "surface": "app"
     }
   ],

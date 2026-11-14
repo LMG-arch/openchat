@@ -507,3 +507,11 @@
 - **问题**：T-P4-03 要把动态、媒体、点赞、评论、详情五个面的受众校验收敛为逐次鉴权中间件，落地时有两个结构落点需要定型——(a) 动态图片内容读取此前只有所有者与 M026 消息引用两条授权路径，动态受众成员看得到 MomentView 媒体段却读不到内容；把动态可见性派生接进 MediaService 会与「MomentService 构造依赖 MediaService」形成构造循环；(b) 守卫形态：路由层内联 canView 判定与互动域服务各自的 requireVisible 是三处重复映射点。
 - **决定**：(a) 派生判定唯一事实源留在 MomentService.canViewMedia（复用 canView 最新快照 + 关系实时判定，无缓存），MediaService 以装配期回接钩子 attachMomentVisibility 接收（构造循环经回接解除）；媒体确被动态引用而钩子未接线抛 IllegalStateException 显式失败——装配错误不静默降级为 OCH-3001 拒绝，无动态引用的媒体派生面返回 false 不受影响（消息引用 / 所有者路径先行短路）。(b) 统一守卫入口 MomentService.requireViewable（不可见 / 不存在 / 已删除同形 OCH-3002 异常单点），详情路由与互动域服务 requireVisible 全部收敛到该入口；列表读（动态流 / 个人空间）保持逐条过滤不抛错口径不变（无权限条目不返回，FR-MOM-015）。
 - **依据**：H18（服务端逐次按最新受众快照鉴权、媒体可见性继承原动态受众）、AC-06（非受众直接资源 ID 不可读——含直接媒体 ID）、FR-MOM-013 / 014 / 014A / 015、D-A-073 无缓存实时判定口径、手册 2.5 稳定错误码单点映射（R: 全工程唯一映射点）；冲突裁决取最保守（派生逻辑单源不复制 SQL、未接线 fail loud、五面同一守卫）。
+
+## 2026-11-15（T-P4-04 动态互动 HTTP 接口）
+
+### D-A-076 互动面只登记四个写路由（不新增评论 / 点赞读接口）、取消点赞沿用 OCH-4001 显式冲突语义
+
+- **问题**：T-P4-04 计划书任务定义是「点赞、取消点赞、评论、删除自己评论、互动事件」，没有列表读接口；FG-14 说「写操作必须幂等」而域层（T-P4-01）对未点赞取消 / 重复点赞抛 OCH-4001——幂等与显式冲突如何统一；客户端动态详情页（T-P4-06）要展示评论与点赞，是否在本任务顺手登记 GET /moments/{id}/comments 之类的读路由。
+- **决定**：(a) 本任务只登记 FG-14 路径面 `/api/app/v1/interactions/*` 下与任务定义逐字对应的四条写路由（POST /interactions/likes、DELETE /interactions/likes/{moment_id}、POST /interactions/comments、DELETE /interactions/comments/{comment_id}），不登记评论列表 / 点赞列表读接口——白名单硬门禁按任务登记，读面归后续需要它的任务（T-P4-06 客户端动态详情页开工时）additive 登记，不预判需求；(b) FG-14「写操作必须幂等」落为幂等键机制（同键重放返回首次结果、不重复产生业务结果），不把 OCH-4001 改成静默成功——域层语义两清（重复点赞 / 未点赞取消是调用错误，显式拒绝）与附录 11「需唯一约束」一致，同键异参 OCH-4001 同口径；(c) 取消点赞 / 删除评论回执 data 为 JSON null（手册 2.4，DELETE /moment_drafts 先例），点赞 / 评论回执按附录 11 字段集（动态 ID、操作账号、内容或状态、时间、source）建 MomentLikeView / MomentCommentView，source 同 MomentView 口径受 CFG-34 门控。
+- **依据**：FG-14 / CT-14、FR-MOM-007 / 010 / 011 / 013 / 015、附录 11 Comment / Like、计划书 4.2 幂等口径、CLAUDE.md 白名单硬门禁；冲突裁决取最保守（不登记任务清单之外的接口、不改域层既有错误语义、复用既有错误码零新增）。
