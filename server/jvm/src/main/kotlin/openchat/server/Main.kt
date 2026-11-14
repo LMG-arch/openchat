@@ -5,12 +5,17 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
+import openchat.core.conversation.ConversationService
+import openchat.core.conversation.ConversationListReadModel
 import openchat.core.infra.ApiRequestAuditWriter
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
+import openchat.core.message.ConversationSyncService
+import openchat.core.message.MessageService
+import openchat.core.message.ReadPositionService
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
@@ -56,9 +61,10 @@ fun main() {
     // P2 起的写路由经 WriteRoutes.executeStandardWrite 接入本管线；
     // 此处装配即完成 CFG-31 / 34 / 41 的启动期校验（缺失或非法直接启动失败）。
     val rateLimiter = RateLimiter(config.rateLimitRequestsPerMinute)
+    val authResolver = CallerAuthResolver(AgentCredentialService(db), DeviceSessionService(db))
     val writePipeline = WritePipeline(
         db = db,
-        authResolver = CallerAuthResolver(AgentCredentialService(db), DeviceSessionService(db)),
+        authResolver = authResolver,
         idempotency = WriteIdempotencyService(db),
         audit = ApiRequestAuditWriter(),
         rateLimiter = rateLimiter,
@@ -68,17 +74,42 @@ fun main() {
         sourceTagEnabled = config.auditSourceTagEnabled,
     )
 
+    // ---- 会话与消息领域服务（T-P2-01 / T-P2-02 / FR-MSG-019）----
+    val conversations = ConversationService(db)
+    val messages = MessageService(db)
+    val readPositions = ReadPositionService(db)
+    // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
+    // 不落数据目录、不进配置（不发明新变量）
+    val cursorCodec = OpaqueCursorCodec(java.nio.file.Files.readAllBytes(Path.of(config.identityKeyPath)))
+
     val server = embeddedServer(Netty, port = config.listenPort) {
         routing {
             consoleAssets()
             serverV1(metadataService)
+            appV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                conversations = conversations,
+                messages = messages,
+                readPositions = readPositions,
+                conversationList = ConversationListReadModel(db),
+                syncService = ConversationSyncService(db),
+                cursorCodec = cursorCodec,
+                sessionDefaultLimit = config.paginationSessionDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
         }
     }
     println(
         "openchat server listening on :${config.listenPort} (base_url=${config.baseUrl}, data=${dataRoot.path}) " +
             "write-infrastructure ready (rate_limit=${config.rateLimitRequestsPerMinute}/min, " +
             "idempotency_ttl=${config.idempotencyResultTtlSeconds}s, " +
-            "source_tag=${config.auditSourceTagEnabled})",
+            "source_tag=${config.auditSourceTagEnabled}, " +
+            "pagination(default=${config.paginationDefaultLimit}, max=${config.paginationMaxLimit}, " +
+            "session=${config.paginationSessionDefaultLimit}" +
+            "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}))",
     )
     server.start(wait = true)
 }

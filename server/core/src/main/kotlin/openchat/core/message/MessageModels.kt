@@ -30,15 +30,22 @@ data class Message(
 )
 
 /** 消息操作输入非法（OCH-1007 语义：空白正文、非法序号等）。 */
-class MessageFieldException(message: String) : RuntimeException(message)
+class MessageFieldException(message: String) : RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_1007
+}
 
 /** 非成员发送 / 读写他人会话消息（OCH-3001：成员资格是消息访问的授权底线，附录 F）。 */
 class MessageNotMemberException(message: String) : RuntimeException(message) {
     val errorCode: OchErrorCode = OchErrorCode.OCH_3001
 }
 
-/** 消息不存在（按 ID 查询时）。 */
-class MessageNotFoundException(messageId: String) : RuntimeException("消息不存在: $messageId")
+/**
+ * 消息不存在（按 ID 查询时）。映射 OCH-3001（不泄露存在性：不存在与非成员不可见
+ * 对外同一语义，避免逐条探测他人会话消息 ID；手册 2.5 唯一映射点在错误码层）。
+ */
+class MessageNotFoundException(messageId: String) : RuntimeException("消息不存在: $messageId") {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_3001
+}
 
 /** 会话形态不支持该操作（如对尚未登记的群会话行发送；direct 之外的类型随对应任务接线）。 */
 class MessageConversationTypeException(message: String) : RuntimeException(message)

@@ -2,6 +2,29 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P2-02 消息 API：发送 / 历史游标分页 / 未读 / 已读 / 多设备同步）
+
+### 交付内容（分支 feature/T-P2-02-message-api）
+
+- 契约登记（CHG-003 additive）：`routes.allowlist.yaml` 新增五条 `/api/app/v1` 路由——`GET /conversations`（会话列表，FR-MSG-010）、`GET /conversations/{id}/messages`（历史游标分页 + 已读位置 + 未读数）、`PATCH /conversations/{id}/read_position`（幂等写）、`POST /messages`（幂等写，FR-MSG-001 / 005 / 006 / 012）、`GET /sync`（多设备同步补拉，FR-MSG-019）；`openapi/openchat.app.v1.yaml` 五条 paths；新增 `schemas/message.schema.json` 十二个共享模型；生成物（12 个 DTO、routes.json、docs/api 五页路由参考）重新产出。
+- M021_message_read_position 迁移：已读位置按（会话, 账号）一行、服务端唯一事实源；last_read_seq CHECK ≥1、source 契约枚举、created_at / updated_at GLOB、row_version；`idx_read_position_account_seq(account_id, server_seq)` 支撑同步补拉。撤回 / 删除标记不预留（随 T-P2-03 新迁移，附录 F）。
+- `ReadPositionService`（server/core/message）：markRead 在调用方写事务内——成员资格（OCH-3001）→ 序号为正且不超过会话最新消息序号（OCH-1007，不能把没收到的消息标记已读）→ 单调不回退（不前进时返回当前状态、不改行不推同步游标）；unreadCount 服务端推导（已读之后非本人消息数，不落库计数防漂移）；changesFor 供同步补拉。
+- `MessageService.changesForAccount`：本账号相关会话（conversation 双方列 JOIN）server_seq 之后的新消息升序；`ConversationListReadModel`：keyset 游标分页会话列表（最近消息摘要 + 未读 + 对端标识）；`ConversationSyncService`：消息与已读推进两类变更按全局序号归并（M018 server_sequence 统一游标，limit+1 探测 has_more）。
+- server-jvm `AppRoutes`：五个端点接线——读路由统一胶水（版本门 OCH-4003 → 查询参数白名单 OCH-1005 → limit 校验缺省 CFG-42 回落 CFG-39 / 上限 CFG-40 OCH-1004 → 游标验签 OCH-4004 → 认证 OCH-2001—2004 → 领域读 → 统一三段封装）；写路由走 WritePipeline 八步标准序列（幂等键必填，发送消息幂等指纹含 to_account_id + content、read_position 指纹含 conversation_id + last_read_seq，跨资源不串）；非成员读取 OCH-3001 先于任何数据读取；`OpaqueCursorCodec` HMAC-SHA256 自签名不透明游标（密钥取 CFG-04 身份私钥文件字节、常量时间比较、畸形 / 截断 / 篡改一律 OCH-4004）。source / credential_id 出参统一受 CFG-34 门控。
+- `OchRuntimeConfig`：CFG-39 / 40 必填显式校验（CFG-40 ≥ CFG-39）、CFG-42 可空回落 CFG-39 并在启动日志记回落事实（规格 I.4 明文登记）。
+- 域异常补登记码属性（错误码映射唯一提取点）：会话 / 消息不存在 → OCH-3001（与非成员不可见同语义，不泄露存在性）、账号不可交互 → OCH-3004（不区分注销中 / 已注销，避免状态枚探）；不新增错误码。
+- 输入门（body 解析 / 查询参数校验）在管线认证之前、不产生审计行（手册 2.13 口径延伸，D-A-037）。
+
+### 验证证据
+
+- `openchatctl dev check` 13 阶段全绿：JVM 测试 61 项 0 失败（新增 AppRoutesTest 8 项——发送幂等重放返回首次结果 / 异参 OCH-4001 / 无关系与未认证与版本门拒绝、历史 server_seq 游标无缺口无重复、非成员 / 伪造游标 / limit 超限 / 未登记参数拒绝、已读位置服务端事实源跨设备生效且单调、会话列表摘要与未读、同步合并与游标连续、CFG-34 关闭隐藏 source；ReadPositionSyncDomainServiceTest 6 项）；契约 33 文件逐字节复现（CHG-003 additive）；CK-10 白名单 6 路由全部文档 / CLI / CT 登记；CK-13 扫描 209 tracked 文件零命中；CK-14 feature 分支合规。
+- 迁移计数测试更新至 21 批次；SchemaConstraintsTest 扩展 M021 列清单守卫（PK 复合主键、source 枚举、序号下限、外键与 UUID 格式失效用例）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-035（HMAC 游标签名密钥取身份私钥字节，不新增配置变量）/ D-A-036（不存在与非成员统一 OCH-3001、注销拒绝映射 OCH-3004，不发明新码）/ D-A-037（输入门在认证前不写审计行、幂等指纹含路径上下文）。
+- 遗留：撤回 / 删除 / 引用 / 转发随 T-P2-03（独立表扩展，同一同步游标语义）；事件投递随 T-P2-05；Agent 面 CLI `conversation list / history / read / sync / message send` 命令实现随 CLI 批次接线（CK-10 已映射命令名）；HTTP 路由仅 device session（auth: session）入口，Agent 凭证调用随 T-P2-09 统一登记评估。B-002（Android SDK）不变。
+
 ## 2026-11-14（T-P2-01 一对一会话与消息领域服务）
 
 ### 交付内容（分支 feature/T-P2-01-conversation-message）

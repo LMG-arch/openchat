@@ -48,3 +48,48 @@ routes:
     idempotent: false
     auth: none
     notes: 服务器元信息与能力协商；匿名可读、不适用幂等键；显式声明联邦未启用（H12 / AC-38）
+  - method: GET
+    path: /api/app/v1/conversations
+    surface: app
+    fg: FG-08
+    ct: CT-08
+    cli: conversation list
+    idempotent: false
+    auth: session
+    notes: 会话列表（最近消息摘要、未读、已读位置，FR-MSG-010 / 019）；keyset 游标分页；设备会话入口
+  - method: GET
+    path: /api/app/v1/conversations/{conversation_id}/messages
+    surface: app
+    fg: FG-08
+    ct: CT-08
+    cli: conversation history
+    idempotent: false
+    auth: session
+    notes: 会话历史游标分页（FR-MSG-001），cursor 绑定 server_seq；非参与者 OCH-3001；含已读位置与未读数
+  - method: PATCH
+    path: /api/app/v1/conversations/{conversation_id}/read_position
+    surface: app
+    fg: FG-08
+    ct: CT-08
+    cli: conversation read
+    idempotent: true
+    auth: session
+    notes: 推进已读位置（FR-MSG-019）；服务端唯一事实源、单调不回退；经标准写管线
+  - method: POST
+    path: /api/app/v1/messages
+    surface: app
+    fg: FG-09
+    ct: CT-09
+    cli: message send
+    idempotent: true
+    auth: session
+    notes: 发送文字消息（FR-MSG-001 / 005 / 006 / 012）；幂等重放返回首次结果；经标准写管线
+  - method: GET
+    path: /api/app/v1/sync
+    surface: app
+    fg: FG-08
+    ct: CT-08
+    cli: conversation sync
+    idempotent: false
+    auth: session
+    notes: 多设备同步补拉（FR-MSG-019）：全局序号游标后的新消息与已读位置推进；撤回 / 删除标记随 T-P2-03 扩展

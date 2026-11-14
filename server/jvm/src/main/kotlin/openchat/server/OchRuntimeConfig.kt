@@ -12,8 +12,10 @@ import java.util.Base64
  * - 必填：CFG-64 数据根目录、CFG-01 基础地址、CFG-04 身份私钥路径、CFG-11 / 12 / 32 媒体与存储、
  *   CFG-25 / 27 注册开关与配额、CFG-28 速率（「次数/窗秒」一并写明）、CFG-35 建议退避、CFG-53 声明开关、
  *   CFG-31 请求速率上限（T-P1-08 资源保护骨架）、CFG-34 来源标注开关（T-P1-08 审计）、
- *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）；
+ *   CFG-41 幂等结果保留期（T-P1-08 幂等框架）、CFG-39 / 40 分页默认与上限（T-P2-02，
+ *   CFG-40 必须 >= CFG-39）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
+ * - CFG-42 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
  * - CFG-13 / 45 / 47 / 48 可空为合法降级（适配器 / 中继未配置）；CFG-47 与 CFG-48 必须成对；
  * - HTTP 监听端口取 CFG-01 URL 的端口成分（http 默认 80 / https 默认 443），不发明新配置变量（D-A-022）。
@@ -36,6 +38,11 @@ data class OchRuntimeConfig(
     val rateLimitRequestsPerMinute: Int,
     val auditSourceTagEnabled: Boolean,
     val idempotencyResultTtlSeconds: Long,
+    val paginationDefaultLimit: Int,
+    val paginationMaxLimit: Int,
+    val paginationSessionDefaultLimit: Int,
+    /** CFG-42 未配置、按规格 I.4 回落 CFG-39 时为 true（启动日志须记一条）。 */
+    val paginationSessionLimitIsFallback: Boolean,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
     val pushAdapter: String?,
@@ -92,6 +99,27 @@ data class OchRuntimeConfig(
                 "OCH_AUDIT_SOURCE_TAG_ENABLED", required("OCH_AUDIT_SOURCE_TAG_ENABLED"))
             val idempotencyResultTtlSeconds = requirePositive(
                 "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS", required("OCH_IDEMPOTENCY_RESULT_TTL_SECONDS"))
+            val paginationDefaultLimit = requirePositive(
+                "OCH_PAGINATION_DEFAULT_LIMIT", required("OCH_PAGINATION_DEFAULT_LIMIT")).toInt()
+            val paginationMaxLimit = requirePositive(
+                "OCH_PAGINATION_MAX_LIMIT", required("OCH_PAGINATION_MAX_LIMIT")).toInt()
+            val paginationSessionRaw = env("OCH_PAGINATION_SESSION_DEFAULT_LIMIT")?.trim().orEmpty()
+            var paginationSessionLimitIsFallback = false
+            val paginationSessionDefaultLimit = when {
+                paginationSessionRaw.isEmpty() -> {
+                    // 规格 I.4 CFG-42：未配置时回落 CFG-39 通用值，回落事实写入启动日志
+                    paginationSessionLimitIsFallback = true
+                    paginationDefaultLimit.toInt()
+                }
+                else -> requirePositive(
+                    "OCH_PAGINATION_SESSION_DEFAULT_LIMIT", paginationSessionRaw).toInt()
+            }
+            if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
+                paginationMaxLimit < paginationDefaultLimit
+            ) {
+                problems.add("OCH_PAGINATION_MAX_LIMIT 必须 >= OCH_PAGINATION_DEFAULT_LIMIT: " +
+                    "$paginationMaxLimit < $paginationDefaultLimit")
+            }
             val federationNoticeEnabled = requireBool(
                 "OCH_FEDERATION_DISABLED_NOTICE_ENABLED", required("OCH_FEDERATION_DISABLED_NOTICE_ENABLED"))
             val transcribeAdapter = env("OCH_MEDIA_TRANSCRIBE_ADAPTER")?.trim().ifBlankToNull()
@@ -183,6 +211,10 @@ data class OchRuntimeConfig(
                 rateLimitRequestsPerMinute = rateLimitRequestsPerMinute,
                 auditSourceTagEnabled = auditSourceTagEnabled,
                 idempotencyResultTtlSeconds = idempotencyResultTtlSeconds,
+                paginationDefaultLimit = paginationDefaultLimit,
+                paginationMaxLimit = paginationMaxLimit,
+                paginationSessionDefaultLimit = paginationSessionDefaultLimit,
+                paginationSessionLimitIsFallback = paginationSessionLimitIsFallback,
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,

@@ -135,6 +135,59 @@ class SchemaConstraintsTest {
                 "server_seq", "status", "source", "credential_id",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "message_read_position") shouldContainExactlyInAnyOrder listOf(
+                "conversation_id", "account_id", "last_read_seq", "server_seq", "source",
+                "credential_id", "created_at", "updated_at", "row_version",
+            )
+        }
+    }
+
+    @Test
+    fun `message_read_position enforces per-account singleton seq floors and source enum`() {
+        openDb().use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES ('$uuid7b', 'human', 'active', 'human', '$now', '$now')",
+                )
+                statement.executeUpdate(
+                    "INSERT INTO conversation (conversation_id, type, account_a_id, account_b_id, " +
+                        "created_by, created_at, updated_at) " +
+                        "VALUES ('$uuid7c', 'direct', '$uuid7', '$uuid7b', '$uuid7', '$now', '$now')",
+                )
+                fun insertReadPosition(conversation: String, account: String, lastReadSeq: Long,
+                                       serverSeq: Long, source: String = "app") {
+                    statement.executeUpdate(
+                        "INSERT INTO message_read_position (conversation_id, account_id, last_read_seq, " +
+                            "server_seq, source, created_at, updated_at) " +
+                            "VALUES ('$conversation', '$account', $lastReadSeq, $serverSeq, '$source', '$now', '$now')",
+                    )
+                }
+                insertReadPosition(uuid7c, uuid7, 3, 10)
+                // 守卫失效用例：同一（会话, 账号）只允许一行（FR-MSG-019 服务端唯一事实源）
+                shouldThrow<SQLException> { insertReadPosition(uuid7c, uuid7, 5, 11) }
+                // 守卫失效用例：非参与者不得有已读位置行（FK 底线：参与者约束由领域层守卫，
+                // FK 保证会话与账号真实存在；此处验证 FK 拒绝悬挂引用）
+                shouldThrow<SQLException> { insertReadPosition(uuid7d, uuid7, 3, 12) }
+                shouldThrow<SQLException> { insertReadPosition(uuid7c, uuid7d, 3, 12) }
+                // 守卫失效用例：序号必须为正（已读位置与同步游标锚点均不得为 0 / 负）
+                shouldThrow<SQLException> { insertReadPosition(uuid7c, uuid7b, 0, 12) }
+                shouldThrow<SQLException> { insertReadPosition(uuid7c, uuid7b, 1, 0) }
+                // 守卫失效用例：source 超出登记枚举拒绝
+                shouldThrow<SQLException> { insertReadPosition(uuid7c, uuid7b, 1, 12, source = "widget") }
+                // 守卫失效用例：畸形 UUID v7 拒绝
+                shouldThrow<SQLException> {
+                    statement.executeUpdate(
+                        "INSERT INTO message_read_position (conversation_id, account_id, last_read_seq, " +
+                            "server_seq, source, created_at, updated_at) " +
+                            "VALUES ('$uuid7c', 'not-a-uuid', 1, 12, 'app', '$now', '$now')",
+                    )
+                }
+            }
         }
     }
 

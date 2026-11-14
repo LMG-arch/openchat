@@ -340,6 +340,29 @@ M018 server_sequence 全局单调序号（与业务写入同事务分配），�
 索引：message(server_seq) 唯一、message(conversation_id, server_seq)（历史游标分页）、
 message(sender_account_id, conversation_id)。
 
+## M021 · message_read_position（FR-MSG-019 / 010 / T-P2-02）
+
+已读位置（FR-MSG-019：多设备必须同步消息与已读位置，服务端为唯一事实源）。按
+（会话, 账号）一行存储，同一账号的全部设备共享同一游标，任一设备推进对所有设备
+立即生效。last_read_seq 单调不回退（回退值被服务端忽略）；未读数由领域层推导
+（已读位置之后、非本人发送的消息数，FR-MSG-010），不在本表落库计数避免计数漂移。
+server_seq 为本行最后一次推进时分配的全局写入序号（M018，与业务写同事务），
+用作多设备同步补拉（GET /api/app/v1/sync）的游标锚点。撤回 / 删除标记随 T-P2-03
+新增迁移，不在本迁移预留。
+
+| 表 | 列 | 说明 |
+|---|---|---|
+| message_read_position | conversation_id | PK 组成，FK → conversation |
+| message_read_position | account_id | PK 组成，FK → account，UUID v7 GLOB |
+| message_read_position | last_read_seq | NOT NULL，CHECK >= 1（单调不回退由领域层保证） |
+| message_read_position | server_seq | NOT NULL，CHECK >= 1（同步游标锚点，M018 序号） |
+| message_read_position | source | NOT NULL，CHECK IN ('app', 'agent', 'web', 'admin')（FR-MSG-025 同口径） |
+| message_read_position | credential_id | 可空；写操作凭证留痕 |
+| message_read_position | created_at / updated_at / row_version | 通用审计列 |
+
+索引：PK (conversation_id, account_id)、idx_read_position_account_seq (account_id, server_seq)
+（同步补拉按账号序号扫描）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
