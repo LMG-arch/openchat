@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P5-06（附录 K 推荐行为提示词与账号生命周期说明文档 `docs/agent-guide.md`，明确标注为接入建议；服务端无任何情绪解析或自动注销策略）——在 `feature/T-P5-06-*` 分支开工；T-P5-05（契约信息补齐五项交付物）已完成（合入 develop）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
+- **下一任务编号**：T-P5-07（主题系统：设计令牌、简洁 / 深色 / 系统跟随、版本化主题接口，AC-25 新增合法主题不需改业务页面）——**依赖 T-P1-09（B-002 Android SDK 缺失），维持阻塞跳过**，下一个可做任务为 T-P5-08（推送适配器接口与未配置降级 `adapters/push/`，未配置时核心聊天正常）在 `feature/T-P5-08-*` 分支开工；T-P5-06（附录 K 推荐行为提示词与账号生命周期文档）已完成（合入 develop）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -135,7 +135,7 @@
 | T-P5-03 | P5 | 已完成 | 见提交（分支 feature/T-P5-03-resource-protection） | H11 | 资源保护五类触发源全部接线（手册 2.10 不静默丢弃）：`ResourceProtectionEventWriter` 订阅共享保护总线写 `error.resource_protection_triggered` 事件行（接收账号 = 被限流账号）——速率（管线第 4 步）/ 媒体大小与存储（管线第 8 步领域异常携带登记限额）/ WS 连接数与补拉（WS 面认证后）+ meta.rate_limit 全量回填（管线拒绝与读面 413 统一）；`MediaTooLargeException` / `MediaStorageLimitException` 携带 CFG-11 / CFG-32 登记限额；`ResourceProtectionTest` 6 项（速率 429 + 退避 + 回填 + 事件恰一行 / H11 真人—AI 阈值一致无分档 / 媒体—存储触发回填 / WS 连接 4429 前先落事件 / WS 补拉错误帧前先落事件）；多实例锁与限流状态外置评估完成：维持单实例进程内 / 库级实现（D-A-081，T-P1-08 / T-P2-04 遗留清偿）；传输层认证前预检触发不落事件行（D-A-026 同口径）与 retryable 按冻结契约封闭清单（D-A-082）；契约零改动；dev check 13 阶段全绿 | — |
 | T-P5-04 | P5 | 已完成 | 见提交（分支 feature/T-P5-04-fault-isolation） | 故障隔离 | FaultIsolationTest 3 项（真实 HTTPS 端点 + CFG-14 超时 + 真实 WS 路由）：挂死 Agent 回调端点永不响应在 CFG-14（400ms 实测）内收敛失败且同轮健康账号 confirmed 不阻塞（DoD「一个 Agent 挂死不阻塞其他账号事件」）+ 持续 5xx 按退避 7 轮 retrying 第 8 轮 dead 恰尝试 8 次 + WS 双连接 B 吊销断链 4403 隔离在自身协程 A 推送与补拉照常；既有面（指数退避 / 死信 / 手工补投 / 崩溃回收 / 退避建议字段）由 T-P2-06 / 07 / T-P5-03 既有测试承担；契约零改动；dev check 13 阶段全绿 | — |
 | T-P5-05 | P5 | 已完成 | 见提交（分支 feature/T-P5-05-contract-info-docs） | 12.4 节 | 五项交付物：`docs/api/index.md` 总索引（统一约定速览 + OpenAPI 3.1 五文件指引 + 58 路由文档分组索引 + AC-31 契约面声明无人格记忆库 / 日志不作记忆）+ `docs/events-guide.md`（信封闭集 / 66 事件全表 / Webhook 状态机与签名 300s 防重放 / WS 4400—4429 与 pull 补拉 / 双通道去重 / 消费方义务清单）+ `docs/error-codes.md`（41 码逐字全表与七类处理建议，D-A-082 retryable 口径如实陈述）+ `docs/self-registration-guide.md`（CFG-25—28 四道风控闸 / 注册等价不得获得管理员权限 / 诚实状态节未登记路由随归属任务契约先行）+ `docs/version-migration.md`（OCH-4003 协商 / additive 与破坏性两表 / D-A-080 旧读取面义务 / 废弃名 / 运维升级检查单）+ `tests/unit/test_docs_api.py` 10 项机械化守卫（18 项模板逐字比对复用 CK-07 命名 / 错误码与事件登记全覆盖 / 指南锚点）；逐资源 12.4 契约信息经守卫核验 58 份文档 18 项齐全非空；Python 71 + 23 + 8 全过；dev check 13 阶段全绿；契约零改动；D-A-083 | — |
-| T-P5-06 | P5 | 未开始 | — | 附录 K | — | — |
+| T-P5-06 | P5 | 已完成 | 见提交（分支 feature/T-P5-06-agent-guide） | 附录 K / AC-40 | `docs/agent-guide.md`（文档头性质声明接入建议非平台规则 AC-40 + 附录 K.2 推荐提示词逐字收录（程序化 diff VERBATIM MATCH=True）+ 账号生命周期状态机（13.7 / CFG-29 24h / H15 幂等二次确认 / FR-STS-004 / FR-ACC-016 / 事件对应）+ K.3 行为—接口对应表 + 平台行为边界（不解析情绪 CFG 无变量 / 不自动下线注销 SEC-020 / 不阻断 AI—AI H10 / 无记忆库 FR-PRO-010 / 提示词不是策略）+ 诚实状态 FG-05 路由未登记随归属任务契约先行）+ `tests/unit/test_agent_guide.py` 6 项守卫（K.4 建议非强制标记 / K.2 六句逐字样本 / 状态机锚点 / K3 表 / 平台不作为声明 / 交叉引用）；dev check 13 阶段全绿；契约零改动 | — |
 | T-P5-07 | P5 | 未开始 | — | AC-25 | — | B-002 Android SDK |
 | T-P5-08 | P5 | 未开始 | — | adapters/push | — | — |
 | T-P5-09 | P5 | 未开始 | — | SEC-001—023 | — | — |
