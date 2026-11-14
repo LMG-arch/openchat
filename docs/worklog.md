@@ -913,3 +913,18 @@
 ### 验证
 
 - ResourceProtectionTest 6 项全过；dev check 13 阶段（结果见提交信息）；契约零改动（无新路由 / 字段 / 错误码 / 事件，meta.rate_limit 与事件均为既有登记）。
+
+## 2026-11-15（T-P5-04 故障隔离：单 Agent 故障不扩散 / 超时 / 可重试 / 不可重试与退避建议）
+
+### 交付内容（分支 feature/T-P5-04-fault-isolation）
+
+- 缺口分析：T-P2-06 已交付指数退避 / 死信 / 手工补投 / 崩溃回收 / 凭证停投，T-P2-07 已交付 WS 逐连接协程隔离与超限拒绝；T-P5-04 判据「一个 Agent 挂死不阻塞其他账号事件」缺独立验收面——多账号并存的故障隔离从未被端到端断言。
+- `FaultIsolationTest` 3 项（server/jvm，真实 HTTPS 端点 + 真实 CFG-14 超时 + 真实 WS 路由）：
+  - **挂死 Agent 不阻塞其他账号**：CallbackEndpoint 自建 HTTPS 服务器（IdentityCert.selfSign + SAN iPAddress 127.0.0.1，D-A-059 口径；javax.net.ssl 标准信任机制不放宽校验），`/hung` 处理器永不响应 + `/healthy` 即回 200；`HttpWebhookTransport(timeoutMs=400)` 真实超时收敛——同一轮 dispatchDue 返回 2、挂死账号 retrying（error 落库）、健康账号 confirmed、端点被真实连接 2 次、整轮耗时被 CFG-14 界定（< 10s 判据）；
+  - **可重试错误退避收敛**：持续 5xx 端点按 CFG-35 基数 1s 指数退避逐轮推进——前 7 轮 retrying、第 8 轮 dead（预算耗尽，不可恢复收敛），端点恰被尝试 8 次（退避窗内不空烧）；
+  - **WS 单连接生命周期事件不扩散**：双连接并存，B 凭证吊销经失效总线 4403 断链（H07），断链处理隔离在 B 自身协程与登记行内——A 账号事件照常实时推送 + 补拉通道照常工作。
+- 测试口径说明：测试引擎（ktor testApplication 内存传输）中客户端 abrupt 取消会遗留永久悬挂的服务端会话（无 TCP 层关闭语义可模拟），故 WS 面以 H07 吊销断链面证明服务端单连接生命周期事件不扩散；「客户端挂死后服务端推送失败静默退出」为逐连接协程 + try/catch 的结构性保证（AgentWebSocketRoutes liveJob catch → return@launch），与 Webhook 面的传输超时收敛（本测试实证）共同覆盖「挂死不阻塞」判据。
+
+### 验证
+
+- FaultIsolationTest 3 项全过；dev check 13 阶段（结果见提交信息）；契约零改动（无新路由 / 字段 / 错误码 / 事件）。
