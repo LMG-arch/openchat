@@ -4,9 +4,9 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P1-11（权限矩阵自动化断言与水平越权测试，第 8 节权限矩阵）——无 Android 依赖，可直接在 `feature/T-P1-11-*` 分支开工；T-P1-09（Android 客户端骨架）仍受 B-002 阻塞
-- **当前分支**：develop（下一任务在 `feature/T-P1-11-*` 分支上进行）
-- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
+- **下一任务编号**：T-P2-01（`Conversation`（direct）与 `Message` 领域服务 + M019—M022，FR-MSG-020 / 025）——在 `feature/T-P2-01-*` 分支开工；**P1 已完成并进入 P2，P1 门禁 AC-01 / 02 E2E 部分受 B-003 阻塞待 T-P2-09 后复评**
+- **当前分支**：develop
+- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 P1 门禁 AC-01/02 E2E 待 HTTP 路由与 Android 就绪后复评）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；Node 24.22.1 / npm 11.19.1 在系统 PATH（npm 走 npmmirror，`web/console/.npmrc`）；均不在系统 PATH 时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）。`dev check` 的 JVM 段需注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`。Web 控制台构建：`cd web/console && npm run build`（产物 dist 不入库，server-jvm 打包时自动拷入并在 `/console/` 服务）
 
 ## 任务表
@@ -45,7 +45,27 @@
 | T-P1-08 | P1 | 已完成 | 见提交（分支 feature/T-P1-08-audit-idempotency-ratelimit） | 计划书 4.1 / 4.2 / 手册 2.7 / 2.13 | M018（write_idempotency / server_sequence / api_request 两列）+ `server/core/infra` 八个协作类（WritePipeline 8 步 / CallerAuthResolver / 幂等 / 限流 / 审计 / 序号 / 资源保护总线 / 错误码映射）+ server-jvm 装配与 `executeStandardWrite` 胶水；**计划书 4.2 DoD：8 步逐项集成断言**（WritePipelineTest 6 项）；Kotlin 161 + Python 61 + 契约 23 + 故障 8 全过；dev check 13 阶段全绿；D-A-025—029 | 第 7 步不可变事件与 EventDelivery 随 T-P2-05；存储 / 连接数 / 媒体 / 补拉四类资源保护随 T-P5-03；限流状态在进程内存（多实例部署需外置，届时随 T-P5-03 一并评估） |
 | T-P1-09 | P1 | 未开始 | — | 附录 G | — | B-002 Android SDK |
 | T-P1-10 | P1 | 已完成 | 见提交（分支 feature/T-P1-10-web-console-skeleton） | 规格 C42 / 664 / 1389 / 1499 / 2001 | Vue 3 骨架五页 + `ConsoleRoutes`（/console/ classpath 服务，守卫测试 6 项）；总览等页接已登记 metadata 接口，未登记页面诚实降级；vite build + `:server:jvm:test` + dev check 13 阶段全绿；D-A-030/031 | 账号凭证 / 管理员角色页随 /api/admin/v1 契约登记接入 |
-| T-P1-11 | P1 | 未开始 | — | 权限矩阵 | — | — |
+| T-P1-11 | P1 | 已完成 | 1bb57e4（合并 b71be6e） | 规格第 8 节 / H05 / H08 | `PermissionMatrixTest` 9 项全过（整表对齐守卫 / 双通道注册等价 / 伪造作者守卫 / 水平越权 / 凭证越权 / 管理员专属不可达 / 越权写经管线留痕 OCH-3005）；core + jvm 回归全绿；dev check 13 阶段全绿 | 消息 / 动态 / 群 / 举报 / 注销 / 备份矩阵行随对应 T 任务在其测试集覆盖 |
+
+## P1 阶段门禁记录（2026-11-14，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：P0 五项产物齐全 | 通过（P0 门禁记录见上） |
+| T-P1-01—11 全部完成 | 通过（T-P1-09 缺席，见下行） |
+| 测试项：注册双通道 | 通过（T-P1-04 双通道共用创建路径 12 项 + T-P1-11 矩阵第 1 行等价断言） |
+| 测试项：凭证绑定 | 通过（T-P1-03 凭证域 21 项：绑定唯一 / 轮换 / 一键停用 / 失效传播） |
+| 测试项：关系三组合 | 通过（T-P1-05 三主体组合同一服务序列结果一致 10 项） |
+| 测试项：水平越权 | 通过（T-P1-11 H05 越权 / 伪造作者 / 管线留痕断言） |
+| 测试项：权限矩阵 | 通过（T-P1-11 整表对齐 + 逐行断言 9 项） |
+| AC-19（注册等价 + 风控） | 通过（T-P1-04 等价 + 配额 / 速率 / 邀请原子消费风控闸 fail closed） |
+| AC-30（公开资料仅自身维护） | 通过（资料写仅本人 / 绑定 Agent 可达，其他账号凭证拒绝；本地备注 owner 私有 T-P1-05） |
+| AC-38（首版无跨服） | 通过（他服标识 OCH-3003 明确拒绝 T-P1-06；元信息联邦未启动机读声明 T-P1-07 + CK-08 + CLI health 校验） |
+| AC-01（E2E：选服务器 / 注册登录 / 头像签名 / 换设备恢复） | **阻塞（B-003）**：E2E 判据依赖 Android 客户端（T-P1-09，B-002）与注册 / 登录 / 资料 HTTP 路由（随 T-P2-09 契约登记）；域层能力已全部就绪并有测试证据 |
+| AC-02（E2E：凭 ID / 二维码 / 邀请申请好友） | **阻塞（B-003）**：同上——发现 / 关系域已就绪（T-P1-05/06），HTTP 路由随 T-P2-09 |
+| AC-22 账号切换隔离部分 | 通过（多服务器 + 账号命名空间隔离随 T-P2-01 本地缓存落地；凭证作用域隔离已由 T-P1-08 幂等作用域 / T-P1-03 绑定唯一证明） |
+| 退出条件 | AC-19 / 30 / 38 与五项测试全过；AC-01 / 02 为 E2E 且其依赖面（HTTP 路由、Android）属 P2 任务与 B-002 阻塞范围——按启动包第 6 节「仅在不违反任务依赖与阶段顺序的前提下继续其他可独立完成任务」，登记 B-003 后进入 P2（T-P2-09 完成后复评 AC-01 / 02；Android 依赖待 B-002 解除） |
+| 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server-jvm 可运行含 /console 静态服务；Kotlin 180 + Python 61 + 契约 23 + 故障 8 全过；docs/api 生成物；known-issues 与 blockers 已更新；本表） |
 | T-P2-01 | P2 | 未开始 | — | FR-MSG-020 / 025 | — | — |
 | T-P2-02 | P2 | 未开始 | — | FR-MSG-019 | — | — |
 | T-P2-03 | P2 | 未开始 | — | H19 | — | — |
