@@ -34,6 +34,8 @@ import openchat.core.message.ConversationSyncService
 import openchat.core.message.MessageLifecycleService
 import openchat.core.message.MessageService
 import openchat.core.message.ReadPositionService
+import openchat.core.moment.MomentService
+import openchat.core.moment.MomentServiceLimits
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
@@ -68,7 +70,9 @@ fun main() {
             "session=${config.paginationSessionDefaultLimit}" +
             "${if (config.paginationSessionLimitIsFallback) " ← CFG-42 未配置，回落 CFG-39" else ""}, " +
             "search=${config.paginationSearchDefaultLimit}" +
-            "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}), " +
+            "${if (config.paginationSearchLimitIsFallback) " ← CFG-44 未配置，回落 CFG-39" else ""}, " +
+            "moment=${config.paginationMomentDefaultLimit}" +
+            "${if (config.paginationMomentLimitIsFallback) " ← CFG-43 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
             "agent(rest=conversations/messages/webhooks/usage, auth=agent_credential-only), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
@@ -174,6 +178,16 @@ fun buildOpenchatServer(
             storageBytesPerAccount = config.storageBytesPerAccount,
         ),
         transcription = transcription,
+    )
+    // 空间动态领域服务（T-P4-01 / FR-MOM-001—016）：上限取 CFG-36 / 37 启动期注入；
+    // 媒体引用守卫经 MediaService（仅作者自有 available 图片，D-A-073）。
+    val moments = MomentService(
+        db = db,
+        limits = MomentServiceLimits(
+            maxChars = config.momentMaxChars,
+            maxImages = config.momentMaxImages,
+        ),
+        media = media,
     )
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
@@ -281,6 +295,19 @@ fun buildOpenchatServer(
                 limits = media.limits,
                 sourceTagEnabled = config.auditSourceTagEnabled,
                 transcription = transcription,
+            )
+            // 空间动态 App 面（T-P4-02 / FG-13）：发布 / 受众 / 详情 / 动态流 / 个人空间 /
+            // 删除 / 草稿九条路由，标准读 / 写管线与游标签名密钥复用同一装配。
+            momentAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                moments = moments,
+                media = media,
+                cursorCodec = cursorCodec,
+                feedDefaultLimit = config.paginationMomentDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+                sourceTagEnabled = config.auditSourceTagEnabled,
             )
             // Agent REST 面（T-P2-09）：会话 / 消息与 App 共用同一实现（conversationMessageV1），
             // Webhook 订阅 / 投递 / 补投与用量审计查询为 Agent 专有面；全部仅 Agent 凭证。

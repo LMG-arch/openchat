@@ -669,3 +669,348 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/moments:
+    post:
+      operationId: publishMoment
+      tags: [moment]
+      summary: 发布动态（FR-MOM-001 / 003 / 012，FG-13 / CT-13）
+      description: >-
+        发布纯文字 / 纯图片 / 图文动态（FR-MOM-001 三形态）。content 与 media_ids 至少
+        其一非空，空动态禁止（OCH-1007）；正文字数不超过 OCH_CONTENT_MAX_MOMENT_CHARS
+        （CFG-36，超出 OCH-1007 不静默截断）；图片不超过 OCH_CONTENT_MAX_MOMENT_IMAGES
+        （CFG-37）且必须为作者自有 available 图片媒体（非自有 / 不存在同形 OCH-3001、
+        非图片 OCH-1006、重复引用 OCH-1007）。audience 缺省为全部联系人（FR-MOM-012）。
+        发布成功发射 moment.created（接收面 = 发布时点可见账号全集 FR-MOM-011）。写操作，
+        幂等键必填：同键重放返回首次结果，重试不重复发布（FR-MOM-008）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/moment.schema.json#/$defs/MomentPublishRequest"
+      responses:
+        "200":
+          description: 发布受理（data 承载 MomentView，audience_version=1）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "415": { $ref: "#/components/responses/capacity" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    get:
+      operationId: listMomentFeed
+      tags: [moment]
+      summary: 动态流（FR-MOM-004，FG-13 / CT-13）
+      description: >-
+        请求者按受众快照授权可见的全部账号动态，发布时间倒序 keyset 游标分页（FR-MOM-004）。
+        每条动态在服务端按最新受众快照逐次鉴权（FR-MOM-013 / H18），无权限条目不返回
+        （不暴露存在性）；关系解除或屏蔽后历史动态立即失效（FR-MOM-014A）。分页缺省条数
+        OCH_PAGINATION_MOMENT_DEFAULT_LIMIT（CFG-43，未配置回落 CFG-39），上限 CFG-40
+        （OCH-1004 不静默截断）。游标与 hasMore / nextCursor 在统一封装 meta 段返回。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 动态流页（data 承载 MomentListPage；游标在 meta）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/moments/{moment_id}:
+    get:
+      operationId: getMoment
+      tags: [moment]
+      summary: 动态详情（FR-MOM-013 / H18，FG-13 / CT-13）
+      description: >-
+        按最新受众快照对请求者逐次鉴权（FR-MOM-013，不能仅依赖动态流过滤）；作者本人恒
+        可见；非受众 / 不存在 / 已删除统一返回 404 OCH-3002，不暴露存在性。media 段仅
+        图片动态在场（按 position 升序 FR-MOM-009）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: moment_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 动态详情（data 承载 MomentView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    delete:
+      operationId: deleteMoment
+      tags: [moment]
+      summary: 删除动态（FR-MOM-006，FG-13 / CT-13）
+      description: >-
+        仅动态作者本人可删除（FR-MOM-006 / FR-MOM-007 不冒用对方身份）；非作者 / 不存在
+        同形 OCH-3001 不暴露存在性。删除为软删除：行保留 status=deleted 审计（内容按删除
+        与审计规则保留），对任何账号立即不可见；重复删除幂等返回同形结果且不再重复发事件。
+        删除成功发射 moment.deleted（接收面 = 删除前可见账号全集）。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: moment_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 删除受理（data 承载 MomentView，status=deleted）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/accounts/{account_id}/moments:
+    get:
+      operationId: listPersonalSpace
+      tags: [moment]
+      summary: 个人空间（FR-MOM-005，FG-13 / CT-13）
+      description: >-
+        指定账号的动态按发布时间倒序 keyset 游标分页（FR-MOM-005 任意账号的个人空间，
+        FR-CON-002）。逐条对请求者按最新受众快照鉴权（FR-MOM-013），无权限条目不返回、
+        不暴露存在性；作者本人视角返回自己的全部 active 动态。分页口径与动态流一致
+        （CFG-43 回落 CFG-39 / 上限 CFG-40）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 个人空间页（data 承载 MomentListPage；游标在 meta）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/moments/{moment_id}/audience:
+    patch:
+      operationId: updateMomentAudience
+      tags: [moment]
+      summary: 修改受众（FR-MOM-014 / H18，FG-13 / CT-13）
+      description: >-
+        仅动态作者本人可修改（非作者 / 不存在同形 OCH-3001，不冒用对方身份 FR-MOM-007）。
+        每次修改保存**新版本受众快照**并按新快照重新鉴权（FR-MOM-014）：旧受众立即失去
+        可见性、新受众立即获得可见性，收回权限后相关缓存与事件不得继续授权读取（H18，
+        服务端实时判定无缓存）；历史快照行永不删除可追溯（DoD「受众快照版本可追溯」）。
+        与最新快照一致的修改幂等返回不产生空版本。指定联系人范围必须携带至少一个目标账号、
+        非 specified 范围不得携带目标（OCH-1003）；目标必须为本实例账号（他服 OCH-3003）。
+        变更成功发射 moment.audience_changed（接收面 = 新可见账号全集）。写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: moment_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/moment.schema.json#/$defs/MomentAudienceSpec"
+      responses:
+        "200":
+          description: 受众变更受理（data 承载 MomentView，audience_version 递增）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/app/v1/moment_drafts:
+    get:
+      operationId: getMomentDraft
+      tags: [moment]
+      summary: 草稿恢复（FR-MOM-008，FG-13 / CT-13）
+      description: >-
+        当前调用账号的 moment 草稿（FR-MOM-008 发布失败保留草稿可恢复；每账号至多一行，
+        附录 11 Draft 无独立 ID）。无草稿时 data 返回 null（草稿缺失不是错误，不用 404
+        表达）。草稿媒体为保存时提交的 MediaAsset ID 清单（可含未受理媒体，恢复发布时
+        逐个按媒体引用守卫重新校验，T-P4-01 D-A-072）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 当前账号草稿（data 承载 MomentDraftView，无草稿时 data 为 null）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        anyOf:
+                          - $ref: "../schemas/moment.schema.json#/$defs/MomentDraftView"
+                          - type: "null"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    post:
+      operationId: saveMomentDraft
+      tags: [moment]
+      summary: 草稿保存（FR-MOM-008，FG-13 / CT-13）
+      description: >-
+        按当前调用账号覆盖式保存 moment 草稿（每账号至多一行 upsert，附录 11 Draft 无
+        独立 ID）。content 与 media_ids 至少其一非空（空草稿 OCH-1007，与发布同口径早期
+        反馈）；正文字数按 CFG-36 复核。媒体可含尚未完成受理的 MediaAsset ID（仅守 UUID
+        形态，发布时逐个重新校验）。写操作，幂等键必填：同键重放返回首次保存结果。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/moment.schema.json#/$defs/MomentDraftSaveRequest"
+      responses:
+        "200":
+          description: 草稿已保存（data 承载 MomentDraftView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/moment.schema.json#/$defs/MomentDraftView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    delete:
+      operationId: deleteMomentDraft
+      tags: [moment]
+      summary: 草稿清除（FR-MOM-008，FG-13 / CT-13）
+      description: >-
+        删除当前调用账号的 moment 草稿（仅本人草稿，无越权面）；无草稿时幂等返回成功。
+        写操作，幂等键必填。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 草稿已清除（data 为 JSON null）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data: { type: "null" }
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

@@ -191,16 +191,25 @@ class MomentService(
         viewerAccountId: String,
         limit: Int,
         beforeCreatedAt: String? = null,
+        beforeMomentId: String? = null,
         now: String = UtcClock.now(),
     ): List<Moment> {
         require(limit >= 1) { "limit 必须为正整数" }
+        // keyset 游标复合谓词与 ORDER BY（created_at DESC, moment_id DESC）对齐：
+        // 同毫秒发布按 ID 决胜续页，不漏项不重复（T-P4-02 分页判据）
+        require((beforeCreatedAt == null) == (beforeMomentId == null)) {
+            "keyset 游标必须同时携带 beforeCreatedAt 与 beforeMomentId"
+        }
         val candidates = db.connection.prepareStatement(
             "SELECT * FROM moment WHERE author_account_id = ? AND status = 'active' " +
-                "AND (? IS NULL OR created_at < ?) ORDER BY created_at DESC, moment_id DESC",
+                "AND (? IS NULL OR created_at < ? OR (created_at = ? AND moment_id < ?)) " +
+                "ORDER BY created_at DESC, moment_id DESC",
         ).use { statement ->
             statement.setString(1, authorAccountId)
             statement.setString(2, beforeCreatedAt)
             statement.setString(3, beforeCreatedAt)
+            statement.setString(4, beforeCreatedAt)
+            statement.setString(5, beforeMomentId)
             statement.executeQuery().use { rs ->
                 val rows = mutableListOf<Moment>()
                 while (rs.next()) rows.add(mapMoment(rs))
@@ -210,6 +219,44 @@ class MomentService(
         return candidates.filter { moment ->
             viewerAccountId == authorAccountId ||
                 visibleToSnapshot(viewerAccountId, authorAccountId, moment.momentId, moment.audienceVersion)
+        }.take(limit)
+    }
+
+    /**
+     * 动态流（FR-MOM-004）：请求者按最新受众快照授权可见的全部账号 active 动态，
+     * 发布时间倒序 keyset 分页。与 [listPersonalSpace] 同口径：先物化候选行再逐条
+     * 实时鉴权（D-A-073 无缓存判定），无权限条目不返回不暴露存在性（FR-MOM-015）。
+     */
+    fun listFeed(
+        viewerAccountId: String,
+        limit: Int,
+        beforeCreatedAt: String? = null,
+        beforeMomentId: String? = null,
+        now: String = UtcClock.now(),
+    ): List<Moment> {
+        require(limit >= 1) { "limit 必须为正整数" }
+        // 与 [listPersonalSpace] 同口径的复合 keyset 谓词（时间 + ID 决胜），同毫秒不漏项
+        require((beforeCreatedAt == null) == (beforeMomentId == null)) {
+            "keyset 游标必须同时携带 beforeCreatedAt 与 beforeMomentId"
+        }
+        val candidates = db.connection.prepareStatement(
+            "SELECT * FROM moment WHERE status = 'active' " +
+                "AND (? IS NULL OR created_at < ? OR (created_at = ? AND moment_id < ?)) " +
+                "ORDER BY created_at DESC, moment_id DESC",
+        ).use { statement ->
+            statement.setString(1, beforeCreatedAt)
+            statement.setString(2, beforeCreatedAt)
+            statement.setString(3, beforeCreatedAt)
+            statement.setString(4, beforeMomentId)
+            statement.executeQuery().use { rs ->
+                val rows = mutableListOf<Moment>()
+                while (rs.next()) rows.add(mapMoment(rs))
+                rows
+            }
+        }
+        return candidates.filter { moment ->
+            viewerAccountId == moment.authorAccountId ||
+                visibleToSnapshot(viewerAccountId, moment.authorAccountId, moment.momentId, moment.audienceVersion)
         }.take(limit)
     }
 

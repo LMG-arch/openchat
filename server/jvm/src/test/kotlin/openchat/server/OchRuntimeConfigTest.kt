@@ -31,6 +31,7 @@ class OchRuntimeConfigTest {
         "OCH_PAGINATION_MAX_LIMIT" to "200",
         "OCH_PAGINATION_SESSION_DEFAULT_LIMIT" to "30",
         "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT" to "30",
+        "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT" to "20",
         "OCH_MESSAGE_RECALL_WINDOW_SECONDS" to "120",
         "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS" to "10000",
         "OCH_WS_HEARTBEAT_SECONDS" to "30",
@@ -57,6 +58,8 @@ class OchRuntimeConfigTest {
         config.paginationSessionLimitIsFallback shouldBe false
         config.paginationSearchDefaultLimit shouldBe 30
         config.paginationSearchLimitIsFallback shouldBe false
+        config.paginationMomentDefaultLimit shouldBe 20
+        config.paginationMomentLimitIsFallback shouldBe false
         config.recallWindowSeconds shouldBe 120L
         config.webhookDeliveryTimeoutMs shouldBe 10_000L
         config.wsHeartbeatSeconds shouldBe 30L
@@ -97,6 +100,15 @@ class OchRuntimeConfigTest {
         }
         config.paginationSessionDefaultLimit shouldBe 50 // 回落 CFG-39，非代码兜底
         config.paginationSessionLimitIsFallback shouldBe true
+    }
+
+    @Test
+    fun `pagination moment limit falls back to default limit with fallback flag`() {
+        val config = OchRuntimeConfig.fromEnv { name ->
+            if (name == "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT") null else env(name)
+        }
+        config.paginationMomentDefaultLimit shouldBe 50 // 回落 CFG-39（CFG-43），非代码兜底
+        config.paginationMomentLimitIsFallback shouldBe true
     }
 
     @Test
