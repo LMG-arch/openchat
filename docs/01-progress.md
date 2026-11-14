@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P1-03（AgentCredential 签发 / 轮换 / 停用 / 吊销 / 最近使用 / 一键停用，H05—H07）
-- **当前分支**：develop（下一任务在 `feature/T-P1-03-*` 分支上进行）
+- **下一任务编号**：T-P1-04（注册双通道共用创建服务 + 自助注册邀请 / 验证、配额、速率、开关、审计，H04 / H08）
+- **当前分支**：develop（下一任务在 `feature/T-P1-04-*` 分支上进行）
 - **未解决阻塞**：见 `docs/blockers.md`（B-001 已解除；B-002 Android SDK 缺失，进入 T-P1-09 前必须解决，JVM 管线不受影响）
 - **环境事实**：git 在 `D:\tools\git\cmd`；JDK 21.0.13 在 `D:\tools\jdk21\jdk-21.0.13+9`；Gradle 8.14.2 在 `D:\tools\gradle-8.14.2`；均不在系统 PATH，调用时显式注入。openchatctl 以 Python 实现。**运行方式（T-P0-03 起固定）**：`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl" D:/tools/python313/python.exe -m openchatctl <cmd>`（Python 3.15 无法构建 pyyaml/jsonschema，依赖装在 `D:\work\toolchain\pylib`，详见 decisions-auto D-A-001）。Gradle 测试：仓库**无 gradlew 包装器**，直接用 `D:/tools/gradle-8.14.2/bin/gradle.bat`，JDK 显式注入 JAVA_HOME（例：`JAVA_HOME="D:/tools/jdk21/jdk-21.0.13+9" D:/tools/gradle-8.14.2/bin/gradle.bat :server:persistence-sqlite:test`）
 
@@ -37,7 +37,7 @@
 | 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（server 骨架可构建运行；Python 50 + Kotlin 37 + 契约 23 测试；docs/api 生成物；known-issues KI-001；本表） |
 | T-P1-01 | P1 | 已完成 | f4efd78（合并 9ae3056） | H02 / FR-ACC | M005—M010 迁移 + UuidV7 + server/core 账号领域服务；58 项 Kotlin 测试全过（含枚举 / FK / UUID 格式守卫失效用例）；dev check 13 阶段全绿 | — |
 | T-P1-02 | P1 | 已完成 | 540c493（合并随进度分支记录） | FR-ACC-001 / 017 | M011 password_credential + PasswordHasher + PasswordCredentialService + DeviceSessionService；多设备并存 / 单设备撤销隔离 / 刷新轮换不续期 / 弱参数拒绝全部测试通过；dev check 13 阶段全绿 | UsernameTaken 的 API 错误码映射待契约登记 auth 路由（worklog T-P1-02） |
-| T-P1-03 | P1 | 未开始 | — | H05—H07 | — | — |
+| T-P1-03 | P1 | 已完成 | 见提交（分支 feature/T-P1-03-agent-credential） | H05—H07 | M012 迁移 + AgentCredentialService（签发 / 轮换 / 停用 / 吊销 / 最近使用 / 一键停用）+ CredentialInvalidationBus；Kotlin 86 项全过（含绑定唯一 / 轮换旧值失效 / CFG-30 上限 / H08 拒绝 / 失效传播故障隔离 / 幂等守卫）；dev check 13 阶段全绿 | WS / Webhook 断链接线待 T-P2-06/07（域层失效总线已就绪） |
 | T-P1-04 | P1 | 未开始 | — | H04 / H08 | — | — |
 | T-P1-05 | P1 | 未开始 | — | FR-CON-001—010 / 014 / 015 | — | — |
 | T-P1-06 | P1 | 未开始 | — | FR-CON | — | — |
