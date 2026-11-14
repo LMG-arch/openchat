@@ -24,6 +24,26 @@
 - 决策见 `docs/decisions-auto.md` D-A-018（core api 暴露持久层 + check-deps 建模）/ M013、M014 顺延记录（Relation 批次落 M015—M017）。
 - 遗留：自助注册 / 封禁 / 邀请管理的 HTTP 路由与 API 错误码映射随 T-P1-07 / T-P2-09 契约登记（域层异常已带语义）；注册配置读取接线随 server-jvm 配置任务落地（RegistrationPolicy 已定义启动期校验）。B-002（Android SDK）不变。
 
+## 2026-11-14（T-P1-05 关系与好友申请领域服务）
+
+### 交付内容（分支 feature/T-P1-05-relation）
+
+- M015 relation（无序对规范化 a<b CHECK + 唯一索引，同一双方唯一且可追踪；established / dissolved，不含主体类型字段 FR-CON-006）；M016 relation_request（五态单列互斥 + resolved_at 可审计、幂等键唯一 FR-CON-007、同一双方 pending 部分唯一索引 OCH-4005 底线）；M017 account_remark（owner 私有本地备注 FR-PRO-009）+ relation_block（方向性屏蔽 FR-GOV-004）。MANIFEST 追加 sha256。
+- `RelationRequestService`：send（幂等键同键同参幂等返回 / 同键异参 OCH-4001；已建立或未完结申请 OCH-4005；屏蔽守卫；账号 active 守卫）/ accept / reject（仅接收方 OCH-3001）/ cancel（仅发起方）/ expire（显式触发）；并发终结以 UPDATE ... WHERE status='pending' 受影响行数判定。
+- `RelationService`：statusBetween 五态唯一判定入口（FR-CON-003）；establish / dissolve（解除后重建复用同一行）/ block / unblock（方向性行，屏蔽不删关系行）/ setRemark / remarkFor / listEstablishedFor（只可见自己的关系 FR-CON-004）。
+- 跨服拒绝（FR-CON-014 / 10.6 / OCH-3003）：`AccountRef.resolveLocal` 支持裸 UUID 与 `<uuid>@<serverId>` 全局标识；他服标识明确拒绝不降级本地模糊匹配；裸 UUID 本地不存在同样明确拒绝（账号 active 状态守卫）。
+- SchemaConstraintsTest 扩展 M015—M017 列清单 + 自对禁止 / 无序对规范化 / dissolved 必带 dissolved_at / pending 无序对唯一 / 状态枚举 / 幂等键唯一守卫失效用例；BootstrapMigrationTest / MigrationRegistryTest / BackupSnapshotTest 更新至 17 批次；docs/data/schema.md 登记 M015—M017 与关系域错误码映射行。
+
+### 验证证据
+
+- `:server:core:test :server:persistence-sqlite:test :server:registration:test :contracts:test` 全绿（关系域 10 项：三主体组合等价 / 类型不进关系模型 / 状态机互斥与参与者守卫 / 重复申请与解除后重建 / 幂等键 / 跨服拒绝与全局标识受理 / 注销账号不可收发 / 五态判定与方向性屏蔽 / 屏蔽双向守卫 / 备注私有 / 关系列表隔离）。
+- `openchatctl dev check` 13 阶段全绿（CK-13 扫描 147 tracked 文件零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-019（屏蔽致申请拒绝不套用 OCH-4005；申请过期触发策略未登记配置，expired 状态由调用方显式触发；裸 UUID 本地不存在按 FR-CON-014 明确拒绝不模糊匹配）。
+- 遗留：关系 / 申请 HTTP 路由与事件投递随 T-P1-07 / T-P2-09 契约登记；FR-CON-010 的消息 / 动态受众 / 群成员资格 / 事件权限同步失效由各消费域按本表状态判定（接线随 T-P2 各任务，域层已提供唯一事实源）。B-002（Android SDK）不变。
+
 ## 2026-11-13（首轮运行）
 
 ### T-P0-01 开工确认表
