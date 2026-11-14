@@ -46,11 +46,29 @@ data class SubscriptionRow(
     val rowVersion: Long,
 )
 
+/** 投递管理查询联查行（T-P2-09）：投递行 + 所属事件的类型与全局序号（分页排序键）。 */
+data class AccountDeliveryRow(
+    val serverSeq: Long,
+    val eventType: String,
+    val delivery: DeliveryRow,
+)
+
 /** 事件类型未登记（CK-04：只有 events.yaml 登记的类型才允许发射）。 */
 class UnregisteredEventTypeException(typeId: String) :
     RuntimeException("事件类型未在 contracts/events.yaml 登记（CK-04），禁止发射: $typeId") {
     val errorCode: openchat.contracts.error.OchErrorCode =
         openchat.contracts.error.OchErrorCode.OCH_7002
+}
+
+/**
+ * 订阅过滤清单含未登记事件 id（订阅管理输入面，T-P2-09 路由接线）：CK-04 封闭清单
+ * 之外的值拒绝（OCH-1007 字段值类型不符）。发射面守卫（[UnregisteredEventTypeException]）
+ * 是服务端平台错误，与本输入面异常分属两类语境，不共用错误码。
+ */
+class SubscriptionEventTypeInvalidException(typeId: String) :
+    RuntimeException("event_types 含未登记事件 id（CK-04 封闭清单）: $typeId") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_1007
 }
 
 /** 订阅不存在。 */
@@ -67,9 +85,9 @@ class SubscriptionRemovedException(subscriptionId: String) :
         openchat.contracts.error.OchErrorCode.OCH_1007
 }
 
-/** 投递记录不存在（手工补投按键查找落空）。 */
-class DeliveryNotFoundException(eventId: String, subscriptionId: String) :
-    RuntimeException("投递记录不存在: event=$eventId subscription=$subscriptionId") {
+/** 投递记录不存在（手工补投按键查找落空；key 为订阅 ID 或调用账号，T-P2-09）。 */
+class DeliveryNotFoundException(eventId: String, key: String) :
+    RuntimeException("投递记录不存在: event=$eventId key=$key") {
     val errorCode: openchat.contracts.error.OchErrorCode =
         openchat.contracts.error.OchErrorCode.OCH_3001
 }
@@ -77,6 +95,13 @@ class DeliveryNotFoundException(eventId: String, subscriptionId: String) :
 /** 投递记录不在死信态，手工补投只对死信行适用（D-A-048）。 */
 class DeliveryNotDeadException(eventId: String, subscriptionId: String, status: String) :
     RuntimeException("投递记录不在死信态，不得手工补投: event=$eventId subscription=$subscriptionId status=$status") {
+    val errorCode: openchat.contracts.error.OchErrorCode =
+        openchat.contracts.error.OchErrorCode.OCH_1007
+}
+
+/** webhook 订阅目标配置非法（D-A-050 创建侧校验，T-P2-09）：url 必填且必须 https。 */
+class WebhookTargetInvalidException(message: String) :
+    RuntimeException(message) {
     val errorCode: openchat.contracts.error.OchErrorCode =
         openchat.contracts.error.OchErrorCode.OCH_1007
 }

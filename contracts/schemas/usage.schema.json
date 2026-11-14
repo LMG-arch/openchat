@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "usage.schema.json",
+  "title": "openchat 用量与审计查询契约模型（规格 12.2 第 12 项 / 手册 2.13 / T-P2-09 / CHG-008）",
+  "description": "Agent 查询自身接口调用、错误与必要审计的只读出参模型（手册 2.13：审计查询只返回调用方有权查看的范围——仅本人账号的 api_request 审计行）。审计行覆盖到达认证之后的每个请求（成功记 ok，失败记 OCH- 错误码；版本门 / 认证前请求无归属身份不写行，D-A-026）；读路由不经写管线不产生审计行，本查询面如实反映该口径。",
+  "$defs": {
+    "UsageRequestView": {
+      "type": "object",
+      "description": "自身 api_request 审计行只读出参（M003）：请求 ID、接口、结果、发生时间；参数与凭证明细不在本面回显（审计行参数只记字段名清单与摘要，附录 F）",
+      "required": ["request_id", "endpoint", "result", "occurred_at"],
+      "properties": {
+        "request_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "endpoint": {
+          "type": "string",
+          "description": "接口标识（method + 真实调用面路径，如 POST /api/agent/v1/messages）"
+        },
+        "result": {
+          "type": "string",
+          "description": "ok 或 OCH- 登记错误码（错误用量查询的直接事实源）"
+        },
+        "idempotency_key": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "写请求幂等键；读路由与无幂等键调用省略"
+        },
+        "server_seq": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/ServerSeq" }, { "type": "null" }],
+          "description": "本次写入的全局序号；读路由与无写入的调用省略"
+        },
+        "occurred_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "UsagePage": {
+      "type": "object",
+      "description": "自身审计查询页：按 request_id（UUID v7，字典序 = 时间单调序）升序 keyset 游标分页（手册 2.6）",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/UsageRequestView" }
+        }
+      }
+    }
+  }
+}

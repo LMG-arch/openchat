@@ -100,4 +100,553 @@ components:
         application/json:
           schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
 # 业务路径按 T 任务逐个登记；每次登记必须同步 routes.allowlist.yaml 与 contracts/CHANGELOG.md。
-paths: {}
+paths:
+# ---- 会话与消息（FG-08 / FG-09 / CT-08 / CT-09，T-P2-09）：与 /api/app/v1 复用同一领域服务（R06） ----
+  /api/agent/v1/conversations:
+    get:
+      operationId: agentListConversations
+      tags: [conversation]
+      summary: 会话列表（FG-08 / CT-08，Agent 入口）
+      description: >-
+        与 GET /api/app/v1/conversations 同一领域服务与同一判据（R06 / CT-21）：当前账号的
+        一对一会话列表（FR-MSG-010），keyset 游标分页，limit 缺省部署配置、上限 CFG-40
+        （OCH-1004），未登记查询参数 OCH-1005。差异只在认证适配层：仅接受 Agent 凭证
+        （auth: agent_credential；设备会话与入口不匹配返回 OCH-2001，规格附录 C）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明续页游标；畸形或伪造返回 OCH-4004
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+          description: 本页条数；缺省用配置默认值，超过 CFG-40 返回 OCH-1004
+      responses:
+        "200":
+          description: 会话列表页（与 App 入口同一 ConversationListPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/ConversationListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/conversations/{conversation_id}/messages:
+    get:
+      operationId: agentListConversationMessages
+      tags: [conversation]
+      summary: 会话历史游标分页与已读位置（FG-08 / CT-08，Agent 入口）
+      description: >-
+        与 App 入口会话历史同一领域服务（R06 / CT-21）：历史 keyset 游标分页（cursor 绑定
+        server_seq）、非参与者 OCH-3001、已读位置与未读数同场（FR-MSG-001 / 019）。
+        仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明游标（绑定 server_seq 的 before 位点）；畸形或伪造返回 OCH-4004
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "200":
+          description: 历史消息页（同一 MessageHistoryPage：items / read_position / unread_count）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageHistoryPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/conversations/{conversation_id}/read_position:
+    patch:
+      operationId: agentMarkConversationRead
+      tags: [conversation]
+      summary: 推进已读位置（FG-08 / CT-08，Agent 入口）
+      description: >-
+        与 App 入口已读推进同一领域服务（R06）：已读位置服务端唯一事实源、单调不回退
+        （FR-MSG-019）；经标准写管线（幂等键必填，计划书 4.2）。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/message.schema.json#/$defs/ReadPositionRequest" }
+      responses:
+        "200":
+          description: 已读位置（同一 ReadPosition 视图）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/ReadPosition"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/messages:
+    post:
+      operationId: agentSendMessage
+      tags: [conversation]
+      summary: 发送文字消息 / 引用 / 转发（FG-09 / CT-09，Agent 入口）
+      description: >-
+        与 App 入口发送消息同一领域服务（R06 / CT-21）：只以绑定账号身份发送（规格 12.2）；
+        幂等重放返回首次结果（FR-MSG-005 / 006）；无既有会话随本次发送建立（FR-MSG-012）；
+        引用 / 转发守卫同口径（FR-MSG-016 / 017）；经标准写管线。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/message.schema.json#/$defs/SendMessageRequest" }
+      responses:
+        "200":
+          description: 发送结果（同一 SendMessageResult：message_id / conversation_id / server_seq / source 标注受 CFG-34 门控）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SendMessageResult"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/messages/{message_id}:
+    delete:
+      operationId: agentRecallMessage
+      tags: [conversation]
+      summary: 撤回消息（FG-09 / CT-09，Agent 入口）
+      description: >-
+        与 App 入口撤回同一领域服务（R06）：发送者本人在 CFG-38 窗口内撤回、对双方生效、
+        独立标记不覆盖原记录（FR-MSG-013 / H19）；超窗 OCH-4007。经标准写管线（幂等键必填）。
+        仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: message_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 撤回信息（同一 MessageRecallInfo）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageRecallInfo"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/messages/{message_id}/self_view:
+    delete:
+      operationId: agentDeleteMessageSelfView
+      tags: [conversation]
+      summary: 仅自己视图删除（FG-09 / CT-09，Agent 入口）
+      description: >-
+        与 App 入口仅自己删除同一领域服务（R06）：只影响调用账号自己的视图（FR-MSG-014 /
+        H19），与撤回语义分离。经标准写管线（幂等键必填）。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: message_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 仅自己删除标记（同一 MessageTombstoneInfo）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/MessageTombstoneInfo"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/messages/search:
+    get:
+      operationId: agentSearchMessages
+      tags: [conversation]
+      summary: 消息搜索（FG-09 / CT-09，Agent 入口）
+      description: >-
+        与 App 入口搜索同一领域服务（R06）：当前账号已加入会话内的文字消息搜索（FR-MSG-015），
+        结果按会话隔离、排除已撤回与自己删除；keyset 游标分页，limit 缺省 CFG-44 回落 CFG-39、
+        上限 CFG-40。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, maxLength: 4000 }
+          description: 搜索关键字（必填，OCH-1001）
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明游标（绑定 server_seq 的 before 位点）
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "200":
+          description: 搜索结果页（同一 SearchPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SearchPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/sync:
+    get:
+      operationId: agentSyncChanges
+      tags: [conversation]
+      summary: 会话同步补拉（FG-08 / CT-08，Agent 入口）
+      description: >-
+        与 App 入口同步补拉同一领域服务（R06）：全局序号游标后的新消息、已读位置推进、
+        撤回与仅自己删除标记（FR-MSG-019）。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明游标（绑定全局 server_seq 的 after 位点）；缺省从 0 开始
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "200":
+          description: 同步变更页（同一 SyncPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SyncPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  # ---- Webhook 订阅与投递管理（FG-15 / CT-15，T-P2-09 / CHG-008） ----
+  /api/agent/v1/webhooks/subscriptions:
+    get:
+      operationId: agentListWebhookSubscriptions
+      tags: [events]
+      summary: 本人事件订阅列表（FG-15 / CT-15）
+      description: >-
+        当前账号的全部事件订阅（附录 F：订阅绑定账号，规格 12.2 第 11 项「管理 Webhook 或
+        WebSocket 事件订阅」）；按创建时间升序，不设分页（订阅量以每账号配置上限为界）。
+        仅本人订阅可见（服务端过滤，无跨账号枚举面）。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 订阅列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/webhook.schema.json#/$defs/WebhookSubscriptionListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "503": { $ref: "#/components/responses/platform" }
+
+    post:
+      operationId: agentCreateWebhookSubscription
+      tags: [events]
+      summary: 创建 Webhook 事件订阅（FG-15 / CT-15）
+      description: >-
+        创建 webhook 通道订阅（规格 12.2 第 11 项 / 7.8）：url 必须 https（D-A-050，规格 7.8，
+        违反 OCH-1007）；event_types 过滤清单必须全部为登记事件 id（CK-04），清单只收窄
+        Webhook 投递面（D-A-054）。经标准写管线（幂等键必填，幂等重放返回首次创建结果）。
+        仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/webhook.schema.json#/$defs/WebhookSubscribeRequest" }
+      responses:
+        "200":
+          description: 创建后的订阅（WebhookSubscriptionView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/webhook.schema.json#/$defs/WebhookSubscriptionView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/webhooks/deliveries:
+    get:
+      operationId: agentListWebhookDeliveries
+      tags: [events]
+      summary: 本人投递记录查询（FG-15 / CT-15，投递状态查询）
+      description: >-
+        当前账号全部 webhook 订阅的投递记录（规格 12.2 第 11 项「查询投递」/ 7.9 审计行
+        「投递失败」）：按事件 server_seq 升序 keyset 游标分页；只含本人订阅的投递行
+        （服务端过滤）。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明游标（绑定事件 server_seq 的 after 位点）
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+      responses:
+        "200":
+          description: 投递记录页（WebhookDeliveryListPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/webhook.schema.json#/$defs/WebhookDeliveryListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/webhooks/deliveries/{event_id}/replay:
+    post:
+      operationId: agentReplayWebhookDelivery
+      tags: [events]
+      summary: 手工补投死信（FG-15 / CT-15，事件重放）
+      description: >-
+        对指定事件的本人在死信态的投递行执行手工补投（规格 12.2 第 11 项「重放事件」/
+        附录 E / D-A-048）：只对 dead 适用并重置尝试预算，同一事件 ID 重发不产生新投递行
+        （H20 接收方按 event_id 去重）；同一事件跨本人多个订阅各一行全部补投。事件不存在
+        本人投递行 OCH-3001；投递行不在死信态 OCH-1007（DeliveryNotDeadException，T-P2-06 契约口径，无「状态不允许」专项码）。经标准写管线（幂等键必填）。仅接受
+        Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: event_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 补投结果（WebhookReplayResult：本次重置为 requeued 的本人投递行）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/webhook.schema.json#/$defs/WebhookReplayResult"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
+  /api/agent/v1/usage:
+    get:
+      operationId: agentQueryUsage
+      tags: [usage]
+      summary: 自身用量与审计查询（规格 12.2 第 12 项 / 手册 2.13 查询面）
+      description: >-
+        查询自身接口调用、错误与必要审计（规格 12.2 第 12 项）：只读 api_request 审计行，
+        只返回调用方本人账号的行（手册 2.13「审计查询只返回调用方有权查看的范围」）。
+        审计行覆盖到达认证之后的每个请求（成功记 ok，失败记 OCH- 登记错误码；版本门 /
+        认证前请求无归属身份不写行，D-A-026）；读路由不经标准写管线不产生审计行，本查询
+        面如实反映该口径。按 request_id（UUID v7，字典序 = 时间单调序）升序 keyset 游标
+        分页（手册 2.6），limit 缺省 CFG-42 回落 CFG-39、上限 CFG-40（OCH-1004），未登记
+        查询参数 OCH-1005，畸形或伪造游标 OCH-4004。仅接受 Agent 凭证（OCH-2001）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: cursor
+          in: query
+          required: false
+          schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+          description: 不透明续页游标（绑定 request_id 位点）；畸形或伪造返回 OCH-4004
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+          description: 本页条数；缺省 CFG-42（回落 CFG-39），超过 CFG-40 返回 OCH-1004
+      responses:
+        "200":
+          description: 审计查询页（UsagePage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/usage.schema.json#/$defs/UsagePage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

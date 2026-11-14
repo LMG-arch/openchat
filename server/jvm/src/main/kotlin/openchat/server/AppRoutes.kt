@@ -46,11 +46,17 @@ import openchat.core.message.ReadPositionService
 import openchat.persistence.UuidV7
 
 /**
- * `/api/app/v1` 会话与消息 HTTP 层（FG-08 / FG-09 / CT-08 / CT-09 / T-P2-02）。
+ * `/api/app/v1` 与 `/api/agent/v1` 会话与消息 HTTP 层（FG-08 / FG-09 / CT-08 / CT-09 /
+ * T-P2-02 / T-P2-09）。双入口共用本实现（手册 2.12「一个字节都不允许各写一套」/ R06：
+ * 复用同一领域服务，差异只允许在认证适配层）：
+ *
+ * - App 面：认证走完整解析（设备会话 + Agent 凭证）；Agent 面（T-P2-09）：仅 Agent 凭证
+ *   （agentOnly 解析器 + agentOnly 管线，设备会话与入口类别不匹配 OCH-2001）；
+ * - 审计 endpoint 记录真实调用面路径（App / Agent 各自前缀），幂等与限流同一口径。
  *
  * 判据锚点：
- * - 契约先行：五个端点全部在 `contracts/routes.allowlist.yaml` 与
- *   `contracts/openapi/openchat.app.v1.yaml` 登记（CHG-003），白名单外不实现；
+ * - 契约先行：端点全部在 `contracts/routes.allowlist.yaml` 与 OpenAPI 登记（CHG-003 / CHG-008），
+ *   白名单外不实现；
  * - 读路由（会话列表 / 历史 / 同步）：版本门（OCH-4003）→ 查询参数白名单（未登记
  *   过滤参数 OCH-1005，手册 2.6）→ limit 校验（CFG-40 上限 OCH-1004，缺省 CFG-42
  *   回落 CFG-39）→ 游标验签（畸形 / 伪造 OCH-4004）→ 认证（OCH-2001—2004）→ 领域读；
@@ -72,18 +78,18 @@ private const val APP_API_VERSION = "v1"
 private const val MESSAGE_CONTENT_MAX_LENGTH = 4000
 
 /** 读路由输入非法（错误码由构造点指定：OCH-1004 / 1005 / 1007 / 4004 均已登记）。 */
-private class RouteInputException(message: String, override val errorCode: OchErrorCode) :
+internal class RouteInputException(message: String, override val errorCode: OchErrorCode) :
     RuntimeException(message), WritePipeline.ErrorCodeCarrier
 
 /** 读路由分页参数（校验通过后传给领域调用）。 */
-private class ReadPageParams(
+internal class ReadPageParams(
     val limit: Int,
     val rawCursor: String?,
     val cursorFields: Map<String, String>?,
 )
 
 /** 输入门统一出口（版本门之后的 pre-stage 失败同样映射为稳定错误响应）。 */
-private suspend fun ApplicationCall.respondMappedError(exc: Throwable) {
+internal suspend fun ApplicationCall.respondMappedError(exc: Throwable) {
     val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
     // 手册 2.5：已登记码回显领域语义，未登记码回显稳定文案，不泄露内部细节
     respondError(code) { exc.message ?: code.code }
@@ -107,7 +113,7 @@ private fun requireMessageId(call: ApplicationCall): String {
 }
 
 /** 解析 JSON 请求体为契约模型；缺失 / 畸形 / 类型不符映射 OCH-1001 / OCH-1007（输入门，D-A-037）。 */
-private suspend fun <T : Any> parseJsonBody(call: ApplicationCall, serializer: KSerializer<T>): T {
+internal suspend fun <T : Any> parseJsonBody(call: ApplicationCall, serializer: KSerializer<T>): T {
     val text = try {
         call.receiveText()
     } catch (_: Exception) {
@@ -131,7 +137,7 @@ private suspend fun <T : Any> parseJsonBody(call: ApplicationCall, serializer: K
  * 统一三段封装（手册 2.4）。失败统一映射为登记错误码响应（领域异常携带的登记码透传，
  * 未登记码回显稳定文案 OCH-7002）。
  */
-private suspend fun <T : Any> ApplicationCall.executeStandardRead(
+internal suspend fun <T : Any> ApplicationCall.executeStandardRead(
     authResolver: CallerAuthResolver,
     allowedQueryParams: Set<String>,
     limitDefault: Int,
@@ -201,6 +207,7 @@ private suspend fun <T : Any> ApplicationCall.executeStandardRead(
     }
 }
 
+/** App 面入口（设备会话 + Agent 凭证完整解析）。 */
 fun Route.appV1(
     pipeline: WritePipeline,
     rateLimiter: RateLimiter,
@@ -217,8 +224,54 @@ fun Route.appV1(
     maxLimit: Int,
     recallWindowSeconds: Long,
     sourceTagEnabled: Boolean,
+) = conversationMessageV1(
+    ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, conversations, messages,
+    readPositions, conversationList, syncService, lifecycle, cursorCodec,
+    sessionDefaultLimit, searchDefaultLimit, maxLimit, recallWindowSeconds, sourceTagEnabled,
+)
+
+/** Agent 面入口（T-P2-09）：仅 Agent 凭证（agentOnly 解析器 + 管线由装配侧保证）。 */
+fun Route.agentV1(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    conversations: ConversationService,
+    messages: MessageService,
+    readPositions: ReadPositionService,
+    conversationList: ConversationListReadModel,
+    syncService: ConversationSyncService,
+    lifecycle: MessageLifecycleService,
+    cursorCodec: OpaqueCursorCodec,
+    sessionDefaultLimit: Int,
+    searchDefaultLimit: Int,
+    maxLimit: Int,
+    recallWindowSeconds: Long,
+    sourceTagEnabled: Boolean,
+) = conversationMessageV1(
+    ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, conversations, messages,
+    readPositions, conversationList, syncService, lifecycle, cursorCodec,
+    sessionDefaultLimit, searchDefaultLimit, maxLimit, recallWindowSeconds, sourceTagEnabled,
+)
+
+private fun Route.conversationMessageV1(
+    apiPath: String,
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    conversations: ConversationService,
+    messages: MessageService,
+    readPositions: ReadPositionService,
+    conversationList: ConversationListReadModel,
+    syncService: ConversationSyncService,
+    lifecycle: MessageLifecycleService,
+    cursorCodec: OpaqueCursorCodec,
+    sessionDefaultLimit: Int,
+    searchDefaultLimit: Int,
+    maxLimit: Int,
+    recallWindowSeconds: Long,
+    sourceTagEnabled: Boolean,
 ) {
-    route(ApiVersions.APP_V1) {
+    route(apiPath) {
 
         // ---- GET /conversations：会话列表（FR-MSG-010 / 019，keyset 游标分页） ----
         get("/conversations") {
@@ -305,7 +358,7 @@ fun Route.appV1(
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
-                    endpoint = "PATCH $ApiVersions.APP_V1/conversations/{conversation_id}/read_position",
+                    endpoint = "PATCH $apiPath/conversations/{conversation_id}/read_position",
                     paramFields = listOf("last_read_seq"),
                     paramsDigestSeed = "conversation_id=$conversationId|last_read_seq=${body.lastReadSeq}",
                     resultSerializer = ReadPositionView.serializer(),
@@ -381,7 +434,7 @@ fun Route.appV1(
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
-                    endpoint = "POST $ApiVersions.APP_V1/messages",
+                    endpoint = "POST $apiPath/messages",
                     paramFields = listOf("to_account_id", "content", "quoted_message_id", "forward_from_message_id"),
                     paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${requestBody ?: "<forward-copy>"}" +
                         "|quoted=${quotedId ?: "-"}|forwarded=${forwardId ?: "-"}",
@@ -443,7 +496,7 @@ fun Route.appV1(
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
-                    endpoint = "DELETE $ApiVersions.APP_V1/messages/{message_id}",
+                    endpoint = "DELETE $apiPath/messages/{message_id}",
                     paramFields = listOf("message_id"),
                     paramsDigestSeed = "message_id=$messageId",
                     resultSerializer = MessageRecallInfo.serializer(),
@@ -473,7 +526,7 @@ fun Route.appV1(
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
-                    endpoint = "DELETE $ApiVersions.APP_V1/messages/{message_id}/self_view",
+                    endpoint = "DELETE $apiPath/messages/{message_id}/self_view",
                     paramFields = listOf("message_id"),
                     paramsDigestSeed = "message_id=$messageId|scope=self_view",
                     resultSerializer = MessageTombstoneInfo.serializer(),

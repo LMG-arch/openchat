@@ -164,6 +164,43 @@ class EventService(private val db: SqliteDatabase) {
         }
 
     /**
+     * 账号名下全部 webhook 订阅的投递记录（T-P2-09 投递管理查询面）：经订阅表过滤到
+     * 本人（服务端过滤，无跨账号枚举面），联事件行取类型与全局序号——按事件 server_seq
+     * 升序 keyset 分页（afterServerSeq 位点之后，limit 截取；H20 同一事件 ID）。
+     */
+    fun deliveriesForAccount(accountId: String, afterServerSeq: Long, limit: Int): List<AccountDeliveryRow> {
+        require(limit > 0) { "投递查询 limit 必须为正" }
+        if (afterServerSeq < 0) {
+            throw IllegalArgumentException("投递查询游标非法（不能为负）: $afterServerSeq")
+        }
+        return db.connection.prepareStatement(
+            "SELECT d.event_id, d.subscription_id, d.status, d.attempts, d.next_retry_at, d.error, " +
+                "d.created_at, d.updated_at, e.server_seq, e.event_type " +
+                "FROM event_delivery d " +
+                "JOIN agent_subscription s ON s.subscription_id = d.subscription_id AND s.account_id = ? " +
+                "JOIN event e ON e.event_id = d.event_id AND e.recipient_account_id = s.account_id " +
+                "WHERE e.server_seq > ? ORDER BY e.server_seq ASC LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.setLong(2, afterServerSeq)
+            statement.setInt(3, limit)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<AccountDeliveryRow>()
+                while (rs.next()) {
+                    out.add(
+                        AccountDeliveryRow(
+                            serverSeq = rs.getLong("server_seq"),
+                            eventType = rs.getString("event_type"),
+                            delivery = mapDelivery(rs),
+                        ),
+                    )
+                }
+                out
+            }
+        }
+    }
+
+    /**
      * fanout 投递行（T-P2-08 跨通道策略 / D-A-054）：event_delivery 行是 Webhook 通道
      * 的投递机制（订阅驱动 + 附录 E 状态机），只为 Webhook 订阅写出；WebSocket 通道
      * 连接驱动、直接消费 event 表（T-P2-07），不写投递行——杜绝 websocket 订阅的

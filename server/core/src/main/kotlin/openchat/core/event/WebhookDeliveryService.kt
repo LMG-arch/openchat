@@ -121,6 +121,58 @@ class WebhookDeliveryService(
         }
     }
 
+    /**
+     * 按调用账号手工补投（T-P2-09 路由面）：只作用于该账号名下订阅的投递行（经订阅表
+     * 服务端过滤，无跨账号操作面），同一事件跨本人多个订阅各一行全部补投（D-A-048 同
+     * 口径：只对 dead 适用、重置尝试预算、同一事件 ID 不产生新投递行）。事件不存在本人
+     * 投递行抛 [DeliveryNotFoundException]；本人行无死信态抛 [DeliveryNotDeadException]
+     * （OCH-4005）。每次 requeue 独立事务并发射 agent.webhook_status_changed（T-P2-08）。
+     * 返回本次重置为 requeued 的投递行（联事件行取类型与全局序号，T-P2-09 出参）。
+     */
+    fun requeueOwned(eventId: String, accountId: String, now: String = UtcClock.now()): List<AccountDeliveryRow> {
+        val owned = db.connection.prepareStatement(
+            "SELECT d.event_id, d.subscription_id, d.status, d.attempts, d.next_retry_at, d.error, " +
+                "d.created_at, d.updated_at, e.server_seq, e.event_type FROM event_delivery d " +
+                "JOIN agent_subscription s ON s.subscription_id = d.subscription_id " +
+                "JOIN event e ON e.event_id = d.event_id AND e.recipient_account_id = s.account_id " +
+                "WHERE d.event_id = ? AND s.account_id = ? ORDER BY d.subscription_id",
+        ).use { statement ->
+            statement.setString(1, eventId)
+            statement.setString(2, accountId)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<AccountDeliveryRow>()
+                while (rs.next()) out.add(mapOwnedDelivery(rs))
+                out
+            }
+        }
+        if (owned.isEmpty()) throw DeliveryNotFoundException(eventId, accountId)
+        val dead = owned.filter { it.delivery.status == "dead" }
+        if (dead.isEmpty()) {
+            throw DeliveryNotDeadException(
+                eventId, owned.first().delivery.subscriptionId, owned.first().delivery.status,
+            )
+        }
+        dead.forEach { requeue(eventId, it.delivery.subscriptionId, now) }
+        return dead.map { row ->
+            row.copy(delivery = events.delivery(eventId, row.delivery.subscriptionId) ?: row.delivery)
+        }
+    }
+
+    private fun mapOwnedDelivery(rs: java.sql.ResultSet): AccountDeliveryRow = AccountDeliveryRow(
+        serverSeq = rs.getLong("server_seq"),
+        eventType = rs.getString("event_type"),
+        delivery = DeliveryRow(
+            eventId = rs.getString("event_id"),
+            subscriptionId = rs.getString("subscription_id"),
+            status = rs.getString("status"),
+            attempts = rs.getInt("attempts"),
+            nextRetryAt = rs.getString("next_retry_at"),
+            error = rs.getString("error"),
+            createdAt = rs.getString("created_at"),
+            updatedAt = rs.getString("updated_at"),
+        ),
+    )
+
     // ---------- phase 1：持锁事务内选取并标记 delivering ----------
 
     private fun claimDue(now: String, maxBatch: Int): List<ClaimedDelivery> =

@@ -4,6 +4,38 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-14（T-P2-09 Agent REST 会话 / 消息 / 事件 / 用量接口登记）
+
+- **变更 ID**：CHG-008
+- **日期**：2026-11-14
+- **关联任务 ID**：T-P2-09
+- **影响 FG / CT**：FG-08 / FG-09 / FG-15 / CT-08 / CT-09 / CT-15 / CT-21 / R06（能力对等）
+- **变更内容**：`contracts/openapi/openchat.agent.v1.yaml` 登记 13 条 `/api/agent/v1` 路由——
+  会话与消息 8 条（GET conversations、GET conversations/{id}/messages、
+  PATCH conversations/{id}/read_position、POST messages、GET sync、DELETE messages/{id}、
+  DELETE messages/{id}/self_view、GET messages/search；与 App 入口同一领域服务同一模型，
+  R06 / 手册 2.12）；Webhook 订阅与投递管理 4 条（GET/POST webhooks/subscriptions、
+  GET webhooks/deliveries、POST webhooks/deliveries/{event_id}/replay，FG-15 / CT-15 /
+  KI-005 接线）；用量审计查询 1 条（GET usage，规格 12.2 第 12 项 / 手册 2.13 查询面）。
+  新增 schema：usage.schema.json（UsagePage / UsageRequestView）、webhook.schema.json
+  （WebhookSubscriptionView / WebhookSubscriptionListPage / WebhookSubscribeRequest /
+  WebhookDeliveryView / WebhookDeliveryListPage / WebhookReplayResult）。
+  `contracts/errors.yaml` 新增 OCH-4010（账号名已占用，409：T-P1-02 UsernameTaken 域层判定
+  的 API 映射补登，注册 HTTP 路由随后续契约登记批次接线）；conflict 类描述同步。
+  `contracts/routes.allowlist.yaml` 登记 12 条路由（auth: agent_credential，cli 列登记
+  conversation / message / event / usage 命令名）。
+- **是否破坏性**：否（纯新增：新路由 + 新 schema + 新错误码，未改动既有字段、枚举、事件类型）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive，基线快照不变
+- **用户裁决结论**：无新增用户裁决；自动裁决——D-A-056（Agent 面仅 Agent 凭证，agentOnly
+  解析器不回退设备会话库，设备会话 OCH-2001）；D-A-057（usage 只读面口径：读路由不经标准
+  写管线不产生审计行，本查询面如实反映该口径；按 request_id 升序 keyset 分页）；补投非死信态
+  沿用 T-P2-06 已登记 OCH-1007（无「状态不允许」专项码，不挪用 OCH-4005）
+- **文档与测试同步情况**：docs/api/routes/ 13 条路由文档按 18 项模板登记（CK-07）；生成物
+  重新产出（contract check 46 文件逐字节复现）；AgentRoutesTest 6 项 + WriteInfrastructureTest
+  审计读取面新增用例 + AgentSubscriptionServiceTest https / 封闭清单守卫用例 + core 事件查询
+  面用例全过
+- **提交标识**：见本仓库 feature/T-P2-09-agent-rest 合并记录
+
 ## [0.1.0] - 2026-11-14（T-P2-08 跨通道去重与同时启用策略口径登记）
 
 - **变更 ID**：CHG-007

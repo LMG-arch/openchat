@@ -83,14 +83,53 @@ class AgentSubscriptionServiceTest {
             shouldThrow<IllegalArgumentException> {
                 subscriptions.create(accountId, "webhook", "{}", null, version = 0, now = t0)
             }
-            // CK-04：event_types 只允许登记事件 id（events.yaml 封闭清单）
-            shouldThrow<UnregisteredEventTypeException> {
-                subscriptions.create(accountId, "webhook", "{}", listOf("message.created", "message.not_registered"), now = t0)
+            // CK-04：event_types 只允许登记事件 id（events.yaml 封闭清单）；
+            // 订阅输入面拒绝（OCH-1007），发射面守卫另有 UnregisteredEventTypeException
+            shouldThrow<SubscriptionEventTypeInvalidException> {
+                subscriptions.create(
+                    accountId, "webhook", "{\"url\":\"https://example.test/hook\"}",
+                    listOf("message.created", "message.not_registered"), now = t0,
+                )
             }
             // 目标配置必须是 JSON 对象（DB CHECK json_valid + object）
             shouldThrow<Exception> {
                 subscriptions.create(accountId, "webhook", "[1,2]", null, now = t0)
             }
+            // D-A-050（T-P2-09 创建侧补齐）：webhook 目标 url 必填且必须 https（OCH-1007）
+            shouldThrow<WebhookTargetInvalidException> {
+                subscriptions.create(accountId, "webhook", "{}", null, now = t0)
+            }
+            shouldThrow<WebhookTargetInvalidException> {
+                subscriptions.create(accountId, "webhook", "{\"url\":\"http://example.test/hook\"}", null, now = t0)
+            }
+            shouldThrow<WebhookTargetInvalidException> {
+                subscriptions.create(accountId, "webhook", "{\"url\":\"https:/broken\"}", null, now = t0)
+            }
+            // 非 webhook 通道不受 url 约束（websocket 连接驱动直读事件表，D-A-054）
+            subscriptions.create(accountId, "websocket", "{}", null, now = t0)
+        }
+    }
+
+    @Test
+    fun `forAccount returns all own subscriptions in creation order regardless of status`() {
+        openDb().use { db ->
+            val accountId = account(db)
+            val otherId = account(db)
+            val subscriptions = AgentSubscriptionService(db)
+            val first = subscriptions.create(accountId, "webhook", "{\"url\":\"https://a.test/1\"}", null, now = t0)
+            val second = subscriptions.create(
+                accountId, "websocket", "{}", null, now = "2026-11-14T09:30:01.000Z",
+            )
+            subscriptions.create(otherId, "webhook", "{\"url\":\"https://a.test/other\"}", null, now = t0)
+            // 暂停与移除的订阅仍在查询面（管理查询按创建时间升序全量返回）
+            subscriptions.setStatus(second.subscriptionId, "paused", now = t0)
+            subscriptions.setStatus(first.subscriptionId, "removed", now = t0)
+
+            val rows = subscriptions.forAccount(accountId)
+            rows.map { it.subscriptionId } shouldBeEqual listOf(first.subscriptionId, second.subscriptionId)
+            rows.map { it.status } shouldBeEqual listOf("removed", "paused")
+            // 服务端过滤：他人订阅不出现（手册 2.13 查询面）
+            (rows.all { it.accountId == accountId }) shouldBe true
         }
     }
 
@@ -99,7 +138,7 @@ class AgentSubscriptionServiceTest {
         openDb().use { db ->
             val accountId = account(db)
             val subscriptions = AgentSubscriptionService(db)
-            val row = subscriptions.create(accountId, "webhook", "{}", null, now = t0)
+            val row = subscriptions.create(accountId, "webhook", "{\"url\":\"https://example.test/hook\"}", null, now = t0)
             val paused = subscriptions.setStatus(row.subscriptionId, "paused", now = t0)
             paused.status shouldBeEqual "paused"
             paused.rowVersion shouldBeEqual 1L

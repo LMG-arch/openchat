@@ -367,3 +367,17 @@
 - **问题**：D-A-051 预留的接线裁决：向 webhook 订阅投递「该 webhook 自身的死信通知」存在自指死信循环（状态事件投递失败 → 又产生状态事件 → 无界循环）；同时发射面未定——逐次确认（confirmed）都发射会让状态事件量级 ≈ 业务事件量级，淹没诊断价值。
 - **我的决定**：`WebhookDeliveryService` 在 delivering → dead 转换与 dead → requeued 手工补投转换的同事务内发射 agent.webhook_status_changed（CK-04 登记类型，events.yaml 已登记，零新增事件类型），载荷登记 subscription_id / delivery_state / delivered_event_id / detail（失败时）；confirmed / retrying 转换不在发射面（最小发射面：只报终态异常与人工干预，接收方以 event_delivery 查询路由随 T-P2-09 补全常态查询）。同源豁免（`CrossChannelDeliveryPolicy`）：状态事件不 fanout 到任何 Webhook 订阅（与 event_types 过滤清单无关，显式订阅状态事件同样豁免），仍落 event 表由 WS 通道与断线补拉可达——自指循环由构造不可达。事件的 actor 与接收账号均取订阅所属账号（平台侧投递事实，不冒充其他账号）；source = AGENT（Source 封闭字典内最接近 Agent 域事实的登记值）。agent.offline / agent.recovered 属 Agent 在线状态事实，P2 无在线状态生产者任务，不在本任务发射面（KI-003 收窄登记）。
 - **依据**：D-A-051 归口、附录 D Agent 组事件登记、H20、FG-15、附录 E；冲突裁决取最保守（同源豁免由构造消除循环，而非依赖投递成功概率）。
+
+## 2026-11-14（T-P2-09）
+
+### D-A-056 Agent REST 面仅 Agent 凭证：agentOnly 解析器不回退设备会话库，双管线装配
+
+- **问题**：/api/agent/v1 与 /api/app/v1 复用同一领域实现（手册 2.12 / R06），但 routes.allowlist 为两入口登记了不同 auth 类别（session / agent_credential）；CallerAuthResolver 既有语义是「凭证不存在回退设备会话库」——若 Agent 入口直接复用该解析器，设备会话令牌也能调用 Agent 入口，入口类别约束（allowlist auth 列）形同虚设；同时幂等作用域以 credentialRef 为键，共用一条管线时 App 与 Agent 凭证作用域天然隔离，但认证语义不同仍须区分。
+- **我的决定**：`CallerAuthResolver` 增加 `agentOnly` 装配开关——Agent 专用入口不回退设备会话库，令牌不是任何 Agent 凭证即 OCH-2001（该码 rule 语义覆盖「凭证类别与入口不匹配」）；server-jvm 装配两条 WritePipeline（共享幂等 / 审计 / 限流 / 序号 / 资源保护口径，差异只在认证适配层），`/api/agent/v1` 全部 13 条路由走 agentOnly 解析器 + agentOnly 管线；会话 / 消息 8 条路由层实现与 App 面共用同一 `conversationMessageV1` 函数（一个字节不各写一套），差异只有 apiPath 前缀与注入的管线 / 解析器；审计 endpoint 字段记录真实调用面前缀（App / Agent 各自留痕，手册 2.13 可区分）。
+- **依据**：routes.allowlist auth 列（agent_credential）、规格 12.3 第 6 项（差异仅在认证方式与 source 标注）、OCH-2001 rule、H05（凭证绑定唯一）；冲突裁决取最保守（不放宽入口类别约束，也不复制一份路由实现）。
+
+### D-A-057 用量审计查询面（GET /api/agent/v1/usage）口径：只读、只本人行、如实反映审计覆盖面
+
+- **问题**：规格 12.2 第 12 项要求 Agent 能「查询自身接口错误、用量和必要审计」，但 api_request 审计行只有写管线请求（读路由不经标准写管线不落审计行）——若在文档里宣称「全部接口调用可查」即为虚假口径；且审计行含 idempotency_key / server_seq 等字段，回显面需要明确。
+- **我的决定**：usage 为 api_request 审计行的只读查询面（`ApiRequestAuditReader`，无任何写入入口）：服务端按 account_id 过滤只返回本人行（管理命令审计行 account_id 为空，不出现，手册 2.13「只返回调用方有权查看的范围」）；按 request_id（UUID v7）升序 keyset 游标分页；回显字段限定 requestId / endpoint / result / idempotencyKey / serverSeq / occurredAt——参数与凭证明细不回显（审计行本就只记字段名清单与 sha256 摘要，附录 F）；契约 description 如实登记「读路由不经标准写管线不产生审计行」的覆盖面口径，不虚构全量覆盖。非死信态补投拒绝沿用 T-P2-06 已登记 OCH-1007（DeliveryNotDeadException），不挪用 OCH-4005（重复关系申请）。
+- **依据**：规格 12.2 第 12 项、手册 2.13（审计查询范围 / 审计行只追加）、附录 F、D-A-026（审计口径）；冲突裁决取最保守（宁可如实登记窄覆盖面，不虚构「全部请求可查」）。

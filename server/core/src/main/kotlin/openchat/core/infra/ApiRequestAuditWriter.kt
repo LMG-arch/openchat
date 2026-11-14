@@ -66,3 +66,54 @@ fun Source.wire(): String = when (this) {
     Source.WEB -> "web"
     Source.ADMIN -> "admin"
 }
+
+/**
+ * 请求审计只读查询（T-P2-09 用量面 / 规格 12.2 第 12 项 / 手册 2.13「审计查询只返回
+ * 调用方有权查看的范围」）：只返回本人账号的审计行（服务端过滤，无跨账号查询面）。
+ *
+ * - 按 request_id（UUID v7，字典序 = 时间单调序）升序 keyset 游标分页（afterRequestId
+ *   位点之后取 limit 行，T-P2-09 路由面）；
+ * - 审计行只追加不修改，本类无任何写入入口；
+ * - 参数与凭证明细不在本面回显（审计行参数只记字段名清单与摘要，附录 F）。
+ */
+class ApiRequestAuditReader(private val db: openchat.persistence.SqliteDatabase) {
+
+    data class UsageRow(
+        val requestId: String,
+        val endpoint: String,
+        val result: String,
+        val idempotencyKey: String?,
+        val serverSeq: Long?,
+        val occurredAt: String,
+    )
+
+    fun forAccount(accountId: String, afterRequestId: String, limit: Int): List<UsageRow> {
+        require(limit > 0) { "审计查询 limit 必须为正" }
+        return db.connection.prepareStatement(
+            "SELECT request_id, endpoint, result, idempotency_key, server_seq, occurred_at " +
+                "FROM api_request WHERE account_id = ? AND request_id > ? " +
+                "ORDER BY request_id ASC LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.setString(2, afterRequestId)
+            statement.setInt(3, limit)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<UsageRow>()
+                while (rs.next()) {
+                    val serverSeq = rs.getLong("server_seq")
+                    out.add(
+                        UsageRow(
+                            requestId = rs.getString("request_id"),
+                            endpoint = rs.getString("endpoint"),
+                            result = rs.getString("result"),
+                            idempotencyKey = rs.getString("idempotency_key"),
+                            serverSeq = if (rs.wasNull()) null else serverSeq,
+                            occurredAt = rs.getString("occurred_at"),
+                        ),
+                    )
+                }
+                out
+            }
+        }
+    }
+}

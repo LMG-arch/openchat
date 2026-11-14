@@ -90,6 +90,27 @@ class WebhookDeliveryServiceTest {
             .create(accountId, "webhook", """{"url": "$url"}""", null, now = t0)
             .subscriptionId
 
+    /**
+     * 直接落库一条订阅行（绕过创建侧输入校验）：只用于运行期守卫测试——构造创建侧
+     * 已拒绝（D-A-050）但可能因历史数据 / 外部写入存在的非法目标配置。
+     */
+    private fun rawSubscription(db: SqliteDatabase, accountId: String, targetConfig: String): String {
+        val subscriptionId = UuidV7.generate()
+        db.connection.prepareStatement(
+            "INSERT INTO agent_subscription (subscription_id, account_id, channel, target_config, " +
+                "event_types, version, status, created_at, updated_at, row_version) " +
+                "VALUES (?, ?, 'webhook', ?, NULL, 1, 'active', ?, ?, 0)",
+        ).use { statement ->
+            statement.setString(1, subscriptionId)
+            statement.setString(2, accountId)
+            statement.setString(3, targetConfig)
+            statement.setString(4, t0)
+            statement.setString(5, t0)
+            statement.executeUpdate()
+        }
+        return subscriptionId
+    }
+
     private fun appendEvent(
         db: SqliteDatabase,
         actor: String,
@@ -203,6 +224,49 @@ class WebhookDeliveryServiceTest {
         deliveryRow(db, event.eventId, subscriptionId).status shouldBe "dead"
         service.requeue(event.eventId, subscriptionId, t0)
         deliveryRow(db, event.eventId, subscriptionId).status shouldBe "requeued"
+    }
+
+    // ---------- T-P2-09 路由面：按调用账号补投与投递查询 ----------
+
+    @Test
+    fun `requeueOwned scopes to caller account and deliveriesForAccount lists own rows ascending`() {
+        val db = openDb()
+        val accountId = account(db)
+        val otherId = account(db)
+        issueCredential(db, accountId)
+        issueCredential(db, otherId)
+        val subscriptionId = webhookSubscription(db, accountId)
+        val otherSubscriptionId = webhookSubscription(db, otherId)
+        val ownFirst = appendEvent(db, accountId)
+        val otherEvent = appendEvent(db, otherId)
+        val ownSecond = appendEvent(db, accountId)
+        val service = service(db, RecordingTransport(WebhookTransportResult(false, "HTTP 500")))
+
+        // 双账号各自的投递行全部推进到死信（每轮时间推进越过每行退避）
+        repeat(WebhookDeliveryService.MAX_DELIVERY_ATTEMPTS) { round ->
+            service.dispatchDue(UtcClock.plusSeconds(t0, round * 2_000L))
+        }
+
+        // 服务端过滤：他人事件的投递行对本人不可补投、不出现在查询面（手册 2.13 查询面）
+        shouldThrow<DeliveryNotFoundException> { service.requeueOwned(otherEvent.eventId, accountId, t0) }
+        EventService(db).deliveriesForAccount(accountId, 0, 50)
+            .map { it.delivery.eventId } shouldBe listOf(ownFirst.eventId, ownSecond.eventId)
+
+        // 本人死信补投：返回本次重置为 requeued 的行（联查行携带事件类型与全局序号，出参同源）
+        val requeued = service.requeueOwned(ownFirst.eventId, accountId, t0)
+        requeued.size shouldBe 1
+        requeued.single().delivery.status shouldBe "requeued"
+        requeued.single().delivery.attempts shouldBe 0
+        requeued.single().eventType shouldBe EventType.MESSAGE_CREATED.id
+        requeued.single().serverSeq shouldBe ownFirst.serverSeq
+        deliveryRow(db, ownFirst.eventId, subscriptionId).status shouldBe "requeued"
+
+        // 无死信态（已重置）再补投同一事件：OCH-4005 明确拒绝
+        shouldThrow<DeliveryNotDeadException> { service.requeueOwned(ownFirst.eventId, accountId, t0) }
+
+        // 分页位点：afterServerSeq 越过首行后只剩第二行
+        EventService(db).deliveriesForAccount(accountId, ownFirst.serverSeq, 50)
+            .map { it.delivery.eventId } shouldBe listOf(ownSecond.eventId)
     }
 
     // ---------- 乱序：同订阅候选按 server_seq 升序推进 ----------
@@ -377,10 +441,10 @@ class WebhookDeliveryServiceTest {
         val db = openDb()
         val accountId = account(db)
         issueCredential(db, accountId)
-        val httpSubscription = webhookSubscription(db, accountId, url = "http://agent.example/callback")
-        val missingSubscription = AgentSubscriptionService(db)
-            .create(accountId, "webhook", """{"mode":"cursor"}""", null, now = t0)
-            .subscriptionId
+        // 创建侧已强制 https（D-A-050 补齐，T-P2-09）：非法目标改由直接落库构造，
+        // 证明运行期选取时的兜底守卫（首投即死信不烧预算）仍然真实可达
+        val httpSubscription = rawSubscription(db, accountId, """{"url": "http://agent.example/callback"}""")
+        val missingSubscription = rawSubscription(db, accountId, """{"mode":"cursor"}""")
         val first = appendEvent(db, accountId)
         val second = appendEvent(db, accountId)
         val transport = RecordingTransport(WebhookTransportResult(true))
