@@ -805,3 +805,22 @@
 ### 遗留
 
 - 互动（点赞 / 评论）HTTP 面随 T-P4-04；Agent 动态面随 T-P4-05；CT-13 / CT-14 独立契约测试集随 T-P4-07；B-002（Android SDK）不变。
+
+## 2026-11-15（T-P4-03 服务端受众鉴权中间件：动态 / 媒体 / 互动 / 详情逐次校验）
+
+### 交付内容（分支 feature/T-P4-03-audience-auth-middleware）
+
+- `MomentService.requireViewable` 统一守卫入口（T-P4-03 中间件单点）：详情 / 互动单资源读取逐次判定，不可见 / 不存在 / 已删除同形抛 MomentNotVisibleException（OCH-3002 404）；详情路由内联判定与互动域 requireVisible 三处映射点全部收敛到该入口；列表读保持逐条过滤口径不变（FR-MOM-015）。
+- `MomentService.canViewMedia` 动态图片受众派生授权（媒体面 / H18 可见性继承）：媒体被任一 active 动态引用且请求者对该动态可见即放行——判定复用 canView（最新快照 + 关系实时，无缓存），受众修改 / 关系解除 / 动态删除后立即失效（FR-MOM-014A 结构性保证）；同一媒体被多条动态引用时任一可见即放行。
+- `MediaService` 读守卫扩展：所有者 → M026 消息引用派生 → 动态受众派生（attachMomentVisibility 装配期回接，构造循环经回接解除 D-A-075）；媒体被动态引用而钩子未接线抛 IllegalStateException 显式失败（装配错误不静默降级）；元数据与内容两入口同口径生效（metadataFor / readContent 经 requireReadableAsset 单点）。
+- Main 装配回接：moments 构建后 `media.attachMomentVisibility { moments.canViewMedia }`（与生产面同一装配，D-A-058 验收面=生产面先例）。
+- 测试：`MomentAccessGuardTest` 4 项（requireViewable 四态同形 / canViewMedia 全生命周期即时撤销矩阵：指定→收窄→恢复→all_contacts→关系解除→动态删除 / 多引用任一可见即放行 / MediaService 接线前未接线装配错误显式失败 + 回接后受众放行·非受众同形拒绝·所有者直读）；`MomentRoutesTest` 补 HTTP 全链路 1 项（受众经媒体路由读取动态图片内容 200 + 字节逐一致 + SHA-256 校验值头 + 元数据同口径；非受众直接资源 ID 同形 OCH-3001 403 不暴露存在性 AC-06；受众收窄立即失效）。契约零改动（派生授权是既有路由的授权面扩展，无新路由 / 字段 / 错误码）。
+
+### 验证证据
+
+- core + persistence + jvm + contracts 全模块测试绿；契约 65 文件逐字节复现。
+- `dev check` 13 阶段全绿；决策 D-A-075 见 `docs/decisions-auto.md`。
+
+### 遗留
+
+- 点赞 / 评论 HTTP 路由随 T-P4-04（互动域守卫已收敛到 requireViewable）；Agent 动态面随 T-P4-05；CT-13 / CT-14 独立契约测试集随 T-P4-07；B-002（Android SDK）不变。

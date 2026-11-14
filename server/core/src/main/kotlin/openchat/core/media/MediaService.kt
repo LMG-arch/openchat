@@ -58,6 +58,19 @@ class MediaService(
 ) {
 
     /**
+     * 动态受众派生授权钩子（T-P4-03 / H18 可见性继承）：装配期由 Main 在 [MomentService]
+     * 构建后回接（构造期 MomentService 依赖本服务，正向构造循环，经回接解除）——
+     * 签名 (viewerAccountId, mediaId) -> 该媒体被请求者可见的 active 动态引用。
+     * 判定逻辑唯一事实源在 MomentService.canViewMedia（最新快照 + 关系实时，无缓存）。
+     */
+    private var momentVisibility: ((viewerAccountId: String, mediaId: String) -> Boolean)? = null
+
+    /** 装配期回接动态受众派生判定（服务器装配必调；单测面不涉动态媒体无需调用）。 */
+    fun attachMomentVisibility(authorizer: (viewerAccountId: String, mediaId: String) -> Boolean) {
+        momentVisibility = authorizer
+    }
+
+    /**
      * 上传申请（FR-MED-004 第一步）：声明 media_type / format / byte_size 与
      * image 尺寸或 voice 时长（契约 MediaUploadRequest anyOf 已锁成对在场，域层复核
      * 数值合法性与配对一致性）。逐项守卫：声明大小超 CFG-11（OCH-5002）→ voice 时长超
@@ -344,18 +357,43 @@ class MediaService(
     }
 
     /**
-     * 受控读取授权守卫（T-P3-05 引用派生模型）：所有者放行；否则按 M026 引用行派生判定
-     * ——请求者参与引用该媒体的消息所在会话即可读（AC-04：真人发图片，Agent 授权读取）。
+     * 受控读取授权守卫（T-P3-05 引用派生模型 + T-P4-03 动态受众派生）：所有者放行；
+     * 否则按 M026 引用行派生判定（请求者参与引用该媒体的消息所在会话即可读，AC-04），
+     * 再按动态受众派生判定（媒体被请求者可见的 active 动态引用即放行，H18 继承）。
      * 非所有者且无引用 / 不存在同形拒绝（OCH-3001，不暴露存在性）。每次请求实时判定，
-     * 无缓存（引用行即授权事实源，附录 F）。
+     * 无缓存（引用行即授权事实源，附录 F）。媒体确被动态引用而派生钩子未接线属装配
+     * 错误，抛 IllegalStateException 显式失败不静默拒绝。
      */
     private fun requireReadableAsset(mediaId: String, requesterAccountId: String): MediaAsset {
         val asset = byId(mediaId)
-        if (asset.ownerAccountId != requesterAccountId && !readableByReference(db, mediaId, requesterAccountId)) {
+        if (asset.ownerAccountId == requesterAccountId) {
+            return asset
+        }
+        if (readableByReference(db, mediaId, requesterAccountId)) {
+            return asset
+        }
+        val hook = momentVisibility
+        val momentDerived = when {
+            hook != null -> hook(requesterAccountId, mediaId)
+            // 媒体确被动态引用而派生钩子未接线属装配错误：显式失败不静默降级为拒绝
+            hasMomentReference(mediaId) ->
+                throw IllegalStateException("动态受众派生授权未接线（装配错误）: $mediaId")
+            else -> false
+        }
+        if (!momentDerived) {
             throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
         }
         return asset
     }
+
+    /** 媒体是否被任一动态引用（moment_media 行存在判定；派生钩子未接线时的装配错误识别）。 */
+    private fun hasMomentReference(mediaId: String): Boolean =
+        db.connection.prepareStatement(
+            "SELECT 1 FROM moment_media WHERE media_id = ? LIMIT 1",
+        ).use { statement ->
+            statement.setString(1, mediaId)
+            statement.executeQuery().use { rs -> rs.next() }
+        }
 
     /** 事务内引用行存在判定（[delete] 删除守卫，OCH-4008）。 */
     private fun isReferenced(connection: Connection, mediaId: String): Boolean {

@@ -36,7 +36,6 @@ import openchat.core.media.MediaService
 import openchat.core.moment.Moment
 import openchat.core.moment.MomentAudienceScope as DomainMomentAudienceScope
 import openchat.core.moment.MomentAudienceSpec as DomainMomentAudienceSpec
-import openchat.core.moment.MomentNotVisibleException
 import openchat.core.moment.MomentService
 import openchat.persistence.UuidV7
 
@@ -197,10 +196,9 @@ private fun Route.momentV1(
                     cursorCodec = cursorCodec,
                     resultSerializer = MomentView.serializer(),
                 ) { caller, _ ->
-                    if (!moments.canView(caller.accountId, momentId)) {
-                        // 不存在 / 已删除 / 非受众同形固定文案，不暴露存在性（OCH-3002）
-                        throw MomentNotVisibleException("目标不存在或不可见（OCH-3002）")
-                    }
+                    // 详情逐次鉴权（T-P4-03 统一守卫入口）：不可见 / 不存在 / 已删除
+                    // 同形 OCH-3002 404，不暴露存在性（FR-MOM-013 / AC-06）
+                    moments.requireViewable(caller.accountId, momentId)
                     moments.momentById(momentId)!!
                         .toMomentView(moments, media, sourceTagEnabled) to { this }
                 }

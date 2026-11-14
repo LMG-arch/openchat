@@ -234,11 +234,9 @@ class MomentInteractionService(
 
     // ---------- 内部 ----------
 
-    /** 互动入口统一可见性守卫：不可见 / 不存在 / 已删除同形 OCH-3002（FR-MOM-013 / 015 / H18）。 */
+    /** 互动入口统一可见性守卫（T-P4-03 收敛到 [MomentService.requireViewable] 单点）：不可见 / 不存在 / 已删除同形 OCH-3002（FR-MOM-013 / 015 / H18）。 */
     private fun requireVisible(momentId: String, byAccountId: String) {
-        if (!moments.canView(byAccountId, momentId)) {
-            throw MomentNotVisibleException("动态不可见: $momentId（OCH-3002）")
-        }
+        moments.requireViewable(byAccountId, momentId)
     }
 
     private fun authorOf(momentId: String): String =

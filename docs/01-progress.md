@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P4-03（计划书 7.5 节：服务端受众鉴权中间件——动态、媒体、点赞、评论、详情逐次校验（H18）；完成判据：非受众用直接资源 ID 读取返回权限错误（AC-06）；T-P4-01 域层 canView 逐次实时判定 + T-P4-02 HTTP 面已就绪，本任务落中间件与点赞 / 评论 / 媒体面的统一接入）——在 `feature/T-P4-03-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**
+- **下一任务编号**：T-P4-04（计划书 7.5 节：点赞、取消点赞、评论、删除自己评论、互动事件 HTTP 接口 + 契约登记；完成判据：可见性继承原动态受众；通知与事件不泄漏给无权限账号；互动域 T-P4-01 已就绪且守卫已收敛到 requireViewable（T-P4-03））——在 `feature/T-P4-04-*` 分支开工；**T-P3-02 / T-P3-03 维持 B-002 阻塞（Android SDK 缺失，客户端图片 / 语音链路不开工，不自行下载）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK；B-003 已按用户裁决更新为「已裁决：API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -125,7 +125,7 @@
 | 退出条件 | 媒体模块五项产物齐备：可运行版本（server-jvm + mock-agent jar）/ 自动化测试（jvm 73 + Python 61 + 契约 23 + 故障 8）/ 接口文档（docs/api 生成物齐备）/ 已知问题清单（known-issues 登记）/ 验收结果（本表）——通过，进入 P4 |
 | T-P4-01 | P4 | 已完成 | 见提交（分支 feature/T-P4-01-moment-module） | M027 / FR-MOM-001—016 / 附录 11 / 计划书 7.5 | M027 迁移六表一次建齐（moment / moment_audience / moment_media / moment_comment / moment_like / moment_draft，受众快照版本可追溯历史行永不删除、哨兵行保 FK 完整 D-A-072）+ MomentService / MomentInteractionService（空动态禁止 OCH-1007、CFG-36 / 37 边界 2000 字 / 9 图显式拒绝、图片引用仅限作者自有 available 图片 D-A-073、受众守卫 OCH-1003 / OCH-3003、修改受众新版本快照 + 最新版本唯一鉴权 H18、删除仅限作者、个人空间倒序按观察者鉴权、草稿 upsert、点赞唯一约束 OCH-4001、互动继承受众 OCH-3002、关系解除 / 屏蔽立即失效实时判定 FR-MOM-014A）+ 七类既有登记事件发射接收面取可见全集；OchRuntimeConfig 接线 OCH_CONTENT_MAX_MOMENT_CHARS / IMAGES；MomentDomainTest 10 + SchemaConstraintsTest M027 守卫 + 迁移三测试顺延全过；契约零改动 57 文件逐字节复现；dev check 13 阶段全绿；D-A-072—073 | HTTP 路由与契约登记随 T-P4-02 / 03 / 04；动态转发不进入已确认范围 FR-MOM-010；举报入口随对应治理任务 |
 | T-P4-02 | P4 | 已完成 | 见提交（分支 feature/T-P4-02-moment-routes） | FR-MOM-001—009 / 012—014 / 014A / 016 / FG-13 / CT-13 / H18 / 附录 11 / 附录 F | CHG-012 additive 契约登记（moment.schema.json 八 def + openapi.app.v1.yaml 九条路径 + routes.allowlist 九条 additive，事件类型与错误码清单零新增）+ `MomentRoutes` 九条 App 面路由（发布三形态缺省全部联系人 / 详情逐次鉴权同形 404 OCH-3002 / PATCH 受众新版本快照重新鉴权 H18 幂等不产生空版本 / 删除仅作者幂等 / 草稿单行 upsert data 可空 / 动态流与个人空间 keyset 游标分页）+ listFeed 域方法 + CFG-43（OCH_PAGINATION_MOMENT_DEFAULT_LIMIT 缺省回落 CFG-39 启动日志记回落）接线 + 复合 keyset 谓词（时间 + ID 决胜同毫秒不漏项 D-A-074）+ MomentRoutesTest 9 项 + MomentDomainTest keyset 决胜补项；契约 65 文件逐字节复现；core + persistence + jvm + contracts 全绿；dev check 13 阶段全绿；D-A-074 | 受众可含任意账号类型（账号类型不参与过滤 FR-MOM-016，域层 T-P4-01 判定）；互动（点赞 / 评论）HTTP 面随 T-P4-04；Agent 动态面随 T-P4-05；CT-13 / CT-14 独立契约测试集随 T-P4-07 |
-| T-P4-03 | P4 | 未开始 | — | H18 / AC-06 | — | — |
+| T-P4-03 | P4 | 已完成 | 见提交（分支 feature/T-P4-03-audience-auth-middleware） | H18 / AC-06 / FR-MOM-013 / 014 / 014A / 015 | `MomentService.requireViewable` 统一守卫入口（详情 / 互动 / 媒体五面逐次校验收敛单点，不可见 / 不存在 / 已删除同形 OCH-3002）+ `canViewMedia` 动态图片受众派生授权（最新快照 + 关系实时判定，受众修改 / 关系解除 / 动态删除立即失效）+ MediaService 读守卫扩展动态受众派生面（装配期回接 D-A-075，未接线且被动态引用显式失败不静默降级）+ Main 装配回接；MomentAccessGuardTest 4 项 + MomentRoutesTest 补 HTTP 全链路 1 项（受众经媒体路由读取动态图片 200 + SHA-256 头、非受众直接资源 ID 同形 OCH-3001、收窄立即失效）；契约零改动；全模块测试绿；dev check 13 阶段全绿；D-A-075 | 点赞 / 评论 HTTP 面随 T-P4-04；Agent 动态面随 T-P4-05；CT-13 / CT-14 随 T-P4-07 |
 | T-P4-04 | P4 | 未开始 | — | 互动接口 | — | — |
 | T-P4-05 | P4 | 未开始 | — | FR-MOM-001 / 011 / 016 | — | — |
 | T-P4-06 | P4 | 未开始 | — | 附录 G | — | B-002 Android SDK |

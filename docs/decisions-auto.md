@@ -499,3 +499,11 @@
 - **问题**：T-P4-02 路由层落动态流（GET /moments）与个人空间（GET /accounts/{id}/moments）分页时发现 T-P4-01 域层 keyset 谓词只有 `created_at < ?`，而 ORDER BY 是 `created_at DESC, moment_id DESC`——同一毫秒内发布的第二条动态会落在游标边界上被续页跳过（违反「不漏项」DoD 判据）；分页缺省值接 CFG-43 还是复用 CFG-42 需要定型。
 - **决定**：(a) 游标谓词升级为与排序对齐的复合谓词 `created_at < ? OR (created_at = ? AND moment_id < ?)`，游标载荷由 `{k,t}` 扩为 `{k,t,i}`（不透明签名游标，无契约登记面），域层守卫两键必须成对出现（listFeed / listPersonalSpace 同口径修复）；(b) 缺省 limit 接既有登记变量 CFG-43（OCH_PAGINATION_MOMENT_DEFAULT_LIMIT，规格 I.4），未配置回落 CFG-39 并在启动日志记回落事实——不复用 CFG-42（会话语义），不发明新变量。
 - **依据**：FR-MOM-004 / 005 分页判据「不漏项不重复」、手册 2.6 游标分页口径、规格 I.4 CFG-43 既有登记；冲突裁决取最保守（谓词与排序严格对齐、成对键守卫，不为省事保留会漏项的单键谓词）。
+
+## 2026-11-15（T-P4-03 服务端受众鉴权中间件）
+
+### D-A-075 动态媒体派生授权经装配期回接、未接线显式失败、统一守卫入口 requireViewable
+
+- **问题**：T-P4-03 要把动态、媒体、点赞、评论、详情五个面的受众校验收敛为逐次鉴权中间件，落地时有两个结构落点需要定型——(a) 动态图片内容读取此前只有所有者与 M026 消息引用两条授权路径，动态受众成员看得到 MomentView 媒体段却读不到内容；把动态可见性派生接进 MediaService 会与「MomentService 构造依赖 MediaService」形成构造循环；(b) 守卫形态：路由层内联 canView 判定与互动域服务各自的 requireVisible 是三处重复映射点。
+- **决定**：(a) 派生判定唯一事实源留在 MomentService.canViewMedia（复用 canView 最新快照 + 关系实时判定，无缓存），MediaService 以装配期回接钩子 attachMomentVisibility 接收（构造循环经回接解除）；媒体确被动态引用而钩子未接线抛 IllegalStateException 显式失败——装配错误不静默降级为 OCH-3001 拒绝，无动态引用的媒体派生面返回 false 不受影响（消息引用 / 所有者路径先行短路）。(b) 统一守卫入口 MomentService.requireViewable（不可见 / 不存在 / 已删除同形 OCH-3002 异常单点），详情路由与互动域服务 requireVisible 全部收敛到该入口；列表读（动态流 / 个人空间）保持逐条过滤不抛错口径不变（无权限条目不返回，FR-MOM-015）。
+- **依据**：H18（服务端逐次按最新受众快照鉴权、媒体可见性继承原动态受众）、AC-06（非受众直接资源 ID 不可读——含直接媒体 ID）、FR-MOM-013 / 014 / 014A / 015、D-A-073 无缓存实时判定口径、手册 2.5 稳定错误码单点映射（R: 全工程唯一映射点）；冲突裁决取最保守（派生逻辑单源不复制 SQL、未接线 fail loud、五面同一守卫）。

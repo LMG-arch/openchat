@@ -189,6 +189,11 @@ fun buildOpenchatServer(
         ),
         media = media,
     )
+    // 动态受众派生授权回接（T-P4-03 / H18）：媒体读取派生面追加动态可见性实时判定——
+    // 受众成员经媒体路由读取动态图片内容，受众修改 / 关系解除 / 动态删除立即失效。
+    media.attachMomentVisibility { viewerAccountId, mediaId ->
+        moments.canViewMedia(viewerAccountId, mediaId)
+    }
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))

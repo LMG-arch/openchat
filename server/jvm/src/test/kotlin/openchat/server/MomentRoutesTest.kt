@@ -12,6 +12,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -155,6 +156,11 @@ class MomentRoutesTest {
                 limits = MomentServiceLimits(maxChars = maxChars, maxImages = maxImages),
                 media = media,
             )
+            // 动态受众派生授权回接（T-P4-03，与 Main 装配同口径）：媒体读取派生面
+            // 追加动态可见性实时判定
+            media.attachMomentVisibility { viewerAccountId, mediaId ->
+                moments.canViewMedia(viewerAccountId, mediaId)
+            }
         }
 
         private fun issueSession(accountId: String): String {
@@ -225,6 +231,15 @@ class MomentRoutesTest {
                         feedDefaultLimit = feedDefaultLimit,
                         maxLimit = maxLimit,
                         sourceTagEnabled = true,
+                    )
+                    mediaAppV1(
+                        pipeline = pipeline,
+                        rateLimiter = rateLimiter,
+                        authResolver = authResolver,
+                        media = media,
+                        limits = mediaLimits,
+                        sourceTagEnabled = true,
+                        transcription = null,
                     )
                 }
             }
@@ -610,6 +625,47 @@ class MomentRoutesTest {
 
             // 行保留审计（FR-MOM-006）：status=deleted 行仍在库
             stack.moments.momentById(momentId)!!.status shouldBe "deleted"
+        }
+    }
+
+    // ---------- 动态图片受众派生授权（T-P4-03 / H18 媒体面 / AC-06） ----------
+
+    @Test
+    fun `moment image content readable by audience via media routes and revoked immediately`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val image = stack.uploadImage(stack.accountA)
+            val bytes = pngBytes(1, 1)
+            val sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            val momentId = dataOf(
+                client.publish(
+                    stack.tokenA,
+                    """{"media_ids":["$image"],"audience":{"scope":"specified","target_account_ids":["${stack.accountB}"]}}""",
+                ).bodyAsText(),
+            ).jsonObject["moment_id"]!!.jsonPrimitive.content
+
+            // 受众乙经媒体路由读取动态图片内容：200 + 逐字节一致 + 校验值头（FR-MED-005）
+            val ok = client.get("/api/app/v1/media/$image/content", stack.tokenB)
+            ok.status shouldBe HttpStatusCode.OK
+            ok.bodyAsBytes().toList() shouldBe bytes.toList()
+            ok.headers["X-Openchat-Media-Sha256"] shouldBe sha256
+
+            // 元数据读取同口径放行
+            client.get("/api/app/v1/media/$image", stack.tokenB).status shouldBe HttpStatusCode.OK
+
+            // 非受众丙（直接资源 ID）同形 OCH-3001 403，不暴露存在性（AC-06 判据）
+            val denied = client.get("/api/app/v1/media/$image/content", stack.tokenC)
+            denied.status shouldBe HttpStatusCode.Forbidden
+            errorCode(denied.bodyAsText()) shouldBe "OCH-3001"
+
+            // 受众收窄为仅自己：受众成员立即不可读（H18 修改受众重新鉴权，无缓存派生）
+            client.updateAudience(stack.tokenA, momentId, """{"scope":"self_only"}""")
+            val revoked = client.get("/api/app/v1/media/$image/content", stack.tokenB)
+            revoked.status shouldBe HttpStatusCode.Forbidden
+            errorCode(revoked.bodyAsText()) shouldBe "OCH-3001"
+            client.get("/api/app/v1/media/$image", stack.tokenB).status shouldBe HttpStatusCode.Forbidden
         }
     }
 
