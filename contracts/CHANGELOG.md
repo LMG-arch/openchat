@@ -4,6 +4,48 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-15（T-P4-05 Agent 动态发布 / 修改 / 删除 / 互动接口登记）
+
+- **变更 ID**：CHG-014
+- **日期**：2026-11-15
+- **关联任务 ID**：T-P4-05
+- **影响 FG / CT**：FG-13 / FG-14 / CT-13 / CT-14 / CT-21 / FR-MOM-001 / 011 / 016 / R06（能力对等）/ 手册 2.12 / AC-09
+- **变更内容**：Agent 面 13 条 `/api/agent/v1` 动态与互动路由登记（与 App 面 T-P4-02
+  九条 + T-P4-04 四条路由共用同一实现同一判据，R06 / 手册 2.12「双入口一个字节不允许
+  各写一套」，差异只在认证适配层——仅 Agent 凭证，agentOnly 解析器不回退设备会话库
+  OCH-2001，D-A-056 先例）——
+  - `contracts/openapi/openchat.agent.v1.yaml`：新增 13 条路径（POST/GET
+    /api/agent/v1/moments、GET/DELETE /api/agent/v1/moments/{moment_id}、GET
+    /api/agent/v1/accounts/{account_id}/moments、PATCH
+    /api/agent/v1/moments/{moment_id}/audience、GET/POST/DELETE
+    /api/agent/v1/moment_drafts、POST /api/agent/v1/interactions/likes、DELETE
+    /api/agent/v1/interactions/likes/{moment_id}、POST
+    /api/agent/v1/interactions/comments、DELETE
+    /api/agent/v1/interactions/comments/{comment_id}），沿用既有 moment tag，
+    security 全部 agentCredential；作者归属取凭证绑定账号（AC-09 作者归属明确），
+    source 标注 =agent 同 CFG-34 门控口径；
+  - `contracts/routes.allowlist.yaml`：13 条路由 additive 登记（auth:
+    agent_credential，写路由全部幂等键必填，cli 沿用 moment 命令族）；
+  - schema def 零新增（全部复用 moment.schema.json 既有 12 def，一处定义全平台引用
+    手册 3.1）；事件类型清单零新增（moment.created / audience_changed / deleted /
+    liked / unliked / commented / comment_deleted 全部既有登记）；错误码零新增
+    （OCH-1002 / 1003 / 1004 / 1005 / 1006 / 1007 / 2001—2004 / 3001 / 3002 / 3003 /
+    3005 / 4001 / 4003 / 4004 / 5001 / 7002 全部既有登记）；
+  - 举报面不随本批次登记（计划书 7.5 任务名含「举报」，保守方案：举报接口随对应
+    治理任务登记后实现，FR-MOM-010 动态转发不进入已确认范围——维持 T-P4-01 既有口径）。
+- **是否破坏性**：否（additive：仅新增 13 条新路由；未改动既有路由 / schema def /
+  必填集 / 枚举 / 错误码语义 / 事件类型清单）
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；compat.baseline.json
+  快照随契约变更由生成器更新（58 路由 / 75 schema defs / 41 错误码 / 66 事件类型）
+- **用户裁决结论**：无新增用户裁决；自动裁决——Agent 面动态路由与 App 面共用同一
+  HTTP 实现函数（momentV1 / momentInteractionV1 双入口），仅装配层差异（agentPipeline /
+  agentAuthResolver）；个人空间路由 `moment space` cli 登记沿用查询面命名（无独立
+  openchatctl 命令实现归属，KI-005 口径）
+- **文档与测试同步情况**：docs/api/routes 13 条路由文档按 18 项模板登记（CK-07）；
+  生成物重新产出（contract check 69 文件逐字节复现）；MomentAgentRoutesTest 随实现
+  提交；CT-13 / CT-14 独立契约测试集随 T-P4-07
+- **提交标识**：见本仓库 feature/T-P4-05-agent-moment-api 合并记录
+
 ## [0.1.0] - 2026-11-15（T-P4-04 动态互动 HTTP 接口登记）
 
 - **变更 ID**：CHG-013

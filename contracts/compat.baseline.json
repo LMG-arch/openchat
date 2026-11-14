@@ -593,6 +593,16 @@
     "/ws/agent/v1"
   ],
   "routes": {
+    "DELETE /api/agent/v1/interactions/comments/{comment_id}": [
+      "CT-14",
+      "FG-14",
+      "moment comment"
+    ],
+    "DELETE /api/agent/v1/interactions/likes/{moment_id}": [
+      "CT-14",
+      "FG-14",
+      "moment unlike"
+    ],
     "DELETE /api/agent/v1/media/{media_id}": [
       "CT-11",
       "FG-11",
@@ -607,6 +617,16 @@
       "CT-09",
       "FG-09",
       "message delete"
+    ],
+    "DELETE /api/agent/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "DELETE /api/agent/v1/moments/{moment_id}": [
+      "CT-13",
+      "FG-13",
+      "moment delete"
     ],
     "DELETE /api/app/v1/interactions/comments/{comment_id}": [
       "CT-14",
@@ -643,6 +663,11 @@
       "FG-13",
       "moment delete"
     ],
+    "GET /api/agent/v1/accounts/{account_id}/moments": [
+      "CT-13",
+      "FG-13",
+      "moment space"
+    ],
     "GET /api/agent/v1/conversations": [
       "CT-08",
       "FG-08",
@@ -667,6 +692,21 @@
       "CT-09",
       "FG-09",
       "message search"
+    ],
+    "GET /api/agent/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "GET /api/agent/v1/moments": [
+      "CT-13",
+      "FG-13",
+      "moment list"
+    ],
+    "GET /api/agent/v1/moments/{moment_id}": [
+      "CT-13",
+      "FG-13",
+      "moment get"
     ],
     "GET /api/agent/v1/sync": [
       "CT-08",
@@ -748,6 +788,11 @@
       "FG-08",
       "conversation read"
     ],
+    "PATCH /api/agent/v1/moments/{moment_id}/audience": [
+      "CT-13",
+      "FG-13",
+      "moment audience"
+    ],
     "PATCH /api/app/v1/conversations/{conversation_id}/read_position": [
       "CT-08",
       "FG-08",
@@ -757,6 +802,16 @@
       "CT-13",
       "FG-13",
       "moment audience"
+    ],
+    "POST /api/agent/v1/interactions/comments": [
+      "CT-14",
+      "FG-14",
+      "moment comment"
+    ],
+    "POST /api/agent/v1/interactions/likes": [
+      "CT-14",
+      "FG-14",
+      "moment like"
     ],
     "POST /api/agent/v1/media/uploads": [
       "CT-11",
@@ -772,6 +827,16 @@
       "CT-09",
       "FG-09",
       "message send"
+    ],
+    "POST /api/agent/v1/moment_drafts": [
+      "CT-13",
+      "FG-13",
+      "moment draft"
+    ],
+    "POST /api/agent/v1/moments": [
+      "CT-13",
+      "FG-13",
+      "moment publish"
     ],
     "POST /api/agent/v1/webhooks/deliveries/{event_id}/replay": [
       "CT-15",

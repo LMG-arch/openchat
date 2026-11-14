@@ -515,3 +515,11 @@
 - **问题**：T-P4-04 计划书任务定义是「点赞、取消点赞、评论、删除自己评论、互动事件」，没有列表读接口；FG-14 说「写操作必须幂等」而域层（T-P4-01）对未点赞取消 / 重复点赞抛 OCH-4001——幂等与显式冲突如何统一；客户端动态详情页（T-P4-06）要展示评论与点赞，是否在本任务顺手登记 GET /moments/{id}/comments 之类的读路由。
 - **决定**：(a) 本任务只登记 FG-14 路径面 `/api/app/v1/interactions/*` 下与任务定义逐字对应的四条写路由（POST /interactions/likes、DELETE /interactions/likes/{moment_id}、POST /interactions/comments、DELETE /interactions/comments/{comment_id}），不登记评论列表 / 点赞列表读接口——白名单硬门禁按任务登记，读面归后续需要它的任务（T-P4-06 客户端动态详情页开工时）additive 登记，不预判需求；(b) FG-14「写操作必须幂等」落为幂等键机制（同键重放返回首次结果、不重复产生业务结果），不把 OCH-4001 改成静默成功——域层语义两清（重复点赞 / 未点赞取消是调用错误，显式拒绝）与附录 11「需唯一约束」一致，同键异参 OCH-4001 同口径；(c) 取消点赞 / 删除评论回执 data 为 JSON null（手册 2.4，DELETE /moment_drafts 先例），点赞 / 评论回执按附录 11 字段集（动态 ID、操作账号、内容或状态、时间、source）建 MomentLikeView / MomentCommentView，source 同 MomentView 口径受 CFG-34 门控。
 - **依据**：FG-14 / CT-14、FR-MOM-007 / 010 / 011 / 013 / 015、附录 11 Comment / Like、计划书 4.2 幂等口径、CLAUDE.md 白名单硬门禁；冲突裁决取最保守（不登记任务清单之外的接口、不改域层既有错误语义、复用既有错误码零新增）。
+
+## 2026-11-15（T-P4-05 Agent 动态发布 / 修改 / 删除 / 互动接口）
+
+### D-A-077 Agent 面动态路由与 App 面共用同一 HTTP 实现双入口、举报面与转发不随本任务登记
+
+- **问题**：T-P4-05 计划书任务定义是「Agent 动态发布 / 修改 / 删除 / 互动 / 举报接口（FR-MOM-001 / 011 / 016）」，其中「举报」没有已登记的举报路由 / 错误码 / 事件面（T-P4-01 起口径：举报入口随对应治理任务），FR-MOM-010 动态转发也不在已确认范围；同时 Agent 面如何落「同一实现」需要定型——复制一份路由实现（违反 R06 / 手册 2.12「一个字节不允许各写一套」）还是复用现有实现函数只加装配入口。
+- **决定**：(a) Agent 面 13 条路由（九条动态 + 四条互动）复用现有 `momentV1` / `momentInteractionV1` 实现函数双入口（`momentAgentV1` / `momentInteractionAgentV1` 传入 `ApiVersions.AGENT_V1`），差异只在装配层认证适配——agentPipeline / agentAuthResolver（agentOnly 解析器，设备会话 OCH-2001，D-A-056 先例），审计 endpoint 记录真实调用面路径；作者归属恒取凭证绑定账号（AC-09），source=agent 同 CFG-34 门控口径。(b) 举报面与动态转发不随本任务登记实现（保守方案：白名单硬门禁按任务登记，举报接口随对应治理任务 additive；FR-MOM-010 转发维持 T-P4-01 不进入已确认范围口径），任务名中「举报」字样在进度表验收列如实记为保守不实现。(c) 契约零新增 schema def / 错误码 / 事件类型：全部复用 moment.schema.json 既有 12 def 与既有字典（一处定义全平台引用，手册 3.1），CHG-014 additive 只含 13 条 openapi 路径 + 13 条 allowlist 登记。
+- **依据**：R06 / 手册 2.12（App 与 Agent 入口复用 server/core 同一领域服务，差异只允许在认证适配层；双入口一个字节不允许各写一套）、CT-21（能力对等差分）、AC-09（Agent 发布绑定账号图文动态，作者归属明确）、FR-MOM-011 / 016、D-A-056（agentOnly 解析器先例）、D-A-076（白名单按任务登记，不预判需求）；冲突裁决取最保守（不登记举报面、不复制实现、契约零新增 def）。

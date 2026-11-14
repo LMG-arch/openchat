@@ -75,7 +75,7 @@ fun main() {
             "moment=${config.paginationMomentDefaultLimit}" +
             "${if (config.paginationMomentLimitIsFallback) " ← CFG-43 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
-            "agent(rest=conversations/messages/webhooks/usage, auth=agent_credential-only), " +
+            "agent(rest=conversations/messages/moments/webhooks/usage, auth=agent_credential-only), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
             "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
@@ -324,6 +324,29 @@ fun buildOpenchatServer(
                 pipeline = writePipeline,
                 rateLimiter = rateLimiter,
                 authResolver = authResolver,
+                interactions = momentInteractions,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
+            // 空间动态 Agent 面（T-P4-05 / FG-13）：与 App 面共用同一实现（R06 / 手册 2.12），
+            // 仅 Agent 凭证（agentOnly 解析器 + agentOnly 管线，D-A-056 先例）；作者归属
+            // 取凭证绑定账号（AC-09），source 标注同 CFG-34 门控口径。
+            momentAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                moments = moments,
+                media = media,
+                cursorCodec = cursorCodec,
+                feedDefaultLimit = config.paginationMomentDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+                sourceTagEnabled = config.auditSourceTagEnabled,
+            )
+            // 动态互动 Agent 面（T-P4-05 / FG-14）：与 App 面共用同一实现（R06 / 手册 2.12），
+            // 接收方无论由真人还是 Agent 驱动均可点赞 / 评论（FR-MOM-011 能力对等）。
+            momentInteractionAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
                 interactions = momentInteractions,
                 sourceTagEnabled = config.auditSourceTagEnabled,
             )

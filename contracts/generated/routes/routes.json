@@ -2,14 +2,14 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T17:29:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-14T17:52:21.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 45,
+    "routes": 58,
     "schema_defs": 75
   },
   "event_contract_version": 1,
@@ -517,6 +517,149 @@
       "notes": "删除自己的评论（FR-MOM-007 / 附录 11 作者权限校验，删除评论只限自己评论 FG-14）：非本人 / 不存在 / 已删除同形 OCH-3001；软删除 status=deleted 行保留审计不覆盖原文；发射 moment.comment_deleted（接收面 = 删除时点可见账号全集）",
       "path": "/api/app/v1/interactions/comments/{comment_id}",
       "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment publish",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发布动态（Agent 入口，FR-MOM-001 三形态 / AC-09 作者归属明确）：与 POST /api/app/v1/moments 同一实现同一判据；缺省受众全部联系人；发射 moment.created（接收面 = 发布时点可见账号全集 FR-MOM-011）",
+      "path": "/api/agent/v1/moments",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment list",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "动态流（Agent 入口，FR-MOM-004）：绑定账号视角动态流，与 GET /api/app/v1/moments 同一实现；keyset 游标分页 CFG-43 回落 CFG-39；无权限条目不返回不暴露存在性（FR-MOM-015）",
+      "path": "/api/agent/v1/moments",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment get",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "动态详情（Agent 入口，FR-MOM-013）：与 App 入口同一实现，逐次实时鉴权，不可见 / 不存在 / 已删除同形 OCH-3002 404 不暴露存在性（AC-06）",
+      "path": "/api/agent/v1/moments/{moment_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment space",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "个人空间（Agent 入口，FR-MOM-005）：与 App 入口同一实现，按观察者鉴权分化；账号类型不参与过滤（FR-MOM-016）",
+      "path": "/api/agent/v1/accounts/{account_id}/moments",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment audience",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "修改受众（Agent 入口，FR-MOM-014 / H18）：与 App 入口同一实现，仅作者本人；新版本快照重新鉴权，历史快照永不删除可追溯",
+      "path": "/api/agent/v1/moments/{moment_id}/audience",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment delete",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "删除动态（Agent 入口，FR-MOM-006）：与 App 入口同一实现，仅作者本人，行保留 status=deleted 审计；发射 moment.deleted",
+      "path": "/api/agent/v1/moments/{moment_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment draft",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "草稿恢复（Agent 入口，FR-MOM-008）：与 App 入口同一实现，绑定账号单行草稿；无草稿 data 为 JSON null",
+      "path": "/api/agent/v1/moment_drafts",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment draft",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "草稿保存（Agent 入口，FR-MOM-008）：与 App 入口同一实现，单行覆盖式 upsert；空草稿 OCH-1007",
+      "path": "/api/agent/v1/moment_drafts",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment draft",
+      "ct": "CT-13",
+      "fg": "FG-13",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "草稿清除（Agent 入口，FR-MOM-008）：与 App 入口同一实现，仅本人草稿；无草稿幂等返回",
+      "path": "/api/agent/v1/moment_drafts",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment like",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "点赞动态（Agent 入口，FR-MOM-010 / 011 接收方无论真人还是 Agent 均可点赞）：与 App 入口同一实现，可见性继承原动态受众，不可见同形 OCH-3002；重复点赞 OCH-4001；发射 moment.liked（接收面 = 点赞时点可见账号全集 FR-MOM-011 / 015）",
+      "path": "/api/agent/v1/interactions/likes",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment unlike",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "取消点赞（Agent 入口，FR-MOM-010）：与 App 入口同一实现，语义两清不得共用接口（FG-14）；未点赞取消 OCH-4001；发射 moment.unliked",
+      "path": "/api/agent/v1/interactions/likes/{moment_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment comment",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发表评论（Agent 入口，FR-MOM-010 / 011 接收方无论真人还是 Agent 均可评论）：与 App 入口同一实现，可见性继承原动态受众，不可见同形 OCH-3002；空白正文 OCH-1007；发射 moment.commented（接收面 = 评论时点可见账号全集）",
+      "path": "/api/agent/v1/interactions/comments",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moment comment",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "删除自己的评论（Agent 入口，FR-MOM-007）：与 App 入口同一实现，仅本人评论同形 OCH-3001；软删除行保留审计；发射 moment.comment_deleted",
+      "path": "/api/agent/v1/interactions/comments/{comment_id}",
+      "surface": "agent"
     }
   ],
   "version": 1
