@@ -39,6 +39,7 @@ import openchat.core.event.EventService
 import openchat.core.event.WebhookEnvelopeSigner
 import openchat.core.event.WebhookSignature
 import openchat.core.event.WsConnectionRegistry
+import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.wire
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
@@ -150,6 +151,7 @@ class AgentWebSocketRoutesTest {
                         signer = signer,
                         retryAfterSeconds = 10,
                         livePollMillis = livePollMillis,
+                        protectionBus = ResourceProtectionBus(),
                     )
                 }
             }

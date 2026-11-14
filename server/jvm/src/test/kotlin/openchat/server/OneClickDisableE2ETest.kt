@@ -186,6 +186,7 @@ class OneClickDisableE2ETest {
                         signer = signer,
                         retryAfterSeconds = 10,
                         livePollMillis = livePollMillis,
+                        protectionBus = ResourceProtectionBus(),
                     )
                     agentV1(
                         pipeline = pipelineFor(agentResolver),

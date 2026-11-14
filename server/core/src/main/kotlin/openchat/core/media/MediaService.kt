@@ -94,7 +94,10 @@ class MediaService(
             throw MediaFieldException("byte_size 必须为正: $byteSize（OCH-1007）")
         }
         if (byteSize > limits.maxFileBytes) {
-            throw MediaTooLargeException("声明大小 $byteSize 超过单文件上限 ${limits.maxFileBytes}（CFG-11）")
+            throw MediaTooLargeException(
+                "声明大小 $byteSize 超过单文件上限 ${limits.maxFileBytes}（CFG-11）",
+                limitBytes = limits.maxFileBytes,
+            )
         }
         val formatsForType = mapOf("image" to setOf("jpeg", "png", "webp"), "voice" to setOf("wav", "mp4"))
         if (formatsForType[mediaType]?.contains(format) != true) {
@@ -124,6 +127,7 @@ class MediaService(
         if (usedBytes + byteSize > limits.storageBytesPerAccount) {
             throw MediaStorageLimitException(
                 "账号存储总量 ${limits.storageBytesPerAccount}B 不足（已用 $usedBytes，本次申请 $byteSize，CFG-32）",
+                limitBytes = limits.storageBytesPerAccount,
             )
         }
         val mediaId = UuidV7.generate()
@@ -182,7 +186,10 @@ class MediaService(
             )
         }
         if (content.size > limits.maxFileBytes) {
-            throw MediaTooLargeException("实测大小 ${content.size} 超过单文件上限 ${limits.maxFileBytes}（CFG-11）")
+            throw MediaTooLargeException(
+                "实测大小 ${content.size} 超过单文件上限 ${limits.maxFileBytes}（CFG-11）",
+                limitBytes = limits.maxFileBytes,
+            )
         }
         val facts = MediaInspector.verify(content, asset.format)
         if (asset.mediaType == "voice" && facts.durationMs != null && facts.durationMs > limits.maxVoiceSeconds * 1000) {
