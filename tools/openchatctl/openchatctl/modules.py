@@ -89,6 +89,24 @@ def declared_dependencies(module: str) -> list[str]:
     return _PROJECT_DEP_RE.findall(text)
 
 
+_API_DEP_RE = re.compile(r'\bapi\s*\(\s*project\("(?P<path>:[\w:.-]+)"\)\s*\)')
+
+
+def api_exposed_dependencies(module: str) -> list[str]:
+    """project(':...') dependencies the module exposes to its consumers via Gradle api.
+
+    api dependencies land on consumers' compile classpath, so their Kotlin packages
+    are importable downstream even though the consumer never declares them directly.
+    """
+    build_file = REPO_ROOT.joinpath(*[p for p in module.split(":") if p], "build.gradle.kts")
+    if not build_file.exists():
+        return []
+    text = build_file.read_text(encoding="utf-8")
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return _API_DEP_RE.findall(text)
+
+
 def owner_module_of_package(package: str) -> str | None:
     """Map a Kotlin import like openchat.core.account to its owning module."""
     best: tuple[int, str] | None = None

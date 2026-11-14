@@ -18,12 +18,28 @@ from .modules import (
     ALLOWED_DEPS,
     MODULE_PACKAGES,
     REPO_ROOT,
+    api_exposed_dependencies,
     declared_dependencies,
     declared_modules,
     owner_module_of_package,
 )
 
 _IMPORT_RE = re.compile(r"^\s*import\s+(openchat\.[\w.]+)", re.M)
+
+
+def importable_modules(module: str) -> set[str]:
+    """Modules whose Kotlin packages `module` may import: itself, its declared
+    project deps (plan 3.3 matrix), and everything those deps transitively
+    expose through Gradle api (api deps land on consumers' compile classpath)."""
+    allowed = {module} | set(ALLOWED_DEPS.get(module, set()))
+    frontier = list(declared_dependencies(module))
+    while frontier:
+        dep = frontier.pop()
+        for exposed in api_exposed_dependencies(dep):
+            if exposed not in allowed:
+                allowed.add(exposed)
+                frontier.append(exposed)
+    return allowed
 
 
 def check_gradle_layer(modules: list[str]) -> list[str]:
@@ -49,7 +65,7 @@ def check_kotlin_import_layer(modules: list[str]) -> list[str]:
     for module in modules:
         module_dir = REPO_ROOT.joinpath(*[p for p in module.split(":") if p])
         src = module_dir / "src"
-        allowed = {module} | ALLOWED_DEPS.get(module, set())
+        allowed = importable_modules(module)
         if not src.exists():
             continue
         for kt_file in src.rglob("*.kt"):

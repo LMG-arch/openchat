@@ -1,4 +1,4 @@
-# openchat 数据库列清单（M001—M012 批次）
+# openchat 数据库列清单（M001—M014 批次）
 
 本文件是 `server/persistence-sqlite` 实际表结构的**登记对照表**：单元测试
 `SchemaConstraintsTest` 断言数据库实际列集合与本文件逐项一致。实体字段定义来自
@@ -182,6 +182,42 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 （`WHERE previous_token_hash IS NOT NULL`），保证同一凭证值不会被两份凭证同时认领；
 只保留一步前值——更早的旧值按「未知凭证」回答 OCH-2001，不泄露轮换代数。
 
+## M013 · registration_invite（规格 10.12 自助注册风控 / FR-ACC-011 / CFG-26 / T-P1-04）
+
+邀请码生命周期登记：签发、使用计数、过期、吊销。OCH-2005 的三种无效形态分别对应
+本表无匹配行（不存在）、`expires_at` 越界（已过期）、`used_count` 达到 `max_uses`（已用尽）。
+邀请码明文不入库（H23 同口径）：只存 SHA-256 摘要，明文只在签发响应出现一次。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| invite_id | TEXT | PK，UUID v7 |
+| method | TEXT | CHECK ∈ {invite_code}（CFG-26 已登记方式；扩展方式按登记流程新增枚举值） |
+| code_digest | TEXT | NOT NULL UNIQUE，length > 0；SHA-256 十六进制摘要 |
+| max_uses | INTEGER | NOT NULL，≥ 1（一份邀请码可签给多个 Agent，由部署者签发时决定） |
+| used_count | INTEGER | NOT NULL DEFAULT 0，0 ≤ used_count ≤ max_uses（CHECK 底线 + 消费走受影响行数原子判定） |
+| expires_at | TEXT | NOT NULL，RFC 3339 毫秒（邀请码必须有过期时间，禁止永不过期） |
+| revoked_at | TEXT | 可空；RFC 3339 毫秒（管理员吊销，吊销后立即判 OCH-2005） |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+索引：`code_digest` 唯一。消费入口是 `UPDATE ... WHERE used_count < max_uses`（含未吊销、
+未过期条件），并发消费不读后写、不会超发。
+
+## M014 · registration_source_ban（规格 10.12 / FR-ACC-011 / SEC-016 / T-P1-04）
+
+自助注册来源封禁：异常来源（批量刷号、滥用邀请等）由管理员处置后按来源标识拒绝新注册。
+以 `source_identifier` 为主键（封禁对象是来源，非账号）；`expires_at` 为空表示永久封禁。
+封禁只作用于自助注册新入口：已注册账号与已签发凭证完全不受影响（CFG-25 关闭口径同理）。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| source_identifier | TEXT | PK，length > 0 |
+| reason | TEXT | NOT NULL，length > 0（处置原因必填，审计可追溯） |
+| expires_at | TEXT | 可空；RFC 3339 毫秒；为空表示永久封禁 |
+| created_at / updated_at / row_version | — | 通用审计列 |
+
+自动封禁阈值不在本层发明：达到配额 / 速率的来源先被拒绝（CFG-27 / CFG-28 两道闸），
+是否升级为封禁属管理员处置（治理域，T-P6）。重复封禁更新原因与期限（upsert）。
+
 ## 错误码映射（本层实现使用已登记码，不发明新码）
 
 | 情形 | 码 | 依据 |
@@ -195,3 +231,5 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | 凭证已吊销（含吊销即断 WebSocket、停 Webhook、拒绝新写，H07） | OCH-2003 | contracts/errors.yaml 凭证已吊销 |
 | 凭证已停用、轮换后旧值失效、账号已注销 | OCH-2004 | contracts/errors.yaml 凭证已停用 |
 | 凭证不属于目标账号、权限集合不足、请求管理员能力 | OCH-3005 | contracts/errors.yaml 凭证越权（H05 / H08） |
+| 邀请或验证信息无效（不存在 / 过期 / 已用尽 / 已吊销，统一回答不泄露形态） | OCH-2005 | contracts/errors.yaml 邀请无效（FR-ACC-011 / CFG-26） |
+| 自助注册速率超限（CFG-28）与每来源每日配额用尽（CFG-27） | OCH-5001 | 31 个登记码中无注册专项码，映射容量 / 资源保护段；速率返回建议退避 CFG-35，API 层映射随 T-P2-09 契约登记复核 |

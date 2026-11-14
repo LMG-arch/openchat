@@ -2,6 +2,28 @@
 
 按 T 任务记录实际动作、验证证据与决策。每次定时运行在文末追加一节。
 
+## 2026-11-14（T-P1-04 注册双通道共用创建服务）
+
+### 交付内容（分支 feature/T-P1-04-registration，续接上轮半成品）
+
+- M013 registration_invite（邀请码生命周期：UUID v7、方式枚举 CHECK ∈ {invite_code}、code_digest 唯一、used_count ≤ max_uses 数据库底线、必须带 expires_at、吊销 revoked_at）；M014 registration_source_ban（来源封禁：source_identifier 主键、原因必填、永久 / 到期两态）。MANIFEST 追加 sha256；`UtcClock.plusSeconds` 提为持久层公共工具；core 以 api 暴露 persistence（D-A-018）。
+- `RegistrationService.registerHuman / registerAgentSelf`：真人通道与自助通道都经 `AccountService.create` 同一创建路径（FR-ACC-005 能力等价 H04，register_channel 是唯一按通道区分的字段）；自助通道风控闸 fail closed 逐道通过：CFG-25 开关 → 输入校验 → 来源封禁 → CFG-28 速率（窗口内含被拒尝试）→ CFG-27 每来源每日配额（只计成功，UTC 日滚动，次日自动恢复）→ CFG-26 邀请原子消费 → 创建账号 + 立即签发首份凭证（H08：默认权限集合不含管理员能力，提权路径测试证明不存在）。
+- `RegistrationInviteService`：签发（256 位 Base64URL 明文只出现一次）/ 吊销（幂等）/ 按 ID / 摘要查询 / 原子消费（UPDATE ... WHERE used_count < max_uses 受影响行数判定，并发不超发）；OCH-2005 三形态 + 吊销统一回答，不泄露邀请状态细节。
+- `RegistrationPolicy`：CFG-25/26/27/28/35 全部由部署配置显式提供（缺失或非正整数启动失败；CFG-26 开启时验证方式必填，未登记方式报错并列出可用值）。
+- 审计留痕：每次自助注册尝试（成功与拒绝）写 self_registration 行，邀请材料只存摘要；审计表即配额 / 速率计数器（重启不失忆、逐行可对账）。
+- check-deps：import 层改为「模块 ∪ 声明依赖 ∪ api 传递暴露」闭包（D-A-018），声明层矩阵不变。
+- SchemaConstraintsTest 扩展 M013/M014 列清单守卫 + 方式枚举 / used_count 越界 / 空原因 CHECK 失效用例；BootstrapMigrationTest / MigrationRegistryTest / BackupSnapshotTest 更新至 14 批次（降级 / 半迁移注入用例改用 M015）；docs/data/schema.md 登记 M013/M014 与 OCH-2005 / OCH-5001 映射行。
+
+### 验证证据
+
+- `:server:registration:test :server:persistence-sqlite:test :server:core:test :contracts:test` 全绿（注册域 12 项含双通道等价 / 提权拒绝 / 开关关闭不伤已有账号 / 四种邀请无效形态 / 多用邀请恰满 max_uses / 明文不入库全库扫描 / 配额 / 速率 / 封禁到期 / 审计全留痕）。
+- `openchatctl dev check` 13 阶段全绿（OPENCHATCTL_GRADLE_HOME / OPENCHATCTL_JAVA_HOME 注入，CK-13 扫描 141 tracked 文件零命中）。
+
+### 决策与遗留
+
+- 决策见 `docs/decisions-auto.md` D-A-018（core api 暴露持久层 + check-deps 建模）/ M013、M014 顺延记录（Relation 批次落 M015—M017）。
+- 遗留：自助注册 / 封禁 / 邀请管理的 HTTP 路由与 API 错误码映射随 T-P1-07 / T-P2-09 契约登记（域层异常已带语义）；注册配置读取接线随 server-jvm 配置任务落地（RegistrationPolicy 已定义启动期校验）。B-002（Android SDK）不变。
+
 ## 2026-11-13（首轮运行）
 
 ### T-P0-01 开工确认表

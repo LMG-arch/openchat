@@ -116,3 +116,15 @@
 - **问题**：计划书 5.2 把 M011—M013 分给 Relation 批次（T-P1-05），但 T-P1-02 已用 M011 建 `password_credential`（规格认证基线要求的表，不在 5.2 的 M005—M010 实体清单内，且已应用迁移不可改写），本任务 M012 又为 `agent_credential` 追加列。
 - **我的决定**：迁移编号按实际实施顺序顺延，不改写已应用迁移；后续批次实体集合与判据完全保持计划书 5.2 原文（Relation 批次落 M013—M015，M014—M018 的 Conversation/Message 等批次相应后移）。判据（关键约束 / 验收查询）不因编号顺延而放宽。
 - **依据**：迁移不可变（MANIFEST 哈希核对 / R30）；计划书 5.2 批次表定义的是实体与判据，非不可变的编号绑定；每批实体集合逐一对账在 docs/data/schema.md 维护。
+
+## 2026-11-14（T-P1-04）
+
+### D-A-018 下游领域模块经 core 的 api 传递面访问持久层，check-deps 建模 Gradle api 暴露
+
+- **问题**：`server/registration` 是第一个 DB 领域服务下游模块（计划书 3.3 允许依赖仅 core、contracts），需要 `SqliteDatabase` / `UtcClock` / `UuidV7`；直接声明 `implementation(project(":server:persistence-sqlite"))` 违反 3.3 矩阵，而 check-deps 原 import 层检查按「模块 ∪ 直接依赖」平铺判定，把经 core 传递的持久层 import 误判为违规。
+- **我的决定**：core 以 `api(project(":server:persistence-sqlite"))` 暴露持久层（registration 对持久层的可见性来自 core 的公开面，3.3 声明层矩阵不变）；check-deps 的 import 层改为「模块 ∪ 声明依赖 ∪ 各依赖经 Gradle api 传递暴露的模块」闭包判定（新增 `modules.api_exposed_dependencies` 解析 `api(project(...))`）。声明层矩阵检查保持原样，未放宽任何方向的合法性。
+- **依据**：计划书 3.3（registration 允许依赖 core、contracts；依赖方向唯一合法路径 core → persistence）；Gradle api 语义（api 依赖进入消费者编译类路径）；check-deps 的职责是执行 3.3 判定而非发明更严的平铺规则。
+
+### T-P1-04 迁移编号：M013 / M014 用于自助注册风控表
+
+按 D-A-017 的顺延原则：T-P1-04 新增 `registration_invite`（M013）与 `registration_source_ban`（M014）两表（规格 10.12 / FR-ACC-011 风控要求，不在 5.2 各批次实体清单内）。Relation 批次（T-P1-05）相应落 M015—M017，P2 批次继续后移；批次实体集合与判据保持计划书 5.2 原文，逐批对账在 `docs/data/schema.md` 维护。

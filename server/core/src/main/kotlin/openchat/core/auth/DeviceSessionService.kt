@@ -5,9 +5,6 @@ import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.time.ZoneOffset
 
 /**
  * 设备会话领域服务（规格 11 DeviceSession / FR-ACC-001 / FR-ACC-017 / T-P1-02）。
@@ -186,13 +183,8 @@ class DeviceSessionService(private val db: SqliteDatabase) {
     companion object {
         private const val TOKEN_BYTES = 32
 
-        /** 与 UtcClock 相同格式的 RFC 3339 毫秒时间戳算术。 */
-        private val FORMAT = DateTimeFormatter
-            .ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
-            .withZone(ZoneOffset.UTC)
-
         fun plusSeconds(rfc3339Millis: String, seconds: Long): String =
-            FORMAT.format(Instant.parse(rfc3339Millis).plusSeconds(seconds))
+            UtcClock.plusSeconds(rfc3339Millis, seconds)
 
         fun sha256Hex(value: String): String =
             MessageDigest.getInstance("SHA-256")
