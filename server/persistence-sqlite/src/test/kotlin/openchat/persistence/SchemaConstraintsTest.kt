@@ -172,6 +172,27 @@ class SchemaConstraintsTest {
                 "media_id", "state", "text", "reason", "adapter",
                 "created_at", "updated_at", "row_version",
             )
+            columnsOf(db, "moment") shouldContainExactlyInAnyOrder listOf(
+                "moment_id", "author_account_id", "content", "audience_scope",
+                "current_audience_version", "status", "source", "credential_id",
+                "created_at", "updated_at", "row_version",
+            )
+            columnsOf(db, "moment_audience") shouldContainExactlyInAnyOrder listOf(
+                "moment_id", "snapshot_version", "scope", "target_account_id", "created_at",
+            )
+            columnsOf(db, "moment_media") shouldContainExactlyInAnyOrder listOf(
+                "moment_id", "position", "media_id",
+            )
+            columnsOf(db, "moment_comment") shouldContainExactlyInAnyOrder listOf(
+                "comment_id", "moment_id", "author_account_id", "content", "status",
+                "source", "credential_id", "created_at", "updated_at",
+            )
+            columnsOf(db, "moment_like") shouldContainExactlyInAnyOrder listOf(
+                "moment_id", "account_id", "source", "credential_id", "created_at",
+            )
+            columnsOf(db, "moment_draft") shouldContainExactlyInAnyOrder listOf(
+                "owner_account_id", "draft_type", "content", "media_ids", "updated_at",
+            )
         }
     }
 
@@ -1173,6 +1194,172 @@ class SchemaConstraintsTest {
                     insertRef(uuid7d, "not-a-uuid")
                 }
             }
+        }
+    }
+
+    @Test
+    fun `moment module tables enforce audience snapshots reference integrity and uniqueness`() {
+        openDb().use { db ->
+            val ts = now
+            // 前置行：账号、动态（全部联系人 v1、作者哨兵行）
+            fun insertAccount(id: String) {
+                db.connection.prepareStatement(
+                    "INSERT INTO account (account_id, actor_type, status, register_channel, created_at, updated_at) " +
+                        "VALUES (?, 'human', 'active', 'human', ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, id)
+                    statement.setString(2, ts)
+                    statement.setString(3, ts)
+                    statement.executeUpdate()
+                }
+            }
+            insertAccount(uuid7)
+            insertAccount(uuid7b)
+            insertAccount(uuid7c)
+            db.connection.prepareStatement(
+                "INSERT INTO moment (moment_id, author_account_id, content, audience_scope, " +
+                    "current_audience_version, status, source, credential_id, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, 'active', 'app', NULL, ?, ?)",
+            ).use { statement ->
+                statement.setString(1, uuid7d)
+                statement.setString(2, uuid7)
+                statement.setString(3, "正文")
+                statement.setString(4, "all_contacts")
+                statement.setLong(5, 1)
+                statement.setString(6, ts)
+                statement.setString(7, ts)
+                statement.executeUpdate()
+            }
+            fun insertAudience(moment: String, version: Long, scope: String, target: String) {
+                db.connection.prepareStatement(
+                    "INSERT INTO moment_audience (moment_id, snapshot_version, scope, target_account_id, created_at) " +
+                        "VALUES (?, ?, ?, ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, moment)
+                    statement.setLong(2, version)
+                    statement.setString(3, scope)
+                    statement.setString(4, target)
+                    statement.setString(5, ts)
+                    statement.executeUpdate()
+                }
+            }
+            fun insertMediaRef(moment: String, position: Int, media: String) {
+                db.connection.prepareStatement(
+                    "INSERT INTO moment_media (moment_id, position, media_id) VALUES (?, ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, moment)
+                    statement.setInt(2, position)
+                    statement.setString(3, media)
+                    statement.executeUpdate()
+                }
+            }
+            fun insertMedia(id: String, owner: String) {
+                db.connection.prepareStatement(
+                    "INSERT INTO media_asset (media_id, owner_account_id, media_type, format, storage_key, " +
+                        "size_bytes, width, height, duration_ms, sha256, status, source, credential_id, " +
+                        "created_at, updated_at) VALUES (?, ?, 'image', 'png', ?, 100, 320, 240, NULL, " +
+                        "'${"a".repeat(64)}', 'available', 'app', NULL, ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, id)
+                    statement.setString(2, owner)
+                    statement.setString(3, "originals/$id")
+                    statement.setString(4, ts)
+                    statement.setString(5, ts)
+                    statement.executeUpdate()
+                }
+            }
+
+            // 受众快照：作者哨兵行合法（非 specified 范围，D-A-072）
+            insertAudience(uuid7d, 1, "all_contacts", uuid7)
+            // 悬空外键：快照 target 必须是真实账号（空串哨兵被 FK 拒绝——M027 表结构守卫）
+            shouldThrow<SQLException> {
+                insertAudience(uuid7d, 2, "specified", "")
+            }
+            // scope 超出封闭清单
+            shouldThrow<SQLException> {
+                insertAudience(uuid7d, 2, "public", uuid7)
+            }
+            // 主键幂等：同一版本同一目标不得重复
+            shouldThrow<SQLException> {
+                insertAudience(uuid7d, 1, "all_contacts", uuid7)
+            }
+            // 快照版本非正
+            shouldThrow<SQLException> {
+                insertAudience(uuid7d, 0, "all_contacts", uuid7)
+            }
+            // 动态外键必须真实
+            shouldThrow<SQLException> {
+                insertAudience(uuid7e, 1, "all_contacts", uuid7)
+            }
+
+            // moment_media：媒体引用复合主键与外键守卫（附录 F 引用模型）
+            insertMedia(uuid7f, uuid7)
+            insertMediaRef(uuid7d, 0, uuid7f)
+            shouldThrow<SQLException> { insertMediaRef(uuid7e, 0, uuid7f) } // 悬空动态 FK
+            shouldThrow<SQLException> { insertMediaRef(uuid7d, 1, uuid7g) } // 悬空媒体 FK
+            shouldThrow<SQLException> { insertMediaRef(uuid7d, 0, uuid7f) } // 同位置幂等
+            shouldThrow<SQLException> { insertMediaRef(uuid7d, -1, uuid7f) } // position 非负
+
+            // moment_comment：空白正文 / 枚举 / 悬空 FK 守卫
+            fun insertComment(id: String, moment: String, author: String, content: String, status: String = "active") {
+                db.connection.prepareStatement(
+                    "INSERT INTO moment_comment (comment_id, moment_id, author_account_id, content, " +
+                        "status, source, credential_id, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, 'app', NULL, ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, id)
+                    statement.setString(2, moment)
+                    statement.setString(3, author)
+                    statement.setString(4, content)
+                    statement.setString(5, status)
+                    statement.setString(6, ts)
+                    statement.setString(7, ts)
+                    statement.executeUpdate()
+                }
+            }
+            insertComment(uuid7e, uuid7d, uuid7b, "评论")
+            shouldThrow<SQLException> { insertComment(uuid7h, uuid7d, uuid7b, "  ") } // 空白正文
+            shouldThrow<SQLException> { insertComment(uuid7h, uuid7d, uuid7b, "x", status = "hidden") } // 枚举封闭
+            shouldThrow<SQLException> { insertComment(uuid7h, uuid7e, uuid7b, "x") } // 悬空动态 FK
+            shouldThrow<SQLException> { insertComment("not-a-uuid", uuid7d, uuid7b, "x") } // 非 UUID v7
+
+            // moment_like：一人一赞唯一（附录 11）+ 枚举守卫
+            fun insertLike(moment: String, account: String, source: String = "app") {
+                db.connection.prepareStatement(
+                    "INSERT INTO moment_like (moment_id, account_id, source, credential_id, created_at) " +
+                        "VALUES (?, ?, ?, NULL, ?)",
+                ).use { statement ->
+                    statement.setString(1, moment)
+                    statement.setString(2, account)
+                    statement.setString(3, source)
+                    statement.setString(4, ts)
+                    statement.executeUpdate()
+                }
+            }
+            insertLike(uuid7d, uuid7b)
+            shouldThrow<SQLException> { insertLike(uuid7d, uuid7b) } // 重复点赞
+            shouldThrow<SQLException> { insertLike(uuid7d, uuid7b, source = "widget") } // source 封闭清单
+            shouldThrow<SQLException> { insertLike(uuid7e, uuid7b) } // 悬空动态 FK
+
+            // moment_draft：json_valid 守卫 + 类型封闭清单 + 按所有者单行 upsert
+            fun insertDraft(owner: String, type: String = "moment", media: String = "[]") {
+                db.connection.prepareStatement(
+                    "INSERT INTO moment_draft (owner_account_id, draft_type, content, media_ids, updated_at) " +
+                        "VALUES (?, ?, '', ?, ?)",
+                ).use { statement ->
+                    statement.setString(1, owner)
+                    statement.setString(2, type)
+                    statement.setString(3, media)
+                    statement.setString(4, ts)
+                    statement.executeUpdate()
+                }
+            }
+            insertDraft(uuid7)
+            insertDraft(uuid7b, media = "[\"$uuid7f\"]")
+            shouldThrow<SQLException> { insertDraft(uuid7c, media = "not-json") } // json_valid
+            shouldThrow<SQLException> { insertDraft(uuid7c, type = "post") } // 类型封闭清单
+            // json_valid 只守 JSON 形态（[1,2] 为合法 JSON 不拒）；media_ids 必须为字符串
+            // 数组的一致性由领域层守卫承接（D-A-072，M027 迁移注释口径）
         }
     }
 }

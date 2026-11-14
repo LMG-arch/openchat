@@ -17,6 +17,8 @@ class OchRuntimeConfigTest {
         "OCH_MEDIA_MAX_FILE_BYTES" to "20971520",
         "OCH_MEDIA_MAX_VOICE_SECONDS" to "60",
         "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT" to "536870912",
+        "OCH_CONTENT_MAX_MOMENT_CHARS" to "2000",
+        "OCH_CONTENT_MAX_MOMENT_IMAGES" to "9",
         "OCH_REG_SELF_ENABLED" to "true",
         "OCH_REG_SELF_METHOD" to "invite_code",
         "OCH_REG_DAILY_QUOTA_PER_SOURCE" to "5",
@@ -60,6 +62,23 @@ class OchRuntimeConfigTest {
         config.wsHeartbeatSeconds shouldBe 30L
         config.eventPullMaxCount shouldBe 200
         config.wsConnectionsPerAccount shouldBe 8
+        config.momentMaxChars shouldBe 2000
+        config.momentMaxImages shouldBe 9
+    }
+
+    @Test
+    fun `moment content limits missing or non positive fail startup`() {
+        // CFG-36 / CFG-37：缺失或非正整数启动失败（规格 I.5「缺失 / 非法：启动失败」）
+        shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { name ->
+                if (name == "OCH_CONTENT_MAX_MOMENT_CHARS") null else env(name)
+            }
+        }
+        shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { name ->
+                if (name == "OCH_CONTENT_MAX_MOMENT_IMAGES") "0" else env(name)
+            }
+        }
     }
 
     @Test

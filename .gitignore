@@ -53,6 +53,9 @@ backups/
 .vscode/
 *.iml
 
+# Kotlin compiler session data
+.kotlin/
+
 # OS
 Thumbs.db
 .DS_Store

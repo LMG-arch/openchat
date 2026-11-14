@@ -32,6 +32,10 @@ data class OchRuntimeConfig(
     val mediaMaxFileBytes: Long,
     val mediaMaxVoiceSeconds: Long,
     val storageBytesPerAccount: Long,
+    /** CFG-36 单条动态最大字数（Unicode 字符计数，19.2 冻结值 2,000）；超出 OCH-1007 不静默截断。 */
+    val momentMaxChars: Int,
+    /** CFG-37 单条动态最大图片数（19.2 冻结值 9）；超出 OCH-1007，禁止只取前 N 张还返回成功。 */
+    val momentMaxImages: Int,
     val selfRegistrationEnabled: Boolean,
     val registrationMethod: String?,
     val registrationDailyQuota: Long,
@@ -103,6 +107,10 @@ data class OchRuntimeConfig(
             val mediaMaxVoiceSeconds = requirePositive("OCH_MEDIA_MAX_VOICE_SECONDS", required("OCH_MEDIA_MAX_VOICE_SECONDS"))
             val storageBytesPerAccount = requirePositive(
                 "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT", required("OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT"))
+            val momentMaxChars = requirePositive(
+                "OCH_CONTENT_MAX_MOMENT_CHARS", required("OCH_CONTENT_MAX_MOMENT_CHARS")).toInt()
+            val momentMaxImages = requirePositive(
+                "OCH_CONTENT_MAX_MOMENT_IMAGES", required("OCH_CONTENT_MAX_MOMENT_IMAGES")).toInt()
             val selfRegistrationRaw = required("OCH_REG_SELF_ENABLED")
             val selfRegistrationEnabled = requireBool("OCH_REG_SELF_ENABLED", selfRegistrationRaw)
             val registrationDailyQuota = requirePositive(
@@ -248,6 +256,8 @@ data class OchRuntimeConfig(
                 mediaMaxFileBytes = mediaMaxFileBytes,
                 mediaMaxVoiceSeconds = mediaMaxVoiceSeconds,
                 storageBytesPerAccount = storageBytesPerAccount,
+                momentMaxChars = momentMaxChars,
+                momentMaxImages = momentMaxImages,
                 selfRegistrationEnabled = selfRegistrationEnabled,
                 registrationMethod = registrationMethod,
                 registrationDailyQuota = registrationDailyQuota,
