@@ -235,8 +235,22 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
 3. [x] `GroupEventParityTest` 4 项全绿（ac3bb4a）
 4. [x] CHG-016 登记 + CHG-015 补登 + docs/api 双面 2 份 + compat baseline 82/89（8ab0465）
 5. [x] D-A-106 / D-A-107 落盘（190a368）
-6. [ ] `dev check` 13 阶段 ← 进行中
-7. [ ] 合回 develop + 进度表 + P6 门禁记录
+6. [x] `dev check` 13 阶段全绿（首轮红因 `docs/api/index.md` 未索引 2 份新群消息发送文档，CK-07 文档同步守卫捕获；补索引 80→82 后 6f4584e 转绿）
+7. [x] 合回 develop + 进度表 + P6 门禁中间记录
 
-**下一步**：`dev check` 13 阶段 → 合回 develop → 更新 01-progress 与 P6 门禁记录（P6 尚未收尾：
-T-P6-05—11 未做，门禁为中间记录）。
+**T-P6-04 收尾（2026-11-16）**：全部完成并合回 develop。下一任务 **T-P6-05**。
+复用坑（新增）：① `docs/api/index.md` 有封闭索引守卫（Python 单测断言每份
+`docs/api/routes/*.md` 都在 index.md 中被引用），新增路由文档必须同批补索引行 +
+改两处计数（第 12 行表格与第 61 行标题）；② `gradle` 报
+`Unable to delete directory .../test-results/test/binary` 是 Windows 文件占用，
+不是测试失败——先 `gradle --stop` 再重跑即可，切勿当作用例红了去改代码；
+③ dev check 中段出现的 CK-08 / CK-02 FAILED 是守卫负向探针，末尾
+`ALL 13 STAGES GREEN` 才算真实通过。
+
+---
+
+## 下一轮起点：T-P6-05
+
+计划书 7.5 第 386 行口径，开工前先读该行确认产物与 DoD（勿凭记忆）。已知：
+群历史 / 检索 / 已读三面在 T-P6-01 / 03 已接通 `memberPredicate` 与 `GroupAccessGuard`，
+T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记的路由。
