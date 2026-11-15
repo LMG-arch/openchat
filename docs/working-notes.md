@@ -348,3 +348,66 @@ T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记
 3. **历史倒序**：`MessageService.history` 是 `ORDER BY server_seq DESC`，最早一条是 `last()`。
 4. **mock-agent 的 `--callback-port` 每进程独占**，共用端口会 READY 失败。
 5. **CFG-31 限流窗口键是 `caller.accountId`**，真人与 Agent 各自独立窗口。
+
+---
+
+## 当前轮：T-P6-06（账号在线 / 离线 / 隐身状态与状态事件，FR-STS-001 / 002）
+
+### 任务口径（计划书 7.5 第 387 行）
+
+`T-P6-06 | 账号在线 / 离线 / 隐身状态与状态事件（FR-STS-001 / 002） | 依赖 T-P1-01 | 产物：状态模块 | DoD：离线不删除资料、关系、消息、动态`
+
+### 规格判据（v1.1.3，已读原文，不改写）
+
+- 392 行 FR-STS-001：账号状态必须包含在线、离线、隐身、注销中、已注销；**状态变更必须生成事件并记录来源**。
+- 393 行 FR-STS-002：离线 / 隐身**只改变在线可见性与推送行为**，不删除资料、关系、消息、动态或媒体。
+- 1027 行 13.7：未注册 → 已注册 → 在线 / 离线 / 隐身 → 注销中（冷却）→ 已注销。
+- 备注：`注销中 / 已注销` 已在 `AccountStatus`（active/deactivating/deactivated）落地（T-P1-01）；
+  在线/离线/隐身是 `PresenceState`（online/offline/invisible/deactivating），`AccountPresenceService` 已有
+  `byId` / `setPresence` 但**无 HTTP 路由、无事件发射、无可见性与推送行为派生**——本任务补这三块。
+
+### 已确认现状（勿重建）
+
+- 事件 `account.status_changed` 已在 `contracts/events.yaml` 第 16 行登记（零新增事件类型），
+  `contracts/generated/.../EventType.kt` 已有 `ACCOUNT_STATUS_CHANGED`，**从未发射**（本任务补发射）。
+- `server/core/.../account/AccountPresenceService.kt`：`byId` + `setPresence(state, source, credentialId)`，
+  含「已注销不得上线」「deactivating 只在账号进入注销流程时可用」两条一致性规则。
+- M005—M010 迁移里已有 `account_presence` 表（含 source / credential_id / updated_at / row_version）。
+- 契约中**无任何状态相关路由**（`routes.allowlist.yaml` grep account 只有 `/accounts/{id}/moments`）。
+
+### 设计决策（D-A-110 起）
+
+1. **additive 补两条状态路由 × 双面**：`GET /api/{app,agent}/v1/account/status`（读自身状态，含可见性派生）
+   + `PUT /api/{app,agent}/v1/account/status`（写自身状态，经标准写管线：幂等 / 限流 / 审计 / 序号 /
+   事件同事务）。**只有调用者自己的账号**——路径不带 account_id，杜绝水平越权（SEC-012 / SEC-015 先例）。
+   App / Agent 两面共用同一实现（R06 / 手册 2.12）。
+2. **写面发射 `account.status_changed`**（既有登记，零新增），载荷 = `{ status, visible, source, changed_at }`，
+   接收面 = 账号自身（状态是账号级事实，不对他人广播——规格只要求「生成事件并记录来源」，
+   广播他人在线状态属新增可见性面，保守不做）。
+3. **离线 / 隐身的派生语义**（FR-STS-002「只改变在线可见性与推送行为」）：
+   - 可见性：`visible = (presence == online)`；`invisible` 对外与 `offline` **同形**（不暴露「隐身中」）；
+   - 推送行为：新增 `AccountPresenceService.isPushable(accountId)`（online → true，offline / invisible → false），
+     供推送通知面派生；**不删除、不收窄、不阻塞任何读写与投递**（消息 / 事件照常落库与补投，
+     与 AC-20 的成员资格过滤语义正交——那条是授权，这条只是通知渠道）。
+4. **DoD「离线不删除资料、关系、消息、动态」的证明方式**：测试对同一账号在切 offline / invisible
+   前后逐表点行数（account_profile / relation / conversation / message / moment / media / group_member）
+   与逐字节字段快照比对，断言零变化；再断言离线后仍可读历史、仍可作为发送方 / 接收方参与消息。
+5. **不新增错误码**：非法 status 值 → `OCH-1007`（字段范围，既有）；无凭证 / 越权 → 既有 401 / 403 语义；
+   已注销账号设状态 → `OCH-3004` 同形（账号不可交互，既有）。
+6. **不改 `PresenceState.DEACTIVATING`** 与注销流程（T-P6-07 范围），本任务只交付 online/offline/invisible 的
+   完整可服务面。
+
+### 已完成步骤
+
+1. [x] 读计划书 387 行 + 规格 FR-STS-001/002 原文 + 13.7 + 现有 `AccountPresenceService` / 事件登记
+2. [x] 本笔记 + D-A-110 落盘（下一次提交）
+3. [ ] 契约 additive 登记（schema def `AccountStatusView` / `UpdateAccountStatusRequest` + 4 条路径 + 白名单 + 文档 4 份 + CHG）
+4. [ ] `AccountPresenceService` 补 `isPushable` + 事件发射接线（经 `EventService` 同事务）
+5. [ ] `AccountStatusRoutes.kt` 双面 + `Main` 装配
+6. [ ] `AccountStatusTest`（FR-STS-001 事件与来源 / FR-STS-002 零删除 / 可见性派生 / 双面一致 / 越权与非法值）
+7. [ ] `contract generate` → `contract check` → `dev check` 13 阶段
+8. [ ] 合回 develop + 进度表
+
+### 下一步
+
+先契约 additive（决定后续所有实现形状），再领域层补 `isPushable` 与事件发射，最后路由 + 测试。
