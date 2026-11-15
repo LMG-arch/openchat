@@ -132,14 +132,16 @@ class GovernanceTest {
         val moderation: ModerationService
         val blocks: BlockService
         val adminAuth: AdminAuthService
-        val credentials = AgentCredentialService(db)
-        val sessions = DeviceSessionService(db)
+        val credentials: AgentCredentialService
+        val sessions: DeviceSessionService
 
         init {
             val dir = Path.of("build", "test-data", "governance-${System.nanoTime()}").toAbsolutePath()
             Files.createDirectories(dir)
             roots.add(dir)
             db = SqliteDatabase.open(DataRoot.of(dir, resolvedFrom = "test")).also { dbs.add(it) }
+            credentials = AgentCredentialService(db)
+            sessions = DeviceSessionService(db)
             db.connection.prepareStatement(
                 "INSERT INTO server_identity (id, server_id, identity_public_key, cert_fingerprint, " +
                     "status, created_at, updated_at) VALUES (1, ?, 'test-public-key', 'test-fp', " +
@@ -260,14 +262,20 @@ class GovernanceTest {
                 sourceTagEnabled = true,
             )
 
-        /** 直连领域服务造一条已建立关系的私聊消息（消息路由本体已在 T-P2 覆盖）。 */
+        /** 直连领域服务造一条已建立关系的私聊消息（消息路由本体已在 T-P2 覆盖），返回会话 ID。 */
         fun sendDirect(sender: String, recipient: String, text: String): String {
             val conversation = openchat.core.conversation.ConversationService(db).ensureDirect(sender, recipient)
-            return db.transaction { connection ->
+            sendInConversation(conversation.conversationId, sender, text)
+            return conversation.conversationId
+        }
+
+        /** 在既有会话内直连发一条消息（不重建会话，用于屏蔽后行为断言）。 */
+        fun sendInConversation(conversationId: String, sender: String, text: String): String =
+            db.transaction { connection ->
                 val serverSeq = ServerSequenceAllocator.next(connection, UtcClock.now())
                 MessageService(db).sendText(
                     connection = connection,
-                    conversationId = conversation.conversationId,
+                    conversationId = conversationId,
                     senderAccountId = sender,
                     content = text,
                     serverSeq = serverSeq,
@@ -275,7 +283,6 @@ class GovernanceTest {
                     credentialId = null,
                 ).messageId
             }
-        }
 
         /** 直连领域服务发布一条全部联系人可见的动态（动态路由本体已在 T-P4 覆盖）。 */
         fun publishMoment(author: String, content: String): String = db.transaction { connection ->
@@ -470,14 +477,16 @@ class GovernanceTest {
             countRows(stack.db, "report") shouldBe 6
             countRows(stack.db, "moderation_action") shouldBe 0
 
-            // 屏蔽双向阻断真实生效：甲屏蔽乙后，两方向的私聊一律 OCH-3004
+            // 屏蔽双向阻断真实生效：先建好会话（屏蔽前可发送），甲屏蔽乙后两方向一律被拒
+            val conversationId = stack.sendDirect(stack.humanB, stack.humanA, "屏蔽前可发送")
             client.postJson("/interactions/blocks", stack.tokenA, """{"account_id":"${stack.humanB}"}""")
                 .status shouldBe HttpStatusCode.OK
-            val messageId = stack.sendDirect(stack.humanB, stack.humanA, "屏蔽前可发送")
-            messageId.shouldNotBeNull()
-            val blockedSend = runCatching { stack.sendDirect(stack.humanA, stack.humanB, "屏蔽后不可发送") }
-            blockedSend.isFailure shouldBe true
-            blockedSend.exceptionOrNull()!!.message!!.contains("屏蔽") shouldBe true
+            val blockedFromA = runCatching { stack.sendInConversation(conversationId, stack.humanA, "甲→乙") }
+            blockedFromA.isFailure shouldBe true
+            blockedFromA.exceptionOrNull()!!.message!!.contains("屏蔽") shouldBe true
+            val blockedFromB = runCatching { stack.sendInConversation(conversationId, stack.humanB, "乙→甲") }
+            blockedFromB.isFailure shouldBe true
+            blockedFromB.exceptionOrNull()!!.message!!.contains("屏蔽") shouldBe true
 
             // 我屏蔽的账号列表只返回本人视角
             val list = client.getWith("/interactions/blocks", stack.tokenA)
@@ -516,7 +525,7 @@ class GovernanceTest {
                 stack.tokenC,
                 reportBody("message", messageId, conversationId),
             )
-            outsider.status shouldBe HttpStatusCode.FORBIDDEN
+            outsider.status shouldBe HttpStatusCode.Forbidden
             errorCode(outsider.bodyAsText()) shouldBe "OCH-3001"
             countRows(stack.db, "report") shouldBe 1
 
@@ -532,17 +541,17 @@ class GovernanceTest {
 
             // 举报自己 / 不可访问资源 / 未登记查询参数
             val self = client.postJson("/reports", stack.tokenA, reportBody("account", stack.humanA))
-            self.status shouldBe HttpStatusCode.UNPROCESSABLE_ENTITY
+            self.status shouldBe HttpStatusCode.UnprocessableEntity
             errorCode(self.bodyAsText()) shouldBe "OCH-1007"
             val missing = client.postJson(
                 "/reports",
                 stack.tokenA,
                 reportBody("message", "01948a2b-7c3d-7f21-9d4e-8f0a1b2c0000", conversationId),
             )
-            missing.status shouldBe HttpStatusCode.FORBIDDEN
+            missing.status shouldBe HttpStatusCode.Forbidden
             errorCode(missing.bodyAsText()) shouldBe "OCH-3001"
             val badQuery = client.getWith("/reports?unknown=1", stack.tokenA)
-            badQuery.status shouldBe HttpStatusCode.BAD_REQUEST
+            badQuery.status shouldBe HttpStatusCode.BadRequest
             errorCode(badQuery.bodyAsText()) shouldBe "OCH-1005"
         }
     }
@@ -621,7 +630,7 @@ class GovernanceTest {
                 adminToken,
                 """{"decision":"dismissed","reason":"重复处置"}""",
             )
-            duplicate.status shouldBe HttpStatusCode.CONFLICT
+            duplicate.status shouldBe HttpStatusCode.Conflict
             errorCode(duplicate.bodyAsText()) shouldBe "OCH-4002"
 
             // dismissed 不得携带 action（字段范围 OCH-1007）
@@ -636,7 +645,7 @@ class GovernanceTest {
                 adminToken,
                 """{"decision":"dismissed","action":"warn","reason":"非法组合"}""",
             )
-            badDecision.status shouldBe HttpStatusCode.UNPROCESSABLE_ENTITY
+            badDecision.status shouldBe HttpStatusCode.UnprocessableEntity
             errorCode(badDecision.bodyAsText()) shouldBe "OCH-1007"
         }
     }
@@ -652,13 +661,13 @@ class GovernanceTest {
 
             // 管理面隔离：账号凭证在 /api/admin/v1 一律 401（H08）
             val sessionOnAdmin = client.adminGet("/moderation/reports", stack.tokenA)
-            sessionOnAdmin.status shouldBe HttpStatusCode.UNAUTHORIZED
+            sessionOnAdmin.status shouldBe HttpStatusCode.Unauthorized
             errorCode(sessionOnAdmin.bodyAsText()) shouldBe "OCH-2001"
             val agentOnAdmin = client.adminGet("/moderation/reports", stack.agentTokenC)
-            agentOnAdmin.status shouldBe HttpStatusCode.UNAUTHORIZED
+            agentOnAdmin.status shouldBe HttpStatusCode.Unauthorized
             // 管理员令牌在 app 面无效（互不越界）
             val adminOnApp = client.getWith("/reports", adminToken)
-            adminOnApp.status shouldBe HttpStatusCode.UNAUTHORIZED
+            adminOnApp.status shouldBe HttpStatusCode.Unauthorized
             errorCode(adminOnApp.bodyAsText()) shouldBe "OCH-2001"
             // 管理面版本门：缺头 OCH-4003
             val noVersion = client.adminPost(
@@ -667,7 +676,7 @@ class GovernanceTest {
                 body = """{"username":"$adminUsername","password":"$adminPassword"}""",
                 version = null,
             )
-            noVersion.status shouldBe HttpStatusCode.CONFLICT
+            noVersion.status shouldBe HttpStatusCode.Conflict
             errorCode(noVersion.bodyAsText()) shouldBe "OCH-4003"
             // 账号名不等于登记值同形 401（不区分账号名错 / 口令错）
             val wrongName = client.adminPost(
@@ -675,7 +684,7 @@ class GovernanceTest {
                 token = null,
                 body = """{"username":"someone-else","password":"$adminPassword"}""",
             )
-            wrongName.status shouldBe HttpStatusCode.UNAUTHORIZED
+            wrongName.status shouldBe HttpStatusCode.Unauthorized
             errorCode(wrongName.bodyAsText()) shouldBe "OCH-2001"
 
             // 封禁：须先有 resolved + action=ban 的举报依据
@@ -697,10 +706,10 @@ class GovernanceTest {
 
             // 即时生效：Agent 凭证下一笔写 OCH-2003（已吊销），设备会话同样失效
             val agentAfterBan = client.getWith("/reports", stack.agentTokenB, base = "/api/agent/v1")
-            agentAfterBan.status shouldBe HttpStatusCode.UNAUTHORIZED
+            agentAfterBan.status shouldBe HttpStatusCode.Unauthorized
             errorCode(agentAfterBan.bodyAsText()) shouldBe "OCH-2003"
             val sessionAfterBan = client.getWith("/reports", stack.tokenB)
-            sessionAfterBan.status shouldBe HttpStatusCode.UNAUTHORIZED
+            sessionAfterBan.status shouldBe HttpStatusCode.Unauthorized
             errorCode(sessionAfterBan.bodyAsText()) shouldBe "OCH-2003"
 
             // 其他账号不受影响（封禁是账号级而非全局）
@@ -726,7 +735,7 @@ class GovernanceTest {
                 adminToken,
                 """{"reason":"重复解封"}""",
             )
-            again.status shouldBe HttpStatusCode.CONFLICT
+            again.status shouldBe HttpStatusCode.Conflict
             errorCode(again.bodyAsText()) shouldBe "OCH-4002"
 
             // 管理面写操作留 api_request 审计（source=admin，审计不缺席）
@@ -783,7 +792,7 @@ class GovernanceTest {
             countRows(stack.db, "report") shouldBe 2
             // 非本人撤回同形 OCH-3001
             val others = client.deleteWith("/reports/$reportId", stack.tokenB)
-            others.status shouldBe HttpStatusCode.FORBIDDEN
+            others.status shouldBe HttpStatusCode.Forbidden
             errorCode(others.bodyAsText()) shouldBe "OCH-3001"
             // 已撤回后由管理面处置 → OCH-4002
             val adminToken = client.adminLogin()
@@ -792,7 +801,7 @@ class GovernanceTest {
                 adminToken,
                 """{"decision":"resolved","action":"warn","reason":"已撤回不可处置"}""",
             )
-            adminResolve.status shouldBe HttpStatusCode.CONFLICT
+            adminResolve.status shouldBe HttpStatusCode.Conflict
             errorCode(adminResolve.bodyAsText()) shouldBe "OCH-4002"
         }
     }

@@ -71,7 +71,7 @@ class AdminAuthService(
      * 校验项：格式 → HMAC（恒定时间）→ 过期。任一失败同形 OCH-2001，不区分原因。
      */
     fun verifyToken(token: String?, now: String = UtcClock.now()): AdminPrincipal {
-        val value = token?.trim().orEmpty()
+        val value = normalizeBearer(token)
         if (value.isEmpty()) throw GovernanceAdminAuthException("缺少管理员凭证")
         val dot = value.indexOf('.')
         if (dot <= 0 || dot == value.lastIndex) throw GovernanceAdminAuthException("管理员凭据无效")
@@ -99,6 +99,20 @@ class AdminAuthService(
             throw GovernanceAdminAuthException("管理员凭据已过期")
         }
         return AdminPrincipal(accountId = accountId, credentialRef = "admin-token:$accountId", expiresAt = expiresAt)
+    }
+
+    /**
+     * Authorization 头归一化：契约 securitySchemes 登记 `scheme: bearer`（RFC 6750 标准形态
+     * `Bearer <token>`），与 [openchat.core.infra.CallerAuthResolver.normalizeBearer] 同口径；
+     * 裸令牌同样接受（openchatctl / 测试既有形态）。剥离只影响解析，认证判定不变。
+     */
+    private fun normalizeBearer(headerValue: String?): String {
+        val trimmed = headerValue?.trim().orEmpty()
+        val space = trimmed.indexOf(' ')
+        if (space <= 0) return trimmed
+        val scheme = trimmed.substring(0, space)
+        if (!scheme.equals("Bearer", ignoreCase = true)) return trimmed
+        return trimmed.substring(space + 1).trim()
     }
 
     private fun encode(payload: String): String {
