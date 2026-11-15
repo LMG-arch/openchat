@@ -459,3 +459,13 @@ FR-ACC-016、SEC-020、CFG-29（冷却 24h）、13.7 状态机、附录 K。
 下一步（按序）：① 读 FR-STS-003/004 + FR-ACC-016 原文与 CFG-29 → ② 设计决策 D-A-112 起
 （路由形状 / 冷却语义 / 幂等二次确认凭证 / 撤销窗口 / 数据删除规则的保守边界）→
 ③ 契约 additive → ④ 领域服务 → ⑤ 路由 + 测试 → ⑥ dev check → ⑦ 合回 develop。
+
+### T-P6-07 已定的设计（2026-11-16，D-A-112—115）
+
+- 路由：4 条能力 × 双面 = 8 条白名单（`POST .../deletion/confirmation`、`POST .../deletion`、
+  `DELETE .../deletion`、`GET .../deletion`）；路径不带 account_id。
+- 状态：`account_deletion` 表（M032）单行承载当前申请；`cooldown_seconds` 申请时快照。
+- 完成：`deactivated` 终态 + 凭证 / 会话全吊销 + 按 D-A-114 清理自有数据 + 发 `account.deletion_completed`。
+- 配置：`OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS` 进必填正整数组；需补 4 处测试环境映射。
+- 待办顺序：契约（schema / openapi / allowlist / CHANGELOG / baseline）→ 迁移 → 领域服务 →
+  路由 + Main 装配 + 后台轮次 → 测试 → dev check → 合回 develop。
