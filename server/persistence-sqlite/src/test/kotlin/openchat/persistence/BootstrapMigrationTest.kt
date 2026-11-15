@@ -124,6 +124,7 @@ class BootstrapMigrationTest {
                 "moderation_action",
                 "account_deletion",
                 "account_deletion_confirmation",
+                "governance_account_ban",
             )
         }
     }
