@@ -85,3 +85,35 @@
 - 路径参数 `conversation_id` 与 `account_id` 按 UUID v7 校验，非法 OCH-1007。
 - 群限流 / 幂等复用 `executeStandardWrite`（`paramsDigestSeed` 覆盖全部请求字段）。
 - `GroupMemberService.changeRole` / `remove` / `leave` / `dissolve` 均需要 `connection`：写面直接传 `context.connection`。
+
+---
+
+## 当前轮：T-P6-03（群成员资格鉴权：历史 / 搜索 / 撤回 / 已读 / 事件投递逐项校验）
+
+### 任务口径（计划书 7.5 第 384 行）
+
+`T-P6-03 | 群成员资格鉴权：历史、搜索、撤回、已读、事件投递逐项校验 | 依赖 T-P6-01 | 产物：授权中间件 | DoD：被移除成员立即停止新消息投递（AC-20）`
+
+### 已确认现状（T-P6-01 / T-P6-02 遗留，直接复用，勿重建）
+
+- `GroupMembershipQuery.memberPredicate(alias)` 三占位符（group 子查询 → account_a_id → account_b_id，全部绑同一账号 ID），已接入五面：`ConversationListReadModel.pageFor`、`MessageService.changesForAccount`、`MessageLifecycleService.search`、`MessageLifecycleService.recallFrom`、`MediaService.readableByReference`。
+- `ConversationService.isMember / requireMember` 群面只看 `group_member.status='active'`。
+- 群消息事件接收面：`MessageService` 发送时取 `groups.activeMemberIds`（AC-20 地基已就位）。
+
+### 设计决策（D-A-103 起）
+
+1. **产物形态 = 授权中间件 `GroupAccessGuard`**（`server/core/.../conversation/` 或 `server/group/` 新建），把「会话 ID + 账号 ID → 是否可读 / 可写该会话」收敛为**单一入口**，供历史 / 搜索 / 撤回 / 已读 / 事件投递五面逐项调用；群面判 `group_member.status='active'`，一对一沿用既有 `account_a_id/account_b_id` 语义，**不改任何既有判定口径**。
+2. **逐项校验不重复实现**：既有五面已在各自服务内调 `memberPredicate`；本任务把「群面拒绝语义」统一为 `GroupNotFoundException`（OCH-3001 同形）并由 `GroupAccessGuard` 单点给出，各面改为调用 guard（等价重构 + 新增缺口补齐）。
+3. **事件投递面**：`EventService` 的群事件接收面来自成员的 `activeMemberIds`（T-P6-01 已实现）；本任务补**投递时刻**校验——被移除成员即使手里有旧事件，`GET /sync` 与 WS 拉取都要经 guard 过滤（成员资格实时读，不缓存）。
+4. **测试**：`GroupAccessGuardTest` 覆盖移除后五面立即失效（历史 / 搜索 / 撤回 / 已读 / sync），并补 AC-20 E2E 段。
+
+### 已完成步骤
+
+1. [ ] 读现状五面 + `ConversationService` 判定入口（本轮已读 notes，直接进入实现）
+2. [ ] 落盘 `GroupAccessGuard` 骨架 + 接入五面
+3. [ ] `GroupAccessGuardTest`
+4. [ ] `dev check` 13 阶段
+
+### 下一步
+
+先落盘 `GroupAccessGuard` 骨架（可编译最小实现）+ 接入 `ConversationService` 单点，再逐面替换。
