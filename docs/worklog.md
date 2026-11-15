@@ -626,7 +626,7 @@
 ### 决策与遗留
 
 - 决策见 `docs/decisions-auto.md` D-A-056（Agent 面仅 Agent 凭证：agentOnly 解析器不回退 + 双管线装配 + conversationMessageV1 共享实现）/ D-A-057（usage 只读面口径：只本人行、如实登记审计覆盖面、参数凭证明细不回显）。
-- 遗留：openchatctl 业务命令（conversation / message / event / usage）实现无 P2 任务归属，不注册桩命令（KI-005 收窄登记）；注册 / 登录 / 资料 / 关系 HTTP 路由在 80 任务清单无归属任务，AC-01 / 02 API 侧仍缺该登记批次（B-003 复评补记，待用户裁决或随首个依赖任务）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。
+- 遗留：openchatctl 业务命令（conversation / message / event / usage）实现无 P2 任务归属，不注册桩命令（KI-005 收窄登记）；注册 / 登录 / 资料 / 关系 HTTP 路由在 80 任务清单无归属任务，AC-01 / 02 API 侧仍缺该登记批次（B-003 已裁决：API 侧等价复评（D-A-070，见 blockers.md B-003 行），证据映射随阶段门禁记录登记；HTTP 路由契约登记批次随首个依赖任务）；mock-agent HTTPS 端点随 T-P2-10（KI-004）。B-002（Android SDK）不变。
 
 ## 2026-11-14（T-P2-10 mock-agent 文字闭环：Webhook / WebSocket 收事件 → REST 回复）
 

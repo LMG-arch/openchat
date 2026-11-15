@@ -149,7 +149,7 @@
 | 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（可运行版本：server-jvm 含 26 条动态 / 互动路由（App 13 + Agent 13）+ mock-agent jar；自动化测试：core MomentDomainTest 12 + MomentAccessGuardTest 4、jvm MomentRoutesTest 10 + MomentInteractionRoutesTest 4 + MomentAgentRoutesTest 4 + MomentInterfaceContractTest 6 = 动态面 40 项 + persistence SchemaConstraintsTest M027 守卫批次、全模块回归绿；接口文档：docs/api/routes 26 份动态 / 互动路由文档 + moment.schema.json 13 个 def，CK-07 / CK-10 齐；已知问题清单：KI-001（B-002 Android）持续在册，无新增未登记问题；验收结果：本表） |
 | **补记说明** | 本门禁记录为**补记**：P4 六个任务（T-P4-01 / 02 / 03 / 04 / 05 / 07，T-P4-06 因 B-002 缺席）已在 P5 期间全部完成并逐项提交，但当时只更新了任务行、漏写阶段门禁表。按计划书第 8 节「缺任一项不得视为该阶段完成，不得进入下一阶段」纪律与用户 2026-11-14 全局裁决第 7 条，本轮补齐门禁记录后才继续 P5 后续任务（T-P5-08 起）。门禁内容全部依据既有的真实测试产物与提交证据回填，未新增任何未执行的测试，未修改任何 AC / CT 判据 |
 
-## P5 阶段门禁记录（2026-11-16，计划书第 8 节）
+## P5 阶段门禁记录（2026-11-15，计划书第 8 节）
 
 | 门禁项 | 结果 |
 |---|---|
