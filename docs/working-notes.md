@@ -2,34 +2,33 @@
 
 > 纪律：接手任务后立即把「任务编号 / 设计决策 / 已确认的契约与配置项 / 已完成步骤 / 下一步」写进本文件并立即提交；禁止连续多轮只读探索不写盘。
 
-## 当前轮（2026-11-16 第 N+1 轮）
+## 当前轮（2026-11-16 第 N+2 轮）
 
 ### 轮首状态
-- 完成到：T-P5-06（合入 develop）+ P4 阶段门禁补记（commit 45ac982）
-- 下一任务：T-P5-07 阻塞（B-002 Android SDK）→ 本轮做 **T-P5-08**（推送适配器接口与未配置降级）
-- 分支：`feature/T-P5-08-push-adapter`（已存在，clean）
+- 完成到：T-P5-08（推送适配器 SPI / 三态降级 / postCommit 触发，已合入 develop，bf91ff1）
+- 前序门禁：P0 / P1 / P2 / P3 / P4 五份阶段门禁记录齐备（P4 为 45ac982 补记）
+- 下一任务：**T-P5-09 安全测试集**（P5 第 9 个任务，T-P5-07 维持 B-002 阻塞）
+- 分支：`feature/T-P5-09-security-tests`（已存在，clean）
 
-### T-P5-08 设计决策（先落盘再动手）
+### T-P5-09 任务口径
 
-任务（计划书 7.6）：推送适配器接口与未配置降级（不接真实厂商凭证）｜产物 `adapters/push/`｜DoD「未配置时核心聊天正常」。
+计划书 7.6：安全测试：水平越权、伪造作者、重放、凭证吊销、日志泄漏｜依赖 T-P5-01｜产物「安全测试集」｜DoD「SEC-001—023 逐项有断言」。
+计划书 9.1 测试层落位：安全测试 → `tests/security/`（触发时机 P1 / P5 / P8）。
+规格 14 节：SEC-001—023 共 23 条（凭证分离 / 传输加密 / 事件签名防重放 / 媒体鉴权 / 服务端重校验 / 频率限制 / 账号类型标识 / 治理 / 日志脱敏 / 隐私分类 / 数据隔离 / 越权测试 / 凭证绑定 / 自助注册风控 / 换服数据接收方 / 推送凭证 / 凭证泄露 / 注销 / 举报屏蔽封禁 / 阈值一致 / 标识不改变能力）。
 
-规格依据：
-- 规格 C26 / 1338 行：系统通知采用可插拔推送适配器，未配置 FCM 或厂商通道时保留应用内提醒、不影响核心聊天；
-- CFG-45 `OCH_PUSH_ADAPTER`：空值 = 合法降级；填未登记标识 = 启动失败并列出可用值，禁止偷偷改走其他厂商；
-- CFG-46 `OCH_PUSH_CREDENTIAL_ENV`：只存**环境变量名**不存值；CFG-45 启用而本项缺失、或所指环境变量不存在时启动失败；
-- 规格 637 行 / 附录 B push-adapter 行：不保存业务主数据，未配置推送不影响聊天；SEC-018：密钥只由管理员配置，日志与示例不得含真实凭证；1137/1117 行：已配置 / 未配置 / 失败三态均不得影响核心消息同步。
+### 设计决策（先落盘再动手，D-A-089 起登记）
 
-决定（D-A-085 起登记；D-A-084 已被 P4 门禁补记占用，见 decisions-auto）：
-1. **D-A-085 SPI 与注册表**：`adapters/push` 内 `PushAdapter`（id + 纯输入输出 `deliver(PushDeliveryRequest): PushDeliveryResult`）+ `PushAdapterRegistry` 封闭白名单（先例 D-A-064 media-asr）。已登记标识仅 `simulated`（确定性本地实现，供验收与开发；不发起任何外部调用、不需要真实厂商凭证）。未登记标识启动期失败并列出可用值。
-2. **D-A-086 降级三态显式化**：`PushNotificationDispatcher` 持有 `PushAdapter?`——`null` → `NotConfigured`（纯 no-op，不抛异常、不写业务数据）；已配置 → 调适配器，适配器异常 / 超时 / 不可重试一律收敛为 `Failed(retryable, reason)` 并**绝不向上抛**（规格 1937 行：推送失败不得阻塞消息入库或事件投递）。装配期以 CFG-46 指向的环境变量取值构造适配器，值不入 config / 日志 / 元信息。
-3. **D-A-088 触发点与诚实接线边界**：推送**下发目标**（设备令牌登记面）尚无契约登记路由（routes.allowlist 内无 push/device-token 路径），本任务不发明接口、不伪造下发链路——只交付 SPI + 注册表 + 降级 + 失败隔离 + 启动期装配（`server/jvm` 装配 `PushNotificationDispatcher` 并在启动日志写明「已配置 / 未配置」），实际「消息 → 推送」触发接线随 T-P8-01（其判据为三态不影响核心消息同步）。
-4. **D-A-087 配置校验**：`OchRuntimeConfig` 增 `pushCredentialEnvName`（只有变量名）；CFG-45 非空时 CFG-46 必填且所指环境变量必须存在（缺失即启动失败）；CFG-45 未登记即启动失败并列出 `PushAdapterRegistry.ALL` 可用值；两者皆空 = 合法降级（`pushAdapter = null`）。元信息 `push` 段维持「未配置省略字段，不填假值」。
+1. **D-A-089 双层落位**：行为断言写 Kotlin JUnit（`server/jvm/.../SecurityTest.kt` + `server/core/.../SecurityDomainTest.kt`），与既有任务一致走真实 SQLite / 真实 HTTP 路由 / 真实 WS；**可追溯性守卫**写 `tests/security/test_sec_coverage.py`（按计划书 9.1 落位），机械化校验 SEC-001—023 逐条在 `docs/security/sec-coverage.md` 有映射，且每条引用的测试类 / 用例名在仓库中真实存在（防「凑字面通过」）。
+2. **D-A-090 每条 SEC 只能二选一**：① 有效断言（引用真实存在的测试文件 + 用例名）；② 显式「外部依赖缺席」登记（Android 客户端 B-002 / 法务文档 T-P8-06 / 治理模块 T-P6-09），守卫要求这类行必须点名下游 T 编号，且不得写成「通过」。禁止出现「待补」空白行。
+3. **D-A-091 服务端面缺口补实现还是补断言**：只补**断言**，不新增功能；若某条 SEC 的服务端行为在既有冻结契约内已存在，则直接断言；若不存在且属其它任务范围（举报 / 注销 / 年龄政策），如实登记缺席并点名任务，绝不用「放过」代替断言。
+4. **D-A-092 账密尝试频率（SEC-007 子项）**：登录路由未登记（B-003 口径），凭证尝试频率在服务端以标准写管线 CFG-31 与 WS / 补拉 CFG-19 / 媒体 CFG-11 面断言；登录入口频率随登录路由契约登记批次（首个依赖任务）在同批断言，本任务不发明未登记路由。
 
-已完成步骤：
-1. [x] 契约与配置面勘察（CFG-45/46 原文、元信息 push 段、routes.allowlist 无推送路由、adapters/push 空壳模块已 include）
-2. [x] 写 `adapters/push/src/main/kotlin/openchat/adapters/push/PushAdapter.kt`（SPI + 注册表 + 分发器 + 模拟适配器）
-3. [x] `OchRuntimeConfig` CFG-45/46 校验 + `OchRuntimeConfigTest` 追加用例
-4. [x] `server/jvm` Main 装配 + 启动日志 + MessagePushNotifier（postCommit 钩子）；`PushDegradationTest`
-5. [ ] `dev check` 13 阶段全绿 + 进度表/decisions 更新 + 合回 develop
+### 已完成步骤
+1. [x] 读进度表 / working-notes / 计划书 7.6·8·9.1 / 规格 14 节 SEC 原文 / 既有测试与基础设施勘察
+2. [ ] 落盘本笔记 + 建分支提交
+3. [ ] 写 `SecurityTest.kt`（HTTP 全链路行为断言）+ 必要的 `SecurityDomainTest.kt`
+4. [ ] 写 `docs/security/sec-coverage.md` 映射表 + `tests/security/test_sec_coverage.py` 机械化守卫
+5. [ ] 全模块测试 + `dev check` 13 阶段全绿 → 提交 → 合回 develop → 进度表 / decisions / 门禁更新
 
-实现已提交于 ede8ba4（尚未合入 develop）。下一步：第 5 步验证与收尾。
+### 下一步
+写 Kotlin 安全测试（先骨架可编译，再逐条补断言）。
