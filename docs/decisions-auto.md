@@ -661,3 +661,27 @@
 - **问题**：(a) `RegistrationDomainServiceTest` 两处用真实时钟校验 2026-11-14T08:00Z 签发（TTL 24h）的凭证，真实时钟已越过有效期后必然击穿——与本任务改动无关的既有时间脆弱性（KI-006 同类）；(b) 测试注释里逐字引用 FR-GRP-007 的「发言配额」被 CK-08 禁止能力静态规则命中。
 - **决定**：(a) 把两处校验改为显式传 `now`（与同文件既有 `banSource(now = t0)` 同一纪律），**不放宽断言**、不删用例；(b) 注释改写为「不设每条发言的次数上限」，语义等价、不删除对 FR-GRP-007 的引用；**不改 CK-08 规则表**（规则表是冻结的禁止能力清单，不为注释方便而放宽）。
 - **依据**：KI-006 同类纪律、CLAUDE.md「普通测试失败先诊断修复并重跑」、CK-08 R11 冻结规则；冲突裁决取最保守。
+
+### D-A-099 群接口契约新增 `group.schema.json` 与 App/Agent 双面对等路由（T-P6-02）
+
+- **问题**：FR-GRP-005 要求群创建 / 邀请 / 接受 / 退出 / 移除 / 解散 / 资料变更与群消息均须提供 Agent 对等接口与事件，但白名单硬门禁禁止实现未登记接口；同时群消息不得引入第二套消息逻辑（H09 / FR-MSG-020）。
+- **决定**：(a) 新增单一 `contracts/schemas/group.schema.json`（13 个 `$defs`），App/Agent 双面各自 10 条路径共用同一 schema 定义；(b) 群消息**不登记任何新路由**，完全走既有 `/conversations/{id}/messages` 与同一 `MessageService`；(c) 双面共用同一实现 `groupV1(apiPath, ...)`，差异只在路径前缀与 `agentOnly` 认证适配层（R06 / 手册 2.12）；(d) 事件零新增，只复用 T-P6-01 已登记的 7 类 `conversation.*` 群事件。
+- **依据**：FR-GRP-005、R06、手册 2.12、H09 / FR-MSG-020、CK-10 白名单门禁；冲突裁决取最保守（不新增前缀、不新增事件、不新增消息逻辑）。
+
+### D-A-100「接受入群」按幂等确认实现，不越界造待处理邀请状态表
+
+- **问题**：FR-GRP-005 要求「接受」接口对等面，但 M029 `group_member` 只登记 active/left/removed 三态，没有「待接受邀请」态；若为此新增状态或新表，等于改动已冻结的迁移清单。
+- **决定**：首版**邀请即加入**（`invite` 直接写 active 行并同事务发 `member_invited` + `member_joined`）。`acceptInvite` 只做**幂等确认**：已是 active 成员返回该成员行、不写第二行、不重复发事件；其余（无成员行 / 已退出 / 已被移除）一律 `GroupNotFoundException`（OCH-3001 同形），**不提供凭群 ID 自助入群通道**；且 `accepterAccountId` 必须等于 `accountId`（代他人接受越权同形拒绝）。
+- **依据**：M029 冻结三态、CLAUDE.md「不越界造表 / 禁止桩实现」、OCH-3001 同形不暴露存在性先例（D-A-061 / D-A-075）；冲突裁决取最保守。
+
+### D-A-101 群上限 100 人 / 50 群以常量装配 + 启动日志打印生效值
+
+- **问题**：附录 I 无群成员上限 / 每账号群数上限的 `OCH_` 变量，而 FR-GRP-002 要求上限可配置且超限明确报错。
+- **决定**：`GroupLimits` 保持必填构造参数（D-A-096），`Main` 装配取 `GroupLimits.BASELINE_*` 常量（19.2 基线 100 / 50），并在启动日志打印 `group(max_members=…, max_per_account=…)` 实际生效值（同 `MomentServiceLimits` 先例）。测试以收紧值（3 人 / 2 群）触发守卫，生产语义不变。
+- **依据**：19.2 冻结基线、附录 I 无变量、D-A-016 必填参数先例、D-A-096；不放宽 AC，不发明新配置变量。
+
+### D-A-102 群读面「我的群列表 / 成员列表」不分页（有界单页），不造未登记分页字段
+
+- **问题**：`GroupListPage` 契约只有 `items`，`GroupMemberList` 只有 `items` + `active_member_count`，无 `cursor` / `has_more`；若为读面强推游标分页就必须扩契约字段。
+- **决定**：用 `executeStandardRead` 的固定单页返回（`allowedQueryParams = emptySet()`，成员列表仅放行已登记的 `include_inactive`）。上限天然有界（每账号 50 群 / 每群 100 人），不引入未登记的分页字段，也不做假游标。
+- **依据**：CK-10 白名单门禁、手册 2.6「未登记过滤参数一律拒绝」；冲突裁决取最保守（不加字段、不做假分页）。
