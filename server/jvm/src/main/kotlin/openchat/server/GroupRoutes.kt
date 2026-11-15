@@ -8,6 +8,7 @@ import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import openchat.contracts.ApiVersions
+import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.GroupConversationType
 import openchat.contracts.model.GroupCreateRequest
 import openchat.contracts.model.GroupInviteAcceptRequest
