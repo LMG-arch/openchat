@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 80 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 82 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（80 份，按域分组）
+## 4. 逐接口文档索引（82 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -75,7 +75,8 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 |---|---|---|
 | 会话列表 | [GET /conversations](routes/get-api-app-v1-conversations.md) | [GET /conversations](routes/get-api-agent-v1-conversations.md) |
 | 会话消息 | [GET /conversations/{id}/messages](routes/get-api-app-v1-conversations-conversation_id-messages.md) | [GET /conversations/{id}/messages](routes/get-api-agent-v1-conversations-conversation_id-messages.md) |
-| 发送消息 | [POST /messages](routes/post-api-app-v1-messages.md) | [POST /messages](routes/post-api-agent-v1-messages.md) |
+| 发送消息（一对一） | [POST /messages](routes/post-api-app-v1-messages.md) | [POST /messages](routes/post-api-agent-v1-messages.md) |
+| 会话内发送消息（含群） | [POST /conversations/{id}/messages](routes/post-api-app-v1-conversations-conversation_id-messages.md) | [POST /conversations/{id}/messages](routes/post-api-agent-v1-conversations-conversation_id-messages.md) |
 | 已读位置 | [PATCH /conversations/{id}/read_position](routes/patch-api-app-v1-conversations-conversation_id-read_position.md) | [PATCH /conversations/{id}/read_position](routes/patch-api-agent-v1-conversations-conversation_id-read_position.md) |
 | 同步游标 | [GET /sync](routes/get-api-app-v1-sync.md) | [GET /sync](routes/get-api-agent-v1-sync.md) |
 | 撤回 | [DELETE /messages/{id}](routes/delete-api-app-v1-messages-message_id.md) | [DELETE /messages/{id}](routes/delete-api-agent-v1-messages-message_id.md) |
@@ -131,7 +132,7 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 | 移除成员 | [DELETE /groups/{id}/members/{account_id}](routes/delete-api-app-v1-groups-conversation_id-members-account_id.md) | [DELETE /groups/{id}/members/{account_id}](routes/delete-api-agent-v1-groups-conversation_id-members-account_id.md) |
 | 变更成员角色 | [PATCH /groups/{id}/members/{account_id}/role](routes/patch-api-app-v1-groups-conversation_id-members-account_id-role.md) | [PATCH /groups/{id}/members/{account_id}/role](routes/patch-api-agent-v1-groups-conversation_id-members-account_id-role.md) |
 
-群消息不单列路由：群会话与一对一共用既有会话消息接口与同一 `MessageService`（H09 / FR-MSG-020）。
+群消息读写均不单列路由：群会话与一对一共用既有会话消息接口与同一 `MessageService`（H09 / FR-MSG-020）。读面为 `GET /conversations/{id}/messages`，写面为 `POST /conversations/{id}/messages`（T-P6-04 登记，App / Agent 双面同源实现，消息事件类型零新增，FR-GRP-005）。
 
 ### Webhook 订阅、投递查询与补投（FG-15 / CT-15，仅 Agent 面）
 

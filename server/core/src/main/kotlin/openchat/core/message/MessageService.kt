@@ -228,9 +228,10 @@ class MessageService(private val db: SqliteDatabase) {
     /**
      * 事件接收账号集合（H09 / AC-20）：direct = 发送方 + 对方（既有口径，零变化）；
      * group = **当前 active 成员全集（升序，含发送方）** —— 被移出 / 已退出成员不在集合内，
-     * 因此收不到新群消息事件（FR-GRP-006）。
+     * 因此收不到新群消息事件（FR-GRP-006）。T-P6-04 起对外可见：HTTP 层推送收件面复用
+     * 同一集合（去掉发送者本人），不再自行推导第二套接收面（H09 单点）。
      */
-    private fun recipientsFor(conversation: Conversation, senderAccountId: String): List<String> =
+    fun recipientsFor(conversation: Conversation, senderAccountId: String): List<String> =
         when (conversation.type) {
             GroupMembershipQuery.TYPE_GROUP ->
                 GroupMembershipQuery(db).activeMemberIds(conversation.conversationId)

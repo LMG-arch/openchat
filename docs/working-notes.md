@@ -167,3 +167,90 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
 2. **working-notes 与实绩一致**：已完成步骤与「下一步」已在 `d7995bf` 按实绩重写（六项交付 + 六条复用坑 + T-P6-04 起点口径）。
 3. **悬置措辞已清理**：`docs/worklog.md` 第 629 行 B-003 改为「已裁决：API 侧等价复评（D-A-070）」；`docs/blockers.md` B-002 行尾改为「暂缓安装、维持跳过（2026-11-14 裁决第 2 条）……不需人工放行」；`docs/decisions-auto.md` 第 614 行为规则文本（列举被禁措辞），按要求保持原样未改。全仓 `待用户裁决 / 待用户环境裁决 / 等用户确认` 复查仅剩 `00-freeze-checklist.md` 的「无待用户裁决项」与 `decisions-auto.md` 的规则列举，均非悬置状态。
 4. **P5 门禁标题日期**：`2026-11-16` → `2026-11-15`，表格判据与结论一字未改。P6 门禁为进行中记录（T-P6-01/02/03 已完成项已登记），按计划书第 8 节在 P6 收尾时补全，不提前跨阶段。
+
+## 当前轮：T-P6-04（群事件 + 群消息 App/Agent 双入口对等，FR-GRP-005）
+
+### 任务口径（计划书 7.5 第 385 行）
+
+`T-P6-04 | 群事件、群消息与 App / Agent 双入口对等（FR-GRP-005 / 022） | 依赖 T-P2-05 | 产物：群事件与接口 | DoD：真人与 AI 成员收到语义一致的事件`
+
+### 已确认现状（勿重建）
+
+- 7 类群事件**全部已登记**（`contracts/events.yaml` 37—43 行）：`conversation.group_created` /
+  `group_updated` / `member_invited` / `member_joined` / `member_left` / `member_removed` /
+  `group_dissolved`，且**全部已真实发射**（`GroupService` 117/163/225 行、`GroupMemberService`
+  85/97/165/220 行）。**零新增事件类型**。
+- 群消息事件 `message.created` 走 `MessageService`（与一对一同一路径，H09）；
+  接收面 = `activeMemberIds`（T-P6-01），投递时刻过滤在 T-P6-03 已完成。
+- 群 HTTP 双入口 T-P6-02 已完成（App 10 + Agent 10 同一实现）。
+- **FR-GRP-022 在规格 v1.1.3 中不存在**（全文检索无该编号；只有 FR-GRP-005 有实质内容）。
+  按「白名单硬门禁 / 不发明需求」保守处置：以 FR-GRP-005 为唯一判据，FR-GRP-022 记为
+  规格无此条目（D-A-106），不凭空造功能。
+
+### 设计决策（D-A-106 起）
+
+1. **FR-GRP-022 不存在 → 不新增任何功能面**，只按 FR-GRP-005 交付并登记（D-A-106）。
+2. **本任务实质 = 对等性验收 + 缺口补齐**，不动已登记的 7 类事件与既有路由。
+3. 测试落点 `server/jvm`（需要双入口真实 HTTP + 真实事件表），新建
+   `GroupEventParityTest`：① 真人与 AI 成员收到同一群事件且信封字段语义一致（除
+   recipient 外逐字段相等）；② 群消息经 App 面发送、Agent 面读取，事件语义一致（CT-21）；
+   ③ Agent 面发起群操作（建群 / 邀请 / 退出 / 移除 / 改名 / 解散）产生与 App 面同类的
+   事件（FR-GRP-005「Agent 对等接口与事件」）；④ 被移除成员不收到后续事件（AC-20 回归）。
+
+### 已完成步骤
+
+1. [x] 读计划书 T-P6-04 行 + 规格 FR-GRP-005 + 现有 7 类群事件登记与发射点
+2. [ ] 落盘 `GroupEventParityTest`（双入口装配）
+3. [ ] dev check 13 阶段
+4. [ ] 合回 develop + 进度表
+
+### 下一步
+
+写 `server/jvm/src/test/kotlin/openchat/server/GroupEventParityTest.kt`。
+装配照 `GroupRoutesTest.Stack`（已有 groupAppV1 / groupAgentV1 双挂载），事件断言用
+`EventService.eventsAfter` + 按 `resource_id` 过滤。注意 T-P6-03 的投递时刻过滤会
+排除被移除成员，断言「被移除者收不到」时正好复用。
+
+### T-P6-04 本轮实况（2026-11-16，续跑）
+
+1. **发现真实缺口**：`GroupEventParityTest` 四个用例中两个 404——**群消息根本没有发送路由**。
+   既有登记只有 `GET /conversations/{id}/messages`（读面）与 `POST /messages`（一对一，
+   必填 `to_account_id` + `ensureDirect`）。FR-GRP-005「群消息须提供 Agent 对等接口」无法
+   被既有契约满足，T-P6-02 的「群消息零新增路由」实际只覆盖了读面。
+2. **保守处置（D-A-107）**：新增 `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages`
+   双面路由（additive，CHG-016），请求体新 def `ConversationSendMessageRequest`（同
+   `SendMessageRequest` 去掉 `to_account_id`）；**不动**既有 `SendMessageRequest` 必填集
+   （改必填集属破坏性，additive 优先）；领域层零改动复用 `MessageService.sendText/sendMedia`
+   （H09 一条消息逻辑），事件零新增（`message.created` 既有登记）。
+3. 发送逻辑单点：把 `POST /messages` 内联的引用 / 转发 / 媒体 / 幂等段抽成
+   `AppRoutes.kt` 私有单点函数，两条路由共用，杜绝第二套逻辑。
+4. 群消息推送：对群内其他 active 成员逐个 `notifyNewMessage`（不复用 direct 的单一收件人）。
+
+**已完成（2026-11-16）**：
+
+1. [x] 契约 additive 登记（schema def `ConversationSendMessageRequest` + allowlist 2 条 +
+   openapi 双面 + CHG-016，7b203db）
+2. [x] AppRoutes 发送单点抽取 `validateSendRequest` / `executeSendMessage` + 两条路由共用 +
+   `MessageService.recipientsFor` 为推送收件面（ac3bb4a）
+3. [x] `GroupEventParityTest` 4 项全绿（ac3bb4a）
+4. [x] CHG-016 登记 + CHG-015 补登 + docs/api 双面 2 份 + compat baseline 82/89（8ab0465）
+5. [x] D-A-106 / D-A-107 落盘（190a368）
+6. [x] `dev check` 13 阶段全绿（首轮红因 `docs/api/index.md` 未索引 2 份新群消息发送文档，CK-07 文档同步守卫捕获；补索引 80→82 后 6f4584e 转绿）
+7. [x] 合回 develop + 进度表 + P6 门禁中间记录
+
+**T-P6-04 收尾（2026-11-16）**：全部完成并合回 develop。下一任务 **T-P6-05**。
+复用坑（新增）：① `docs/api/index.md` 有封闭索引守卫（Python 单测断言每份
+`docs/api/routes/*.md` 都在 index.md 中被引用），新增路由文档必须同批补索引行 +
+改两处计数（第 12 行表格与第 61 行标题）；② `gradle` 报
+`Unable to delete directory .../test-results/test/binary` 是 Windows 文件占用，
+不是测试失败——先 `gradle --stop` 再重跑即可，切勿当作用例红了去改代码；
+③ dev check 中段出现的 CK-08 / CK-02 FAILED 是守卫负向探针，末尾
+`ALL 13 STAGES GREEN` 才算真实通过。
+
+---
+
+## 下一轮起点：T-P6-05
+
+计划书 7.5 第 386 行口径，开工前先读该行确认产物与 DoD（勿凭记忆）。已知：
+群历史 / 检索 / 已读三面在 T-P6-01 / 03 已接通 `memberPredicate` 与 `GroupAccessGuard`，
+T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记的路由。

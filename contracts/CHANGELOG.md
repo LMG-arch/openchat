@@ -4,6 +4,67 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（T-P6-04 群消息会话内发送路由登记：App / Agent 双面 additive）
+
+- **变更 ID**：CHG-016
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-04（补登 T-P6-02 的 CHG-015，见下一条）
+- **影响 FG / CT**：FG-08 / FG-10 / CT-08 / CT-10 / CT-21 / FR-MSG-001 / 016 / 017 / 020 /
+  FR-GRP-005 / FR-GRP-006 / FR-MED-006 / H09 / R06 / 手册 2.12 / AC-20
+- **变更内容**：会话内发送消息路由登记（群消息对等入口）——
+  - `contracts/schemas/message.schema.json`：新增 1 def `ConversationSendMessageRequest`
+    （同 `SendMessageRequest` 去掉 `to_account_id`，会话由路径参数指定；正文 / 媒体引用 /
+    转发三选一 anyOf、引用与转发互斥、媒体与正文 / 引用 / 转发互斥等口径逐字沿用）；
+    **既有 `SendMessageRequest` 必填集一字不改**（改必填集属破坏性，additive 优先）；
+  - `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml`：各新增 1 条路径
+    `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages`（沿用 conversation
+    tag，security 分别为 deviceSession / agentCredential）；
+  - `contracts/routes.allowlist.yaml`：2 条 additive 登记（写路由幂等键必填，cli =
+    `conversation send`，App / Agent 同一命令族）；
+  - 事件类型清单零新增（`message.created` 既有登记，接收面由领域层按会话形态给出：
+    一对一 = 双方、群 = 当前有效成员全集）；错误码清单零新增（全部既有登记码复用）。
+- **是否破坏性**：否（additive：仅新增 2 条路由 + 1 个 schema def；既有 `POST /messages`
+  的必填集、语义、幂等指纹口径全部不变）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随
+  生成器更新（82 路由 / 89 schema defs / 41 错误码 / 66 事件类型）
+- **用户裁决结论**：无新增用户裁决；自动裁决——(a) FR-GRP-005 要求「群消息须提供 Agent
+  对等接口」，而既有登记只有读面 `GET /conversations/{id}/messages` 与必须携带
+  `to_account_id` 的 `POST /messages`（`ensureDirect` 语义），群消息**写面无法被既有契约
+  满足**，故按 additive 补登记而非改写既有必填集；(b) 消息写入不新增任何领域逻辑：
+  `MessageService.sendText` / `sendMedia` 原样复用（H09 / FR-MSG-020 三种会话形态共用一套
+  规则），HTTP 层把 `POST /messages` 的输入校验与写入段抽成
+  `validateSendRequest` / `executeSendMessage` 单点，两条路由共用（避免第二套逻辑）；
+  (c) 推送收件面复用领域层同一接收面（`MessageService.recipientsFor`）去掉发送者本人，
+  不自行推导第二套接收面；(d) 见 `docs/decisions-auto.md` D-A-107。
+- **文档与测试同步情况**：`docs/api/routes/post-api-app-v1-conversations-conversation_id-messages.md`
+  与 `docs/api/routes/post-api-agent-v1-conversations-conversation_id-messages.md` 按 18 项
+  模板登记（CK-07）；生成物 83 文件 `contract check` 逐字节复现；`GroupEventParityTest`
+  4 项覆盖真人与 AI 成员事件逐字段一致 / Agent 面群操作同类事件 / 群消息双入口等价 /
+  邀请—加入—退出链路事件面（AC-20）。
+- **提交标识**：见本仓库 `feature/T-P6-04-group-event-delivery` 合并记录
+
+## [0.1.0] - 2026-11-15（T-P6-02 群会话与成员资格路由登记：补登）
+
+- **变更 ID**：CHG-015
+- **日期**：2026-11-15
+- **关联任务 ID**：T-P6-02（本条为 T-P6-04 巡检发现的登记缺口补登，契约内容与
+  T-P6-02 提交时逐字一致，无任何新增 / 修改）
+- **影响 FG / CT**：FG-10 / CT-10 / CT-21 / FR-GRP-001—008 / FR-MSG-020 / R06 / 手册 2.12
+- **变更内容**：群会话与成员资格 HTTP 接口登记——新增 `contracts/schemas/group.schema.json`
+  （13 def：GroupCreateRequest / GroupView / GroupMemberView / GroupMemberList /
+  GroupInviteRequest / GroupInviteAcceptRequest / GroupRoleChangeRequest / GroupRenameRequest /
+  GroupListPage 等）；App 面 10 条 + Agent 面 10 条 `/groups*` 路径（同一实现 `groupV1`，
+  差异只在路径前缀与 `agentOnly` 认证适配层）；allowlist 20 条 additive 登记；事件零新增
+  （复用 T-P6-01 已登记的 7 类 `conversation.*` 群事件）；错误码零新增。
+- **是否破坏性**：否（additive）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive
+- **用户裁决结论**：无新增用户裁决；自动裁决见 D-A-099 / D-A-100 / D-A-101 / D-A-102
+  （群消息不登记新路由的原判据已被 T-P6-04 的 CHG-016 收窄为「读面零新增、写面 additive
+  补登记」，原因见 CHG-016 与 D-A-107）
+- **文档与测试同步情况**：`docs/api/routes/` 群接口 20 份条目已登记；生成物逐字节复现；
+  `GroupRoutesTest` 覆盖双面差分与上限守卫
+- **提交标识**：见 `feature/T-P6-02-group-api` 合并记录（本条文为补登，不计新增契约差异）
+
 ## [0.1.0] - 2026-11-15（T-P4-05 Agent 动态发布 / 修改 / 删除 / 互动接口登记）
 
 - **变更 ID**：CHG-014

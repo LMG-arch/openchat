@@ -703,3 +703,15 @@
 - **问题**：`MessageLifecycleService.recall` 原以 `conversation.accountAId / accountBId` 作为 `message.recalled` 的接收面。群会话行那两列按 M028 头注「不承载成员语义」（群会话填创建者），照抄会把撤回事件发给错误的账号集合。
 - **决定**：群会话改为 `GroupMembershipQuery.activeMemberIds`（空集时回落调用者自身，与 `recipientsFor` 同一写法）；direct 保持双方（零变化）。这一项是 T-P6-03「逐项校验」在撤回面上的必然后果——若接收面错，投递面谓词再准也无意义。
 - **依据**：H09（群与一对一共用同一规则集，接收面口径必须一致）；M028 头注；T-P6-01 已确立的 `recipientsFor` 先例。
+
+### D-A-106 FR-GRP-022 在规格 v1.1.3 中不存在：不凭空造功能，以 FR-GRP-005 为唯一判据
+
+- **问题**：计划书 7.5 T-P6-04 任务名标注「FR-GRP-005 / 022」，但规格 v1.1.3 全文检索无 `FR-GRP-022` 条目（只有 FR-GRP-001—008，其中 005 有实质内容）。若为凑编号自行发明一条需求，等于越过白名单硬门禁。
+- **决定**：**不新增任何功能面、不新增任何事件 / 路由 / 字段**，T-P6-04 的判据以 FR-GRP-005「群创建、邀请、接受、退出、移除、解散、资料变更与群消息均须提供 Agent 对等接口与事件」为唯一锚点，并在计划书任务行与门禁记录中如实标注「FR-GRP-022 规格无此条目」。
+- **依据**：规格 v1.1.3 为唯一有效规格（CLAUDE.md「冲突裁决顺序：规格 > 计划书 > 手册」）；白名单硬门禁「未登记的接口、字段、错误码、事件一律不实现」；CLAUDE.md「禁止空接口、桩实现、无意义循环」。
+
+### D-A-107 群消息写面按 additive 补登记路由，不修改既有 `POST /messages` 必填集
+
+- **问题**：FR-GRP-005 要求群消息具备 Agent 对等接口。既有登记只有读面 `GET /conversations/{id}/messages` 与写面 `POST /messages`——后者必填 `to_account_id` 且语义是 `ensureDirect`（建立 / 复用一对一会话），**无法表达「在既有群会话内发送」**。T-P6-02 的「群消息零新增路由」当时只覆盖了读面，`GroupEventParityTest` 两个用例因此 404 暴露缺口。
+- **决定**：(a) 新增 `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages` 双面路由（additive，CHG-016），请求体新增 `ConversationSendMessageRequest`（同 `SendMessageRequest` 去掉 `to_account_id`）；**不动**既有 `SendMessageRequest` 必填集——改必填集属破坏性变更，additive 优先；(b) 领域层零改动：`MessageService.sendText` / `sendMedia` 原样复用（H09 / FR-MSG-020 三种会话形态共用一套规则，事件仍为既有 `message.created`，零新增事件类型）；(c) HTTP 层把 `POST /messages` 内联的输入校验段与写入段抽成 `validateSendRequest` / `executeSendMessage` 私有单点，两条路由共用，杜绝第二套逻辑；(d) 推送收件面复用领域层同一接收面（`MessageService.recipientsFor` 改为对外可见）去掉发送者本人，不自行推导第二套接收面；(e) 群会话成员资格与群状态仍由领域层 `requireSendableConversation` + `GroupAccessGuard` 逐次实时判定，退出 / 被移除后立即 OCH-3001（AC-20）。
+- **依据**：FR-GRP-005 / FR-MSG-020 / H09 / R06 / 手册 2.12；CK-10 白名单门禁；CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」（本条为补齐契约登记，不是放宽判据）；冲突裁决取最保守（additive 而非改必填集、复用而非新建消息逻辑）。
