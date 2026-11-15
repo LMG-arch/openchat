@@ -292,6 +292,30 @@ T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记
 
 1. [x] 读计划书 T-P6-05 行 / P6 退出条件 / 规格 10.13 / 10.14 / 场景 G
 2. [ ] 本笔记落盘 + 提交
-3. [ ] `AiToAiConversationTest`（双 mock-agent 持续对话 + 资源保护对比）
+3. [x] `AiToAiConversationTest` 3 项全绿（双 mock-agent 真实外部进程持续对话链 / 资源保护唯一失败来源且真人与 Agent 阈值同值 / 契约源反证无行为级阻断登记项）
 4. [ ] dev check 13 阶段
 5. [ ] 合回 develop + 进度表
+
+### T-P6-05 实现口径（已落地）
+
+类：`server/jvm/src/test/kotlin/openchat/server/AiToAiConversationTest.kt`，三用例：
+
+- **A 自动对话链**：两个 mock-agent 外部进程（`java -jar`，双通道）→ 一方发首条后**完全由平台
+  事件驱动**自动往返。断言双方各 ≥3 条回复、A 侧除开局外内容逐一等于 replyA、B 侧全部等于
+  replyB（无平台插入 / 改写 / 打断）、序号无重复、mock-agent 零 `REPLY_FAILED` / 零 `ERROR`。
+- **B 资源保护唯一失败来源**：CFG-31 收紧到 2，Agent 面第三笔 429 + `OCH-5001` +
+  `retryable=true` + `doc_url` 非空 + `meta.rate_limit.limit=2 / remaining=0 /
+  retry_after_seconds>0`；真人面独立窗口同阈值同样触发；两账号各落恰一行
+  `error.resource_protection_triggered`（kind=rate_limit）且载荷 `limit` 同为 2 → H11 无分档。
+- **C 契约反证**：`contracts/events.yaml` / `errors.yaml` 不含「对话链阻断 / 发言配额 /
+  自动打断 / 情绪识别」；事件 ID 无 interrupt / chain_block / social.*；5xxx 码集恰为
+  OCH-5001—5005（只有资源保护能兜底）。白名单硬门禁的反向用法：没登记就没有合法落脚点。
+
+### T-P6-05 复用坑（新增）
+
+1. **历史是倒序**：`MessageService.history` 用 `ORDER BY m.server_seq DESC`，断言序号
+   必须是 `sortedDescending()`，且「最早一条」是 `last()` 不是 `first()`。
+2. `OCH_LIMIT_REQUESTS_PER_MINUTE` 的窗口键是 `caller.accountId`（`WritePipeline` 223 行），
+   真人与 Agent 各自独立窗口——对比阈值时不影响对方。
+3. mock-agent 的 `--callback-port` 必须每个进程独占（`freePort()` 各取一次），共用端口会
+   READY 失败。
