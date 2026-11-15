@@ -823,3 +823,75 @@
   `AccountService.byId(...).status == ACTIVE` 且业务表逐表零变化——口径可被机器验证。
 - **不新增错误码 / 事件 / 配置变量**：冷却中重复申请沿用既有 `OCH-4002`（契约字典本就把
   OCH-4002 定义为「注销冷却中」），完成事件沿用既有 `account.deletion_completed`。
+
+---
+
+### D-A-117 双控制并存验收只做测试集，零新增契约面
+
+- **问题**：T-P6-08「真人与 Agent 并存控制、冲突序号、一键停用凭证端到端（AC-33）」需要
+  决定是补新功能还是补验收。
+- **决定**：域层双控制（T-P2-04）与一键停用 E2E（T-P5-01）已各自覆盖一半，CFG-34 两态也有
+  零散断言；本任务只是把 AC-33 的四段判据经**真实 HTTP 路由**串成一个集成测试集
+  `DualControlCoexistenceTest`，**不新增路由 / 字段 / 事件 / 错误码 / 配置项**。
+- **依据**：白名单硬门禁（未登记不实现）+ 计划书 7.5 本任务产物列的是「双控制测试」。
+- **代价**：无。10.16.6「审计记录本身仍必须通过」由此获得逐条断言的直接证据。
+
+### D-A-118 治理域产物分层：域服务 / HTTP 面 / Web 后台，零新增表
+
+- **问题**：T-P6-09 任务名跨「双向适用 + 统一 Web 审核后台」，边界不清。
+- **决定**：分三层交付——① `server/governance` 域服务；② HTTP 面 = App / Agent 双面举报与
+  屏蔽（同一实现）+ Admin 面 5 条；③ `web/console` 审核后台页面（只接 admin 面）。
+  `M030_report` / `M031_moderation_action`（T-P6-01 已建）**零改动**，仅接线。
+- **依据**：计划书 7.5 产物列「server/governance/、Web 页面」；M030 / M031 字段集已够用。
+
+### D-A-119 管理员鉴权：CFG-05 账号名 + 既有口令 KDF + 无状态 HMAC 令牌，不新增配置变量
+
+- **问题**：`/api/admin/v1` 前缀与 `auth: admin` 类别早已登记，但 `CallerAuthResolver` 无 admin
+  分支，附录 I 也没有管理员令牌变量（配置字典 CFG-01—64 封闭）。
+- **决定**：
+  - 身份唯一来源 = CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT`（只放**账号名**）；口令校验复用既有
+    `PasswordCredentialService.verify`（M011 强 KDF，零新增表）。**账号名不相等一律按无权限拒绝**
+    ——绝不允许「任何账号的口令都能登录管理台」这种提权路径（H08）。
+  - 令牌 = `base64url(payload) + "." + HMAC-SHA256(payload, 服务器身份私钥)`，payload =
+    `{sub, exp}`，TTL 常量 900 秒（启动日志打印）。**不落库**——管理员会话不进备份、不进数据目录。
+  - 管理员令牌**绝不进** `CallerAuthResolver`：`/api/admin/v1` 只认管理员令牌（账号凭证一律 401），
+    app / agent 面同样不认管理员令牌，两侧结构性分离。
+  - **不自动创建管理员账号**：无头环境无法交互式设置口令，自动创建等于把口令写进配置。
+    管理员账号由操作者经既有注册通道创建，CFG-05 指向它。
+- **依据**：规格 H08「管理员能力不授予任何账号凭证」+ 附录 I 封闭配置字典 + AC-13。
+- **代价**：部署侧多一步账号创建；换取「无新增 CFG 变量、无新增表、无提权路径」。
+
+### D-A-120 治理路由集（additive，App/Agent 双面 + Admin 面）
+
+- **决定**：举报 App 10 + Agent 10（`POST/GET /reports`、`DELETE /reports/{report_id}` 撤回等，
+  同一实现）；屏蔽 App 4 + Agent 4（`POST /blocks`、`DELETE /blocks/{account_id}`、`GET /blocks`）；
+  Admin 面 5 条（`POST /sessions` 登录、`GET /reports` 队列、`POST /reports/{report_id}/resolution`
+  处置、`POST` / `DELETE /accounts/{account_id}/ban` 封禁解封）。白名单 94 → 111。
+- **依据**：R06 / 手册 2.12「App 与 Agent 能力对等」；未登记路由先在契约 additive 登记再实现。
+- **零新增**：事件只用已登记的 `relation.reported` / `moment.report_moderated`；错误码全部复用
+  既有 41 码（OCH-1007 / 3001 / 3005 / 4001 / 4002）。
+
+### D-A-121 封禁状态用新表 M033 承载，不改 M030 / M031
+
+- **问题**：`account` 表无 `banned` 列；M031 `moderation_action.action` 是封闭五态
+  （warn / remove_content / mute / suspend / ban）且**只追加**，无法表达「该账号当前是否封禁中」，
+  也没有 `unban`。
+- **决定**：新增 `M033_governance_account_ban` 单行表承载**当前状态**：无行 = 从未封禁；
+  `lifted_at IS NULL` = 封禁中；`lifted_at IS NOT NULL` = 已解封（行保留，可追溯，不删除）。
+  解封在原行上更新 `lifted_at` / `lift_reason` / `lifted_by`（三列同在场或同缺席的 CHECK 守卫）。
+  处置流水仍全部走 M031（只追加），两表职责不混。
+- **依据**：M031 只追加是不可动摇的审计口径（不改它）；同时「解封可操作」是 AC-13 / FR-GOV-005
+  的硬要求。新增一张单行状态表比给 M031 扩枚举更保守（不破坏既有五态封闭清单）。
+- **回滚**：由新迁移 DROP TABLE；处置流水在 M031 保留不受影响。
+
+### D-A-122 管理面不过 WritePipeline，但审计不缺席
+
+- **问题**：`WritePipeline` 的八步（幂等 / 限流 / 序号 / 事件）以**账号主体**为前提，管理员
+  没有账号主体（H08 禁止管理员以账号身份行动），直接套用会造出一个「管理员其实是某账号」的
+  结构。
+- **决定**：Admin 面路由**不经过** `WritePipeline`；但审计不缺席——在业务事务内直接调用
+  `ApiRequestAuditWriter.record(source = ADMIN, account_id = null)` 逐条落 `api_request`。
+  管理员主体标识 `acted_by` / `lifted_by` 记令牌摘要标识（不引用 `account` 表，与 M031 同口径）。
+- **依据**：H06 / T-P5-01 覆盖检查口径「管理面写同样留痕」+ H08 主体分离。
+- **代价**：管理面没有账号级幂等键与限流；由管理员令牌 TTL + 单实例部署口径兜底，
+  多实例外置评估沿用 D-A-081。
