@@ -493,3 +493,55 @@ FR-ACC-016、SEC-020、CFG-29（冷却 24h）、13.7 状态机、附录 K。
 2. **测试里断言磁盘文件**必须取 `db.dataRoot.mediaDir.resolve("originals/<media_id>")`。
 3. 冷却完成断言用服务端时间字符串（`started_at + cooldown + 60s`）传 `completeDue(now)`，
    不走真实时钟。
+
+---
+
+## 当前轮：T-P6-08（真人与 Agent 并存控制、冲突序号、一键停用凭证端到端，AC-33）
+
+### 任务口径（计划书 7.5 第 389 行）
+
+`T-P6-08 | 真人与 Agent 并存控制、冲突序号、一键停用凭证端到端（AC-33） | 依赖 T-P5-01 | 产物：双控制测试 | DoD：并发写入按序号生效；停用立即生效`
+
+AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来源标注（关闭时审计仍写入）；
+序号冲突、一键停用即时生效（10.16.6）。
+
+### 已确认现状（勿重建）
+
+- 域层双控制已由 T-P2-04 `WriteConcurrencyDualControlTest`（4 项）覆盖：并发按序号生效 /
+  同幂等键并发只写一次 / 真人与 Agent 各自 source 与序号 / 停用凭证后真人会话不受影响。
+- 一键停用 E2E 已由 T-P5-01 `OneClickDisableE2ETest` 覆盖：WS 立即断开 / Webhook 停止 /
+  新写 OCH-2004 / 已完成结果不回滚。
+- CFG-34 开关两态已有零散覆盖（`AppRoutesTest` 关闭时 source / credential_id 为 null；
+  `MomentInterfaceContractTest` 同口径）。
+- 契约：`api_request` 表 `source` 列 NOT NULL（M003），所以「关闭时不要求 source 字段」是
+  **响应面**放宽，审计行照写——这正是 10.16.6「审计记录本身仍必须通过」的判据点。
+
+### 设计决策（D-A-117 起）
+
+1. **产物是**双控制集成 + E2E 测试集，零新增路由 / 字段 / 事件 / 错误码（白名单硬门禁）。
+2. 新建 `server/jvm/src/test/kotlin/openchat/server/DualControlCoexistenceTest.kt`，经**真实 HTTP
+   路由**（状态面 + 消息面）验证 AC-33 的四段判据：
+   ① 真人与 Agent 并存：同一账号的设备会话与 Agent 凭证交替写，响应 `source` 分别为 app /
+   agent、`credential_id` 各自在场，审计行逐条各带自己的 source 与 credential_id；
+   ② 冲突序号：并发写同一账号状态，最终展示状态恒等于**服务端序号最大**的那次写（与提交
+   先后、客户端自述无关）；并断言序号无重复无缺口；
+   ③ CFG-34 两态：开启时响应含 `source` / `credential_id`；关闭时响应两者为空**但**
+   `api_request` 审计行仍逐条写入且 `source` / `credential_id` 列有值、幂等与服务端序号判定
+   不变（10.16.6 重评判据）；
+   ④ 一键停用即时生效：`revokeAllForAccount` 后 Agent 凭证下一笔写即 OCH-2004；同一账号的
+   真人设备会话写不受影响；已完成的写不回滚。
+3. **不新增配置项**：CFG-34 开关以 `WritePipeline(sourceTagEnabled = …)` 注入两态（既有装配形态）。
+
+### 已完成步骤
+
+1. [x] 读计划书 389 / 494 行 + 10.16.6 重评表 + 既有 T-P2-04 / T-P5-01 覆盖面
+2. [x] 本笔记落盘（本提交）
+3. [ ] `DualControlCoexistenceTest`
+4. [ ] `dev check` 13 阶段
+5. [ ] 合回 develop + 进度表 + P6 门禁补 AC-33 行
+
+### 下一步
+
+写 `DualControlCoexistenceTest`：装配照 `AccountStatusTest.Stack`（种子 server_identity + 两账号 +
+设备会话 + Agent 凭证 + `accountStatusAppV1` / `accountStatusAgentV1` 双面挂载），消息面复用
+`MessageService.sendText` + `ServerSequenceAllocator.next`。
