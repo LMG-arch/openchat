@@ -226,5 +226,17 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
    `AppRoutes.kt` 私有单点函数，两条路由共用，杜绝第二套逻辑。
 4. 群消息推送：对群内其他 active 成员逐个 `notifyNewMessage`（不复用 direct 的单一收件人）。
 
-**下一步**：契约（schema def + allowlist 2 条 + openapi 双面 + docs 2 份 + CHG-016）→
-AppRoutes 抽取单点 → GroupEventParityTest 转绿 → dev check 13 阶段 → 合回 develop。
+**已完成（2026-11-16）**：
+
+1. [x] 契约 additive 登记（schema def `ConversationSendMessageRequest` + allowlist 2 条 +
+   openapi 双面 + CHG-016，7b203db）
+2. [x] AppRoutes 发送单点抽取 `validateSendRequest` / `executeSendMessage` + 两条路由共用 +
+   `MessageService.recipientsFor` 为推送收件面（ac3bb4a）
+3. [x] `GroupEventParityTest` 4 项全绿（ac3bb4a）
+4. [x] CHG-016 登记 + CHG-015 补登 + docs/api 双面 2 份 + compat baseline 82/89（8ab0465）
+5. [x] D-A-106 / D-A-107 落盘（190a368）
+6. [ ] `dev check` 13 阶段 ← 进行中
+7. [ ] 合回 develop + 进度表 + P6 门禁记录
+
+**下一步**：`dev check` 13 阶段 → 合回 develop → 更新 01-progress 与 P6 门禁记录（P6 尚未收尾：
+T-P6-05—11 未做，门禁为中间记录）。
