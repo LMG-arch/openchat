@@ -210,3 +210,21 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
 装配照 `GroupRoutesTest.Stack`（已有 groupAppV1 / groupAgentV1 双挂载），事件断言用
 `EventService.eventsAfter` + 按 `resource_id` 过滤。注意 T-P6-03 的投递时刻过滤会
 排除被移除成员，断言「被移除者收不到」时正好复用。
+
+### T-P6-04 本轮实况（2026-11-16，续跑）
+
+1. **发现真实缺口**：`GroupEventParityTest` 四个用例中两个 404——**群消息根本没有发送路由**。
+   既有登记只有 `GET /conversations/{id}/messages`（读面）与 `POST /messages`（一对一，
+   必填 `to_account_id` + `ensureDirect`）。FR-GRP-005「群消息须提供 Agent 对等接口」无法
+   被既有契约满足，T-P6-02 的「群消息零新增路由」实际只覆盖了读面。
+2. **保守处置（D-A-107）**：新增 `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages`
+   双面路由（additive，CHG-016），请求体新 def `ConversationSendMessageRequest`（同
+   `SendMessageRequest` 去掉 `to_account_id`）；**不动**既有 `SendMessageRequest` 必填集
+   （改必填集属破坏性，additive 优先）；领域层零改动复用 `MessageService.sendText/sendMedia`
+   （H09 一条消息逻辑），事件零新增（`message.created` 既有登记）。
+3. 发送逻辑单点：把 `POST /messages` 内联的引用 / 转发 / 媒体 / 幂等段抽成
+   `AppRoutes.kt` 私有单点函数，两条路由共用，杜绝第二套逻辑。
+4. 群消息推送：对群内其他 active 成员逐个 `notifyNewMessage`（不复用 direct 的单一收件人）。
+
+**下一步**：契约（schema def + allowlist 2 条 + openapi 双面 + docs 2 份 + CHG-016）→
+AppRoutes 抽取单点 → GroupEventParityTest 转绿 → dev check 13 阶段 → 合回 develop。
