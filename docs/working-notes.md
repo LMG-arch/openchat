@@ -917,3 +917,57 @@ Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRun
 开工第一件事：读计划书 7.5 第 393—400 行确认 T-P7-01 的产物与 DoD（勿凭记忆），
 然后核对 `contracts/routes.allowlist.yaml` 是否已有对应路由（白名单硬门禁），
 再落盘 working-notes 设计决策后写代码。P7 前四项中 T-P7-02 / T-P7-03 受 B-002 阻塞。
+
+---
+
+## 当前轮：T-P7-01（Windows / Linux JVM 与容器部署、健康检查、升级与迁移验证，AC-23）
+
+### 任务口径（计划书 7.8 第 398 行）
+
+`T-P7-01 | Windows / Linux JVM 与容器部署、健康检查、升级与迁移验证 | 依赖 T-P0-04 | 产物：部署脚本与文档 | 三端相同接口与迁移版本（AC-23）`
+
+AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版本，三环境核心测试通过；
+三端数据根目录默认路径可查、可自定义（10.16.2 / 10.16.6）`。
+
+### 已确认现状（勿重建）
+
+- 部署物**完全缺失**：仓库无 `Dockerfile`、无 `docker-compose*`、无 `scripts/`、无 `deploy/`、
+  无 systemd unit、无 Windows 服务脚本。
+- 迁移基线已就绪（T-P0-04）：`M001—M033`，`MigrationRegistry` 有版本与哈希核对，
+  `BackupSnapshotTest` / `BootstrapMigrationTest` 断言 schemaVersion。
+- CLI 已有 `server info` / `server health`（`tools/openchatctl/openchatctl/servercmd.py`），
+  走 `GET /api/server/v1/metadata`；**服务端没有独立的健康检查路由**（liveness / readiness）。
+- 配置示例 `config/server.example` 已有 `OCH_PASSWORD_HASH_PARAMS` / `OCH_SESSION_EXPIRES_SECONDS`
+  / `OCH_CREDENTIAL_MAX_PER_ACCOUNT` 等全量变量。
+- Android 侧受 **B-002** 阻塞（T-P7-02 / T-P7-03 缺席），AC-23 的 Android 列按既有规则缺席登记。
+
+### 设计决策（D-A-128 起）
+
+1. **产物 = 部署脚本 + 部署文档 + 集成矩阵测试，零新增业务路由**。白名单硬门禁：
+   `/api/server/v1/metadata` 已是唯一登记的服务端自描述路由；健康检查**不新造路径**——
+   `server health` 与容器 healthcheck 都复用 `GET /api/server/v1/metadata`（已登记、无认证、
+   返回 schema 版本与联邦声明），避免为「健康」发明未登记接口（D-A-129）。
+2. **三端一致性判据 = 同一 fat jar + 同一迁移版本**：Windows / Linux / 容器三端跑**同一个
+   构建产物**，断言「同一 jar 同一迁移版本」是 AC-23 可机械验证的核心；不靠三份不同构建。
+3. **数据根目录可查 / 可自定义（AC-23 后半）**：`OCH_DATA_DIR` 已存在（CFG-64），
+   `DataRoot.of` 已做解析；本任务补**默认路径可查**——`openchatctl admin storage show`
+   若已存在则核对，不存在则按附录 I 不新增变量、只补 CLI 输出（读 `OCH_DATA_DIR`）。
+4. **升级与迁移验证**：提供 `openchatctl` 侧「迁移版本查询 + 升级前置校验」路径，
+   并在集成矩阵里演示「旧库 → 新版本启动即迁移、版本单调、哈希核对」。
+5. **零新增配置变量**：部署脚本只消费附录 I 已登记变量。
+6. **缺席登记**：Android 列维持 B-002，按用户裁决「只在 T-P7-02 开工前复评一次」，
+   本任务**不重复复评**，只在门禁行写明缺席原因。
+
+### 已完成步骤
+
+1. [x] 读计划书 398 / 484 行 + 现状核对（无 Dockerfile / 无 scripts / 无健康路由 / 迁移基线就绪）
+2. [x] 本笔记 + D-A-128 / D-A-129 落盘（本提交）
+3. [ ] 部署脚本：`Dockerfile` + `.dockerignore` + `docker-compose.yml`（容器端）
+4. [ ] 部署脚本：`deploy/linux/openchat.service`（systemd）+ `deploy/windows/install-service.ps1`
+5. [ ] 部署文档：`docs/deployment.md`（三端 / 健康检查 / 升级与迁移 / 数据目录）
+6. [ ] `DeploymentMatrixTest`（同一 jar + 同一迁移版本 + 数据根目录可查可自定义 + 版本单调）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁
+
+### 下一步
+
+先落 Dockerfile + compose + systemd/Windows 脚本（可验证的最小骨架），再写文档，最后写矩阵测试。
