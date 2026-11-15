@@ -68,23 +68,34 @@ class AuthRouteLimits(
     }
 }
 
-/** App 面注册 / 登录入口（FG-02）。 */
+/**
+ * 注册入口的路径归属（白名单硬门禁 CK-10 / R75 的结构化表达）。
+ *
+ * 两类匿名入口**不互为镜像**：`routes.allowlist.yaml` 只登记了 App 面 `/auth/…` 两条与
+ * Agent 面 `/self-registration/…` 两条，登记外的路径一律不得注册——否则「未登记接口被实现」。
+ * 但账号创建仍走同一个 [RegistrationService]，等价性证据来自**同一实现 + 同形响应视图**，
+ * 不依赖路径镜像（AC-19）。
+ */
+private enum class AuthSurface { APP, AGENT }
+
+/** App 面注册 / 登录入口（FG-02：`/auth/registrations` + `/auth/sessions`）。 */
 fun Route.authAppV1(
     db: SqliteDatabase,
     registration: RegistrationService,
     limits: AuthRouteLimits,
     passwordHashParams: PasswordHashParams,
-) = authV1(ApiVersions.APP_V1, db, registration, limits, passwordHashParams)
+) = authV1(AuthSurface.APP, ApiVersions.APP_V1, db, registration, limits, passwordHashParams)
 
-/** Agent 面自助注册 / 政策入口（FG-03）。 */
+/** Agent 面自助注册 / 政策入口（FG-03：`/self-registration/registrations` + `/policy`）。 */
 fun Route.authAgentV1(
     db: SqliteDatabase,
     registration: RegistrationService,
     limits: AuthRouteLimits,
     passwordHashParams: PasswordHashParams,
-) = authV1(ApiVersions.AGENT_V1, db, registration, limits, passwordHashParams)
+) = authV1(AuthSurface.AGENT, ApiVersions.AGENT_V1, db, registration, limits, passwordHashParams)
 
 private fun Route.authV1(
+    surface: AuthSurface,
     apiPath: String,
     db: SqliteDatabase,
     registration: RegistrationService,
@@ -100,228 +111,232 @@ private fun Route.authV1(
     route(apiPath) {
 
         // ---- POST /auth/registrations：真人注册（FG-02 / AC-19） ----
-        post("/auth/registrations") {
-            try {
-                requireAuthVersionHeader(call, AUTH_API_VERSION)
-                val requestId = requestIdOf(call)
-                val idempotencyKey = requireIdempotencyKey(call)
-                val client = call.request.header("X-Openchat-Client")
-                val body = parseJsonBody(call, HumanRegistrationRequest.serializer())
-                val now = UtcClock.now()
-                val endpoint = "POST $apiPath/auth/registrations"
-                val view = try {
-                    val outcome = registration.registerHuman(
-                        displayName = body.displayName,
-                        username = body.username,
-                        password = body.password,
-                        hashParams = passwordHashParams,
-                        actorType = DomainActorType.HUMAN,
-                        now = now,
-                    )
-                    val session = body.deviceId?.let { deviceId ->
-                        sessions.issue(outcome.accountId, deviceId, limits.sessionTtlSeconds, now)
-                    }
-                    val account = accounts.byId(outcome.accountId)
-                    AccountRegistrationView(
-                        accountId = account.accountId,
-                        actorType = contractActorType(account.actorType),
-                        registerChannel = contractChannel(account.registerChannel),
-                        displayName = profiles.byId(account.accountId).displayName,
-                        createdAt = account.createdAt,
-                        deviceSession = session?.let { issued ->
-                            IssuedDeviceSessionView(
-                                sessionId = issued.session.sessionId,
-                                accessToken = issued.accessToken,
-                                refreshToken = issued.refreshToken,
-                                expiresAt = issued.session.expiresAt,
+        if (surface == AuthSurface.APP) {
+            post("/auth/registrations") {
+                try {
+                    requireAuthVersionHeader(call, AUTH_API_VERSION)
+                    val requestId = requestIdOf(call)
+                    val idempotencyKey = requireIdempotencyKey(call)
+                    val client = call.request.header("X-Openchat-Client")
+                    val body = parseJsonBody(call, HumanRegistrationRequest.serializer())
+                    val now = UtcClock.now()
+                    val endpoint = "POST $apiPath/auth/registrations"
+                    val view = try {
+                        val outcome = registration.registerHuman(
+                            displayName = body.displayName,
+                            username = body.username,
+                            password = body.password,
+                            hashParams = passwordHashParams,
+                            actorType = DomainActorType.HUMAN,
+                            now = now,
+                        )
+                        val session = body.deviceId?.let { deviceId ->
+                            sessions.issue(outcome.accountId, deviceId, limits.sessionTtlSeconds, now)
+                        }
+                        val account = accounts.byId(outcome.accountId)
+                        AccountRegistrationView(
+                            accountId = account.accountId,
+                            actorType = contractActorType(account.actorType),
+                            registerChannel = contractChannel(account.registerChannel),
+                            displayName = profiles.byId(account.accountId).displayName,
+                            createdAt = account.createdAt,
+                            deviceSession = session?.let { issued ->
+                                IssuedDeviceSessionView(
+                                    sessionId = issued.session.sessionId,
+                                    accessToken = issued.accessToken,
+                                    refreshToken = issued.refreshToken,
+                                    expiresAt = issued.session.expiresAt,
+                                )
+                            },
+                        )
+                    } catch (exc: Throwable) {
+                        db.transaction { connection ->
+                            audit.record(
+                                connection,
+                                authAuditRecord(
+                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                    client, listOf("display_name", "username", "device_id"), now,
+                                ),
                             )
-                        },
-                    )
-                } catch (exc: Throwable) {
+                        }
+                        throw exc
+                    }
                     db.transaction { connection ->
                         audit.record(
                             connection,
                             authAuditRecord(
-                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                requestId, view.accountId, null, endpoint, "ok", idempotencyKey,
                                 client, listOf("display_name", "username", "device_id"), now,
                             ),
                         )
                     }
-                    throw exc
-                }
-                db.transaction { connection ->
-                    audit.record(
-                        connection,
-                        authAuditRecord(
-                            requestId, view.accountId, null, endpoint, "ok", idempotencyKey,
-                            client, listOf("display_name", "username", "device_id"), now,
-                        ),
-                    )
-                }
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
-                    view,
-                    AccountRegistrationView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
-            }
-        }
-
-        // ---- POST /auth/sessions：真人登录换设备会话（FG-02） ----
-        post("/auth/sessions") {
-            try {
-                requireAuthVersionHeader(call, AUTH_API_VERSION)
-                val requestId = requestIdOf(call)
-                val idempotencyKey = requireIdempotencyKey(call)
-                val client = call.request.header("X-Openchat-Client")
-                val body = parseJsonBody(call, HumanLoginRequest.serializer())
-                val now = UtcClock.now()
-                val endpoint = "POST $apiPath/auth/sessions"
-                val view = try {
-                    val accountId = passwords.verify(body.username, body.password)
-                    val issued = sessions.issue(accountId, body.deviceId, limits.sessionTtlSeconds, now)
-                    HumanLoginView(
-                        accountId = accountId,
-                        sessionId = issued.session.sessionId,
-                        accessToken = issued.accessToken,
-                        refreshToken = issued.refreshToken,
-                        expiresAt = issued.session.expiresAt,
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
+                        view,
+                        AccountRegistrationView.serializer(),
                     )
                 } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
+                }
+            }
+
+            // ---- POST /auth/sessions：真人登录换设备会话（FG-02） ----
+            post("/auth/sessions") {
+                try {
+                    requireAuthVersionHeader(call, AUTH_API_VERSION)
+                    val requestId = requestIdOf(call)
+                    val idempotencyKey = requireIdempotencyKey(call)
+                    val client = call.request.header("X-Openchat-Client")
+                    val body = parseJsonBody(call, HumanLoginRequest.serializer())
+                    val now = UtcClock.now()
+                    val endpoint = "POST $apiPath/auth/sessions"
+                    val view = try {
+                        val accountId = passwords.verify(body.username, body.password)
+                        val issued = sessions.issue(accountId, body.deviceId, limits.sessionTtlSeconds, now)
+                        HumanLoginView(
+                            accountId = accountId,
+                            sessionId = issued.session.sessionId,
+                            accessToken = issued.accessToken,
+                            refreshToken = issued.refreshToken,
+                            expiresAt = issued.session.expiresAt,
+                        )
+                    } catch (exc: Throwable) {
+                        db.transaction { connection ->
+                            audit.record(
+                                connection,
+                                authAuditRecord(
+                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                    client, listOf("username", "device_id"), now,
+                                ),
+                            )
+                        }
+                        throw exc
+                    }
                     db.transaction { connection ->
                         audit.record(
                             connection,
                             authAuditRecord(
-                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                requestId, view.accountId, view.sessionId, endpoint, "ok", idempotencyKey,
                                 client, listOf("username", "device_id"), now,
                             ),
                         )
                     }
-                    throw exc
-                }
-                db.transaction { connection ->
-                    audit.record(
-                        connection,
-                        authAuditRecord(
-                            requestId, view.accountId, view.sessionId, endpoint, "ok", idempotencyKey,
-                            client, listOf("username", "device_id"), now,
-                        ),
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
+                        view,
+                        HumanLoginView.serializer(),
                     )
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
-                    view,
-                    HumanLoginView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
         }
 
         // ---- POST /self-registration/registrations：Agent 自助注册（FG-03 / AC-19 / AC-34） ----
-        post("/self-registration/registrations") {
-            try {
-                requireAuthVersionHeader(call, AUTH_API_VERSION)
-                val requestId = requestIdOf(call)
-                val idempotencyKey = requireIdempotencyKey(call)
-                val client = call.request.header("X-Openchat-Client")
-                val body = parseJsonBody(call, AgentSelfRegistrationRequest.serializer())
-                val now = UtcClock.now()
-                val endpoint = "POST $apiPath/self-registration/registrations"
-                val view = try {
-                    val outcome = registration.registerAgentSelf(
-                        sourceIdentifier = body.sourceIdentifier,
-                        inviteCode = body.inviteCode,
-                        displayName = body.displayName,
-                        actorType = DomainActorType.AI,
-                        credentialTtlSeconds = limits.credentialTtlSeconds,
-                        credentialMaxPerAccount = limits.credentialMaxPerAccount,
-                        now = now,
-                    )
-                    val account = accounts.byId(outcome.accountId)
-                    AccountRegistrationView(
-                        accountId = account.accountId,
-                        actorType = contractActorType(account.actorType),
-                        registerChannel = contractChannel(account.registerChannel),
-                        displayName = profiles.byId(account.accountId).displayName,
-                        createdAt = account.createdAt,
-                        credential = IssuedAgentCredential(
-                            credentialId = outcome.credentialId,
-                            token = outcome.credentialToken,
-                            expiresAt = credentialsExpiryOf(credentialId = outcome.credentialId, db = db),
-                        ),
-                    )
-                } catch (exc: Throwable) {
+        if (surface == AuthSurface.AGENT) {
+            post("/self-registration/registrations") {
+                try {
+                    requireAuthVersionHeader(call, AUTH_API_VERSION)
+                    val requestId = requestIdOf(call)
+                    val idempotencyKey = requireIdempotencyKey(call)
+                    val client = call.request.header("X-Openchat-Client")
+                    val body = parseJsonBody(call, AgentSelfRegistrationRequest.serializer())
+                    val now = UtcClock.now()
+                    val endpoint = "POST $apiPath/self-registration/registrations"
+                    val view = try {
+                        val outcome = registration.registerAgentSelf(
+                            sourceIdentifier = body.sourceIdentifier,
+                            inviteCode = body.inviteCode,
+                            displayName = body.displayName,
+                            actorType = DomainActorType.AI,
+                            credentialTtlSeconds = limits.credentialTtlSeconds,
+                            credentialMaxPerAccount = limits.credentialMaxPerAccount,
+                            now = now,
+                        )
+                        val account = accounts.byId(outcome.accountId)
+                        AccountRegistrationView(
+                            accountId = account.accountId,
+                            actorType = contractActorType(account.actorType),
+                            registerChannel = contractChannel(account.registerChannel),
+                            displayName = profiles.byId(account.accountId).displayName,
+                            createdAt = account.createdAt,
+                            credential = IssuedAgentCredential(
+                                credentialId = outcome.credentialId,
+                                token = outcome.credentialToken,
+                                expiresAt = credentialsExpiryOf(credentialId = outcome.credentialId, db = db),
+                            ),
+                        )
+                    } catch (exc: Throwable) {
+                        db.transaction { connection ->
+                            audit.record(
+                                connection,
+                                authAuditRecord(
+                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                    client, listOf("source_identifier", "invite_code", "display_name"), now,
+                                ),
+                            )
+                        }
+                        throw exc
+                    }
                     db.transaction { connection ->
                         audit.record(
                             connection,
                             authAuditRecord(
-                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
-                                client, listOf("source_identifier", "invite_code", "display_name"), now,
+                                requestId, view.accountId, view.credential?.credentialId, endpoint, "ok",
+                                idempotencyKey, client,
+                                listOf("source_identifier", "invite_code", "display_name"), now,
                             ),
                         )
                     }
-                    throw exc
-                }
-                db.transaction { connection ->
-                    audit.record(
-                        connection,
-                        authAuditRecord(
-                            requestId, view.accountId, view.credential?.credentialId, endpoint, "ok",
-                            idempotencyKey, client,
-                            listOf("source_identifier", "invite_code", "display_name"), now,
-                        ),
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
+                        view,
+                        AccountRegistrationView.serializer(),
                     )
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
-                    view,
-                    AccountRegistrationView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
-        }
 
-        // ---- GET /self-registration/policy：注册政策与剩余配额（FG-03） ----
-        get("/self-registration/policy") {
-            try {
-                requireAuthVersionHeader(call, AUTH_API_VERSION)
-                val requestId = requestIdOf(call)
-                val unregistered = call.request.queryParameters.names()
-                    .filterNot { it in emptySet<String>() }
-                if (unregistered.isNotEmpty()) {
-                    throw RouteInputException(
-                        "查询参数未登记（OCH-1005）: ${unregistered.sorted().joinToString(", ")}",
-                        OchErrorCode.OCH_1005,
+            // ---- GET /self-registration/policy：注册政策与剩余配额（FG-03） ----
+            get("/self-registration/policy") {
+                try {
+                    requireAuthVersionHeader(call, AUTH_API_VERSION)
+                    val requestId = requestIdOf(call)
+                    val unregistered = call.request.queryParameters.names()
+                        .filterNot { it in emptySet<String>() }
+                    if (unregistered.isNotEmpty()) {
+                        throw RouteInputException(
+                            "查询参数未登记（OCH-1005）: ${unregistered.sorted().joinToString(", ")}",
+                            OchErrorCode.OCH_1005,
+                        )
+                    }
+                    val policy: RegistrationPolicy = registration.policy
+                    val view = RegistrationPolicyView(
+                        enabled = policy.selfRegistrationEnabled,
+                        verificationMethod = policy.verificationMethod?.let { method ->
+                            when (method) {
+                                openchat.registration.VerificationMethod.INVITE_CODE ->
+                                    openchat.contracts.model.VerificationMethod.INVITE_CODE
+                            }
+                        },
+                        dailyQuotaPerSource = policy.dailyQuotaPerSource.toLong(),
+                        rateLimitRequests = policy.rateLimitRequests.toLong(),
+                        rateLimitWindowSeconds = policy.rateLimitWindowSeconds,
+                        retryAfterSeconds = policy.retryAfterSeconds,
                     )
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
+                        view,
+                        RegistrationPolicyView.serializer(),
+                    )
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                val policy: RegistrationPolicy = registration.policy
-                val view = RegistrationPolicyView(
-                    enabled = policy.selfRegistrationEnabled,
-                    verificationMethod = policy.verificationMethod?.let { method ->
-                        when (method) {
-                            openchat.registration.VerificationMethod.INVITE_CODE ->
-                                openchat.contracts.model.VerificationMethod.INVITE_CODE
-                        }
-                    },
-                    dailyQuotaPerSource = policy.dailyQuotaPerSource.toLong(),
-                    rateLimitRequests = policy.rateLimitRequests.toLong(),
-                    rateLimitWindowSeconds = policy.rateLimitWindowSeconds,
-                    retryAfterSeconds = policy.retryAfterSeconds,
-                )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
-                    view,
-                    RegistrationPolicyView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
         }
     }
