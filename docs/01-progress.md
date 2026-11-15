@@ -4,7 +4,7 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P5-07（主题系统：设计令牌、简洁 / 深色 / 系统跟随、版本化主题接口，AC-25 新增合法主题不需改业务页面）——**依赖 T-P1-09（B-002 Android SDK 缺失），维持阻塞跳过**，下一个可做任务为 T-P5-08（推送适配器接口与未配置降级 `adapters/push/`，未配置时核心聊天正常）在 `feature/T-P5-08-*` 分支开工；T-P5-06（附录 K 推荐行为提示词与账号生命周期文档）已完成（合入 develop）；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
+- **下一任务编号**：T-P5-09（安全加固：SEC-001—023 逐项断言，AC-10 全量）——可立即开工，分支 `feature/T-P5-09-*`。T-P5-08（推送适配器接口与未配置降级 `adapters/push/`）已完成并合入 develop；T-P5-07（主题系统 AC-25）维持 B-002 阻塞跳过；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
 - **当前分支**：develop
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
@@ -156,7 +156,7 @@
 | T-P5-05 | P5 | 已完成 | 见提交（分支 feature/T-P5-05-contract-info-docs） | 12.4 节 | 五项交付物：`docs/api/index.md` 总索引（统一约定速览 + OpenAPI 3.1 五文件指引 + 58 路由文档分组索引 + AC-31 契约面声明无人格记忆库 / 日志不作记忆）+ `docs/events-guide.md`（信封闭集 / 66 事件全表 / Webhook 状态机与签名 300s 防重放 / WS 4400—4429 与 pull 补拉 / 双通道去重 / 消费方义务清单）+ `docs/error-codes.md`（41 码逐字全表与七类处理建议，D-A-082 retryable 口径如实陈述）+ `docs/self-registration-guide.md`（CFG-25—28 四道风控闸 / 注册等价不得获得管理员权限 / 诚实状态节未登记路由随归属任务契约先行）+ `docs/version-migration.md`（OCH-4003 协商 / additive 与破坏性两表 / D-A-080 旧读取面义务 / 废弃名 / 运维升级检查单）+ `tests/unit/test_docs_api.py` 10 项机械化守卫（18 项模板逐字比对复用 CK-07 命名 / 错误码与事件登记全覆盖 / 指南锚点）；逐资源 12.4 契约信息经守卫核验 58 份文档 18 项齐全非空；Python 71 + 23 + 8 全过；dev check 13 阶段全绿；契约零改动；D-A-083 | — |
 | T-P5-06 | P5 | 已完成 | 见提交（分支 feature/T-P5-06-agent-guide） | 附录 K / AC-40 | `docs/agent-guide.md`（文档头性质声明接入建议非平台规则 AC-40 + 附录 K.2 推荐提示词逐字收录（程序化 diff VERBATIM MATCH=True）+ 账号生命周期状态机（13.7 / CFG-29 24h / H15 幂等二次确认 / FR-STS-004 / FR-ACC-016 / 事件对应）+ K.3 行为—接口对应表 + 平台行为边界（不解析情绪 CFG 无变量 / 不自动下线注销 SEC-020 / 不阻断 AI—AI H10 / 无记忆库 FR-PRO-010 / 提示词不是策略）+ 诚实状态 FG-05 路由未登记随归属任务契约先行）+ `tests/unit/test_agent_guide.py` 6 项守卫（K.4 建议非强制标记 / K.2 六句逐字样本 / 状态机锚点 / K3 表 / 平台不作为声明 / 交叉引用）；dev check 13 阶段全绿；契约零改动 | — |
 | T-P5-07 | P5 | 未开始 | — | AC-25 | — | B-002 Android SDK |
-| T-P5-08 | P5 | 未开始 | — | adapters/push | — | — |
+| T-P5-08 | P5 | 已完成 | ede8ba4（合并 develop） | adapters/push / CFG-45·46 / 规格 637·1117·1937 行 / SEC-018 | `adapters/push` 推送适配器 SPI（`PushAdapter` id + 纯输入输出 `deliver`）+ `PushDeliveryRequest`（toString 不打载荷 / 不打正文 SEC-010 同口径）+ `PushDeliveryResult` 三终态 + `SimulatedPushAdapter`（确定性本地实现，不接真实厂商凭证、零外部调用）+ `PushAdapterRegistry` 封闭白名单（CFG-45 唯一事实源，未登记标识失败并列出可用值，禁止偷偷改走其他厂商）+ `PushNotificationDispatcher`（未配置 `NotConfigured` 纯 no-op / 已配置投递 / 任何异常收敛 `Failed` 绝不外溢 D-A-086）；`OchRuntimeConfig` 增 `pushCredentialEnvName`（只有变量名）+ CFG-45/46 四道启动校验（未登记标识列可用值 / 凭证变量名缺失 / 变量不存在 / 半配置全点名 D-A-087）；`executeStandardWrite` 增可选 `postCommit` 钩子（默认空实现，既有调用点零改动）+ `MessagePushNotifier`（提交后触发 / 幂等重放不重复通知 / 单守护线程 + 有界队列 1024 + AbortPolicy 饱和只计数不反压 / 载荷只带 message_id·conversation_id 不携正文 D-A-088）+ Main 装配与启动日志写明三态不打印凭证；`PushAdapterTest` 7 + `PushDegradationTest` 5（未配置核心聊天照常零副作用 / 已配置不泄正文 / 失败隔离仍 200 / 队列饱和不阻塞 / 幂等重放不重复）+ `OchRuntimeConfigTest` CFG-45·46 用例；全模块回归绿；dev check 13 阶段全绿；D-A-085—088 | 设备令牌登记面无契约登记路由，不发明接口（D-A-088）；群聊多接收方广播通知随 T-P6；真实厂商通道与令牌登记随 T-P8-01 |
 | T-P5-09 | P5 | 未开始 | — | SEC-001—023 | — | — |
 | T-P6-01 | P6 | 未开始 | — | H09 / M028—031 | — | — |
 | T-P6-02 | P6 | 未开始 | — | 群接口 | — | — |

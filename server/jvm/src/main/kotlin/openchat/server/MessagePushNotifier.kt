@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   写路径；分派内的一切异常由 [PushNotificationDispatcher.dispatch] 收敛，不向调用方传播；
  * - **推送载荷不含消息正文**（规格 637 行「通知不保存业务主数据」/ SEC-010 脱敏口径）：
  *   通知只携带 message_id 与 conversation_id 作为取数线索，正文由客户端按同步游标获取；
- * - 诚实边界（D-A-086）：设备令牌登记面尚无契约登记路由，本任务不发明接口；
+ * - 诚实边界（D-A-088）：设备令牌登记面尚无契约登记路由，本任务不发明接口；
  *   适配器按接收账号自行解决投递目标，真实厂商通道随 T-P8-01 三态接入登记。
  */
 class MessagePushNotifier(
