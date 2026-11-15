@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/schemas/group.schema.json",
+  "title": "群会话契约（FR-GRP-001—008 / H09 / 附录 F）",
+  "description": "群与群成员的对外读写模型。群消息不在此定义：群会话与一对一会话共用 MessageView（H09 / FR-MSG-020，无第二套消息逻辑）。成员资格是独立授权表（M029 group_member），本 schema 不暴露任何由「会话行两列」派生的字段。",
+  "$defs": {
+    "GroupConversationType": {
+      "type": "string",
+      "enum": ["group"],
+      "description": "群会话的 conversation.type 取值（M028 登记枚举：direct / group；本模型只表达群面，FR-MSG-020 / H09）"
+    },
+    "GroupRole": {
+      "type": "string",
+      "enum": ["owner", "admin", "member"],
+      "description": "群成员角色（FR-GRP-003）。角色只决定群管理动作，不参与消息能力判定（FR-GRP-007）"
+    },
+    "GroupStatus": {
+      "type": "string",
+      "enum": ["active", "dissolved"],
+      "description": "群状态（M028）：active=正常；dissolved=已解散终态（行保留审计）"
+    },
+    "GroupMemberStatus": {
+      "type": "string",
+      "enum": ["active", "left", "removed"],
+      "description": "成员状态（M029 三态，FR-GRP-003）。只有 active 计为成员：left=主动退出，removed=被移出（FR-GRP-006 / AC-20）"
+    },
+    "GroupCreateRequest": {
+      "type": "object",
+      "description": "建群请求（FR-GRP-001）。创建者恒为 owner 成员；首批成员走同一邀请路径（成员上限与跨服校验不复制）",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "群名称（长度以字符计，超出 OCH-1007 不静默截断）"
+        },
+        "member_account_ids": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "common.schema.json#/$defs/UuidV7" },
+          "description": "首批成员账号 ID（可选）。必须是本实例账号（他服标识 OCH-1003 拒绝，FR-GRP-008）；有效成员数超上限 OCH-1007；重复项幂等去重"
+        }
+      }
+    },
+    "GroupMemberView": {
+      "type": "object",
+      "description": "群成员视图（FR-GRP-003：角色 + 加入 / 退出 / 移除记录）",
+      "required": ["account_id", "role", "status", "joined_at"],
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "role": { "$ref": "#/$defs/GroupRole" },
+        "status": { "$ref": "#/$defs/GroupMemberStatus" },
+        "joined_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "left_at": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }],
+          "description": "退出时间；status=left 时在场"
+        },
+        "removed_at": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }],
+          "description": "被移出时间；status=removed 时在场"
+        },
+        "removed_by": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }],
+          "description": "移除执行者；status=removed 时在场（被移出者不因此获得群读取权）"
+        }
+      }
+    },
+    "GroupView": {
+      "type": "object",
+      "description": "群视图（FR-GRP-003：创建者 / 名称 / 状态 / 服务端最后消息序号 + 有效成员数）",
+      "required": [
+        "conversation_id",
+        "type",
+        "name",
+        "created_by",
+        "status",
+        "active_member_count",
+        "created_at"
+      ],
+      "properties": {
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "type": { "$ref": "#/$defs/GroupConversationType" },
+        "name": { "type": "string", "maxLength": 64 },
+        "created_by": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "status": { "$ref": "#/$defs/GroupStatus" },
+        "active_member_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前有效成员数（只计 status=active）；上限见 19.2 基线（100 人，FR-GRP-002；由服务端启动参数注入，超限 OCH-1007 明确拒绝）"
+        },
+        "last_seq": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/ServerSeq" }, { "type": "null" }],
+          "description": "服务端最后消息序号（FR-GRP-003），与 conversation.last_seq 同一事实源"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "GroupListPage": {
+      "type": "object",
+      "description": "我的群列表（FR-GRP-001：只包含调用者当前为有效成员的群）",
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/GroupView" } }
+      }
+    },
+    "GroupMemberList": {
+      "type": "object",
+      "description": "群成员列表（默认只返回有效成员；include_inactive=true 时含退出 / 移除历史行，供管理员审计，FR-GRP-003）",
+      "required": ["items", "active_member_count"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/GroupMemberView" } },
+        "active_member_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "GroupInviteRequest": {
+      "type": "object",
+      "description": "邀请成员（FR-GRP-001 / 008）。首版邀请即加入：请求成功返回该成员行（status=active）",
+      "required": ["account_id"],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "被邀请账号 ID；允许 `uuid@serverId` 表示，他服标识 OCH-1003 明确拒绝（FR-GRP-008）。已在群内幂等返回既有成员行"
+        }
+      }
+    },
+    "GroupInviteAcceptRequest": {
+      "type": "object",
+      "description": "接受入群（FR-GRP-005：接口对等面）。首版邀请即加入，本操作按幂等确认实现：已是有效成员返回该成员行，否则按正式邀请路径加入本账号",
+      "required": ["account_id"],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" }
+      }
+    },
+    "GroupRoleChangeRequest": {
+      "type": "object",
+      "description": "变更成员角色（FR-GRP-003）。仅群主可授予 / 收回 admin；群主身份只能经转让变更（不提供转让端点，随 T-P6-04 评估）",
+      "required": ["role"],
+      "additionalProperties": false,
+      "properties": {
+        "role": { "$ref": "#/$defs/GroupRole" }
+      }
+    },
+    "GroupRenameRequest": {
+      "type": "object",
+      "description": "修改群名称（FR-GRP-003 群资料变更）；仅群主或管理员",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 }
+      }
+    }
+  }
+}

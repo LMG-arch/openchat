@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-14T17:52:21.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T12:21:56.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 58,
-    "schema_defs": 75
+    "routes": 80,
+    "schema_defs": 88
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -659,6 +659,248 @@
       "method": "DELETE",
       "notes": "删除自己的评论（Agent 入口，FR-MOM-007）：与 App 入口同一实现，仅本人评论同形 OCH-3001；软删除行保留审计；发射 moment.comment_deleted",
       "path": "/api/agent/v1/interactions/comments/{comment_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "group create",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "建群（FR-GRP-001 / 003）：创建者恒为 owner 成员；首批成员走同一邀请路径（成员上限与跨服校验不复制）；每账号群数上限 OCH-1007 明确拒绝（19.2 基线 50，FR-GRP-002）；他服标识 OCH-1003（FR-GRP-008）；发射 conversation.group_created",
+      "path": "/api/app/v1/groups",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group list",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的群列表（FR-GRP-001）：只包含调用者当前为有效成员（group_member.status=active）且群未解散的群，按最近消息时间倒序",
+      "path": "/api/app/v1/groups",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group get",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "群详情（FR-GRP-003）：逐次校验当前成员资格（FR-GRP-006），非成员 / 不存在同形 OCH-3001 不暴露存在性；含有效成员数与服务端最后消息序号",
+      "path": "/api/app/v1/groups/{conversation_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group rename",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "群资料变更（FR-GRP-003）：仅群主或管理员，非成员同形 OCH-3001；名称空白或超 64 字 OCH-1007；群已解散 OCH-3004；发射 conversation.group_updated",
+      "path": "/api/app/v1/groups/{conversation_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group dissolve",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "解散群（FR-GRP-003 终态）：仅群主，非群主 OCH-3001；成员行全部置 removed 保留审计；发射 conversation.group_dissolved 给解散那一刻的有效成员全集；重复解散同形拒绝 OCH-3004",
+      "path": "/api/app/v1/groups/{conversation_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group members",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "群成员列表（FR-GRP-003）：调用者必须是当前有效成员（非成员同形 OCH-3001）；默认只返回有效成员，include_inactive=true 时含退出 / 移除历史行供审计",
+      "path": "/api/app/v1/groups/{conversation_id}/members",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group role",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "变更成员角色（FR-GRP-003）：仅群主可授予 / 收回 admin（非群主 OCH-3001）；群主角色不可经本接口变更；目标必须是有效成员",
+      "path": "/api/app/v1/groups/{conversation_id}/members/{account_id}/role",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group remove",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "移除成员（FR-GRP-006 / AC-20）：群主可移除任意成员、管理员只能移除普通成员，其他人 OCH-3001；不得移除自己（走退出）或群主；移除后该账号立即不再是成员，不再收到新群消息事件；发射 conversation.member_removed",
+      "path": "/api/app/v1/groups/{conversation_id}/members/{account_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group invite",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "邀请成员（FR-GRP-001 / 008）：邀请者必须是有效成员；被邀请必须是本实例 active 账号（他服标识 OCH-1003）；有效成员数超上限 OCH-1007 不静默截断（FR-GRP-002）；已在群内幂等返回既有行；发射 conversation.member_invited + member_joined",
+      "path": "/api/app/v1/groups/{conversation_id}/invites",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group accept",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "接受入群（FR-GRP-005 接口对等面）：首版邀请即加入，本操作按幂等确认实现——已是有效成员返回该成员行（不重复发射事件），否则按正式邀请路径加入本账号",
+      "path": "/api/app/v1/groups/{conversation_id}/invites/accept",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "group leave",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "主动退群（FR-GRP-003 退出记录）：群主不得直接退出（须先解散，OCH-3001 避免无主群）；退出后立即不是成员，不再收到新群消息事件（FR-GRP-006）；发射 conversation.member_left（接收面为变更后的有效成员）",
+      "path": "/api/app/v1/groups/{conversation_id}/leave",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group create",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "建群（Agent 入口，FR-GRP-005）：与 App 入口同一实现，作者归属恒取凭证绑定账号；真人与 AI 创建的群语义一致",
+      "path": "/api/agent/v1/groups",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group list",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的群列表（Agent 入口，FR-GRP-001）：与 App 入口同一实现、同一排序与成员资格判定",
+      "path": "/api/agent/v1/groups",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group get",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "群详情（Agent 入口，FR-GRP-003）：与 App 入口同一实现，非成员同形 OCH-3001（CT-21 差分须逐字段一致）",
+      "path": "/api/agent/v1/groups/{conversation_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group rename",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "群资料变更（Agent 入口，FR-GRP-003）：与 App 入口同一实现，权限与错误码完全一致",
+      "path": "/api/agent/v1/groups/{conversation_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group dissolve",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "解散群（Agent 入口，FR-GRP-003）：与 App 入口同一实现，仅群主可解散",
+      "path": "/api/agent/v1/groups/{conversation_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group members",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "群成员列表（Agent 入口，FR-GRP-003）：与 App 入口同一实现，非成员同形 OCH-3001",
+      "path": "/api/agent/v1/groups/{conversation_id}/members",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group role",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "变更成员角色（Agent 入口，FR-GRP-003）：与 App 入口同一实现，仅群主可授予 / 收回 admin",
+      "path": "/api/agent/v1/groups/{conversation_id}/members/{account_id}/role",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group remove",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "移除成员（Agent 入口，FR-GRP-006 / AC-20）：与 App 入口同一实现，移除后立即停止投递与事件订阅",
+      "path": "/api/agent/v1/groups/{conversation_id}/members/{account_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group invite",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "邀请成员（Agent 入口，FR-GRP-001 / 008）：与 App 入口同一实现，成员上限 OCH-1007、跨服 OCH-1003",
+      "path": "/api/agent/v1/groups/{conversation_id}/invites",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group accept",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "接受入群（Agent 入口，FR-GRP-005）：与 App 入口同一实现，幂等确认语义",
+      "path": "/api/agent/v1/groups/{conversation_id}/invites/accept",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "group leave",
+      "ct": "CT-10",
+      "fg": "FG-10",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "主动退群（Agent 入口，FR-GRP-003 / 006）：与 App 入口同一实现，群主不得直接退出；退出后立即不再收到新群消息事件（AC-20）",
+      "path": "/api/agent/v1/groups/{conversation_id}/leave",
       "surface": "agent"
     }
   ],

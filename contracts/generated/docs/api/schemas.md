@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-14T17:52:21.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T12:21:56.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -163,6 +163,117 @@
 `event-envelope.schema.json#/$defs/ResourceType` — 资源类型，snake_case 单数（如 message、moment、group）
 
 标量类型，映射为 Kotlin `string`。
+
+## GroupConversationType
+
+`group.schema.json#/$defs/GroupConversationType` — 群会话的 conversation.type 取值（M028 登记枚举：direct / group；本模型只表达群面，FR-MSG-020 / H09）
+
+枚举值：group
+
+## GroupCreateRequest
+
+`group.schema.json#/$defs/GroupCreateRequest` — 建群请求（FR-GRP-001）。创建者恒为 owner 成员；首批成员走同一邀请路径（成员上限与跨服校验不复制）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| name | 是 | string | 群名称（长度以字符计，超出 OCH-1007 不静默截断） |
+| member_account_ids | 否 | array | 首批成员账号 ID（可选）。必须是本实例账号（他服标识 OCH-1003 拒绝，FR-GRP-008）；有效成员数超上限 OCH-1007；重复项幂等去重 |
+
+## GroupInviteAcceptRequest
+
+`group.schema.json#/$defs/GroupInviteAcceptRequest` — 接受入群（FR-GRP-005：接口对等面）。首版邀请即加入，本操作按幂等确认实现：已是有效成员返回该成员行，否则按正式邀请路径加入本账号
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+
+## GroupInviteRequest
+
+`group.schema.json#/$defs/GroupInviteRequest` — 邀请成员（FR-GRP-001 / 008）。首版邀请即加入：请求成功返回该成员行（status=active）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | string | 被邀请账号 ID；允许 `uuid@serverId` 表示，他服标识 OCH-1003 明确拒绝（FR-GRP-008）。已在群内幂等返回既有成员行 |
+
+## GroupListPage
+
+`group.schema.json#/$defs/GroupListPage` — 我的群列表（FR-GRP-001：只包含调用者当前为有效成员的群）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## GroupMemberList
+
+`group.schema.json#/$defs/GroupMemberList` — 群成员列表（默认只返回有效成员；include_inactive=true 时含退出 / 移除历史行，供管理员审计，FR-GRP-003）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+| active_member_count | 是 | integer |  |
+
+## GroupMemberStatus
+
+`group.schema.json#/$defs/GroupMemberStatus` — 成员状态（M029 三态，FR-GRP-003）。只有 active 计为成员：left=主动退出，removed=被移出（FR-GRP-006 / AC-20）
+
+枚举值：active、left、removed
+
+## GroupMemberView
+
+`group.schema.json#/$defs/GroupMemberView` — 群成员视图（FR-GRP-003：角色 + 加入 / 退出 / 移除记录）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| role | 是 | #/$defs/GroupRole |  |
+| status | 是 | #/$defs/GroupMemberStatus |  |
+| joined_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| left_at | 否 | common.schema.json#/$defs/Timestamp \| null | 退出时间；status=left 时在场 |
+| removed_at | 否 | common.schema.json#/$defs/Timestamp \| null | 被移出时间；status=removed 时在场 |
+| removed_by | 否 | common.schema.json#/$defs/UuidV7 \| null | 移除执行者；status=removed 时在场（被移出者不因此获得群读取权） |
+
+## GroupRenameRequest
+
+`group.schema.json#/$defs/GroupRenameRequest` — 修改群名称（FR-GRP-003 群资料变更）；仅群主或管理员
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| name | 是 | string |  |
+
+## GroupRole
+
+`group.schema.json#/$defs/GroupRole` — 群成员角色（FR-GRP-003）。角色只决定群管理动作，不参与消息能力判定（FR-GRP-007）
+
+枚举值：owner、admin、member
+
+## GroupRoleChangeRequest
+
+`group.schema.json#/$defs/GroupRoleChangeRequest` — 变更成员角色（FR-GRP-003）。仅群主可授予 / 收回 admin；群主身份只能经转让变更（不提供转让端点，随 T-P6-04 评估）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| role | 是 | #/$defs/GroupRole |  |
+
+## GroupStatus
+
+`group.schema.json#/$defs/GroupStatus` — 群状态（M028）：active=正常；dissolved=已解散终态（行保留审计）
+
+枚举值：active、dissolved
+
+## GroupView
+
+`group.schema.json#/$defs/GroupView` — 群视图（FR-GRP-003：创建者 / 名称 / 状态 / 服务端最后消息序号 + 有效成员数）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| type | 是 | #/$defs/GroupConversationType |  |
+| name | 是 | string |  |
+| created_by | 是 | common.schema.json#/$defs/UuidV7 |  |
+| status | 是 | #/$defs/GroupStatus |  |
+| active_member_count | 是 | integer | 当前有效成员数（只计 status=active）；上限见 19.2 基线（100 人，FR-GRP-002；由服务端启动参数注入，超限 OCH-1007 明确拒绝） |
+| last_seq | 否 | common.schema.json#/$defs/ServerSeq \| null | 服务端最后消息序号（FR-GRP-003），与 conversation.last_seq 同一事实源 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## MediaAssetView
 

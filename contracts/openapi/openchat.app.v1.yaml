@@ -1185,3 +1185,461 @@ paths:
         "404": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups:
+    post:
+      operationId: createGroup
+      tags: [group]
+      summary: 建群（FR-GRP-001 / 003 / 002 / 008，FG-10 / CT-10）
+      description: >-
+        创建群会话（Conversation.type=group，H09：群与一对一共用 Message 与序号机制）。创建者恒为 owner 成员；
+        member_account_ids 走同一邀请路径（成员上限与跨服校验不复制）。每账号群数上限 OCH-1007 明确拒绝（19.2 基线 50，
+        FR-GRP-002），他服标识 OCH-1003（FR-GRP-008）。写操作，幂等键必填：同键重放返回首次结果。发射 conversation.group_created。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/group.schema.json#/$defs/GroupCreateRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    get:
+      operationId: listMyGroups
+      tags: [group]
+      summary: 我的群列表（FR-GRP-001，FG-10 / CT-10）
+      description: >-
+        只包含调用者当前为有效成员（group_member.status=active，FR-GRP-006）且群未解散的群，
+        按最近消息时间倒序。成员资格每次实时判定，无缓存（H09：与一对一会话同一读取口径）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupListPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupListPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}:
+    get:
+      operationId: getGroup
+      tags: [group]
+      summary: 群详情（FR-GRP-003，FG-10 / CT-10）
+      description: >-
+        逐次校验当前成员资格（FR-GRP-006）：非成员 / 不存在 / 群行缺失统一返回 404 OCH-3001，不暴露群存在性。
+        返回群资料、有效成员数与服务端最后消息序号。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    patch:
+      operationId: renameGroup
+      tags: [group]
+      summary: 群资料变更（FR-GRP-003，FG-10 / CT-10）
+      description: >-
+        仅群主或管理员可改群名称；非成员 / 非管理角色同形 OCH-3001。名称空白或超过 64 字 OCH-1007（不静默截断）；
+        群已解散 OCH-3004。发射 conversation.group_updated（接收面 = 有效成员全集）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/group.schema.json#/$defs/GroupRenameRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    delete:
+      operationId: dissolveGroup
+      tags: [group]
+      summary: 解散群（FR-GRP-003 终态，FG-10 / CT-10）
+      description: >-
+        仅群主可解散（非群主 OCH-3001）。群行 status=dissolved 为终态，成员行全部置 removed 保留审计（FR-GRP-003 记录不删除）。
+        发射 conversation.group_dissolved 给解散那一刻的有效成员全集。重复解散 OCH-3004。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/members:
+    get:
+      operationId: listGroupMembers
+      tags: [group]
+      summary: 群成员列表（FR-GRP-003，FG-10 / CT-10）
+      description: >-
+        调用者必须是当前有效成员（非成员同形 OCH-3001）。默认只返回有效成员；include_inactive=true 时含退出 / 移除历史行供管理员审计（角色不参与消息能力判定 FR-GRP-007）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+        - name: include_inactive
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: 是否包含已退出 / 已移除的历史成员行（默认 false，仅有效成员）
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/members/{account_id}/role:
+    patch:
+      operationId: changeGroupMemberRole
+      tags: [group]
+      summary: 变更成员角色（FR-GRP-003，FG-10 / CT-10）
+      description: >-
+        仅群主可授予 / 收回 admin（非群主 OCH-3001）；目标必须是有效成员；群主角色不可经本接口变更（须走转让流程，
+        首版不提供转让端点）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 目标成员账号 ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/group.schema.json#/$defs/GroupRoleChangeRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/members/{account_id}:
+    delete:
+      operationId: removeGroupMember
+      tags: [group]
+      summary: 移除成员（FR-GRP-006 / AC-20，FG-10 / CT-10）
+      description: >-
+        群主可移除任意成员、管理员只能移除普通成员，其余 OCH-3001；不得移除自己（走退出）或群主。移除后该账号立即不再是成员，
+        不再收到新群消息事件与投递（AC-20）。发射 conversation.member_removed（接收面 = 变更后的有效成员）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 目标成员账号 ID
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/invites:
+    post:
+      operationId: inviteGroupMember
+      tags: [group]
+      summary: 邀请成员（FR-GRP-001 / 008，FG-10 / CT-10）
+      description: >-
+        邀请者必须是有效成员；被邀请必须是本实例 active 账号（他服标识 OCH-1003）。有效成员数超上限 OCH-1007 明确拒绝、
+        不静默截断（FR-GRP-002）。已在群内幂等返回既有成员行，不产生第二行不重复发射。发射 conversation.member_invited + conversation.member_joined。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/group.schema.json#/$defs/GroupInviteRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/invites/accept:
+    post:
+      operationId: acceptGroupInvite
+      tags: [group]
+      summary: 接受入群（FR-GRP-005，FG-10 / CT-10）
+      description: >-
+        接口对等面：首版邀请即加入（M029 未登记待处理邀请状态），本操作按幂等确认实现——已是有效成员返回该成员行且不重复发射事件；
+        否则按正式邀请路径加入本账号（同一守卫、同一上限校验）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/group.schema.json#/$defs/GroupInviteAcceptRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/groups/{conversation_id}/leave:
+    post:
+      operationId: leaveGroup
+      tags: [group]
+      summary: 主动退群（FR-GRP-003，FG-10 / CT-10）
+      description: >-
+        群主不得直接退出（须先解散，OCH-3001，避免无主群）。退出后立即不是成员：新群消息事件与投递面不再包含该账号（FR-GRP-006 / AC-20）。
+        发射 conversation.member_left（接收面 = 变更后的有效成员）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 群会话 ID（conversation.type=group）
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 GroupMemberView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/group.schema.json#/$defs/GroupMemberView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "404": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
