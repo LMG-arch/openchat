@@ -465,6 +465,9 @@ class AiToAiConversationTest {
         "OCH_DATA_DIR" -> dataPath.toAbsolutePath().toString()
         "OCH_SERVER_BASE_URL" -> "http://127.0.0.1:$port"
         "OCH_SERVER_IDENTITY_KEY_PATH" -> identityKeyPath.toAbsolutePath().toString()
+        "OCH_PASSWORD_HASH_PARAMS" -> "210000/16/256"
+        "OCH_SESSION_EXPIRES_SECONDS" -> "3600"
+        "OCH_CREDENTIAL_MAX_PER_ACCOUNT" -> "5"
         "OCH_MEDIA_MAX_FILE_BYTES" -> "1048576"
         "OCH_MEDIA_MAX_VOICE_SECONDS" -> "60"
         "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT" -> "104857600"

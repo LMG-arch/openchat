@@ -14,6 +14,10 @@ class OchRuntimeConfigTest {
         "OCH_DATA_DIR" to "D:/data/openchat",
         "OCH_SERVER_BASE_URL" to "https://home.example.internal:8443",
         "OCH_SERVER_IDENTITY_KEY_PATH" to "D:/secrets/identity.pem",
+        // CFG-06 / CFG-07 / CFG-30：注册 / 会话 / 凭证的三项基础配置（T-P6-11 起为必填）
+        "OCH_PASSWORD_HASH_PARAMS" to "210000/16/256",
+        "OCH_SESSION_EXPIRES_SECONDS" to "3600",
+        "OCH_CREDENTIAL_MAX_PER_ACCOUNT" to "5",
         "OCH_MEDIA_MAX_FILE_BYTES" to "20971520",
         "OCH_MEDIA_MAX_VOICE_SECONDS" to "60",
         "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT" to "536870912",
@@ -151,6 +155,7 @@ class OchRuntimeConfigTest {
             "OCH_MESSAGE_RECALL_WINDOW_SECONDS", "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS",
             "OCH_WS_HEARTBEAT_SECONDS", "OCH_EVENT_PULL_MAX_COUNT", "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT",
             "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
+            "OCH_PASSWORD_HASH_PARAMS", "OCH_SESSION_EXPIRES_SECONDS", "OCH_CREDENTIAL_MAX_PER_ACCOUNT",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }
