@@ -99,8 +99,14 @@ class SecCoverageTest(unittest.TestCase):
 
     def test_absent_rows_are_not_reported_as_passing_and_name_a_downstream_task(self):
         absent_rows = [row for row in self.rows if row[2] in (FORM_ABSENT, FORM_ABSENT_TASK)]
-        # 规格 14 节至少有法务 / 治理 / 注销三类外部依赖：缺席表不得为空（否则就是把缺席写成了通过）
-        self.assertGreaterEqual(len(absent_rows), 3, "缺席项少于预期，疑似把外部依赖写成了通过")
+        # 规格 14 节的法务 / 发布文档类外部依赖在 T-P8-05 / T-P8-06 交付前必须仍以「缺席」登记：
+        # 精确点名比计数更强（防止悄悄把缺席改写成通过，也防止空缺席表）。
+        # SEC-020 自 T-P6-07 起转为有效断言（注销流程已交付），故不再出现在本集合内。
+        required_absent = {"SEC-011", "SEC-013"}
+        self.assertTrue(
+            required_absent <= {row[0] for row in absent_rows},
+            "外部依赖行（法务 / 发布文档）被改写成通过或漏登记",
+        )
         for row in absent_rows:
             sec_id = row[0]
             with self.subTest(sec=sec_id):

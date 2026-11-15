@@ -34,7 +34,7 @@
 | SEC-017 | 切换服务器或添加账号时必须明确数据接收方，不能把原服务器令牌或无关缓存发送给新服务器 | 断言 | `openchat.server.SecurityTest` | `sec017 cross server invite is refused and material carries only whitelisted keys` | 邀请材料恰五键（type / server_id / account_id / cert_fingerprint / base_url），不含令牌 / 口令；他服标识 OCH-3003 明确拒绝 |
 | SEC-018 | 推送适配器的 FCM 与厂商密钥仅由对应服务器管理员配置，日志和开源示例不得包含真实凭证 | 断言 | `openchat.server.SecurityTest` | `sec018 unregistered push adapter is refused and lists available identifiers` | 未登记厂商标识拒绝并列出可用值（禁止偷偷改走其他厂商）；已登记标识只有 `simulated`；凭证只来自 CFG-46 所指环境变量名（示例配置零凭证，见 `config/push.example` 与 CK-13 扫描） |
 | SEC-019 | 凭证泄露等同于账号被完全接管；必须提供一键停用全部凭证、凭证最近使用记录、吊销后即时断链与强制审计 | 断言 | `openchat.server.SecurityTest`；`openchat.server.OneClickDisableE2ETest` | `sec019 one click disable revokes every credential immediately with audit trail`；`one click disable cuts ws stops webhook rejects writes and keeps completed results` | 最近使用时间（`lastUsedAt`）可查询；一键停用后立即 OCH-2004、真人设备会话不受影响；审计行带凭证 ID；断链与停止投递的真实 WS / Webhook 面由 T-P5-01 E2E 承担 |
-| SEC-020 | Agent 自助注销必须冷却、幂等二次确认、不可恢复提示、全部凭证吊销与强制审计；平台不得自动替账号注销 | 缺席（下游任务） | — | — | **注销流程**（冷却 24h / 幂等二次确认 / 撤销 / 全凭证吊销）→ T-P6-07（H15 / CFG-29）。本任务不实现注销接口（`routes.allowlist` 内无注销路径，白名单硬门禁），也不把「平台不自动注销」这一判据写成已达成（当前无被测对象） |
+| SEC-020 | Agent 自助注销必须冷却、幂等二次确认、不可恢复提示、全部凭证吊销与强制审计；平台不得自动替账号注销 | 断言 | `openchat.server.AccountDeletionTest` | `confirmation then request enters cooldown without deleting anything and emits started event`；`confirmation token is single use and cooldown rejects duplicate request`；`cancel during cooldown returns to none and keeps all data`；`completion at cooldown end revokes credentials sessions and purges owned data`；`both faces share one implementation and only caller state is addressable` | 冷却：申请后 CFG-29 快照秒数 + 剩余秒数可读、账号仍 `active`、业务表零删除；幂等二次确认：一次性凭证库内只存 SHA-256 摘要且单次使用（二次提交 OCH-1007）、冷却中重复申请 OCH-4002；撤销：冷却期回 `none` 且数据完整；不可恢复提示与影响范围由服务端下发；全部凭证与会话吊销 + 强审计（注销行 / 确认行带 `source` / `credential_id`，`api_request` 审计行在场）；平台不自动注销：仅凭调用者主动签发的确认凭证 + 正式申请进入冷却，`completeDue` 只在冷却到期后推进，且不重复清理、不重复发事件；双面同一实现且只能作用于调用者自身（SEC-012 / SEC-015 同口径） |
 | SEC-021 | 举报、屏蔽与封禁对所有主体组合双向适用；管理员处置不得冒充账号发布内容或读取无关会话 | 部分断言 + 缺席 | `openchat.server.SecurityTest` | `sec009 and sec021 block applies bidirectionally and admin actions are unreachable` | 屏蔽双向（甲→乙、乙→甲 均 OCH-3004）；管理员能力不可写入任何账号凭证（OCH-3005，杜绝冒充）。**举报 / 封禁处置面** → T-P6-09；管理员读无关会话面随 `/api/admin/v1` 契约登记 |
 | SEC-022 | 资源保护阈值必须对所有账号一致，不得按账号类型区别对待，也不得用于替代内容审查 | 断言 | `openchat.server.SecurityTest`；`openchat.server.ResourceProtectionTest` | `sec022 rate thresholds are identical for human and ai accounts`；`真人与 AI 账号触发阈值完全一致且都落资源保护事件` | 真人与 AI 同速率阈值同错误码（第三发均 429 / OCH-5001）；阈值取部署配置 CFG-31 单一事实源 |
 | SEC-023 | 账号类型标识属于展示信息，服务端不得据此推断或限制接口能力 | 断言 | `openchat.server.SecurityTest` | `sec008 and sec023 actor type is visible never escalates and changes no capability` | AI↔真人双向发送同一路由同一结果；`PermissionMatrixTest`「权限能力名与规格第8节矩阵整表对齐」保证权限判定不读 actor_type |
@@ -48,7 +48,6 @@
 | SEC-009 | 举报入口与违规处置流水 | T-P6-09 | 治理模块任务；`routes.allowlist` 无举报路径 |
 | SEC-011 | 数据保存与第三方处理政策正文 | T-P8-06 | 法务文档交付 |
 | SEC-013 | 目标年龄 / 敏感内容 / 上架合规 | T-P8-06、T-P8-05 | 法务与发布文档交付 |
-| SEC-020 | 注销冷却 / 幂等二次确认 / 全凭证吊销 | T-P6-07 | H15 / CFG-29；无登记路由 |
 | SEC-021 | 举报与封禁处置、管理员读无关会话 | T-P6-09 | 治理模块 + `/api/admin/v1` 契约登记 |
 
 ## 三、复现方式
