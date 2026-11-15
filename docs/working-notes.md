@@ -742,3 +742,75 @@ BUILD SUCCESSFUL，随后重跑完整 `dev check`。**坑记录**：新增迁移
 3. **错误码 → HTTP 由契约字典决定**：OCH-1007=422、OCH-3001=403、OCH-4002=409、
    OCH-4003=409、OCH-2001/2003=401。
 4. `docs/api/index.md` 有两处计数（第 12 行表格 + 第 61 行标题）要同批改。
+
+---
+
+## 当前轮：T-P6-11（群聊测试集 / 通用社交三组合 / 生命周期 / 资源保护一致性 + AC-34 E2E）
+
+### 任务口径（计划书 7.5 第 392 行 + 第 495 行 + P6 退出条件 434 行）
+
+`T-P6-11 | 群聊测试集、通用社交三组合测试集、生命周期测试集、资源保护一致性测试 | 依赖 T-P6-01—09 | 测试集 | AC-19 / 20 / 21 / 33 / 35 / 36 / 37 / 39 全部通过`
+
+AC-34（495 行）：`Agent 自助注册后独立完成加好友 / 私聊 / 群聊 / 发动态`（责任任务 T-P1-04、T-P6-11）。
+P6 退出条件（434 行）另含 **AC-16**（群内互动可举报 / 接收方可限制）与 `AC-34`。
+
+### 已确认现状（勿重复勘察）
+
+- 七条 AC 中六条**已有直接测试证据**：AC-20 → `GroupAccessGuardTest` / `GroupEventParityTest`；
+  AC-21 / 39 → `AiToAiConversationTest`；AC-33 → `DualControlCoexistenceTest`；
+  AC-35 → `AccountStatusTest`；AC-36 → `AccountDeletionTest`；AC-37 / AC-13 → `GovernanceTest`。
+- 真实缺口只有两条：
+  1. **AC-19（真人注册与 Agent 自助注册能力等价 + 风控）**：域层 T-P1-04 已有 12 项测试，
+     但**没有一条经真实 HTTP 路由**证明「等价」。
+  2. **AC-34（Agent 自助注册后独立完成加好友 / 私聊 / 群聊 / 发动态）**：需要注册 + 关系路由，
+     而 `contracts/routes.allowlist.yaml` **零注册 / 零登录 / 零关系路由**——正是 D-A-070
+     （B-003 裁决「API 侧等价复评」）预留的「按首个依赖任务落登记批次」。
+- 域服务全部已就绪、无需新建：`RegistrationService`（双通道共用创建路径 + 邀请原子消费 +
+  四道风控闸）、`PasswordCredentialService`、`DeviceSessionService`、`AgentCredentialService`、
+  `RelationService` / `RelationRequestService`（五态 + 方向性屏蔽）、`GroupService`、
+  `MomentService`。
+
+### 设计决策（D-A-123 起）
+
+1. **本任务 = 测试集 + 必要的契约 additive 补登记，零领域逻辑新增**。测试若发现缺路由，
+   按 D-A-070 的「API 侧等价复评」口径**先补契约登记再接线**，不跳过、不 mock 绕过。
+2. **注册 / 登录 / 资料 / 关系路由 additive 登记（D-A-124）**——这是 AC-19 / AC-34 的硬前置，
+   也是 D-A-070 遗留清偿。范围取最小可验收集，双面（App + Agent）同一实现：
+   - `POST /api/{app,agent}/v1/registrations` 自助注册（`channel` 字段区分 App / Agent 主体，
+     创建路径**共用** `RegistrationService`，这就是 AC-19「等价」的可断言面）
+   - `POST /api/{app,agent}/v1/sessions` 登录（口令校验 + 签发设备会话 / Agent 凭证）
+   - `GET` / `PATCH /api/{app,agent}/v1/accounts/me/profile` 资料（AC-01 链路；路径不带
+     account_id，SEC-012 先例）
+   - `POST /api/{app,agent}/v1/relation_requests`（加好友申请）
+   - `POST /api/{app,agent}/v1/relation_requests/{request_id}/acceptance`（接受）
+   - `GET /api/{app,agent}/v1/relations`（好友列表）
+   - `DELETE /api/{app,agent}/v1/relations/{account_id}`（解除）
+   全部走既有 `executeStandardWrite` / `executeStandardRead`，零事件新增（`relation.requested` /
+   `relation.accepted` 等已在册，先核对再定）。
+3. **AC-34 E2E 形态**：`server/jvm` 新建 `AgentSelfRegistrationE2ETest`，用**真实外部进程**
+   `tools/mock-agent`（`java -jar`）+ 真实 HTTP：Agent 经 `POST /registrations` 自助注册 →
+   `POST /sessions` 登录拿 Agent 凭证 → 加好友（申请 + 接受）→ 私聊（`POST /messages`）→
+   建群并群聊（`POST /groups` + `POST /conversations/{id}/messages`）→ 发动态
+   （`POST /moments`）。全程只经开放接口，零 server 内部依赖。
+4. **AC-19 等价断言**：同一 `RegistrationService` 路径下，App 通道与 Agent 通道注册出的账号在
+   能力面上逐项等价（可建会话 / 可加好友 / 可建群 / 可发动态 / 可被举报），差异仅限
+   主体类型与凭证形态；风控四闸（CFG-25—28）对两通道同阈值（SEC-023 / H11 无分档）。
+5. **资源保护一致性**（AC-39 面）本任务不重复造：直接引用 `ResourceProtectionTest` +
+   `AiToAiConversationTest` 用例②，在 P6 门禁行登记交叉引用；本任务只补**群面**的资源保护
+   一致性断言（群消息与一对一消息同阈值同错误码，不因会话类型分档）。
+6. **零禁止项**：不为了「测试好写」放宽任何 AC / CT 判据；不删除任何既有失败用例。
+
+### 已完成步骤
+
+1. [x] 读计划书 392 / 495 / 434 行 + 盘点七条 AC 的既有测试证据 + 核对 allowlist 无注册 / 关系路由
+2. [x] 本笔记 + 决策落盘（本提交）
+3. [ ] 契约 additive：注册 / 登录 / 资料 / 关系 7 条 × 双面 + 白名单 + schema def + 文档 + CHG
+4. [ ] `RegistrationRoutes` / `RelationRoutes` / `AccountProfileRoutes` 双面实现 + `Main` 装配
+5. [ ] `AgentSelfRegistrationE2ETest`（AC-34 真实外部进程全链路）
+6. [ ] `P6TestSuiteTest`（AC-19 双通道等价 + 风控同阈值 + 群面资源保护一致性）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 T-P6-11 已完成 + **P6 门禁完整收口**
+8. [ ] 下一轮起点写入 T-P7-01
+
+### 下一步
+
+先契约 additive（决定所有实现形状），再路由，再两条测试集。
