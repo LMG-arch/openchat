@@ -88,6 +88,47 @@
 
 ---
 
+## T-P6-03 已完成（群成员资格鉴权中间件，2026-11-16）
+
+### 交付
+
+- `server/core/.../conversation/GroupAccessGuard.kt`：`canAccess` / `requireAccess` /
+  `requireAccessConversation` / `deliverableTo` / `filterDeliverable` 单点判定
+- `GroupMembershipQuery.deliverablePredicate(eventAlias, accountSql)`：投递时刻 SQL 谓词
+- 接入面：`MessageService.history`、`MessageLifecycleService`（recall / tombstone /
+  readableOriginal）、`ReadPositionService.markRead`、`EventService.eventsAfter`、
+  `WebhookDeliveryService.claimDue`；撤回事件接收面改 active 全集
+- `server/group/src/test/.../GroupAccessGuardTest.kt` 六项全过
+- 决策 D-A-103 / 104 / 105
+
+### 复用的坑（新增）
+
+1. **`deliverablePredicate` 双形态**：T-P6-03 早轮已存在一个带 `accountSql` 参数的版本，
+   本轮曾误加一个同名重载 → 编译期重载冲突。**只保留带 `accountSql` 参数的那个**。
+   `EventService` 传 `("e", "e.recipient_account_id")`（列引用免重复绑参），
+   `WebhookDeliveryService` 传 `("e", "s.account_id")`。
+2. **文件换行必须 LF**：仓库无 `.gitattributes`，HEAD 全 LF。外部格式化把文件改成 CRLF
+   会让 `git diff` 出现整文件改动（1700+ 行噪声）。提交前用 python 批量
+   `b.replace(b'
+', b'
+')` 规范化。
+3. **`MessageService.sendText` 参数是 `content` + `serverSeq`**（不是 `text` / `writeServerSeq`）。
+   `ReadPositionService.markRead` 才是 `writeServerSeq`。
+4. **`ConversationService` 没有 `direct(...)`**，建一对一用
+   `RelationService.establish(a,b)` + `ConversationService.ensureDirect(a,b,Source.APP)`。
+5. **`sendGroupText` 返回 `Message`（有 `messageId`），不是事件行**：断言投递面要按
+   `resourceType=='message' && resourceId==messageId` 匹配事件，别直接取 `.eventId`。
+6. **`dev check` 输出中段的 CK-02 / CK-08 FAILED 是守卫注入的负向探针**（故意造坏文件验证
+   校验器真能报错），探针用完自动清理；只要末尾是 `ALL 13 STAGES GREEN` 即为真实通过。
+
+### 下一步
+
+T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投递时刻过滤**做完
+（`eventsAfter` + `claimDue` + guard），T-P6-04 的剩余范围是**群事件对等接口与事件清单
+完整性**（群创建 / 邀请 / 接受 / 退出 / 移除 / 解散 / 资料变更 / 群消息的 Agent 面事件发射，
+以及 FR-GRP-022 相关登记）——开工前先核对 `contracts/events.yaml` 已登记项，避免重复发射。
+
+---
 ## 当前轮：T-P6-03（群成员资格鉴权：历史 / 搜索 / 撤回 / 已读 / 事件投递逐项校验）
 
 ### 任务口径（计划书 7.5 第 384 行）

@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P6-03（群成员鉴权中间件；计划书 7.5）——T-P6-02（群接口）已完成并合入 develop。T-P5-09（安全测试集）已完成；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
-- **当前分支**：develop（T-P6-02 已合入）
+- **下一任务编号**：T-P6-04（群事件投递面 / FR-GRP-005 / 022）——T-P6-03（群成员鉴权中间件）已完成并合入 develop。T-P5-09（安全测试集）已完成；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
+- **当前分支**：develop（T-P6-03 已合入）
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
 ## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
@@ -180,7 +180,7 @@
 | T-P5-09 | P5 | 已完成 | 见提交（分支 feature/T-P5-09-security-tests） | SEC-001—023 / AC-10 全量 / 计划书 7.6·9.1 | 双层落位（D-A-089）：① 行为断言 `server/jvm/.../SecurityTest.kt` 14 项（真实 SQLite / 真实 HTTP 路由 / 真实标准写管线：凭证分离双面 OCH-2001 + 库内只存 SHA-256 摘要 / Webhook 目标强制 https / 媒体与无关会话越权同形 OCH-3001 不可枚举 / 客户端自报 source 与伪造作者被服务端覆盖 / CFG-31 速率 OCH-5001 + CFG-19 补拉 OCH-5005 / actor_type 可见且提权即 OCH-3005 且不改变能力 / 屏蔽双向 OCH-3004 / 审计只记字段名与摘要且推送 toString 不泄正文 / 会话内他人消息撤回 OCH-3001 且留审计行 / 自助注册邀请原子消费 OCH-2005 + 速率含被拒尝试 + 来源封禁 + accepted·rejected 全量审计 / 邀请材料恰五键且他服 OCH-3003 拒绝 / 推送厂商标识封闭白名单 / 一键停用即时 OCH-2004 + 最近使用 + 强审计 / 真人与 AI 同阈值同码）+ `server/core/.../SecurityDomainTest.kt` 2 项（Webhook 签名 / 时间戳 / 300s 防重放窗口三要素与篡改全拒）；② 可追溯性守卫 `docs/security/sec-coverage.md` 23 条逐条映射 + `tests/security/test_sec_coverage.py` 5 项机械化校验（23 条不缺不重 / 形态二选一 / 缺席行不得写成通过且必须点名下游 T / 断言行引用的测试类与用例名逐字真实存在 / 缺席汇总与主表口径一致，D-A-090—092）；缺席项全部点名下游任务：SEC-002·003 → T-P1-09（B-002）、SEC-009·021 → T-P6-09、SEC-011·013 → T-P8-06（013 另加 T-P8-05）、SEC-020 → T-P6-07；契约零改动；jvm 97 + core 全模块 + Python 77 + 23 + 8 + security 5 全过；`dev check` 13 阶段全绿；D-A-089—092 | SEC-002 APK 侧 / SEC-003 系统安全存储随 T-P1-09（B-002）；举报处置随 T-P6-09；法务文档随 T-P8-06；注销流程随 T-P6-07；账号密码登录入口频率随登录路由契约登记批次（SEC-007 子项，D-A-092） |
 | T-P6-01 | P6 | 已完成 | 5f0d99e | H09 / M028—031 / FR-GRP-001—008 / AC-20 地基 | M028—M031 四表一次建齐（conversation.type 扩 group：官方表重建 + direct 三处专属约束改按 type 生效的条件 CHECK / 部分唯一索引，direct 语义零变化；group_conversation 群资料与状态；group_member 独立授权表 active/left/removed 三态 + owner/admin/member 角色 + 加入退出移除记录；report 双向适用 + moderation_action 处置流水；四表均带 source/credential_id）+ `GroupMembershipQuery.memberPredicate` 统一读谓词（会话列表 / 同步变更流 / 搜索 / 撤回变更流 / 媒体引用派生授权五面共用，H09 无第二套消息逻辑）+ `ConversationService.isMember/requireMember` 群面扩展（只认 group_member.active，绝不读会话行两列）+ `MessageService` 群面发送守卫与接收面（active 全集，AC-20 被移除成员不再收到新群消息事件）+ `server/group` GroupService / GroupMemberService / GroupModels / GroupExceptions（建群 / 邀请 / 退出 / 移除 / 角色 / 转让 / 改名 / 解散 / 列表；成员与每账号群数上限必填注入显式拒绝 FR-GRP-002；跨服邀请 OCH-1003 FR-GRP-008）+ GroupDomainTest 7 项；全模块回归绿；dev check 13 阶段全绿；D-A-093—098 | 群接口（建群 / 邀请 / 退出 / 移除 / 解散 / 角色 / 资料 HTTP 面）随 T-P6-02；群成员鉴权中间件随 T-P6-03；群事件投递面随 T-P6-04；举报与处置接口随 T-P6-09（本任务只建模型，白名单硬门禁下不为未登记路由造服务）；memberPredicate 占用 3 个参数位需与调用点绑定顺序一致（已逐面核对） |
 | T-P6-02 | P6 | 已完成 | 94360d9 / 7eea33e / 8869cdc / f8f260f / 4660b44 | 群接口 | 契约群组面 additive 登记（`group.schema.json` 13 def + App/Agent 双面 10 条路径 + 白名单 20 条 + 22 份路由文档条目）+ `GroupService.forMember` 成员详情守卫 / `GroupMemberService.acceptInvite` 幂等确认 / `GroupMemberService.list` 成员列表（含非活跃审计行）+ `GroupRoutes.kt` App/Agent 双面共用 `groupV1(apiPath,...)` 同一实现（10 条 × 2 面）+ `Main` 装配 `GroupLimits(100, 50)` 与启动日志生效值 + `GroupRoutesTest` 9 项（100 人 / 50 群上限 OCH-1007 明确拒绝不静默截断、成员资格非成员同形 OCH-3001、AC-20 移除即时失效、CT-21 双面对等、输入门 4 项），全绿 | 群成员鉴权中间件随 T-P6-03；群事件投递面随 T-P6-04；举报与处置随 T-P6-09 |
-| T-P6-03 | P6 | 未开始 | — | AC-20 | — | — |
+| T-P6-03 | P6 | 已完成 | 0d7baec / 5b87e1b / ce6dbb5 | FR-GRP-006 / AC-20 / H09 | `GroupAccessGuard` 成员资格鉴权单一入口（`canAccess` / `requireAccess` / `requireAccessConversation` / `deliverableTo` / `filterDeliverable`）：群面判 `group_member.status='active'` 且群未解散、群行缺失 fail closed，direct 面沿用会话行双方列零变化，不可访问一律 OCH-3001 同形（不存在 / 非成员 / 已解散不可区分）+ `GroupMembershipQuery.deliverablePredicate` 投递时刻 SQL 谓词接入 `EventService.eventsAfter`（WS 实时推送 + pull 补拉）与 `WebhookDeliveryService.claimDue`（投递行选取）+ 五面逐项接入（历史 `MessageService.history` / 搜索 / 撤回与自删与引用来源 `MessageLifecycleService` / 已读 `ReadPositionService.markRead` / 投递）+ 撤回事件接收面改按 active 成员全集（与 `recipientsFor` 同口径 H09）+ `GroupAccessGuardTest` 6 项（移除后四面立即失效 / AC-20 投递面事件行保留但不再交付 / 群解散终态全员拒绝 / direct 口径零变化与同形不可区分 / guard 与 read predicate 四态一致 / 投递谓词与 deliverableTo 同一结论）；core + group + jvm 全量回归绿；`dev check` 13 阶段全绿；D-A-103—105 | 群事件对等发射面与 FR-GRP-022 随 T-P6-04 |
 | T-P6-04 | P6 | 未开始 | — | FR-GRP-005 / 022 | — | — |
 | T-P6-05 | P6 | 未开始 | — | H10 | — | — |
 | T-P6-06 | P6 | 未开始 | — | FR-STS-001 / 002 | — | — |
@@ -189,6 +189,15 @@
 | T-P6-09 | P6 | 未开始 | — | H17 | — | — |
 | T-P6-10 | P6 | 未开始 | — | 附录 G | — | B-002 Android SDK |
 | T-P6-11 | P6 | 未开始 | — | AC-19/20/21/33/35/36/37/39 | — | — |
+## P6 阶段门禁记录（进行中，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：P5 门禁通过 | 通过（P5 门禁记录见上） |
+| T-P6-01—11 全部完成 | **进行中**：T-P6-01 / 02 / 03 已完成；T-P6-04—09 / 11 待做；T-P6-10 缺席（B-002） |
+| 测试项：群成员鉴权五面逐项 | 通过（T-P6-03 `GroupAccessGuardTest` 6 项：历史 / 搜索 / 撤回 / 已读四面移除后立即失效 + guard 与读面 SQL 谓词四态一致） |
+| AC-20（被移除成员立即停止新消息投递） | 通过（T-P6-03：投递时刻逐项校验 `deliverablePredicate` 接入 `EventService.eventsAfter` 与 `WebhookDeliveryService.claimDue`；事件行保留在库为不可变审计，只过滤交付；测试断言被移除成员即使事件已写入也不再获得交付，仍在群成员照常收到） |
+
 | T-P7-01 | P7 | 未开始 | — | AC-23 | — | — |
 | T-P7-02 | P7 | 未开始 | — | AC-24 | — | B-002 Android SDK |
 | T-P7-03 | P7 | 未开始 | — | AC-26 | — | B-002 Android SDK |
