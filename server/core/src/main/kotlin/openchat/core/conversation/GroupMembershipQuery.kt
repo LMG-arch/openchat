@@ -158,7 +158,7 @@ class GroupMembershipQuery(private val db: SqliteDatabase) {
          *
          * **占位符 2 个，均绑同一账号 ID。**
          */
-        fun deliverablePredicate(eventAlias: String): String =
+        fun deliverablePredicate(eventAlias: String, accountSql: String = "?"): String =
             "(NOT EXISTS (SELECT 1 FROM conversation dc WHERE dc.conversation_id = $eventAlias.resource_id " +
                 "AND dc.type = 'group' AND $eventAlias.resource_type = 'conversation') " +
                 "AND NOT EXISTS (SELECT 1 FROM message dm JOIN conversation dc2 " +
@@ -166,12 +166,12 @@ class GroupMembershipQuery(private val db: SqliteDatabase) {
                 "AND dc2.type = 'group' AND $eventAlias.resource_type = 'message') " +
                 "OR EXISTS (SELECT 1 FROM group_conversation gc JOIN group_member gm " +
                 "ON gm.conversation_id = gc.conversation_id WHERE gc.conversation_id = $eventAlias.resource_id " +
-                "AND gc.status = 'active' AND gm.account_id = ? AND gm.status = 'active' " +
+                "AND gc.status = 'active' AND gm.account_id = $accountSql AND gm.status = 'active' " +
                 "AND $eventAlias.resource_type = 'conversation') " +
                 "OR EXISTS (SELECT 1 FROM message dm3 JOIN group_conversation gc3 " +
                 "ON gc3.conversation_id = dm3.conversation_id JOIN group_member gm3 " +
                 "ON gm3.conversation_id = dm3.conversation_id WHERE dm3.message_id = $eventAlias.resource_id " +
-                "AND gc3.status = 'active' AND gm3.account_id = ? AND gm3.status = 'active' " +
+                "AND gc3.status = 'active' AND gm3.account_id = $accountSql AND gm3.status = 'active' " +
                 "AND $eventAlias.resource_type = 'message'))"
 
         /** [deliverablePredicate] 需要的账号绑定位数（调用方按位数重复 setString 同一账号）。 */

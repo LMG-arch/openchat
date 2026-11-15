@@ -3,6 +3,8 @@ package openchat.core.message
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
 import openchat.core.conversation.ConversationService
+import openchat.core.conversation.GroupAccessGuard
+import openchat.core.conversation.GroupMembershipQuery
 import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
@@ -31,6 +33,9 @@ import java.time.Instant
  */
 class MessageLifecycleService(private val db: SqliteDatabase) {
 
+    /** 群成员资格鉴权单点（T-P6-03 / AC-20）：成员判定统一走 guard，不在本类另造口径。 */
+    private val access = GroupAccessGuard(db)
+
     private val messages = MessageService(db)
 
     /**
@@ -50,7 +55,10 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         traceId: String = UuidV7.generate(),
     ): RecallRecord {
         val message = messages.byId(messageId)
-        if (!ConversationService(db).isMember(message.conversationId, callerAccountId)) {
+        // 成员资格经 guard 单点判定（群面 = group_member.status='active'，AC-20）
+        try {
+            access.requireAccess(message.conversationId, callerAccountId)
+        } catch (_: openchat.core.conversation.ConversationNotMemberException) {
             throw MessageNotMemberException("账号不是会话参与者，无权撤回该消息: $callerAccountId")
         }
         if (message.senderAccountId != callerAccountId) {
@@ -86,6 +94,14 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         // 计划书 4.2 第 7 步：撤回对双方生效（FR-MSG-013），message.recalled 发给双方
         // （每接收账号一行，共享本写全局序号，D-A-044；幂等重放路径已在上方提前返回）
         val conversation = ConversationService(db).byId(message.conversationId)
+        // 接收面与 MessageService.recipientsFor 同一口径（H09 / AC-20）：群面 = 当前 active 成员全集，
+        // 被移除 / 已退出成员不在集合内；direct 面沿用双方（零变化）。
+        val recallRecipients = if (conversation.type == GroupMembershipQuery.TYPE_GROUP) {
+            GroupMembershipQuery(db).activeMemberIds(conversation.conversationId)
+                .ifEmpty { listOf(callerAccountId) }
+        } else {
+            listOf(conversation.accountAId, conversation.accountBId)
+        }
         EventService(db).append(
             connection = connection,
             type = EventType.MESSAGE_RECALLED,
@@ -93,7 +109,7 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
             source = source,
             resourceType = "message",
             resourceId = messageId,
-            recipientAccountIds = listOf(conversation.accountAId, conversation.accountBId),
+            recipientAccountIds = recallRecipients,
             traceId = traceId,
             serverSeq = writeServerSeq,
             now = now,
@@ -117,7 +133,9 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         traceId: String = UuidV7.generate(),
     ): TombstoneRecord {
         val message = messages.byId(messageId)
-        if (!ConversationService(db).isMember(message.conversationId, callerAccountId)) {
+        try {
+            access.requireAccess(message.conversationId, callerAccountId)
+        } catch (_: openchat.core.conversation.ConversationNotMemberException) {
             throw MessageNotMemberException("账号不是会话参与者，无权删除该消息视图: $callerAccountId")
         }
         findTombstone(messageId, callerAccountId)?.let { return it }
@@ -160,7 +178,9 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
      */
     fun readableOriginal(messageId: String, callerAccountId: String): Message {
         val message = messages.byId(messageId)
-        if (!ConversationService(db).isMember(message.conversationId, callerAccountId)) {
+        try {
+            access.requireAccess(message.conversationId, callerAccountId)
+        } catch (_: openchat.core.conversation.ConversationNotMemberException) {
             throw MessageNotMemberException("原消息不在调用者可读会话内: $messageId")
         }
         if (findRecall(messageId) != null) {

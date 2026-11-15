@@ -2,6 +2,7 @@ package openchat.core.event
 
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
+import openchat.core.conversation.GroupMembershipQuery
 import openchat.core.infra.ServerSequenceAllocator
 import openchat.core.infra.wire
 import openchat.core.servermeta.ServerIdentityUnavailableException
@@ -113,17 +114,26 @@ class EventService(private val db: SqliteDatabase) {
             }
         }
 
-    /** 接收账号在全局序号之后的事件（游标补拉；升序、limit 截取，事件流 = 全序）。 */
+    /**
+     * 接收账号在全局序号之后的事件（游标补拉；升序、limit 截取，事件流 = 全序）。
+     *
+     * 投递时刻逐项校验（T-P6-03 / AC-20）：群消息与群会话事件只有在该账号**此刻**仍是
+     * 该群 active 成员时才进入补拉与 WebSocket 推送（[GroupMembershipQuery.deliverablePredicate]
+     * 与 `GroupAccessGuard.deliverableTo` 同一语义）——被移除 / 已退出成员即使事件行在写入
+     * 时刻已指向该账号，也不再获得交付。一对一会话 / 账号级事件口径零变化。
+     */
     fun eventsAfter(accountId: String, afterServerSeq: Long, limit: Int): List<EventRow> {
         require(limit > 0) { "事件补拉 limit 必须为正" }
         if (afterServerSeq < 0) {
             throw IllegalArgumentException("事件游标非法（不能为负）: $afterServerSeq")
         }
         return db.connection.prepareStatement(
-            "SELECT event_id, event_type, event_version, server_id, occurred_at, server_seq, " +
-                "recipient_account_id, actor_account_id, source, resource_type, resource_id, " +
-                "signature, trace_id, payload FROM event WHERE recipient_account_id = ? AND server_seq > ? " +
-                "ORDER BY server_seq ASC LIMIT ?",
+            "SELECT e.event_id, e.event_type, e.event_version, e.server_id, e.occurred_at, e.server_seq, " +
+                "e.recipient_account_id, e.actor_account_id, e.source, e.resource_type, e.resource_id, " +
+                "e.signature, e.trace_id, e.payload FROM event e WHERE e.recipient_account_id = ? " +
+                "AND e.server_seq > ? AND " +
+                GroupMembershipQuery.deliverablePredicate("e", "e.recipient_account_id") + " " +
+                "ORDER BY e.server_seq ASC LIMIT ?",
         ).use { statement ->
             statement.setString(1, accountId)
             statement.setLong(2, afterServerSeq)

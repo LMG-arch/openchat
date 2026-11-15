@@ -341,10 +341,13 @@ class MessageService(private val db: SqliteDatabase) {
      * [beforeServerSeq] 为空时从最新开始，最多 [limit] 条。读者视角合成（T-P2-03）：
      * 排除当前读者已仅自己删除的消息（FR-MSG-014）；撤回标记按读者合成进
      * [MessageRead]（原文不再下发，引用预览按规则降级 FR-MSG-013 / 016）。
-     * 成员资格由调用方先经 [openchat.core.conversation.ConversationService.requireMember] 校验。
+     * 成员资格经 [openchat.core.conversation.GroupAccessGuard] 单点判定（T-P6-03）：历史读面
+     * 与搜索 / 撤回 / 已读 / 投递面共用同一判定，群面只认 `group_member.status='active'`
+     * 且群未解散（AC-20 被移除成员立即失去历史读取权，OCH-3001 同形）。
      */
     fun history(conversationId: String, readerAccountId: String, beforeServerSeq: Long?, limit: Int): List<MessageRead> {
         require(limit > 0) { "分页 limit 必须为正" }
+        openchat.core.conversation.GroupAccessGuard(db).requireAccess(conversationId, readerAccountId)
         val sql = buildString {
             append(
                 "SELECT m.message_id, m.conversation_id, m.sender_account_id, m.type, m.content, " +

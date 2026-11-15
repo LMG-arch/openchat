@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
+import openchat.core.conversation.GroupMembershipQuery
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.core.event.WebhookSignature.signedIdentity
@@ -188,6 +189,9 @@ class WebhookDeliveryService(
                     "WHERE s.channel = 'webhook' AND s.status = 'active' " +
                     "AND (d.status IN ('pending', 'requeued', 'delivering') " +
                     "     OR (d.status = 'retrying' AND d.next_retry_at IS NOT NULL AND d.next_retry_at <= ?)) " +
+                    // 投递时刻逐项校验（T-P6-03 / AC-20）：群消息 / 群会话事件只交付给此刻
+                    // 仍有效的群成员；被移除成员名下已入队的投递行不再投出（与 eventsAfter 同一谓词）
+                    "AND " + GroupMembershipQuery.deliverablePredicate("e", "s.account_id") + " " +
                     "AND EXISTS (SELECT 1 FROM agent_credential c WHERE c.account_id = s.account_id " +
                     "    AND c.revoked_at IS NULL AND c.disabled_at IS NULL " +
                     "    AND (c.expires_at IS NULL OR c.expires_at > ?)) " +
