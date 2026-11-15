@@ -593,6 +593,16 @@
     "/ws/agent/v1"
   ],
   "routes": {
+    "DELETE /api/agent/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group dissolve"
+    ],
+    "DELETE /api/agent/v1/groups/{conversation_id}/members/{account_id}": [
+      "CT-10",
+      "FG-10",
+      "group remove"
+    ],
     "DELETE /api/agent/v1/interactions/comments/{comment_id}": [
       "CT-14",
       "FG-14",
@@ -627,6 +637,16 @@
       "CT-13",
       "FG-13",
       "moment delete"
+    ],
+    "DELETE /api/app/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group dissolve"
+    ],
+    "DELETE /api/app/v1/groups/{conversation_id}/members/{account_id}": [
+      "CT-10",
+      "FG-10",
+      "group remove"
     ],
     "DELETE /api/app/v1/interactions/comments/{comment_id}": [
       "CT-14",
@@ -677,6 +697,21 @@
       "CT-08",
       "FG-08",
       "conversation history"
+    ],
+    "GET /api/agent/v1/groups": [
+      "CT-10",
+      "FG-10",
+      "group list"
+    ],
+    "GET /api/agent/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group get"
+    ],
+    "GET /api/agent/v1/groups/{conversation_id}/members": [
+      "CT-10",
+      "FG-10",
+      "group members"
     ],
     "GET /api/agent/v1/media/{media_id}": [
       "CT-11",
@@ -743,6 +778,21 @@
       "FG-08",
       "conversation history"
     ],
+    "GET /api/app/v1/groups": [
+      "CT-10",
+      "FG-10",
+      "group list"
+    ],
+    "GET /api/app/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group get"
+    ],
+    "GET /api/app/v1/groups/{conversation_id}/members": [
+      "CT-10",
+      "FG-10",
+      "group members"
+    ],
     "GET /api/app/v1/media/{media_id}": [
       "CT-11",
       "FG-11",
@@ -788,6 +838,16 @@
       "FG-08",
       "conversation read"
     ],
+    "PATCH /api/agent/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group rename"
+    ],
+    "PATCH /api/agent/v1/groups/{conversation_id}/members/{account_id}/role": [
+      "CT-10",
+      "FG-10",
+      "group role"
+    ],
     "PATCH /api/agent/v1/moments/{moment_id}/audience": [
       "CT-13",
       "FG-13",
@@ -798,10 +858,45 @@
       "FG-08",
       "conversation read"
     ],
+    "PATCH /api/app/v1/groups/{conversation_id}": [
+      "CT-10",
+      "FG-10",
+      "group rename"
+    ],
+    "PATCH /api/app/v1/groups/{conversation_id}/members/{account_id}/role": [
+      "CT-10",
+      "FG-10",
+      "group role"
+    ],
     "PATCH /api/app/v1/moments/{moment_id}/audience": [
       "CT-13",
       "FG-13",
       "moment audience"
+    ],
+    "POST /api/agent/v1/conversations/{conversation_id}/messages": [
+      "CT-08",
+      "FG-08",
+      "conversation send"
+    ],
+    "POST /api/agent/v1/groups": [
+      "CT-10",
+      "FG-10",
+      "group create"
+    ],
+    "POST /api/agent/v1/groups/{conversation_id}/invites": [
+      "CT-10",
+      "FG-10",
+      "group invite"
+    ],
+    "POST /api/agent/v1/groups/{conversation_id}/invites/accept": [
+      "CT-10",
+      "FG-10",
+      "group accept"
+    ],
+    "POST /api/agent/v1/groups/{conversation_id}/leave": [
+      "CT-10",
+      "FG-10",
+      "group leave"
     ],
     "POST /api/agent/v1/interactions/comments": [
       "CT-14",
@@ -847,6 +942,31 @@
       "CT-15",
       "FG-15",
       "event subscribe"
+    ],
+    "POST /api/app/v1/conversations/{conversation_id}/messages": [
+      "CT-08",
+      "FG-08",
+      "conversation send"
+    ],
+    "POST /api/app/v1/groups": [
+      "CT-10",
+      "FG-10",
+      "group create"
+    ],
+    "POST /api/app/v1/groups/{conversation_id}/invites": [
+      "CT-10",
+      "FG-10",
+      "group invite"
+    ],
+    "POST /api/app/v1/groups/{conversation_id}/invites/accept": [
+      "CT-10",
+      "FG-10",
+      "group accept"
+    ],
+    "POST /api/app/v1/groups/{conversation_id}/leave": [
+      "CT-10",
+      "FG-10",
+      "group leave"
     ],
     "POST /api/app/v1/interactions/comments": [
       "CT-14",
@@ -1027,6 +1147,141 @@
     "event-envelope.schema.json#/$defs/ResourceType": {
       "kind": "string"
     },
+    "group.schema.json#/$defs/GroupConversationType": {
+      "enum_values": [
+        "group"
+      ],
+      "kind": "string"
+    },
+    "group.schema.json#/$defs/GroupCreateRequest": {
+      "fields": {
+        "member_account_ids": "array<common.schema.json#/$defs/UuidV7>",
+        "name": "string"
+      },
+      "kind": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "group.schema.json#/$defs/GroupInviteAcceptRequest": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "account_id"
+      ]
+    },
+    "group.schema.json#/$defs/GroupInviteRequest": {
+      "fields": {
+        "account_id": "string"
+      },
+      "kind": "object",
+      "required": [
+        "account_id"
+      ]
+    },
+    "group.schema.json#/$defs/GroupListPage": {
+      "fields": {
+        "items": "array<#/$defs/GroupView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "group.schema.json#/$defs/GroupMemberList": {
+      "fields": {
+        "active_member_count": "integer",
+        "items": "array<#/$defs/GroupMemberView>"
+      },
+      "kind": "object",
+      "required": [
+        "active_member_count",
+        "items"
+      ]
+    },
+    "group.schema.json#/$defs/GroupMemberStatus": {
+      "enum_values": [
+        "active",
+        "left",
+        "removed"
+      ],
+      "kind": "string"
+    },
+    "group.schema.json#/$defs/GroupMemberView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "joined_at": "common.schema.json#/$defs/Timestamp",
+        "left_at": "common.schema.json#/$defs/Timestamp|null",
+        "removed_at": "common.schema.json#/$defs/Timestamp|null",
+        "removed_by": "common.schema.json#/$defs/UuidV7|null",
+        "role": "#/$defs/GroupRole",
+        "status": "#/$defs/GroupMemberStatus"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "joined_at",
+        "role",
+        "status"
+      ]
+    },
+    "group.schema.json#/$defs/GroupRenameRequest": {
+      "fields": {
+        "name": "string"
+      },
+      "kind": "object",
+      "required": [
+        "name"
+      ]
+    },
+    "group.schema.json#/$defs/GroupRole": {
+      "enum_values": [
+        "owner",
+        "admin",
+        "member"
+      ],
+      "kind": "string"
+    },
+    "group.schema.json#/$defs/GroupRoleChangeRequest": {
+      "fields": {
+        "role": "#/$defs/GroupRole"
+      },
+      "kind": "object",
+      "required": [
+        "role"
+      ]
+    },
+    "group.schema.json#/$defs/GroupStatus": {
+      "enum_values": [
+        "active",
+        "dissolved"
+      ],
+      "kind": "string"
+    },
+    "group.schema.json#/$defs/GroupView": {
+      "fields": {
+        "active_member_count": "integer",
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "created_by": "common.schema.json#/$defs/UuidV7",
+        "last_seq": "common.schema.json#/$defs/ServerSeq|null",
+        "name": "string",
+        "status": "#/$defs/GroupStatus",
+        "type": "#/$defs/GroupConversationType"
+      },
+      "kind": "object",
+      "required": [
+        "active_member_count",
+        "conversation_id",
+        "created_at",
+        "created_by",
+        "name",
+        "status",
+        "type"
+      ]
+    },
     "media.schema.json#/$defs/MediaAssetView": {
       "fields": {
         "byte_size": "integer",
@@ -1182,6 +1437,16 @@
       "required": [
         "items"
       ]
+    },
+    "message.schema.json#/$defs/ConversationSendMessageRequest": {
+      "fields": {
+        "content": "#/$defs/MessageContent",
+        "forward_from_message_id": "common.schema.json#/$defs/UuidV7|null",
+        "media_id": "common.schema.json#/$defs/UuidV7|null",
+        "quoted_message_id": "common.schema.json#/$defs/UuidV7|null"
+      },
+      "kind": "object",
+      "required": []
     },
     "message.schema.json#/$defs/ConversationSummary": {
       "fields": {
