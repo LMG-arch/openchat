@@ -194,7 +194,7 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
                     "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
                     "m.row_version FROM message m " +
                     "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                    "WHERE (c.account_a_id = ? OR c.account_b_id = ?) " +
+                    "WHERE " + openchat.core.conversation.GroupMembershipQuery.memberPredicate("c") + " " +
                     "AND ( (m.type = 'text' AND m.content LIKE ? ESCAPE '\\') " +
                     "OR (m.type = 'voice' AND EXISTS (SELECT 1 FROM message_media_ref r " +
                     "JOIN media_transcription t ON t.media_id = r.media_id AND t.state = 'succeeded' " +
@@ -208,8 +208,9 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
         }
         val rows = db.connection.prepareStatement(sql).use { statement ->
             var i = 1
-            statement.setString(i++, accountId)
-            statement.setString(i++, accountId)
+            repeat(openchat.core.conversation.GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) {
+                statement.setString(i++, accountId)
+            }
             statement.setString(i++, likePattern(query))
             statement.setString(i++, likePattern(query))
             statement.setString(i++, accountId)
@@ -240,13 +241,16 @@ class MessageLifecycleService(private val db: SqliteDatabase) {
                 "r.credential_id, r.recalled_at FROM message_recall r " +
                 "JOIN message m ON m.message_id = r.message_id " +
                 "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND r.server_seq > ? " +
+                "WHERE " + openchat.core.conversation.GroupMembershipQuery.memberPredicate("c") +
+                " AND r.server_seq > ? " +
                 "ORDER BY r.server_seq ASC LIMIT ?",
         ).use { statement ->
-            statement.setString(1, accountId)
-            statement.setString(2, accountId)
-            statement.setLong(3, afterServerSeq)
-            statement.setInt(4, limit)
+            var i = 1
+            repeat(openchat.core.conversation.GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) {
+                statement.setString(i++, accountId)
+            }
+            statement.setLong(i++, afterServerSeq)
+            statement.setInt(i, limit)
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<RecallRecord>()
                 while (rs.next()) out.add(mapRecall(rs))

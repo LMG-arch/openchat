@@ -126,6 +126,26 @@ class GroupMembershipQuery(private val db: SqliteDatabase) {
     }
 
     companion object {
+        /**
+         * 「[alias] 会话行对某账号可见」的 SQL 谓词（H09：读侧与写侧同一成员语义，无第二套）。
+         *
+         * - direct 行：参与者之一（M019 口径，逐字保留）；
+         * - group 行：`group_member.status = 'active'`（独立授权表 M029；退出 / 移除后立即
+         *   不可见，FR-GRP-006「历史可见范围」实时生效）。
+         *
+         * **占位符 3 个，均绑同一账号 ID**（顺序不可打乱：group 子查询 → a 列 → b 列）。
+         * 供会话列表 / 搜索 / 同步变更流 / 媒体引用派生授权等读面复用，
+         * 使群成员与一对一会话成员走完全相同的读路径（不引入群专属查询）。
+         */
+        fun memberPredicate(alias: String): String =
+            "(CASE WHEN $alias.type = 'group' THEN EXISTS (" +
+                "SELECT 1 FROM group_member gm WHERE gm.conversation_id = $alias.conversation_id " +
+                "AND gm.account_id = ? AND gm.status = 'active') " +
+                "ELSE ($alias.account_a_id = ? OR $alias.account_b_id = ?) END)"
+
+        /** [memberPredicate] 需要的账号绑定位数（调用方按位数重复 setString 同一账号）。 */
+        const val MEMBER_PREDICATE_PARAMS = 3
+
         /** conversation.type 登记值（M028 扩展）；direct 由 M019 登记。 */
         const val TYPE_DIRECT = "direct"
         const val TYPE_GROUP = "group"

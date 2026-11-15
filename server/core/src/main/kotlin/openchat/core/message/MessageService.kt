@@ -390,13 +390,13 @@ class MessageService(private val db: SqliteDatabase) {
                 "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
                 "m.row_version FROM message m " +
                 "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND m.server_seq > ? " +
+                "WHERE " + GroupMembershipQuery.memberPredicate("c") + " AND m.server_seq > ? " +
                 "ORDER BY m.server_seq ASC LIMIT ?",
         ).use { statement ->
-            statement.setString(1, accountId)
-            statement.setString(2, accountId)
-            statement.setLong(3, afterServerSeq)
-            statement.setInt(4, limit)
+            var i = 1
+            repeat(GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) { statement.setString(i++, accountId) }
+            statement.setLong(i++, afterServerSeq)
+            statement.setInt(i, limit)
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<Message>()
                 while (rs.next()) out.add(mapRow(rs))
