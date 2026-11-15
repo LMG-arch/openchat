@@ -849,3 +849,36 @@ P6 退出条件（434 行）另含 **AC-16**（群内互动可举报 / 接收方
 **零新增事件 / 错误码 / 配置变量**：`account.registered` / `relation.request_created` /
 `relation.request_accepted` 已在册（events.yaml 13 / 26 / 27 行）；错误码全部复用既有 41 码。
 Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRuntimeConfig` 已读）。
+
+### T-P6-11 实况（2026-11-16 续跑，已提交部分）
+
+1. [x] 契约 additive CHG-020（auth + relation schema 15 def + 10 条路由双面 + 白名单 111→121），2ece0e2
+2. [x] `AuthRoutes.kt` / `RelationRoutes.kt` 双面实现 + `Main` 装配 + `OchRuntimeConfig` /
+   `RegistrationService` 接线（3f3152d）
+3. [x] **缺陷修复（D-A-127）**：`authV1` 原一把挂 4 条路径 → App / Agent 各得 4 条，实际
+   产生 4 条未登记路由。改 `AuthSurface` 按面精确挂载，路径集合严格等于白名单 4 条；
+   `P6TestSuiteTest` 增加「未登记路径必须 404」反向断言（abf2764）
+4. [x] `P6TestSuiteTest` 5 项 + `AgentSelfRegistrationE2ETest` 1 项全绿（abf2764）
+   - 坑：KDoc 里写 `/auth/*` 会开启 Kotlin **嵌套块注释**导致 Unclosed comment 编译失败
+     → 改写成 `/auth/…`（D-A-127 附带）
+   - 坑：`RegistrationInviteService.issue` 签名是 `(method, maxUses, ttlSeconds, now)`，
+     不是 `(accountId, ttlSeconds, now)`
+   - 坑：真人注册响应要带 `device_session` 必须在请求体传 `device_id`（可选字段，不传即无会话）
+   - 坑：`GroupCreateRequest` 必填是 `name`（不是 `title`）；动态受众是 `audience.scope`
+     （不是 `audience.kind` / `visibility`）；动态流是 `GET /api/moments`（不是 `/moments/feed`）
+   - 坑：已建立关系的账号对重复申请是 OCH-4005，**不能**用来断幂等重放（须用全新账号对）
+   - 坑：`AgentSelfRegistrationE2ETest` 走真实 `buildOpenchatServer`，环境变量必须补齐
+     `OCH_PASSWORD_HASH_PARAMS`（格式 `210000/16/256`）/ `OCH_SESSION_EXPIRES_SECONDS` /
+     `OCH_CREDENTIAL_MAX_PER_ACCOUNT`，否则 ConfigValidationException
+5. [x] `docs/api/routes/` 10 份文档 + `docs/api/index.md` 两处计数 111→121 + 新章节 + 诚实清单收窄
+   （`tests/unit/test_docs_api.py` 10 项全绿）
+6. [x] D-A-123—127 落盘
+7. [ ] `dev check` 13 阶段（进行中）
+8. [ ] 合回 develop + 进度表 T-P6-11 已完成 + P6 门禁完整收口 + 下一轮起点写 T-P7-01
+
+### D-A-126 遗留（下一任务须知）
+
+`relation.request_created` / `request_accepted` 等 7 类关系事件**契约已登记但领域层从未发射**
+（全仓 grep 仅命中注释）。本轮按「测试任务不发明生产逻辑」不补，缺口登记在
+`docs/decisions-auto.md`。若后续任务涉及关系事件投递，必须先补发射再断言。
+

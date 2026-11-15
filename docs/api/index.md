@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 111 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 121 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（111 份，按域分组）
+## 4. 逐接口文档索引（121 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -198,10 +198,33 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 设备会话与 Agent 凭证在该前缀下一律 401；管理面写操作不经标准写管线，但在业务事务内
 追加 `api_request` 审计行（`source=admin`），审计不缺席。
 
+### 注册 / 登录与好友关系（FG-02 / FG-03 / FG-07 / CT-02 / CT-03 / CT-07 / AC-19 / AC-34）
+
+匿名入口（注册 / 登录）不经标准写管线（尚无 caller），但审计不缺席：业务事务内直接
+写 `api_request`，幂等键仍必填（D-A-125）。注册双通道共用同一账号创建领域路径，
+响应视图同形——这是 AC-19「真人注册与 Agent 自助注册能力等价」的可断言面。
+
+| 接口 | 方法 | 文档 |
+|---|---|---|
+| 真人注册 | POST | [POST /api/app/v1/auth/registrations](routes/post-api-app-v1-auth-registrations.md) |
+| 真人登录 | POST | [POST /api/app/v1/auth/sessions](routes/post-api-app-v1-auth-sessions.md) |
+| Agent 自助注册 | POST | [POST /api/agent/v1/self-registration/registrations](routes/post-api-agent-v1-self-registration-registrations.md) |
+| 自助注册政策 | GET | [GET /api/agent/v1/self-registration/policy](routes/get-api-agent-v1-self-registration-policy.md) |
+| 发起好友申请（App） | POST | [POST /api/app/v1/relations/requests](routes/post-api-app-v1-relations-requests.md) |
+| 接受好友申请（App） | POST | [POST /api/app/v1/relations/requests/{request_id}/acceptance](routes/post-api-app-v1-relations-requests-request_id-acceptance.md) |
+| 好友列表（App） | GET | [GET /api/app/v1/relations](routes/get-api-app-v1-relations.md) |
+| 发起好友申请（Agent） | POST | [POST /api/agent/v1/relations/requests](routes/post-api-agent-v1-relations-requests.md) |
+| 接受好友申请（Agent） | POST | [POST /api/agent/v1/relations/requests/{request_id}/acceptance](routes/post-api-agent-v1-relations-requests-request_id-acceptance.md) |
+| 好友列表（Agent） | GET | [GET /api/agent/v1/relations](routes/get-api-agent-v1-relations.md) |
+
+> 路径归属不是镜像：`/auth/*` 只登记在 App 面，`/self-registration/*` 只登记在 Agent 面。
+> 同一能力在另一面返回 404（白名单硬门禁，`P6TestSuiteTest` 有反向断言）。
+
 ### 尚未登记的路由（诚实清单，CK-10 禁止登记未实现接口）
 
-注册 / 登录 / 刷新 / 退出（FG-02 / FG-03）、资料与头像（FG-04）、凭证管理（FG-06）、
-关系与好友申请（FG-07）、服务器管理（FG-18）、中继（FG-19）、备份（FG-20）的路由随
+注册 / 登录已按 CHG-020 登记最小集（刷新 / 退出 / 会话列表未登记）；
+好友申请与好友列表已登记（拒绝 / 取消 / 搜索 / 二维码未登记）。资料与头像（FG-04）、
+凭证管理（FG-06）、服务器管理（FG-18）、中继（FG-19）、备份（FG-20）的路由随
 各自归属任务按「契约先行」登记后补入本索引；
 自助注册的域层能力与风控闸已就绪，接入口径见
 [docs/self-registration-guide.md](../self-registration-guide.md)。
