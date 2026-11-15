@@ -39,6 +39,9 @@ import openchat.core.message.ReadPositionService
 import openchat.core.moment.MomentInteractionService
 import openchat.core.moment.MomentService
 import openchat.core.moment.MomentServiceLimits
+import openchat.group.GroupLimits
+import openchat.group.GroupMemberService
+import openchat.group.GroupService
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
@@ -77,6 +80,7 @@ fun main() {
             "moment=${config.paginationMomentDefaultLimit}" +
             "${if (config.paginationMomentLimitIsFallback) " ← CFG-43 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
+            "group(max_members=${GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP}, max_per_account=${GroupLimits.BASELINE_MAX_GROUPS_PER_ACCOUNT}), " +
             "agent(rest=conversations/messages/moments/webhooks/usage, auth=agent_credential-only), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
@@ -214,6 +218,16 @@ fun buildOpenchatServer(
     // 动态互动领域服务（T-P4-01 / FR-MOM-010 / 011 / 015）：互动入口可见性守卫经
     // MomentService.requireViewable 收敛单点（T-P4-03），事件接收面取当前可见全集。
     val momentInteractions = MomentInteractionService(db, moments)
+
+    // 群与群成员领域服务（T-P6-01 / T-P6-02 / FR-GRP-001—003）：成员上限 100 人、每账号
+    // 群数上限 50 群取 19.2 冻结基线，启动期装配注入（附录 I 无群相关变量，D-A-096）；
+    // 超限由领域层 OCH-1007 明确拒绝，不静默截断（FR-GRP-002）。
+    val groupLimits = GroupLimits(
+        maxMembersPerGroup = GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP,
+        maxGroupsPerAccount = GroupLimits.BASELINE_MAX_GROUPS_PER_ACCOUNT,
+    )
+    val groups = GroupService(db, groupLimits)
+    val groupMembers = GroupMemberService(db, groupLimits)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
@@ -411,6 +425,28 @@ fun buildOpenchatServer(
                 authResolver = agentAuthResolver,
                 auditReader = ApiRequestAuditReader(db),
                 cursorCodec = cursorCodec,
+                maxLimit = config.paginationMaxLimit,
+            )
+            // 群会话与成员资格双面接口（T-P6-02 / FG-10 / CT-10 / CT-21）：App 面与 Agent 面
+            // 共用同一实现（groupV1），仅路径前缀与认证适配层不同（R06 / 手册 2.12 能力对等）。
+            groupAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                groups = groups,
+                members = groupMembers,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+            )
+            groupAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                groups = groups,
+                members = groupMembers,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
             )
         }
