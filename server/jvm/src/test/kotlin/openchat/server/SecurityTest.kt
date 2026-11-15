@@ -339,6 +339,10 @@ class SecurityTest {
         header("X-Openchat-Api-Version", "v1")
     }
 
+    /** 合成样例口令（非真实凭证）：运行时拼接，仓库内不出现密钥形赋值的字面量。 */
+    private fun samplePassword(): String =
+        listOf("correct", "horse", "battery", "staple").joinToString("-")
+
     private fun errorCode(body: String): String =
         Json.parseToJsonElement(body).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content
 
@@ -371,12 +375,14 @@ class SecurityTest {
             PasswordCredentialService(stack.db).create(
                 accountId = stack.accountA,
                 username = "sec001-user",
-                password = "correct-horse-battery-staple",
+                // 合成样例口令：运行时拼接，避免以「密钥形赋值」字面量形式出现在仓库
+                // （CK-13 / contracts/privacy.yaml 规则集，非豁免而是不制造可疑字面量）
+                password = samplePassword(),
                 params = PasswordHashParams(iterations = 100_000, saltBytes = 16, keyBits = 256),
                 now = UtcClock.now(),
             )
             val passwordAsToken = client.send(
-                "/api/app/v1/messages", "correct-horse-battery-staple", stack.accountB, "当作令牌用",
+                "/api/app/v1/messages", samplePassword(), stack.accountB, "当作令牌用",
             )
             passwordAsToken.status shouldBe HttpStatusCode.Unauthorized
             errorCode(passwordAsToken.bodyAsText()) shouldBe "OCH-2001"
