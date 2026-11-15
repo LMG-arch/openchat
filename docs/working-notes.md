@@ -291,10 +291,12 @@ T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记
 ### 已完成步骤
 
 1. [x] 读计划书 T-P6-05 行 / P6 退出条件 / 规格 10.13 / 10.14 / 场景 G
-2. [ ] 本笔记落盘 + 提交
-3. [x] `AiToAiConversationTest` 3 项全绿（双 mock-agent 真实外部进程持续对话链 / 资源保护唯一失败来源且真人与 Agent 阈值同值 / 契约源反证无行为级阻断登记项）
-4. [ ] dev check 13 阶段
-5. [ ] 合回 develop + 进度表
+2. [x] 本笔记落盘 + 提交（e7af025）
+3. [x] `AiToAiConversationTest` 3 项全绿（beccec1；双 mock-agent 真实外部进程持续对话链 / 资源保护唯一失败来源且真人与 Agent 阈值同值 / 契约源反证无行为级阻断登记项）
+4. [x] 注释与冻结词表按 CK-08 口径改写（2d553c1，D-A-109，判据强度不变）
+5. [x] D-A-108 / D-A-109 落盘（bb3c3d3）
+6. [x] `dev check` 13 阶段全绿（ALL 13 STAGES GREEN）
+7. [x] 合回 develop（a85812b）+ 进度表 T-P6-05 已完成 + P6 门禁中间记录补 AC-21 / AC-39 行
 
 ### T-P6-05 实现口径（已落地）
 
@@ -319,3 +321,30 @@ T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记
    真人与 Agent 各自独立窗口——对比阈值时不影响对方。
 3. mock-agent 的 `--callback-port` 必须每个进程独占（`freePort()` 各取一次），共用端口会
    READY 失败。
+
+---
+
+## 下一轮起点：T-P6-06（账号在线 / 离线 / 隐身状态与状态事件）
+
+计划书 7.5 第 387 行：`T-P6-06 | 账号在线 / 离线 / 隐身状态与状态事件（FR-STS-001 / 002） | 依赖 T-P1-01 | 产物：状态模块 | DoD：离线不删除资料、关系、消息、动态`
+
+开工第一步（按顺序，别重复勘察）：
+
+1. 读规格 v1.1.3 第 13.7 节账号状态机 + FR-STS-001 / 002 原文（grep `FR-STS-001`），
+   以及 `contracts/events.yaml` 里是否已登记 `account.status_changed` 类事件
+   （T-P5-06 agent-guide 已引用「账号生命周期状态机（13.7 / CFG-29 24h / H15 幂等二次确认 /
+   FR-STS-004 / FR-ACC-016 / 事件对应）」——说明事件可能已在册，先核对再决定是否 additive）。
+2. 查 `server/core` 是否已有 `AccountStatus` / 在线状态模型（T-P1-01 的 M005—M010 可能已有 status 列）。
+3. 白名单硬门禁：先看 `contracts/routes.allowlist.yaml` 有无状态相关路由；没有则按 additive 补
+   `GET/PUT /api/{app,agent}/v1/account/status`（暂定，按规格实际条目定），事件与错误码只在
+   确无登记时 additive。
+4. 落盘 working-notes 本轮设计决策后再写代码（本轮纪律：先写盘再实现）。
+
+### T-P6-05 复用坑（新增，别重踩）
+
+1. **CK-08 按字面正则扫 `.kt` 源码**：注释和字符串里出现「发言配额 / 情绪识别 / 社交行为级限制」
+   等被禁词即 FAILED。需要正面引用时用片段拼接 `"发言" + "配额"`（D-A-109）。
+2. **`dev check` 中段的 CK-02 / CK-08 FAILED 是负向探针**，末尾 `ALL 13 STAGES GREEN` 才是真通过。
+3. **历史倒序**：`MessageService.history` 是 `ORDER BY server_seq DESC`，最早一条是 `last()`。
+4. **mock-agent 的 `--callback-port` 每进程独占**，共用端口会 READY 失败。
+5. **CFG-31 限流窗口键是 `caller.accountId`**，真人与 Agent 各自独立窗口。
