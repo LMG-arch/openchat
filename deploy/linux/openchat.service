@@ -1,0 +1,40 @@
+# openchat 服务端 systemd 单元（T-P7-01 / AC-23）
+#
+# 三端同产物：ExecStart 指向与容器镜像、Windows 服务同一份 openchat-server.jar。
+# 安装步骤见 docs/deployment.md 第 2 节（复制 jar 与 unit、写 EnvironmentFile、enable 后启动）。
+# 全部运行期配置来自 EnvironmentFile（附录 I 的 OCH_ 变量），unit 内不硬编码任何阈值。
+
+[Unit]
+Description=openchat server (Ktor JVM)
+Documentation=file:///opt/openchat/docs/deployment.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openchat
+Group=openchat
+EnvironmentFile=/etc/openchat/openchat.env
+WorkingDirectory=/opt/openchat
+ExecStart=/usr/bin/java -jar /opt/openchat/openchat-server.jar
+
+# 启动失败即进程失败（Main.kt 语义：配置缺失 / 迁移失败不带病服务），
+# Restart 只拉起异常退出的进程，不掩盖配置错误造成的反复崩溃（日志可查）。
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# 数据根目录（CFG-64）与备份输出目录（CFG-10，必须在根目录之外）可写，其余只读；
+# 身份私钥目录只读（CFG-04，数据根目录内不得出现 secrets/ 与 backups/）。
+ReadWritePaths=/var/lib/openchat /var/lib/openchat-backups
+ReadOnlyPaths=/etc/openchat
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

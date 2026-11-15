@@ -1,0 +1,41 @@
+# openchat 服务端容器部署（T-P7-01 / AC-23）
+#
+# 三端同产物：本文件引用的镜像与 Linux systemd、Windows 服务跑**同一份**
+# server/jvm/build/libs/openchat-server.jar（镜像内不重新编译）。
+#
+# 部署值全部来自 `openchat.env`（`*.env` 已在 .gitignore，绝不入库）；
+# 变量名与含义的唯一来源是 config/*.example（附录 I 字典），生成方式：
+#     grep -h '^OCH_' config/*.example > openchat.env   # 再逐项填值
+# 身份私钥放在数据根目录之外（CFG-04 / H23）：
+#     openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out deploy/container/identity-key.pem
+#
+# 自定义数据根目录：改下面 volumes 的宿主机一侧即可（容器内仍是唯一根目录 CFG-64）。
+name: openchat
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: openchat/server:local
+    container_name: openchat-server
+    env_file:
+      - ./openchat.env
+    environment:
+      # 容器内唯一数据根目录（CFG-64）；宿主位置由 volumes 决定
+      OCH_DATA_DIR: /var/lib/openchat/data
+      # 身份私钥在数据根目录之外（CFG-04 / 10.16.1）
+      OCH_SERVER_IDENTITY_KEY_PATH: /etc/openchat/identity-key.pem
+    volumes:
+      - ./deploy/container/data:/var/lib/openchat/data
+      - ./deploy/container/identity-key.pem:/etc/openchat/identity-key.pem:ro
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/openchat-healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
