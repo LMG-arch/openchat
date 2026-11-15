@@ -918,3 +918,156 @@ routes:
     idempotent: false
     auth: agent_credential
     notes: 读取自身注销状态（Agent 入口，FR-STS-004 / 13.7）：与 App 入口同一实现
+  - method: POST
+    path: /api/app/v1/reports
+    surface: app
+    fg: FG-17
+    ct: CT-17
+    cli: moderation report
+    idempotent: true
+    auth: session
+    notes: 提交举报（设备会话入口，与另一面同一实现 R06）：资源 message / moment / account，四种主体组合与群内互动双向适用（FR-GOV-001/003 / H17 / AC-37）；同一举报人同一资源重复提交幂等返回首次结果（AC-11）；资源不可访问同形 OCH-3001，举报自己 OCH-1007；零自动处置（FR-GOV-002）
+  - method: GET
+    path: /api/app/v1/reports
+    surface: app
+    fg: FG-17
+    ct: CT-17
+    cli: moderation list
+    idempotent: false
+    auth: session
+    notes: 我提交的举报（设备会话入口）：仅本人提交项，keyset 游标分页；不返回他人举报与处置细节（FR-GOV-004 同口径）
+  - method: DELETE
+    path: /api/app/v1/reports/{report_id}
+    surface: app
+    fg: FG-17
+    ct: CT-17
+    cli: moderation withdraw
+    idempotent: true
+    auth: session
+    notes: 撤回举报（设备会话入口）：仅举报人本人，open → withdrawn 行保留；已处置 OCH-4002；非本人同形 OCH-3001
+  - method: POST
+    path: /api/app/v1/interactions/blocks
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moderation block
+    idempotent: true
+    auth: session
+    notes: 屏蔽账号（设备会话入口，与另一面同一实现 R06）：立即阻断私聊 / 群内新消息展示 / 动态可见 / 主动行为且不通知被屏蔽方（FR-GOV-004 / FR-CON-009）；四种主体组合同一接口；重复屏蔽幂等；屏蔽自己 OCH-1007
+  - method: GET
+    path: /api/app/v1/interactions/blocks
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moderation blocks
+    idempotent: false
+    auth: session
+    notes: 我屏蔽的账号列表（设备会话入口）：仅本人视角，keyset 游标分页
+  - method: DELETE
+    path: /api/app/v1/interactions/blocks/{account_id}
+    surface: app
+    fg: FG-14
+    ct: CT-14
+    cli: moderation unblock
+    idempotent: true
+    auth: session
+    notes: 解除屏蔽（设备会话入口）：幂等；历史屏蔽行保留，关系状态按既有双向判定重算（FR-CON-003）
+  - method: POST
+    path: /api/agent/v1/reports
+    surface: agent
+    fg: FG-17
+    ct: CT-17
+    cli: moderation report
+    idempotent: true
+    auth: agent_credential
+    notes: 提交举报（Agent 凭证入口，与另一面同一实现 R06）：资源 message / moment / account，四种主体组合与群内互动双向适用（FR-GOV-001/003 / H17 / AC-37）；同一举报人同一资源重复提交幂等返回首次结果（AC-11）；资源不可访问同形 OCH-3001，举报自己 OCH-1007；零自动处置（FR-GOV-002）
+  - method: GET
+    path: /api/agent/v1/reports
+    surface: agent
+    fg: FG-17
+    ct: CT-17
+    cli: moderation list
+    idempotent: false
+    auth: agent_credential
+    notes: 我提交的举报（Agent 凭证入口）：仅本人提交项，keyset 游标分页；不返回他人举报与处置细节（FR-GOV-004 同口径）
+  - method: DELETE
+    path: /api/agent/v1/reports/{report_id}
+    surface: agent
+    fg: FG-17
+    ct: CT-17
+    cli: moderation withdraw
+    idempotent: true
+    auth: agent_credential
+    notes: 撤回举报（Agent 凭证入口）：仅举报人本人，open → withdrawn 行保留；已处置 OCH-4002；非本人同形 OCH-3001
+  - method: POST
+    path: /api/agent/v1/interactions/blocks
+    surface: agent
+    fg: FG-14
+    ct: CT-14
+    cli: moderation block
+    idempotent: true
+    auth: agent_credential
+    notes: 屏蔽账号（Agent 凭证入口，与另一面同一实现 R06）：立即阻断私聊 / 群内新消息展示 / 动态可见 / 主动行为且不通知被屏蔽方（FR-GOV-004 / FR-CON-009）；四种主体组合同一接口；重复屏蔽幂等；屏蔽自己 OCH-1007
+  - method: GET
+    path: /api/agent/v1/interactions/blocks
+    surface: agent
+    fg: FG-14
+    ct: CT-14
+    cli: moderation blocks
+    idempotent: false
+    auth: agent_credential
+    notes: 我屏蔽的账号列表（Agent 凭证入口）：仅本人视角，keyset 游标分页
+  - method: DELETE
+    path: /api/agent/v1/interactions/blocks/{account_id}
+    surface: agent
+    fg: FG-14
+    ct: CT-14
+    cli: moderation unblock
+    idempotent: true
+    auth: agent_credential
+    notes: 解除屏蔽（Agent 凭证入口）：幂等；历史屏蔽行保留，关系状态按既有双向判定重算（FR-CON-003）
+  - method: POST
+    path: /api/admin/v1/sessions
+    surface: admin
+    fg: FG-17
+    ct: CT-17
+    cli: admin login
+    idempotent: true
+    auth: admin
+    notes: 管理员登录（CFG-05 OCH_ADMIN_INITIAL_ACCOUNT + 口令 → 无状态 HMAC 令牌）：管理员身份与任何账号凭证完全分离（H08 / SEC-021），账号名不等于登记值同形拒绝；令牌不落库 / 不进备份
+  - method: GET
+    path: /api/admin/v1/moderation/reports
+    surface: admin
+    fg: FG-17
+    ct: CT-17
+    cli: moderation list
+    idempotent: false
+    auth: admin
+    notes: 管理员举报队列：按状态过滤 + keyset 游标分页；含举报人与被举报账号，仅供最小必要审计（FR-GOV-002 人工处置）
+  - method: POST
+    path: /api/admin/v1/moderation/reports/{report_id}/resolution
+    surface: admin
+    fg: FG-17
+    ct: CT-17
+    cli: moderation resolve
+    idempotent: true
+    auth: admin
+    notes: 处置举报：resolved（须给 action，追加 moderation_action 流水）+ dismissed（不得带 action）；**处置不冒充账号**——不产生任何消息 / 动态业务行（SEC-021 / DoD）；同一举报重复处置 OCH-4002
+  - method: POST
+    path: /api/admin/v1/moderation/accounts/{account_id}/ban
+    surface: admin
+    fg: FG-17
+    ct: CT-17
+    cli: moderation ban
+    idempotent: true
+    auth: admin
+    notes: 封禁账号：须指向 action=ban 的已处置举报（不做无来源处置）；同事务吊销该账号全部 Agent 凭证与设备会话 → 即时生效（AC-13 / FR-GOV-005）；不冒充发布内容不读取无关会话
+  - method: DELETE
+    path: /api/admin/v1/moderation/accounts/{account_id}/ban
+    surface: admin
+    fg: FG-17
+    ct: CT-17
+    cli: moderation unban
+    idempotent: true
+    auth: admin
+    notes: 解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证

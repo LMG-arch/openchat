@@ -77,6 +77,12 @@ data class OchRuntimeConfig(
     val pushCredentialEnvName: String?,
     val relayType: String?,
     val relayUrl: String?,
+    /**
+     * CFG-05 管理员初始账号名（`OCH_ADMIN_INITIAL_ACCOUNT`）。只放账号名不放口令（口令在首次
+     * 启动交互式设置）；管理面鉴权以「该账号名 + 其既有口令」为唯一入口（T-P6-09 / H08）。
+     * 未配置时管理面**整体不可用**（管理面返回 401 同形），不自动创建账号、不设默认值。
+     */
+    val adminInitialAccount: String?,
 ) {
     companion object {
 
@@ -333,6 +339,7 @@ data class OchRuntimeConfig(
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,
                 pushCredentialEnvName = pushCredentialEnvName,
+                adminInitialAccount = env("OCH_ADMIN_INITIAL_ACCOUNT")?.trim().ifBlankToNull(),
                 relayType = relayType,
                 relayUrl = relayUrl,
             )
