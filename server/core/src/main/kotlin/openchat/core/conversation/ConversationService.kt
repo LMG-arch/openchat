@@ -122,16 +122,31 @@ class ConversationService(private val db: SqliteDatabase) {
         }
     }
 
-    /** [accountId] 是否为会话成员（direct：恰为两个参与者之一；群成员资格随 T-P6-01 扩展）。 */
+    /**
+     * [accountId] 是否为会话成员（T-P6-01 群面扩展，H09）：
+     * - `direct`：恰为两个参与者之一（M019 行语义，零变化）；
+     * - `group`：**只看 `group_member.status = 'active'`**（独立授权表，M029）——
+     *   conversation 行的两列在群会话上不承载成员语义，绝不参与判定。
+     * 已退出 / 已移出的成员立即不是成员（AC-20 / FR-GRP-006），非群会话无群行亦为 false。
+     */
     fun isMember(conversationId: String, accountId: String): Boolean {
         val conversation = byId(conversationId)
-        return accountId == conversation.accountAId || accountId == conversation.accountBId
+        return when (conversation.type) {
+            GroupMembershipQuery.TYPE_GROUP ->
+                GroupMembershipQuery(db).isActiveMember(conversationId, accountId)
+            else -> accountId == conversation.accountAId || accountId == conversation.accountBId
+        }
     }
 
     /** 成员判定守卫入口：非成员抛 [ConversationNotMemberException]（OCH-3001 语义）。 */
     fun requireMember(conversationId: String, accountId: String): Conversation {
         val conversation = byId(conversationId)
-        if (accountId != conversation.accountAId && accountId != conversation.accountBId) {
+        val member = when (conversation.type) {
+            GroupMembershipQuery.TYPE_GROUP ->
+                GroupMembershipQuery(db).isActiveMember(conversationId, accountId)
+            else -> accountId == conversation.accountAId || accountId == conversation.accountBId
+        }
+        if (!member) {
             throw ConversationNotMemberException("账号不是会话参与者，无权访问该会话: $accountId")
         }
         return conversation

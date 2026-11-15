@@ -79,6 +79,8 @@ class SourceCoverageCheckTest {
         "media_asset",
         // 动态域（FR-MOM-001 / 010 / 011）
         "moment", "moment_comment", "moment_like",
+        // 群与治理域（T-P6-01 / FR-GRP-003 / FR-GOV / H06）
+        "group_conversation", "group_member", "report", "moderation_action",
         // 管理面写表（source=admin）
         "backup_manifest", "theme_definition",
         // 审计表本体（H06 追溯载体）

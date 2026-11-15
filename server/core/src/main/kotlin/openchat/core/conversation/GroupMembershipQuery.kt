@@ -1,0 +1,137 @@
+package openchat.core.conversation
+
+import openchat.persistence.SqliteDatabase
+
+/**
+ * 群成员资格只读查询（FR-GRP-003 / 006 / H09 / AC-20 / 计划书 5.2 M029 / T-P6-01）。
+ *
+ * 判据锚点：
+ * - **成员资格是独立授权表**（附录 F / M029 `group_member`），绝不从 `conversation`
+ *   行的 account_a_id / account_b_id 派生（群会话行那两列不承载成员语义，M028 头注）；
+ * - **只认 active**：`left`（主动退出）与 `removed`（被移出）都不是成员。这是
+ *   「被移除成员立即停止新群消息投递」（FR-GRP-006 / AC-20）可以被精确判定的唯一方式——
+ *   成员集合每次实时按 status 判定，无缓存、无副本；
+ * - **无第二套消息逻辑**（H09）：本查询是 [ConversationService.isMember] /
+ *   [openchat.core.message.MessageService] 会话成员判定的唯一群面事实源；群消息与一对
+ *   一消息走同一个 `MessageService` 方法，差异只在这个判定与接收面集合上；
+ * - 群会话状态 `dissolved`（M028）为终态：解散后不得再发消息（判定见
+ *   [isSendableGroup]），历史读取范围由 T-P6-03 / T-P6-04 接线。
+ *
+ * 本类只读、无主体类型分支（真人 / AI 成员同一行结构，FR-CON-006 / H02 同口径）。
+ * 写侧（建群 / 邀请 / 退出 / 移除 / 角色）在 `server/group` 的 GroupService /
+ * GroupMemberService（T-P6-01），本类被两者复用而非重复实现。
+ */
+class GroupMembershipQuery(private val db: SqliteDatabase) {
+
+    /** 群会话行 `group_conversation` 的只读视图（群资料 + 状态）。 */
+    data class GroupConversationRow(
+        val conversationId: String,
+        val serverId: String,
+        val name: String,
+        val createdBy: String,
+        val status: String,
+        val lastSeq: Long?,
+        val createdAt: String,
+        val updatedAt: String,
+        val rowVersion: Long,
+    ) {
+        val dissolved: Boolean get() = status == DISSOLVED
+        val active: Boolean get() = status == ACTIVE
+    }
+
+    /**
+     * [accountId] 是否为 [conversationId] 的**有效群成员**（status = active）。
+     * 非群会话 / 无该行 / 已退出 / 已移出一律 false（不区分，避免存在性探测）。
+     */
+    fun isActiveMember(conversationId: String, accountId: String): Boolean =
+        db.connection.prepareStatement(
+            "SELECT 1 FROM group_member WHERE conversation_id = ? AND account_id = ? " +
+                "AND status = 'active'",
+        ).use { statement ->
+            statement.setString(1, conversationId)
+            statement.setString(2, accountId)
+            statement.executeQuery().use { rs -> rs.next() }
+        }
+
+    /**
+     * 群的有效成员账号集合（**升序**，事件接收面 / 投递面的唯一事实源）。
+     * 被移除 / 已退出的成员不在集合内 —— AC-20「被移除成员不再收到新群消息事件」。
+     */
+    fun activeMemberIds(conversationId: String): List<String> =
+        db.connection.prepareStatement(
+            "SELECT account_id FROM group_member WHERE conversation_id = ? AND status = 'active' " +
+                "ORDER BY account_id",
+        ).use { statement ->
+            statement.setString(1, conversationId)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<String>()
+                while (rs.next()) out.add(rs.getString(1))
+                out
+            }
+        }
+
+    /** 群的有效成员数（FR-GRP-002 成员上限判定的计数面）。 */
+    fun activeMemberCount(conversationId: String): Int =
+        db.connection.prepareStatement(
+            "SELECT COUNT(*) FROM group_member WHERE conversation_id = ? AND status = 'active'",
+        ).use { statement ->
+            statement.setString(1, conversationId)
+            statement.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+
+    /** 账号当前参与的有效群数量（FR-GRP-002「每账号群数上限」计数面）。 */
+    fun activeGroupCountFor(accountId: String): Int =
+        db.connection.prepareStatement(
+            "SELECT COUNT(*) FROM group_member gm JOIN group_conversation gc " +
+                "ON gc.conversation_id = gm.conversation_id " +
+                "WHERE gm.account_id = ? AND gm.status = 'active' AND gc.status = 'active'",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+
+    /** 群会话行；不存在返回 null。 */
+    fun groupById(conversationId: String): GroupConversationRow? =
+        db.connection.prepareStatement(
+            "SELECT conversation_id, server_id, name, created_by, status, last_seq, " +
+                "created_at, updated_at, row_version FROM group_conversation " +
+                "WHERE conversation_id = ?",
+        ).use { statement ->
+            statement.setString(1, conversationId)
+            statement.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                GroupConversationRow(
+                    conversationId = rs.getString("conversation_id"),
+                    serverId = rs.getString("server_id"),
+                    name = rs.getString("name"),
+                    createdBy = rs.getString("created_by"),
+                    status = rs.getString("status"),
+                    lastSeq = rs.getObject("last_seq")?.let { rs.getLong("last_seq") },
+                    createdAt = rs.getString("created_at"),
+                    updatedAt = rs.getString("updated_at"),
+                    rowVersion = rs.getLong("row_version"),
+                )
+            }
+        }
+
+    /**
+     * 群会话当前是否允许写入（发送消息 / 改动成员）：
+     * 会话行为 group（而非 direct）**且**群行存在**且**未解散。
+     * 群会话行缺失视为不可写（fail closed，不静默降级成「当作 direct 处理」）。
+     */
+    fun isSendableGroup(conversation: Conversation): Boolean {
+        if (conversation.type != TYPE_GROUP) return false
+        val group = groupById(conversation.conversationId) ?: return false
+        return group.active
+    }
+
+    companion object {
+        /** conversation.type 登记值（M028 扩展）；direct 由 M019 登记。 */
+        const val TYPE_DIRECT = "direct"
+        const val TYPE_GROUP = "group"
+
+        /** group_conversation.status 登记值（M028）。 */
+        const val ACTIVE = "active"
+        const val DISSOLVED = "dissolved"
+    }
+}
