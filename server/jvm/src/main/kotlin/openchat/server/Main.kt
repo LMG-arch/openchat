@@ -114,7 +114,13 @@ fun buildOpenchatServer(
 ): io.ktor.server.engine.EmbeddedServer<*, *> {
     // 推送通知触发器（T-P5-08 / CFG-45 / CFG-46）：未配置 = 合法降级（核心聊天照常，
     // 仅无系统通知）；已配置 = 提交后尽力而为投递，失败隔离不阻塞消息入库（规格 1937 行）。
-    val pushNotifier = MessagePushNotifier(pushDispatcher)
+    // FR-STS-002 推送派生（T-P6-06）：离线 / 隐身账号不收系统通知；只影响通知渠道，
+    // 不影响消息入库、事件投递与任何授权判定（D-A-110）。
+    val presenceService = AccountPresenceService(db)
+    val pushNotifier = MessagePushNotifier(
+        dispatcher = pushDispatcher,
+        pushable = presenceService::isPushable,
+    )
     val metadataService = ServerMetadataService(
         db,
         ServerMetadataSettings(
@@ -229,9 +235,6 @@ fun buildOpenchatServer(
     )
     val groups = GroupService(db, groupLimits)
     val groupMembers = GroupMemberService(db, groupLimits)
-    // 账号在线状态领域服务（T-P6-06 / FR-STS-001 / 002）：在线 / 离线 / 隐身只改变可见性与
-    // 推送行为，不删除任何业务数据（D-A-111 逐表零删除证明口径）。
-    val presenceService = AccountPresenceService(db)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
