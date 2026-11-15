@@ -75,4 +75,201 @@ components:
       content:
         application/json:
           schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
-paths: {}
+paths:
+  /api/admin/v1/sessions:
+    post:
+      operationId: issueAdminSession
+      tags: [governance]
+      summary: 管理员登录（CFG-05 / H08）
+      description: >-
+        凭 CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT` 指定的账号名与其口令换取管理员会话令牌。
+        **管理员身份与任何账号凭证完全分离**（H08 / SEC-021）：账号名不等于登记值一律与不存在同形拒绝，
+        自助注册不得获得管理员权限；设备会话与 Agent 凭证在 `/api/admin/v1` 下**一律不可用**。
+        令牌为无状态 HMAC，不落库、不进备份、不进数据目录，过期须重新登录。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/governance.schema.json#/$defs/AdminSessionRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminSessionIssued）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/governance.schema.json#/$defs/AdminSessionIssued"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/moderation/reports:
+    get:
+      operationId: adminListReports
+      tags: [governance]
+      summary: 管理员举报队列（FG-17 / CT-17 / H17）
+      description: >-
+        按状态（open / resolved / dismissed / withdrawn）筛选举报队列，keyset 游标分页。
+        返回举报人、被举报账号与资源定位，仅供管理员最小必要审计（FR-GOV-002 人工处置）。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/status"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminReportPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/governance.schema.json#/$defs/AdminReportPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/moderation/reports/{report_id}/resolution:
+    post:
+      operationId: resolveReport
+      tags: [governance]
+      summary: 处置举报（人工 / 处置不冒充 / SEC-021）
+      description: >-
+        管理员对举报作出结论：resolved=违规成立（须给 action 并追加 moderation_action 流水）；dismissed=判定不违规（不得带 action）。
+        **处置不冒充账号**：只追加处置流水并更新举报状态，不产生任何消息 / 动态业务行，不改变被处置账号的作者归属与内容（SEC-021 / 本任务 DoD）。
+        处置流水只追加不可改写；同一举报重复处置 OCH-4002。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/governance.schema.json#/$defs/ModerationResolutionRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 ModerationActionView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/governance.schema.json#/$defs/ModerationActionView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/moderation/accounts/{account_id}/ban:
+    post:
+      operationId: banAccount
+      tags: [governance]
+      summary: 封禁账号（FR-GOV-005 / AC-13 / 即时生效）
+      description: >-
+        依据一条已 resolved 且 action=ban 的举报封禁账号：追加处置流水 + 记录当前封禁状态 + **同事务吊销该账号全部 Agent 凭证与设备会话**。
+        封禁即时生效：吊销后该账号下一笔写即 OCH-2004；封禁不冒充该账号发布内容、不读取无关会话（FR-GOV-005）。
+        不做无来源处置：report_id 必填且必须指向 ban 处置的举报（OCH-1007 / OCH-3001）。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/governance.schema.json#/$defs/AccountBanRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountBanView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/governance.schema.json#/$defs/AccountBanView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    delete:
+      operationId: liftBan
+      tags: [governance]
+      summary: 解封账号（追加反向处置，不删除既有流水）
+      description: >-
+        解除账号封禁：封禁状态行记 lifted_at / lift_reason / lifted_by，流水行保留可追溯，不删除任何历史。
+        已解封或从未封禁 OCH-4002 / OCH-3001；解封不恢复已吊销的凭证（须账号重新签发，SEC-018 同口径）。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/governance.schema.json#/$defs/AccountBanLiftRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountBanView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/governance.schema.json#/$defs/AccountBanView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

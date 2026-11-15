@@ -2,7 +2,7 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T20:21:33.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T21:45:54.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts
 

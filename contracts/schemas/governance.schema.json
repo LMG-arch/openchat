@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/schemas/governance.schema.json",
+  "title": "内容治理契约（FR-GOV-001—005 / SEC-009 / SEC-021 / H17 / AC-13 / AC-37）",
+  "description": "举报、屏蔽、封禁与人工处置的统一模型。举报与屏蔽对所有主体组合双向适用（真人↔真人 / 真人↔AI / AI↔真人 / AI↔AI / 群内互动），不因账号类型或成员角色而不同；封禁与处置只由服务器管理员依据举报人工执行，处置**不冒充被处置账号**（不产生任何消息 / 动态业务行），且不新增自动内容识别、风险评分或自动处置（FR-GOV-002）。",
+  "$defs": {
+    "ReportResourceType": {
+      "type": "string",
+      "enum": [
+        "message",
+        "moment",
+        "account"
+      ],
+      "description": "被举报资源类型：message=消息（含群内消息，conversation_id 必填）；moment=动态；account=账号或资料本身"
+    },
+    "ReportReasonCode": {
+      "type": "string",
+      "enum": [
+        "spam",
+        "harassment",
+        "illegal",
+        "impersonation",
+        "other"
+      ],
+      "description": "举报原因（封闭清单，M030 同口径）；未登记取值 OCH-1007"
+    },
+    "ReportStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "resolved",
+        "dismissed",
+        "withdrawn"
+      ],
+      "description": "举报状态：open=待处理；resolved=已处置；dismissed=判定不违规；withdrawn=举报人撤回"
+    },
+    "ReportRequest": {
+      "type": "object",
+      "description": "提交举报（FR-GOV-003）。同一举报人对同一资源的重复提交返回首次结果（幂等，AC-11 同口径）；不得举报自己（OCH-1007）",
+      "required": [
+        "resource_type",
+        "resource_id",
+        "reason_code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource_type": {
+          "$ref": "#/$defs/ReportResourceType"
+        },
+        "resource_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "被举报资源 ID（消息 / 动态 / 账号）；必须存在且调用者可访问，否则与不存在同形 OCH-3001"
+        },
+        "reason_code": {
+          "$ref": "#/$defs/ReportReasonCode"
+        },
+        "reason_detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "补充说明（可选，<= 1000 字）；不得包含他人隐私数据"
+        },
+        "conversation_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "消息举报所属会话（resource_type=message 时必填；动态 / 账号举报不得携带）"
+        }
+      }
+    },
+    "ReportView": {
+      "type": "object",
+      "description": "举报回执（不暴露被举报方的处置细节，FR-GOV-004 同口径）",
+      "required": [
+        "report_id",
+        "report_status",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "report_status": {
+          "$ref": "#/$defs/ReportStatus"
+        },
+        "resource_type": {
+          "$ref": "#/$defs/ReportResourceType"
+        },
+        "resource_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "reason_code": {
+          "$ref": "#/$defs/ReportReasonCode"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "ReportPage": {
+      "type": "object",
+      "description": "举报列表（keyset 游标分页，手册 2.6）",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/ReportView"
+          },
+          "description": "举报条目（按创建时间倒序）"
+        },
+        "next_cursor": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "下一页游标；null 表示已到末尾"
+        }
+      }
+    },
+    "AdminReportView": {
+      "type": "object",
+      "description": "管理面举报条目（含举报人与被举报账号，仅供管理员最小必要审计；FR-GOV-002 不做自动处置）",
+      "required": [
+        "report_id",
+        "report_status",
+        "resource_type",
+        "reporter_account_id",
+        "target_account_id",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "report_status": {
+          "$ref": "#/$defs/ReportStatus"
+        },
+        "resource_type": {
+          "$ref": "#/$defs/ReportResourceType"
+        },
+        "resource_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "conversation_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "reporter_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "target_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "reason_code": {
+          "$ref": "#/$defs/ReportReasonCode"
+        },
+        "reason_detail": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "resolved_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "处置完成时刻；null 表示尚未处置"
+        }
+      }
+    },
+    "AdminReportPage": {
+      "type": "object",
+      "description": "管理面举报队列（keyset 游标分页）",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/AdminReportView"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "ModerationActionType": {
+      "type": "string",
+      "enum": [
+        "warn",
+        "remove_content",
+        "mute",
+        "suspend",
+        "ban"
+      ],
+      "description": "处置动作（M031 封闭五态）：warn=警示；remove_content=移除内容；mute=限制发言；suspend=暂停账号；ban=封禁账号"
+    },
+    "ModerationDecision": {
+      "type": "string",
+      "enum": [
+        "resolved",
+        "dismissed"
+      ],
+      "description": "处置结论：resolved=违规成立（须同时给 action）；dismissed=判定不违规（不得带 action）"
+    },
+    "ModerationResolutionRequest": {
+      "type": "object",
+      "description": "管理员处置举报（FR-GOV-002 人工处置）。处置只追加 moderation_action 流水并更新举报状态，**不产生任何消息 / 动态业务行**（SEC-021 处置不冒充）",
+      "required": [
+        "decision",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/ModerationDecision"
+        },
+        "action": {
+          "$ref": "#/$defs/ModerationActionType"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "处置理由（必填；M031 reason 同口径）"
+        }
+      }
+    },
+    "ModerationActionView": {
+      "type": "object",
+      "description": "处置流水回执（只追加，不可改写；反向处置另追加一行）",
+      "required": [
+        "action_id",
+        "report_id",
+        "action",
+        "occurred_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "action": {
+          "$ref": "#/$defs/ModerationActionType"
+        },
+        "target_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "occurred_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "AccountBanRequest": {
+      "type": "object",
+      "description": "封禁账号（FR-GOV-005 / AC-13）。必须由举报触发（report_id 必填，与 M031 同口径：不做无来源处置）；封禁即时生效——同事务吊销该账号全部 Agent 凭证与设备会话",
+      "required": [
+        "report_id",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "report_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "触发本次封禁的举报；该举报必须已 resolved 且 action=ban"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "封禁理由（必填）"
+        }
+      }
+    },
+    "AccountBanLiftRequest": {
+      "type": "object",
+      "description": "解封账号（追加反向处置，不删除既有流水）",
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "解封理由（必填）"
+        }
+      }
+    },
+    "AccountBanView": {
+      "type": "object",
+      "description": "封禁状态（banned=true 表示当前处于封禁中）",
+      "required": [
+        "account_id",
+        "banned"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "是否处于封禁中（解封后为 false，行保留可追溯）"
+        },
+        "banned_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "封禁时刻；从未封禁为 null"
+        },
+        "lifted_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "解封时刻；仍在封禁中为 null"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "封禁理由"
+        }
+      }
+    },
+    "BlockRequest": {
+      "type": "object",
+      "description": "屏蔽账号（FR-GOV-004 / FR-CON-009）。屏蔽立即使私聊、群内新消息展示、动态可见与主动行为失效，且不通知被屏蔽方（不暴露处置细节）",
+      "required": [
+        "account_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "被屏蔽账号；不得为自身（OCH-1007）。重复屏蔽幂等返回首次结果"
+        }
+      }
+    },
+    "BlockView": {
+      "type": "object",
+      "description": "屏蔽关系回执",
+      "required": [
+        "account_id",
+        "blocked"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "当前是否屏蔽中（解除后 false）"
+        },
+        "blocked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "屏蔽时刻；未屏蔽为 null"
+        }
+      }
+    },
+    "BlockListPage": {
+      "type": "object",
+      "description": "我屏蔽的账号列表（keyset 游标分页）",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/BlockView"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "AdminSessionRequest": {
+      "type": "object",
+      "description": "管理员登录（CFG-05 OCH_ADMIN_INITIAL_ACCOUNT 指定账号名 + 其口令）。管理员身份与任何账号凭证完全分离（H08）：账号名不等于登记值一律拒绝，不得提权",
+      "required": [
+        "username",
+        "password"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "AdminSessionIssued": {
+      "type": "object",
+      "description": "管理员会话凭证（无状态 HMAC 令牌，不落库、不进备份；TTL 由服务端固定并打印启动日志）",
+      "required": [
+        "admin_token",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "admin_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 4096
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

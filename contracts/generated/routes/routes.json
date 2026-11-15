@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T20:21:33.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T21:45:54.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 94,
-    "schema_defs": 97
+    "routes": 111,
+    "schema_defs": 117
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1056,6 +1056,193 @@
       "notes": "读取自身注销状态（Agent 入口，FR-STS-004 / 13.7）：与 App 入口同一实现",
       "path": "/api/agent/v1/accounts/deletion",
       "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation report",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "提交举报（设备会话入口，与另一面同一实现 R06）：资源 message / moment / account，四种主体组合与群内互动双向适用（FR-GOV-001/003 / H17 / AC-37）；同一举报人同一资源重复提交幂等返回首次结果（AC-11）；资源不可访问同形 OCH-3001，举报自己 OCH-1007；零自动处置（FR-GOV-002）",
+      "path": "/api/app/v1/reports",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation list",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我提交的举报（设备会话入口）：仅本人提交项，keyset 游标分页；不返回他人举报与处置细节（FR-GOV-004 同口径）",
+      "path": "/api/app/v1/reports",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation withdraw",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤回举报（设备会话入口）：仅举报人本人，open → withdrawn 行保留；已处置 OCH-4002；非本人同形 OCH-3001",
+      "path": "/api/app/v1/reports/{report_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation block",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "屏蔽账号（设备会话入口，与另一面同一实现 R06）：立即阻断私聊 / 群内新消息展示 / 动态可见 / 主动行为且不通知被屏蔽方（FR-GOV-004 / FR-CON-009）；四种主体组合同一接口；重复屏蔽幂等；屏蔽自己 OCH-1007",
+      "path": "/api/app/v1/interactions/blocks",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation blocks",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我屏蔽的账号列表（设备会话入口）：仅本人视角，keyset 游标分页",
+      "path": "/api/app/v1/interactions/blocks",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "moderation unblock",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "解除屏蔽（设备会话入口）：幂等；历史屏蔽行保留，关系状态按既有双向判定重算（FR-CON-003）",
+      "path": "/api/app/v1/interactions/blocks/{account_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation report",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "提交举报（Agent 凭证入口，与另一面同一实现 R06）：资源 message / moment / account，四种主体组合与群内互动双向适用（FR-GOV-001/003 / H17 / AC-37）；同一举报人同一资源重复提交幂等返回首次结果（AC-11）；资源不可访问同形 OCH-3001，举报自己 OCH-1007；零自动处置（FR-GOV-002）",
+      "path": "/api/agent/v1/reports",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation list",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我提交的举报（Agent 凭证入口）：仅本人提交项，keyset 游标分页；不返回他人举报与处置细节（FR-GOV-004 同口径）",
+      "path": "/api/agent/v1/reports",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation withdraw",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤回举报（Agent 凭证入口）：仅举报人本人，open → withdrawn 行保留；已处置 OCH-4002；非本人同形 OCH-3001",
+      "path": "/api/agent/v1/reports/{report_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation block",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "屏蔽账号（Agent 凭证入口，与另一面同一实现 R06）：立即阻断私聊 / 群内新消息展示 / 动态可见 / 主动行为且不通知被屏蔽方（FR-GOV-004 / FR-CON-009）；四种主体组合同一接口；重复屏蔽幂等；屏蔽自己 OCH-1007",
+      "path": "/api/agent/v1/interactions/blocks",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation blocks",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我屏蔽的账号列表（Agent 凭证入口）：仅本人视角，keyset 游标分页",
+      "path": "/api/agent/v1/interactions/blocks",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "moderation unblock",
+      "ct": "CT-14",
+      "fg": "FG-14",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "解除屏蔽（Agent 凭证入口）：幂等；历史屏蔽行保留，关系状态按既有双向判定重算（FR-CON-003）",
+      "path": "/api/agent/v1/interactions/blocks/{account_id}",
+      "surface": "agent"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin login",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "管理员登录（CFG-05 OCH_ADMIN_INITIAL_ACCOUNT + 口令 → 无状态 HMAC 令牌）：管理员身份与任何账号凭证完全分离（H08 / SEC-021），账号名不等于登记值同形拒绝；令牌不落库 / 不进备份",
+      "path": "/api/admin/v1/sessions",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "moderation list",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员举报队列：按状态过滤 + keyset 游标分页；含举报人与被举报账号，仅供最小必要审计（FR-GOV-002 人工处置）",
+      "path": "/api/admin/v1/moderation/reports",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "moderation resolve",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "处置举报：resolved（须给 action，追加 moderation_action 流水）+ dismissed（不得带 action）；**处置不冒充账号**——不产生任何消息 / 动态业务行（SEC-021 / DoD）；同一举报重复处置 OCH-4002",
+      "path": "/api/admin/v1/moderation/reports/{report_id}/resolution",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "moderation ban",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "封禁账号：须指向 action=ban 的已处置举报（不做无来源处置）；同事务吊销该账号全部 Agent 凭证与设备会话 → 即时生效（AC-13 / FR-GOV-005）；不冒充发布内容不读取无关会话",
+      "path": "/api/admin/v1/moderation/accounts/{account_id}/ban",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "moderation unban",
+      "ct": "CT-17",
+      "fg": "FG-17",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证",
+      "path": "/api/admin/v1/moderation/accounts/{account_id}/ban",
+      "surface": "admin"
     }
   ],
   "version": 1

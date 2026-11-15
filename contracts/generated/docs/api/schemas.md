@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T20:21:33.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T21:45:54.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -234,6 +234,194 @@
 `event-envelope.schema.json#/$defs/ResourceType` — 资源类型，snake_case 单数（如 message、moment、group）
 
 标量类型，映射为 Kotlin `string`。
+
+## AccountBanLiftRequest
+
+`governance.schema.json#/$defs/AccountBanLiftRequest` — 解封账号（追加反向处置，不删除既有流水）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| reason | 是 | string | 解封理由（必填） |
+
+## AccountBanRequest
+
+`governance.schema.json#/$defs/AccountBanRequest` — 封禁账号（FR-GOV-005 / AC-13）。必须由举报触发（report_id 必填，与 M031 同口径：不做无来源处置）；封禁即时生效——同事务吊销该账号全部 Agent 凭证与设备会话
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| report_id | 是 | common.schema.json#/$defs/UuidV7 | 触发本次封禁的举报；该举报必须已 resolved 且 action=ban |
+| reason | 是 | string | 封禁理由（必填） |
+
+## AccountBanView
+
+`governance.schema.json#/$defs/AccountBanView` — 封禁状态（banned=true 表示当前处于封禁中）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| banned | 是 | boolean | 是否处于封禁中（解封后为 false，行保留可追溯） |
+| banned_at | 否 | string \| null | 封禁时刻；从未封禁为 null |
+| lifted_at | 否 | string \| null | 解封时刻；仍在封禁中为 null |
+| reason | 否 | string \| null | 封禁理由 |
+
+## AdminReportPage
+
+`governance.schema.json#/$defs/AdminReportPage` — 管理面举报队列（keyset 游标分页）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+| next_cursor | 否 | string |  |
+
+## AdminReportView
+
+`governance.schema.json#/$defs/AdminReportView` — 管理面举报条目（含举报人与被举报账号，仅供管理员最小必要审计；FR-GOV-002 不做自动处置）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| report_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| report_status | 是 | #/$defs/ReportStatus |  |
+| resource_type | 是 | #/$defs/ReportResourceType |  |
+| resource_id | 否 | common.schema.json#/$defs/UuidV7 |  |
+| conversation_id | 否 | common.schema.json#/$defs/UuidV7 |  |
+| reporter_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| target_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| reason_code | 否 | #/$defs/ReportReasonCode |  |
+| reason_detail | 否 | string |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| resolved_at | 否 | string \| null | 处置完成时刻；null 表示尚未处置 |
+
+## AdminSessionIssued
+
+`governance.schema.json#/$defs/AdminSessionIssued` — 管理员会话凭证（无状态 HMAC 令牌，不落库、不进备份；TTL 由服务端固定并打印启动日志）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| admin_token | 是 | string |  |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## AdminSessionRequest
+
+`governance.schema.json#/$defs/AdminSessionRequest` — 管理员登录（CFG-05 OCH_ADMIN_INITIAL_ACCOUNT 指定账号名 + 其口令）。管理员身份与任何账号凭证完全分离（H08）：账号名不等于登记值一律拒绝，不得提权
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| username | 是 | string |  |
+| password | 是 | string |  |
+
+## BlockListPage
+
+`governance.schema.json#/$defs/BlockListPage` — 我屏蔽的账号列表（keyset 游标分页）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+| next_cursor | 否 | string |  |
+
+## BlockRequest
+
+`governance.schema.json#/$defs/BlockRequest` — 屏蔽账号（FR-GOV-004 / FR-CON-009）。屏蔽立即使私聊、群内新消息展示、动态可见与主动行为失效，且不通知被屏蔽方（不暴露处置细节）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 | 被屏蔽账号；不得为自身（OCH-1007）。重复屏蔽幂等返回首次结果 |
+
+## BlockView
+
+`governance.schema.json#/$defs/BlockView` — 屏蔽关系回执
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| blocked | 是 | boolean | 当前是否屏蔽中（解除后 false） |
+| blocked_at | 否 | string \| null | 屏蔽时刻；未屏蔽为 null |
+
+## ModerationActionType
+
+`governance.schema.json#/$defs/ModerationActionType` — 处置动作（M031 封闭五态）：warn=警示；remove_content=移除内容；mute=限制发言；suspend=暂停账号；ban=封禁账号
+
+枚举值：warn、remove_content、mute、suspend、ban
+
+## ModerationActionView
+
+`governance.schema.json#/$defs/ModerationActionView` — 处置流水回执（只追加，不可改写；反向处置另追加一行）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| action_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| report_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| action | 是 | #/$defs/ModerationActionType |  |
+| target_account_id | 否 | common.schema.json#/$defs/UuidV7 |  |
+| reason | 否 | string |  |
+| occurred_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## ModerationDecision
+
+`governance.schema.json#/$defs/ModerationDecision` — 处置结论：resolved=违规成立（须同时给 action）；dismissed=判定不违规（不得带 action）
+
+枚举值：resolved、dismissed
+
+## ModerationResolutionRequest
+
+`governance.schema.json#/$defs/ModerationResolutionRequest` — 管理员处置举报（FR-GOV-002 人工处置）。处置只追加 moderation_action 流水并更新举报状态，**不产生任何消息 / 动态业务行**（SEC-021 处置不冒充）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| decision | 是 | #/$defs/ModerationDecision |  |
+| action | 否 | #/$defs/ModerationActionType |  |
+| reason | 是 | string | 处置理由（必填；M031 reason 同口径） |
+
+## ReportPage
+
+`governance.schema.json#/$defs/ReportPage` — 举报列表（keyset 游标分页，手册 2.6）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 举报条目（按创建时间倒序） |
+| next_cursor | 否 | string | 下一页游标；null 表示已到末尾 |
+
+## ReportReasonCode
+
+`governance.schema.json#/$defs/ReportReasonCode` — 举报原因（封闭清单，M030 同口径）；未登记取值 OCH-1007
+
+枚举值：spam、harassment、illegal、impersonation、other
+
+## ReportRequest
+
+`governance.schema.json#/$defs/ReportRequest` — 提交举报（FR-GOV-003）。同一举报人对同一资源的重复提交返回首次结果（幂等，AC-11 同口径）；不得举报自己（OCH-1007）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| resource_type | 是 | #/$defs/ReportResourceType |  |
+| resource_id | 是 | common.schema.json#/$defs/UuidV7 | 被举报资源 ID（消息 / 动态 / 账号）；必须存在且调用者可访问，否则与不存在同形 OCH-3001 |
+| reason_code | 是 | #/$defs/ReportReasonCode |  |
+| reason_detail | 否 | string | 补充说明（可选，<= 1000 字）；不得包含他人隐私数据 |
+| conversation_id | 否 | common.schema.json#/$defs/UuidV7 | 消息举报所属会话（resource_type=message 时必填；动态 / 账号举报不得携带） |
+
+## ReportResourceType
+
+`governance.schema.json#/$defs/ReportResourceType` — 被举报资源类型：message=消息（含群内消息，conversation_id 必填）；moment=动态；account=账号或资料本身
+
+枚举值：message、moment、account
+
+## ReportStatus
+
+`governance.schema.json#/$defs/ReportStatus` — 举报状态：open=待处理；resolved=已处置；dismissed=判定不违规；withdrawn=举报人撤回
+
+枚举值：open、resolved、dismissed、withdrawn
+
+## ReportView
+
+`governance.schema.json#/$defs/ReportView` — 举报回执（不暴露被举报方的处置细节，FR-GOV-004 同口径）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| report_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| report_status | 是 | #/$defs/ReportStatus |  |
+| resource_type | 否 | #/$defs/ReportResourceType |  |
+| resource_id | 否 | common.schema.json#/$defs/UuidV7 |  |
+| reason_code | 否 | #/$defs/ReportReasonCode |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## GroupConversationType
 
