@@ -215,4 +215,62 @@ class OchRuntimeConfigTest {
         OchRuntimeConfig.fromEnv { if (it == "OCH_MEDIA_TRANSCRIBE_ADAPTER") "  " else env(it) }
             .transcribeAdapter shouldBe null
     }
+
+    @Test
+    fun `push adapter configuration validates cfg 45 and cfg 46 pairing`() {
+        // CFG-45 / CFG-46 皆空 = 合法降级（未配置推送，核心聊天照常，规格 1934 行）
+        val unconfigured = OchRuntimeConfig.fromEnv(::env)
+        unconfigured.pushAdapter shouldBe null
+        unconfigured.pushCredentialEnvName shouldBe null
+
+        // 已登记标识 + 存在凭证环境变量 = 已配置（凭证值只在环境里，不进配置）
+        val configured = OchRuntimeConfig.fromEnv { name ->
+            when (name) {
+                "OCH_PUSH_ADAPTER" -> "simulated"
+                "OCH_PUSH_CREDENTIAL_ENV" -> "OCH_TEST_PUSH_CREDENTIAL"
+                "OCH_TEST_PUSH_CREDENTIAL" -> "credential-value-in-env"
+                else -> env(name)
+            }
+        }
+        configured.pushAdapter shouldBe "simulated"
+        configured.pushCredentialEnvName shouldBe "OCH_TEST_PUSH_CREDENTIAL"
+
+        // 未登记标识：启动失败并列出可用值，禁止偷偷改走其他厂商（规格 1938 行）
+        val unknown = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { name ->
+                when (name) {
+                    "OCH_PUSH_ADAPTER" -> "fcm"
+                    "OCH_PUSH_CREDENTIAL_ENV" -> "OCH_TEST_PUSH_CREDENTIAL"
+                    "OCH_TEST_PUSH_CREDENTIAL" -> "credential-value-in-env"
+                    else -> env(name)
+                }
+            }
+        }
+        unknown.message!!.contains("OCH_PUSH_ADAPTER")
+        unknown.message!!.contains("可用值: simulated")
+
+        // 已启用但凭证变量名缺失：启动失败（CFG-46 缺失口径）
+        val missingName = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { if (it == "OCH_PUSH_ADAPTER") "simulated" else env(it) }
+        }
+        missingName.message!!.contains("OCH_PUSH_CREDENTIAL_ENV")
+
+        // 变量名在场但所指环境变量不存在：启动失败（不降级为空实现）
+        val missingValue = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { name ->
+                when (name) {
+                    "OCH_PUSH_ADAPTER" -> "simulated"
+                    "OCH_PUSH_CREDENTIAL_ENV" -> "OCH_TEST_PUSH_CREDENTIAL"
+                    else -> env(name)
+                }
+            }
+        }
+        missingValue.message!!.contains("OCH_TEST_PUSH_CREDENTIAL")
+
+        // 半配置（凭证变量名在场而标识缺失）：同样点名，避免被静默忽略
+        val halfConfigured = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { if (it == "OCH_PUSH_CREDENTIAL_ENV") "OCH_TEST_PUSH_CREDENTIAL" else env(it) }
+        }
+        halfConfigured.message!!.contains("OCH_PUSH_CREDENTIAL_ENV")
+    }
 }

@@ -6,4 +6,6 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.assertions.core)
+    // 与其它模块同一测试运行器版本（避免 OutputDirectoryProvider not available）
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

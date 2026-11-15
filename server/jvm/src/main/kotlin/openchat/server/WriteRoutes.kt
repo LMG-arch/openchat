@@ -27,6 +27,12 @@ suspend fun <T> ApplicationCall.executeStandardWrite(
     paramFields: List<String>,
     paramsDigestSeed: String,
     resultSerializer: KSerializer<T>,
+    /**
+     * 提交后钩子（T-P5-08）：写事务已提交、响应尚未返回时调用；[Boolean] 参数表示本次是否
+     * 为幂等重放（重放不产生新的业务事实，副作用应跳过）。默认空实现，既有调用点零改动。
+     * 钩子内抛出的异常不得影响本次写结果（已提交的事实不可回滚），调用方须自行收敛。
+     */
+    postCommit: (replayed: Boolean) -> Unit = {},
     domainCall: (WritePipeline.WriteTxContext) -> T,
 ) {
     val request = WritePipeline.WriteRequest(
@@ -42,6 +48,9 @@ suspend fun <T> ApplicationCall.executeStandardWrite(
     )
     try {
         val outcome = pipeline.execute(request, resultSerializer, domainCall)
+        // 提交后副作用（T-P5-08 推送通知）：写已提交，钩子异常不得改变本次结果
+        // （已落库的事实不可撤回，也不因此返回失败给客户端）。
+        runCatching { postCommit(outcome.replayed) }
         val remaining = rateLimiter.peek(outcome.accountId, System.currentTimeMillis())
         val meta = Meta(
             requestId = outcome.requestId,

@@ -228,10 +228,12 @@ fun Route.appV1(
     maxLimit: Int,
     recallWindowSeconds: Long,
     sourceTagEnabled: Boolean,
+    pushNotifier: MessagePushNotifier = MessagePushNotifier.unconfigured(),
 ) = conversationMessageV1(
     ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, conversations, messages,
     readPositions, conversationList, syncService, lifecycle, cursorCodec,
     sessionDefaultLimit, searchDefaultLimit, maxLimit, recallWindowSeconds, sourceTagEnabled,
+    pushNotifier,
 )
 
 /** Agent 面入口（T-P2-09）：仅 Agent 凭证（agentOnly 解析器 + 管线由装配侧保证）。 */
@@ -251,10 +253,12 @@ fun Route.agentV1(
     maxLimit: Int,
     recallWindowSeconds: Long,
     sourceTagEnabled: Boolean,
+    pushNotifier: MessagePushNotifier = MessagePushNotifier.unconfigured(),
 ) = conversationMessageV1(
     ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, conversations, messages,
     readPositions, conversationList, syncService, lifecycle, cursorCodec,
     sessionDefaultLimit, searchDefaultLimit, maxLimit, recallWindowSeconds, sourceTagEnabled,
+    pushNotifier,
 )
 
 private fun Route.conversationMessageV1(
@@ -274,6 +278,7 @@ private fun Route.conversationMessageV1(
     maxLimit: Int,
     recallWindowSeconds: Long,
     sourceTagEnabled: Boolean,
+    pushNotifier: MessagePushNotifier,
 ) {
     route(apiPath) {
 
@@ -460,6 +465,9 @@ private fun Route.conversationMessageV1(
                         OchErrorCode.OCH_1001,
                     )
                 }
+                // 推送通知所需的提交后事实（T-P5-08）：只在本次真实写入时赋值，
+                // 幂等重放路径下 postCommit 收到 replayed=true，不重复通知。
+                var sentForPush: SendMessageResult? = null
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
@@ -468,6 +476,19 @@ private fun Route.conversationMessageV1(
                     paramsDigestSeed = "to_account_id=${body.toAccountId}|content=${requestBody ?: "<media-or-forward-copy>"}" +
                         "|media=${mediaId ?: "-"}|quoted=${quotedId ?: "-"}|forwarded=${forwardId ?: "-"}",
                     resultSerializer = SendMessageResult.serializer(),
+                    // 提交后推送通知（T-P5-08 / CFG-45）：写事务提交后才触发，未配置时为零开销
+                    // no-op；推送成败都不影响本次写结果（规格 1937 行）。幂等重放不重复通知。
+                    postCommit = { replayed ->
+                        if (!replayed) {
+                            sentForPush?.let { result ->
+                                pushNotifier.notifyNewMessage(
+                                    recipientAccountId = body.toAccountId,
+                                    conversationId = result.conversationId,
+                                    messageId = result.messageId,
+                                )
+                            }
+                        }
+                    },
                 ) { context ->
                     // 无既有会话随本次发送建立（FR-MSG-012）；关系 / 屏蔽 / 状态守卫在领域层实时判定
                     val conversation =
@@ -546,7 +567,7 @@ private fun Route.conversationMessageV1(
                         createdAt = sent.createdAt,
                         source = if (sourceTagEnabled) sent.source else null,
                         credentialId = if (sourceTagEnabled) sent.credentialId else null,
-                    )
+                    ).also { sentForPush = it }
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
