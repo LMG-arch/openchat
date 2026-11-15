@@ -56,8 +56,8 @@
 4. [x] `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml` + `routes.allowlist.yaml` additive 登记（App 10 + Agent 10 路径，白名单 20 条，45ae6c2）
 5. [x] `contracts/errors.yaml` 核对（不新增错误码，41 码复用）
 6. [x] `server/group` 补 `acceptInvite`（幂等确认）+ `GroupService.forMember` 详情守卫 + `GroupMemberService.list`（含非活跃审计行），94360d9
-7. [ ] `server/jvm` `GroupRoutes.kt` + `Main` 装配 + `GroupLimits`（下一步起点）
-8. [ ] `GroupRoutesTest`（含 CT-21 双面差分）
+7. [x] `server/jvm` `GroupRoutes.kt`（App/Agent 双面 10 条路由同一实现）+ `Main` 装配 `GroupLimits` / `GroupService` / `GroupMemberService` + 启动日志打印生效上限，7eea33e
+8. [ ] `GroupRoutesTest`（含 CT-21 双面差分）← **下一步起点**
 9. [ ] `docs/api/routes/` 群接口 20 份文档条目（CK-07 双向一致）
 10. [ ] `contract generate` → `contract check` 逐字节 → `dev check` 13 阶段
 
@@ -69,7 +69,14 @@
 
 ### 下一步
 
-写 `server/jvm/.../GroupRoutes.kt`：App/Agent 双面 10 条路由（共用 `groupV1(apiPath,...)`），全部写面 `executeStandardWrite`、读面 `executeStandardRead`；随后 Main 装配 `GroupService(db, GroupLimits(BASELINE_MAX_MEMBERS_PER_GROUP, BASELINE_MAX_GROUPS_PER_ACCOUNT))` + 启动日志打印生效上限；再写 `GroupRoutesTest`。
+写 `server/jvm/src/test/kotlin/openchat/server/GroupRoutesTest.kt`：覆盖
+① 建群 → 群详情 / 成员列表 / 我的群列表（active 成员守卫，非成员同形 OCH-3001）；
+② 邀请 → 接受幂等确认 → 退出 / 移除（AC-20 移除后立即不再是成员）→ 改名（owner/admin）/ 改角色（仅 owner）/ 解散（仅 owner，终态 OCH-3004）；
+③ 上限：成员上限（测试收紧到 3）与每账号群数上限（收紧到 2）超限 OCH-1007 明确拒绝、不静默截断；
+④ CT-21 双面差分：同一请求打 `/api/app/v1` 与 `/api/agent/v1`，状态码 + data 结构一致（agent 面用 agentOnly 解析器与 agent 凭证）；
+⑤ 版本门 OCH-4003、未登记查询参数 OCH-1005、非法 UUID OCH-1007、缺幂等键 OCH-4001 面。
+
+测试装配照 `MomentRoutesTest.Stack`：种子 server_identity + 3 账号 + 设备会话 + agent 凭证，`groupAppV1` / `groupAgentV1` 同时挂载。
 
 ### 关键取舍备忘（写代码时的既定口径）
 
