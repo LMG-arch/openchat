@@ -81,6 +81,7 @@ class SourceCoverageCheckTest {
         "moment", "moment_comment", "moment_like",
         // 群与治理域（T-P6-01 / FR-GRP-003 / FR-GOV / H06）
         "group_conversation", "group_member", "report", "moderation_action",
+        "governance_account_ban",
         // 注销流程（T-P6-07 / FR-STS-004：申请与确认凭证均记录 source 与凭证 ID）
         "account_deletion", "account_deletion_confirmation",
         // 管理面写表（source=admin）
