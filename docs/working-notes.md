@@ -411,3 +411,51 @@ T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记
 ### 下一步
 
 先契约 additive（决定后续所有实现形状），再领域层补 `isPushable` 与事件发射，最后路由 + 测试。
+
+---
+
+## T-P6-06 已完成（账号在线 / 离线 / 隐身状态与状态事件，2026-11-16）
+
+### 交付
+
+- 契约 additive CHG-017：`contracts/schemas/account.schema.json`（PresenceState /
+  PresenceUpdateState / AccountStatusView / UpdateAccountStatusRequest）+ App / Agent 各 2 条
+  `GET` / `PATCH /api/{app,agent}/v1/accounts/status` + 白名单 4 条（86）+ 兼容基线
+- `AccountPresenceService`：`setPresenceInWrite`（状态行与 `account.status_changed` 同事务，
+  接收面 = 账号自身）+ `isVisible` / `isPushable` + `AccountStatusChangedPayload`
+- `MessagePushNotifier` 可选 `pushable` 钩子（离线 / 隐身抑制通知，不进入投递与授权）
+- `AccountStatusRoutes.kt` 双面同一实现（路径不带 account_id）+ `Main` 装配
+- `AccountStatusTest` 4 项全绿；4 份路由文档 + index 82→86
+- 决策 D-A-110 / D-A-111；`dev check` 13 阶段全绿；合入 develop e2d6cf1
+
+### T-P6-06 复用坑（新增）
+
+1. **错误码 → HTTP 状态由契约字典决定，不在路由层**：`OCH-1007` = **422**，`OCH-4003` = **409**，
+   `OCH-1005` / `OCH-1002` = 400。测试断言按字典写，别按直觉写 BadRequest。
+2. **`OCH-1007` 只在契约登记了取值约束的字段上出现**；`deactivating` 之所以被拒，是因为
+   写面 schema 用独立 `PresenceUpdateState` 封闭清单（三态），不是靠运行期判断。
+3. **`WritePipeline` 的 `pathVersion` 必须显式传**：`executeStandardWrite` 缺省是
+   `SERVER_API_VERSION`（server 面），在 app / agent 路由上不传会被版本门拒。
+4. **`PushDeliveryResult.Delivered` 是 data class**，需 `Delivered()` 构造，不能当对象用。
+5. **`executeStandardRead` 的 domainCall 返回 `Pair<T, Meta.() -> Meta>`**，无自定义 meta 时
+   直接 `to { this }`。
+
+## 下一轮起点：T-P6-07（Agent 自助注销）
+
+计划书 7.5 第 388 行：`T-P6-07 | Agent 自助注销：24 小时冷却、幂等二次确认、不可恢复提示、强审计、凭证与会话全吊销（H15） | 依赖 T-P1-03 | 产物：注销流程 | DoD：不强制真人二次确认；冷却期可撤销`
+
+规格锚点（已确认，勿重读全文）：FR-STS-003（保留能力、不得强制真人二次确认）、FR-STS-004
+（冷却期 / 幂等二次确认 / 不可恢复提示 / 强审计 / 凭证全部吊销 / 设备会话撤销 / 数据删除规则）、
+FR-ACC-016、SEC-020、CFG-29（冷却 24h）、13.7 状态机、附录 K。
+
+现状（勿重建）：
+- 事件 `account.deletion_started` / `account.deletion_completed` **已登记**（events.yaml 24—25 行）但从未发射；
+- `AccountService.setStatus` 已实现 active → deactivating → deactivated 单调性；
+- `AccountPresenceService` 已支持 `presence=deactivating`（仅当账号 status=deactivating）；
+- `AgentCredentialService` 有停用 / 吊销 / 一键停用全部（T-P1-03 / T-P5-01）；
+- `DeviceSessionService` 有撤销单设备；**需核对是否有"撤销全部"**（grep `revokeAll`）；
+- 契约里**无任何注销路由**（`routes.allowlist.yaml` 无 deactivate）。
+
+下一步（按序）：① 读 FR-STS-003/004 + FR-ACC-016 原文与 CFG-29 → ② 设计决策 D-A-112 起
+（路由形状 / 冷却语义 / 幂等二次确认凭证 / 撤销窗口 / 数据删除规则的保守边界）→
+③ 契约 additive → ④ 领域服务 → ⑤ 路由 + 测试 → ⑥ dev check → ⑦ 合回 develop。
