@@ -2,11 +2,43 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T17:59:57.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T19:18:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
 来源：`contracts/schemas/*.schema.json`（JSON Schema 2020-12，契约 0.1.0）。一处定义全平台引用（手册 3.1）；DTO 与本表由同一生成链路产出。
+
+## AccountStatusView
+
+`account.schema.json#/$defs/AccountStatusView` — 账号状态视图（FR-STS-001：状态变更必须生成事件并记录来源）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| status | 是 | #/$defs/PresenceState |  |
+| visible | 是 | boolean | 对外是否显示为在线（FR-STS-002 在线可见性派生：只有 online 为 true；offline 与 invisible 对外均为 false 且不可区分） |
+| source | 是 | common.schema.json#/$defs/Source | 本次状态变更的真实调用来源（FR-STS-001「记录来源」；CFG-34 关闭时字段可空） |
+| changed_at | 是 | common.schema.json#/$defs/Timestamp | 状态变更生效时间（服务端时间，客户端不得自述） |
+
+## PresenceState
+
+`account.schema.json#/$defs/PresenceState` — 在线状态（M005 登记枚举，FR-STS-001）：online=在线；offline=离线；invisible=隐身（对外与离线同形，不暴露「隐身中」这一事实）；deactivating=注销中（仅当账号进入注销流程时可用，不得由本接口直接设置）
+
+枚举值：online、offline、invisible、deactivating
+
+## PresenceUpdateState
+
+`account.schema.json#/$defs/PresenceUpdateState` — 可经本接口设置的目标状态（FR-STS-001）。注销中（deactivating）由注销状态机驱动（T-P6-07），不在此列
+
+枚举值：online、offline、invisible
+
+## UpdateAccountStatusRequest
+
+`account.schema.json#/$defs/UpdateAccountStatusRequest` — 变更自身在线状态请求（FR-STS-001 / FG-05）。只允许 online / offline / invisible：注销中由注销状态机驱动（T-P6-07），不经本接口设置
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| status | 是 | #/$defs/PresenceUpdateState | 目标状态（未登记取值 OCH-1007 明确拒绝，不静默回落） |
 
 ## AccountDisplayName
 

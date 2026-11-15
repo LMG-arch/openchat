@@ -7,6 +7,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.pingPeriod
 import io.ktor.server.websocket.timeout
+import openchat.core.account.AccountPresenceService
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.CredentialInvalidationBus
 import openchat.core.auth.DeviceSessionService
@@ -113,7 +114,13 @@ fun buildOpenchatServer(
 ): io.ktor.server.engine.EmbeddedServer<*, *> {
     // 推送通知触发器（T-P5-08 / CFG-45 / CFG-46）：未配置 = 合法降级（核心聊天照常，
     // 仅无系统通知）；已配置 = 提交后尽力而为投递，失败隔离不阻塞消息入库（规格 1937 行）。
-    val pushNotifier = MessagePushNotifier(pushDispatcher)
+    // FR-STS-002 推送派生（T-P6-06）：离线 / 隐身账号不收系统通知；只影响通知渠道，
+    // 不影响消息入库、事件投递与任何授权判定（D-A-110）。
+    val presenceService = AccountPresenceService(db)
+    val pushNotifier = MessagePushNotifier(
+        dispatcher = pushDispatcher,
+        pushable = presenceService::isPushable,
+    )
     val metadataService = ServerMetadataService(
         db,
         ServerMetadataSettings(
@@ -448,6 +455,21 @@ fun buildOpenchatServer(
                 cursorCodec = cursorCodec,
                 readDefaultLimit = config.paginationDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
+            )
+            // 账号在线状态双面接口（T-P6-06 / FG-05 / CT-05 / CT-21 / FR-STS-001 / 002）：
+            // App 面与 Agent 面共用同一实现（accountStatusV1），只读写调用者自身状态，
+            // 路径不带 account_id（SEC-012）；状态变更发射既有登记的 account.status_changed。
+            accountStatusAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                presence = presenceService,
+            )
+            accountStatusAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                presence = presenceService,
             )
         }
     }

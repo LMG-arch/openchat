@@ -1692,3 +1692,76 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/accounts/status:
+    get:
+      operationId: getAccountStatus
+      tags: [account]
+      summary: 读取自身在线状态（FR-STS-001 / FG-05 / CT-05）
+      description: >-
+        只返回调用者自身的在线状态，路径不带 account_id——不存在任何读取他人状态的入口（SEC-012 防越权枚举）。
+        visible 为 FR-STS-002 的在线可见性派生：只有 online 为 true，offline 与 invisible 对外同为 false 且不可区分。
+        离线 / 隐身不删除资料、关系、消息、动态或媒体（FR-STS-002）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountStatusView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AccountStatusView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    patch:
+      operationId: updateAccountStatus
+      tags: [account]
+      summary: 变更自身在线状态（FR-STS-001，FG-05 / CT-05）
+      description: >-
+        只允许 online / offline / invisible：注销中由注销状态机驱动（T-P6-07），不经本接口设置（未登记取值 OCH-1007）。
+        写操作走标准写管线（幂等 / 限流 / 审计 / 序号），发射 account.status_changed（接收面 = 账号自身，载荷含
+        status / visible / source / changed_at）——FR-STS-001「状态变更必须生成事件并记录来源」。
+        推送行为按 FR-STS-002 派生（offline / invisible 不发系统通知），业务数据与投递语义一律不变。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/account.schema.json#/$defs/UpdateAccountStatusRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountStatusView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AccountStatusView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

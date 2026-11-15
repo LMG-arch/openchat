@@ -727,3 +727,15 @@
 - **问题**：`AiToAiConversationTest` 需逐条引用规格 10.14 的四类被禁手段作为冻结词表，但 `tools/openchatctl/openchatctl/forbidden_capabilities.json` 的 CK-08 静态规则按字面正则扫描 `.kt` 源码，注释与字符串字面量同样命中（T-P6-01 已踩过同类坑）。两个方向都不可取：删词表 → 反证强度下降（判据被放宽）；改 CK-08 清单 → 冻结规则为测试措辞让步。
 - **决定**：(a) 注释按同义改写，判据锚点仍逐条对照规格原文，不加不删；(b) 运行期冻结词表改按片段拼接（`"对话链" + "阻断"`），拼接后运行期仍是完整词，断言强度不变；(c) `forbidden_capabilities.json` 一字不改。CK-08 实测：anti-pattern scan OK（587 个代码文件零命中）。
 - **依据**：CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」与「禁止事项：不修改冻结基线」；CK-08 为静态字面规则，其检出力不因源码措辞规避而下降（规避只发生在**正面引用被禁概念**的场景，实现侧若真出现该能力仍会被命中）。
+
+### D-A-110 账号在线状态：additive 双面路由 + 只发射给账号自身 + 可见性/推送派生不进授权面
+
+- **问题**：T-P6-06 要求「账号在线 / 离线 / 隐身状态与状态事件」（FR-STS-001 / 002）。现状是半成品：`AccountPresenceService` 域服务与 `account_presence` 表已存在（T-P1-01），`account.status_changed` 事件已登记但**从未发射**，且没有任何 HTTP 路由。若照「状态」字样自由发挥，很容易越界做出「看别人在线状态」「隐身对他人隐藏但对自己显示」这类未登记能力，或把「离线」误实现成「停投递 / 停发」从而违反 FR-STS-002。
+- **决定**：(a) additive 补 `GET` / `PUT /api/{app,agent}/v1/account/status` 四条（App / Agent 两面同一实现，R06 / 手册 2.12），**路径不带 account_id**，只能读写调用者自身状态——从形状上消灭水平越权（SEC-012 / SEC-015 先例）；(b) 写面走 `executeStandardWrite`（幂等 / 限流 / 审计 / 序号 / 事件同事务），发射**既有登记**的 `account.status_changed`，载荷 `{ status, visible, source, changed_at }`，**接收面 = 账号自身**——规格只要求「状态变更必须生成事件并记录来源」，向他人广播在线状态属新增可见性面，白名单硬门禁下不实现；(c) FR-STS-002 的落地口径：`visible = (presence == online)`，`invisible` 对外与 `offline` **同形**（不暴露「隐身中」这一事实）；新增 `AccountPresenceService.isPushable`（online → true，offline / invisible → false）供推送通知面派生，**不进入任何消息投递 / 事件投递 / 成员资格判定**——FR-STS-002 只允许改变「在线可见性与推送行为」，而投递是授权语义（AC-20 由 `GroupAccessGuard` 独担），两条面必须正交，否则离线就等于「停止接收」；(d) 零新增错误码：非法 status → `OCH-1007`（字段范围，既有），已注销账号设状态 → `OCH-3004`（账号不可交互，既有），无凭证 → 既有 401 / 403。
+- **依据**：规格 FR-STS-001（392 行）/ FR-STS-002（393 行）/ 13.7（1027 行）/ SEC-012 / SEC-015 / SEC-023；计划书 7.5 T-P6-06 与 AC-35「在线 / 离线 / 隐身切换不删除任何业务数据」；白名单硬门禁（未登记不得实现）与 additive 优先（D-A-107 先例）；冲突裁决取最保守（只做自身可见、不广播、不新增错误码）。
+
+### D-A-111 FR-STS-002「不删除任何业务数据」以逐表行数与字段快照双比对证明，不靠代码审阅
+
+- **问题**：T-P6-06 的 DoD 是「离线不删除资料、关系、消息、动态」，这是**否定式判据**，若只断言「调用成功」等于没验证——任何实现都能通过。
+- **决定**：测试对同一账号在切 `offline` / `invisible` 前后，对 `account_profile` / `relation` / `conversation` / `message` / `moment` / `moment_media` / `media` / `group_member` / `account_presence` 逐表点行数并做全字段快照比对（`account_presence` 只允许 `presence_state` / `updated_at` / `row_version` / `source` 变化，其余列必须不变），断言除该行状态相关列外**逐字节零变化**；随后再断言离线账号仍可读历史、仍可作为发送方 / 接收方参与消息、仍可被事件投递（推送通知是另一条渠道，见 D-A-110(c)）。
+- **依据**：计划书 7.5 T-P6-06 DoD 原文；规格 FR-STS-002；CLAUDE.md「实现必须可运行、可验证」「不为了让测试通过而放宽 AC / CT 判据」；AC-35 措辞「切换不删除任何业务数据」。

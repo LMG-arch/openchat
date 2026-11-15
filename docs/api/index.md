@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 82 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 86 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（82 份，按域分组）
+## 4. 逐接口文档索引（86 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -68,6 +68,16 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 ### 服务器元信息（FG-01 / CT-01）
 
 - [GET /api/server/v1/metadata](routes/get-api-server-v1-metadata.md)
+
+### 账号状态（FG-05 / CT-05 / CT-21）
+
+| 动作 | App 面 | Agent 面 |
+|---|---|---|
+| 读取自身状态 | [GET /accounts/status](routes/get-api-app-v1-accounts-status.md) | [GET /accounts/status](routes/get-api-agent-v1-accounts-status.md) |
+| 变更自身状态 | [PATCH /accounts/status](routes/patch-api-app-v1-accounts-status.md) | [PATCH /accounts/status](routes/patch-api-agent-v1-accounts-status.md) |
+
+路径不带 `account_id`：只能读写调用者自身状态，不存在他人状态入口（SEC-012 防越权枚举）。
+离线 / 隐身只改变在线可见性与推送行为，不删除任何业务数据，也不改变投递与授权判定（FR-STS-002 / D-A-110）。
 
 ### 一对一会话与消息（FG-08 / FG-09 / CT-08 / CT-09）
 
