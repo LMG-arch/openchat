@@ -606,14 +606,73 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 8. **错误码零新增**：越权 / 不存在同形 OCH-3001、无权限 OCH-3005、状态冲突 OCH-4002、
    字段范围 OCH-1007、举报自己 OCH-1007。
 
+### 已核对的契约与配置事实（2026-11-16）
+
+- `routes.allowlist.yaml`：前缀 `/api/admin/v1` 与 `auth: admin` 类别**早已登记**，但**零 admin 路由**；
+  **关系 / 屏蔽 / 举报路由全部未登记**（`grep relation|report|block` 无命中）。
+- `CallerAuthResolver` 只有 `DEVICE_SESSION` / `AGENT_CREDENTIAL` 两类，**无 admin 分支**；
+  类注释明写「admin 凭证体系随管理员任务接入」。
+- 附录 I 管理员相关变量**只有 CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT`**（只放账号名，口令交互式设置）；
+  **没有**管理员凭证 / 令牌变量 → 不得发明新 CFG 变量（配置字典 CFG-01—64 封闭）。
+- `M011_password_credential` 已有强 KDF 口令校验（`PasswordCredentialService.verify(username, password)`）。
+- 事件登记：`relation.reported` / `moment.report_moderated` 在册；`report.*`、`account.banned` **不在册**。
+- 迁移 `M030_report` 的 `resource_type` 已含 `'account'`（资料 / 账号举报），群内举报用
+  `resource_type='message'` + `conversation_id` 必填（同表同口径）。
+
+### D-A-119 管理员鉴权（不新增 CFG 变量、不新增表）
+
+- **身份唯一来源** = CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT`（账号名）；口令复用既有
+  `PasswordCredentialService`（M011 强 KDF，零新增表）。**账号名不相等一律按无权限拒绝**
+  （不得用「任何账号的口令都能登录管理台」这种提权路径，H08）。
+- **无状态 HMAC 管理员令牌**：`POST /api/admin/v1/sessions` 校验通过后签发
+  `base64url(payload) + "." + HMAC-SHA256(payload, 服务器身份私钥)`，payload = `{sub: 账号 ID,
+  exp: 过期时刻}`，TTL 常量 900 秒（启动日志打印）。**不落库**（管理员会话不进备份、不进数据目录）。
+- **分离**：`/api/admin/v1` 只接受管理员令牌；设备会话 / Agent 凭证在该前缀下**一律 401**
+  （`CredentialKindMismatch` 同口径），反之管理员令牌在 app / agent 面同样无效。
+- **不自动创建管理员账号**：无头环境无法交互式设置口令，自动创建等于把口令写进配置。
+  管理员账号由操作者经既有注册通道 + 口令设置创建，`OCH_ADMIN_INITIAL_ACCOUNT` 指向它。
+  该账号**不签发** Agent 凭证参与业务（由部署口径保证；测试用数据直接构造）。
+
+### D-A-120 路由集（additive，App/Agent 双面 + Admin 面）
+
+举报（App 10 + Agent 10，同一实现）：
+- `POST /api/{app,agent}/v1/reports` 提交举报（幂等，同一举报人同一资源重复提交返回首次结果）
+- `GET  /api/{app,agent}/v1/reports` 我提交的举报（keyset 游标）
+- `DELETE /api/{app,agent}/v1/reports/{report_id}` 撤回举报（仅本人，open → withdrawn）
+屏蔽（App 4 + Agent 4，同一实现）：
+- `POST /api/{app,agent}/v1/blocks` 屏蔽账号（幂等）
+- `DELETE /api/{app,agent}/v1/blocks/{account_id}` 解除屏蔽（幂等）
+- `GET /api/{app,agent}/v1/blocks` 我屏蔽的账号列表
+管理面（admin，共 5 条）：
+- `POST /api/admin/v1/sessions` 管理员登录（签发令牌）
+- `GET /api/admin/v1/reports` 举报队列（按状态过滤 + keyset 游标）
+- `POST /api/admin/v1/reports/{report_id}/resolution` 处置（`moderation_action` 追加 + `report.status`
+  同事务 → resolved / dismissed）
+- `POST /api/admin/v1/accounts/{account_id}/ban` 封禁（追加 `ban` 处置行 + 吊销该账号全部 Agent 凭证
+  与设备会话，即时生效）
+- `DELETE /api/admin/v1/accounts/{account_id}/ban` 解封（以「追加反向处置动作」实现；M031 无
+  UPDATE 入口，故解封 = 追加一条 `warn` 语义的解除记录并在 `account` 侧恢复；见 D-A-121）
+
+### D-A-121 封禁的落地形态（不改 M030 / M031 两表）
+
+- `account` 表无 `banned` 列，**不新增列**（避免迁移）。封禁状态由 `moderation_action` 里
+  `action='ban'` 的最新一条 + 是否存在其后的「解封」追加行推导。
+- 由于 M031 的 `action` 是封闭五态且不含 `unban`，**解封不写入 M031**，改由新增的
+  `governance_account_ban` 单行表（M033）承载禁 / 解两态（banned_at / lifted_at / reason /
+  report_id / acted_by + source + credential_id + row_version），**一行一账号，可在原行上更新
+  lifted_at**——这既满足「解封可操作」，又不破坏 M031「只追加」的审计口径。
+- 封禁即时生效：`AgentCredentialService.revokeAllForAccount` + 新增 `DeviceSessionService.revokeAllForAccount`
+  （若无则本任务补，属既有服务的缺口补齐，非新能力）。
+
 ### 已完成步骤
 
 1. [x] 读计划书 390 / 474 / 498 行 + M030 / M031 模型 + governance 空壳现状
-2. [x] 本笔记落盘（本提交）
-3. [ ] 核对 `routes.allowlist.yaml` admin 面 / 屏蔽路由 / `CallerAuthResolver` admin 分支 / 附录 I admin 变量
-4. [ ] 契约 additive（report / moderation schema + 路由 + 白名单 + 文档 + CHG + baseline）
-5. [ ] `server/governance` 域服务
-6. [ ] 路由（App/Agent 举报双面 + Admin 受理处置）+ Main 装配
-7. [ ] Web 审核后台页面
-8. [ ] 测试（AC-37 四组合双向 / 处置不冒充 / 群消息可举报 / 封禁即时生效 / 越权同形）
-9. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
+2. [x] 本笔记落盘（00f310f）
+3. [x] 核对 allowlist admin 面 / 屏蔽路由 / `CallerAuthResolver` / 附录 I admin 变量 / 事件登记
+4. [ ] M033 迁移（governance_account_ban）+ MANIFEST + 迁移守卫版本推进
+5. [ ] `server/governance` 域服务（ReportService / ModerationService / AdminAuthService）
+6. [ ] 契约 additive（report schema + 路由 + 白名单 + openapi + 文档 + CHG + baseline）
+7. [ ] 路由 + `Main` 装配（App/Agent 举报屏蔽 + Admin 面）
+8. [ ] Web 审核后台页面（`web/console` 新页 + ConsoleRoutes 索引）
+9. [ ] 测试（AC-37 四组合双向 / 处置不冒充 / 群消息可举报 / 封禁即时生效 / 越权同形）
+10. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
