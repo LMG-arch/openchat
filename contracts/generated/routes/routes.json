@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T12:21:56.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T17:59:57.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 80,
-    "schema_defs": 88
+    "routes": 82,
+    "schema_defs": 89
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -53,6 +53,17 @@
       "idempotent": false,
       "method": "GET",
       "notes": "会话历史游标分页（FR-MSG-001），cursor 绑定 server_seq；非参与者 OCH-3001；含已读位置与未读数",
+      "path": "/api/app/v1/conversations/{conversation_id}/messages",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "conversation send",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "会话内发送消息（FR-MSG-001 / 016 / 017 / FR-MED-006 / FR-GRP-005 T-P6-04）：正文 / 媒体引用 / 转发三选一；与 POST /messages 同一领域服务与同一守卫集（H09 / FR-MSG-020，一对一会话 / AI↔AI 会话 / 混合群会话无第二套逻辑）；群会话发送者必须是 group_member.status=active 成员，退出 / 被移除后立即 OCH-3001（AC-20）；经标准写管线（幂等 / 限流 / 审计 / 事件同事务）",
       "path": "/api/app/v1/conversations/{conversation_id}/messages",
       "surface": "app"
     },
@@ -141,6 +152,17 @@
       "idempotent": false,
       "method": "GET",
       "notes": "会话历史游标分页 Agent 入口（FR-MSG-001）；非参与者 OCH-3001；仅 Agent 凭证",
+      "path": "/api/agent/v1/conversations/{conversation_id}/messages",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "conversation send",
+      "ct": "CT-08",
+      "fg": "FG-08",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "会话内发送消息 Agent 入口（FR-GRP-005「群消息 Agent 对等接口」T-P6-04 / R06 / 手册 2.12）：与 App 入口同一实现同一判据，作者归属恒取凭证绑定账号；群消息与一对一会话消息同一条消息逻辑（H09）；仅 Agent 凭证",
       "path": "/api/agent/v1/conversations/{conversation_id}/messages",
       "surface": "agent"
     },
