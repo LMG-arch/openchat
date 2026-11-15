@@ -254,3 +254,68 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
 计划书 7.5 第 386 行口径，开工前先读该行确认产物与 DoD（勿凭记忆）。已知：
 群历史 / 检索 / 已读三面在 T-P6-01 / 03 已接通 `memberPredicate` 与 `GroupAccessGuard`，
 T-P6-05 的增量应优先核对契约与既有测试，避免重复造已登记的路由。
+
+---
+
+## 当前轮：T-P6-05（AI—AI 一对一会话行为边界验证，H10 / FR-MSG-023 / AC-34）
+
+### 任务口径（计划书 7.5 第 386 行）
+
+`T-P6-05 | AI—AI 一对一会话验证：不阻断对话链、不设配额、不自动打断（H10） | 依赖 T-P2-01 | 产物：行为边界测试 | DoD：两个 mock-agent 可持续对话；资源保护触发才报错`
+
+### 规格判据（v1.1.3）
+
+- 10.13：AI—AI 一对一会话与真人↔真人使用完全相同的建立、消息、撤回与事件流程。
+- 10.13 / FR-MSG-023 / C49：平台不阻断 AI—AI 自动对话链、不设群内 AI 发言配额、不自动打断；
+  存储与流量增长由资源保护参数兜底。
+- 10.14 边界表：允许「Agent 自律 / 真人屏蔽 / 管理员按举报事后处置」；禁止「自动阻断对话链 /
+  发言配额 / 情绪识别 / 自动打断」；资源保护触发必须返回可重试错误与建议退避，**不得静默丢弃**；
+  不得按账号类型差异化阈值（SEC-023 / H11）。
+- 场景 G-4：两个 Agent 账号可建立一对一会话且平台不设自动对话链阻断与发言配额。
+
+### 设计决策（D-A-108 起）
+
+1. **产物是测试集，不是新功能面**：白名单硬门禁下不新增路由 / 字段 / 事件 / 错误码。
+   本任务的实现面只在测试与（必要时）验证脚本，实现层若发现自动打断/配额逻辑即视为缺陷。
+2. **测试形态**：两个真实 `mock-agent` 外部进程（`java -jar`，与测试 JVM 零代码耦合），
+   账号 A / B 均为 Agent 主体，建立关系 + `ensureDirect` 后由 A 发首条消息，
+   之后 A / B 互为 actor 触发对方回复形成自动对话链。测试观察到 N 轮后终止进程，
+   断言：① 链路持续不断（无平台侧中断）；② 全程无 OCH-5xxx 静默丢弃；③ 无任何
+   「阻断 / 打断 / 配额」类事件或错误码出现（契约中亦无此登记，反证未被发明）。
+3. **反证不靠记忆**：测试显式断言 `contracts/events.yaml` 不存在阻断类事件、
+   `contracts/errors.yaml` 不存在「社交行为配额」类错误码，防止未来被偷偷加上。
+4. **资源保护对比段**：把速率上限收紧到极小值（测试装配注入），对同一账号发请求直至
+   OCH-5001，断言返回可重试 + `retryable=true` + `meta.rate_limit` 回填，且**不是**按
+   账号类型差异化（真人账号与 Agent 账号在同一配置下阈值一致，H11 / 10.14）。
+
+### 已完成步骤
+
+1. [x] 读计划书 T-P6-05 行 / P6 退出条件 / 规格 10.13 / 10.14 / 场景 G
+2. [ ] 本笔记落盘 + 提交
+3. [x] `AiToAiConversationTest` 3 项全绿（双 mock-agent 真实外部进程持续对话链 / 资源保护唯一失败来源且真人与 Agent 阈值同值 / 契约源反证无行为级阻断登记项）
+4. [ ] dev check 13 阶段
+5. [ ] 合回 develop + 进度表
+
+### T-P6-05 实现口径（已落地）
+
+类：`server/jvm/src/test/kotlin/openchat/server/AiToAiConversationTest.kt`，三用例：
+
+- **A 自动对话链**：两个 mock-agent 外部进程（`java -jar`，双通道）→ 一方发首条后**完全由平台
+  事件驱动**自动往返。断言双方各 ≥3 条回复、A 侧除开局外内容逐一等于 replyA、B 侧全部等于
+  replyB（无平台插入 / 改写 / 打断）、序号无重复、mock-agent 零 `REPLY_FAILED` / 零 `ERROR`。
+- **B 资源保护唯一失败来源**：CFG-31 收紧到 2，Agent 面第三笔 429 + `OCH-5001` +
+  `retryable=true` + `doc_url` 非空 + `meta.rate_limit.limit=2 / remaining=0 /
+  retry_after_seconds>0`；真人面独立窗口同阈值同样触发；两账号各落恰一行
+  `error.resource_protection_triggered`（kind=rate_limit）且载荷 `limit` 同为 2 → H11 无分档。
+- **C 契约反证**：`contracts/events.yaml` / `errors.yaml` 不含「对话链阻断 / 发言配额 /
+  自动打断 / 情绪识别」；事件 ID 无 interrupt / chain_block / social.*；5xxx 码集恰为
+  OCH-5001—5005（只有资源保护能兜底）。白名单硬门禁的反向用法：没登记就没有合法落脚点。
+
+### T-P6-05 复用坑（新增）
+
+1. **历史是倒序**：`MessageService.history` 用 `ORDER BY m.server_seq DESC`，断言序号
+   必须是 `sortedDescending()`，且「最早一条」是 `last()` 不是 `first()`。
+2. `OCH_LIMIT_REQUESTS_PER_MINUTE` 的窗口键是 `caller.accountId`（`WritePipeline` 223 行），
+   真人与 Agent 各自独立窗口——对比阈值时不影响对方。
+3. mock-agent 的 `--callback-port` 必须每个进程独占（`freePort()` 各取一次），共用端口会
+   READY 失败。
