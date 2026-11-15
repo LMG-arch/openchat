@@ -4,6 +4,45 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（T-P6-06 账号在线状态双面路由登记：App / Agent additive）
+
+- **变更 ID**：CHG-017
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-06
+- **影响 FG / CT**：FG-05 / CT-05 / CT-21 / FR-STS-001 / FR-STS-002 / SEC-012 / SEC-015 /
+  SEC-023 / R06 / 手册 2.12 / AC-35 / H16
+- **变更内容**：账号在线状态读写路由登记（App / Agent 双面，同一实现）——
+  - `contracts/schemas/account.schema.json`（新增 schema 文件，4 def）：`PresenceState`
+    （online / offline / invisible / deactivating，与 M005 登记枚举一致）/
+    `PresenceUpdateState`（online / offline / invisible，写面封闭清单）/
+    `AccountStatusView`（account_id / status / visible / source / changed_at）/
+    `UpdateAccountStatusRequest`（status 必填）；
+  - `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml`：各新增 2 条路径
+    `GET` / `PATCH /api/{app,agent}/v1/accounts/status`（沿用 account tag，security 分别为
+    deviceSession / agentCredential）；
+  - `contracts/routes.allowlist.yaml`：4 条 additive 登记（写路由幂等键必填，cli =
+    `account status`，App / Agent 同一命令族）；
+  - 事件类型清单零新增（`account.status_changed` 自 T-P1-01 起已登记，从未发射，本任务起真实
+    发射）；错误码清单零新增（非法取值复用既有 OCH-1007，缺幂等键 OCH-1002，未登记查询参数
+    OCH-1005）。
+- **是否破坏性**：否（additive：仅新增 1 个 schema 文件 + 4 条路由；既有路由、模型、错误码、
+  事件与信封判据一字不改）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随生成器更新
+  （86 路由 / 93 schema defs / 41 错误码 / 66 事件类型）
+- **用户裁决结论**：无新增用户裁决；自动裁决——(a) 路径**不带 account_id**，只能读写调用者
+  自身状态：在线状态若可被他人按 ID 读取即成「在线状态枚举」能力，规格未登记该能力，白名单
+  硬门禁下不实现（SEC-012）；(b) 事件接收面 = 账号自身：FR-STS-001 只要求「状态变更必须生成
+  事件并记录来源」，向他人广播属未登记的可见性面，保守不实现；(c) `visible` 由服务端派生下发
+  （offline 与 invisible 对外同形），避免各客户端自行实现同一套判定而产生漂移；(d) 推送抑制
+  经 `MessagePushNotifier` 的可选 `pushable` 钩子装配，**不进入消息 / 事件投递与任何授权判定**
+  ——FR-STS-002 只允许改变「在线可见性与推送行为」，投递是授权语义（AC-20 由 `GroupAccessGuard`
+  独担），两条面必须正交；(e) 见 `docs/decisions-auto.md` D-A-110 / D-A-111。
+- **文档与测试同步情况**：`docs/api/routes/get|patch-api-{app,agent}-v1-accounts-status.md`
+  四份按 18 项模板写全并登记进 `docs/api/index.md`（82 → 86 份）；`AccountStatusTest` 4 项
+  （事件与来源 / 逐表零删除与离线仍可收发 / 推送抑制 / 双面对等与自身边界）；生成物 87 文件
+  逐字节复现；CK-07 86 条路由双向一致
+- **提交标识**：见 `feature/T-P6-06-account-presence` 分支提交与合并记录
+
 ## [0.1.0] - 2026-11-16（T-P6-04 群消息会话内发送路由登记：App / Agent 双面 additive）
 
 - **变更 ID**：CHG-016

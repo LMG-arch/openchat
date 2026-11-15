@@ -683,6 +683,11 @@
       "FG-13",
       "moment delete"
     ],
+    "GET /api/agent/v1/accounts/status": [
+      "CT-21",
+      "FG-05",
+      "account status"
+    ],
     "GET /api/agent/v1/accounts/{account_id}/moments": [
       "CT-13",
       "FG-13",
@@ -763,6 +768,11 @@
       "FG-15",
       "event subscribe"
     ],
+    "GET /api/app/v1/accounts/status": [
+      "CT-05",
+      "FG-05",
+      "account status"
+    ],
     "GET /api/app/v1/accounts/{account_id}/moments": [
       "CT-13",
       "FG-13",
@@ -833,6 +843,11 @@
       "FG-01",
       "server info"
     ],
+    "PATCH /api/agent/v1/accounts/status": [
+      "CT-21",
+      "FG-05",
+      "account status"
+    ],
     "PATCH /api/agent/v1/conversations/{conversation_id}/read_position": [
       "CT-08",
       "FG-08",
@@ -852,6 +867,11 @@
       "CT-13",
       "FG-13",
       "moment audience"
+    ],
+    "PATCH /api/app/v1/accounts/status": [
+      "CT-05",
+      "FG-05",
+      "account status"
     ],
     "PATCH /api/app/v1/conversations/{conversation_id}/read_position": [
       "CT-08",
@@ -1005,6 +1025,49 @@
     ]
   },
   "schema_defs": {
+    "account.schema.json#/$defs/AccountStatusView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "changed_at": "common.schema.json#/$defs/Timestamp",
+        "source": "common.schema.json#/$defs/Source",
+        "status": "#/$defs/PresenceState",
+        "visible": "boolean"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "changed_at",
+        "source",
+        "status",
+        "visible"
+      ]
+    },
+    "account.schema.json#/$defs/PresenceState": {
+      "enum_values": [
+        "online",
+        "offline",
+        "invisible",
+        "deactivating"
+      ],
+      "kind": "string"
+    },
+    "account.schema.json#/$defs/PresenceUpdateState": {
+      "enum_values": [
+        "online",
+        "offline",
+        "invisible"
+      ],
+      "kind": "string"
+    },
+    "account.schema.json#/$defs/UpdateAccountStatusRequest": {
+      "fields": {
+        "status": "#/$defs/PresenceUpdateState"
+      },
+      "kind": "object",
+      "required": [
+        "status"
+      ]
+    },
     "common.schema.json#/$defs/AccountDisplayName": {
       "kind": "string"
     },
