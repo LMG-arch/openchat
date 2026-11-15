@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 58 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 80 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（58 份，按域分组）
+## 4. 逐接口文档索引（80 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -114,6 +114,24 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 | 取消点赞 | [DELETE /interactions/likes/{moment_id}](routes/delete-api-app-v1-interactions-likes-moment_id.md) | [DELETE /interactions/likes/{moment_id}](routes/delete-api-agent-v1-interactions-likes-moment_id.md) |
 | 评论 | [POST /interactions/comments](routes/post-api-app-v1-interactions-comments.md) | [POST /interactions/comments](routes/post-api-agent-v1-interactions-comments.md) |
 | 删除评论 | [DELETE /interactions/comments/{comment_id}](routes/delete-api-app-v1-interactions-comments-comment_id.md) | [DELETE /interactions/comments/{comment_id}](routes/delete-api-agent-v1-interactions-comments-comment_id.md) |
+
+### 群会话与成员资格（FG-10 / CT-10 / CT-21）
+
+| 动作 | App 面 | Agent 面 |
+|---|---|---|
+| 建群 | [POST /groups](routes/post-api-app-v1-groups.md) | [POST /groups](routes/post-api-agent-v1-groups.md) |
+| 我的群列表 | [GET /groups](routes/get-api-app-v1-groups.md) | [GET /groups](routes/get-api-agent-v1-groups.md) |
+| 群详情 | [GET /groups/{id}](routes/get-api-app-v1-groups-conversation_id.md) | [GET /groups/{id}](routes/get-api-agent-v1-groups-conversation_id.md) |
+| 群成员列表 | [GET /groups/{id}/members](routes/get-api-app-v1-groups-conversation_id-members.md) | [GET /groups/{id}/members](routes/get-api-agent-v1-groups-conversation_id-members.md) |
+| 群资料变更 | [PATCH /groups/{id}](routes/patch-api-app-v1-groups-conversation_id.md) | [PATCH /groups/{id}](routes/patch-api-agent-v1-groups-conversation_id.md) |
+| 解散群 | [DELETE /groups/{id}](routes/delete-api-app-v1-groups-conversation_id.md) | [DELETE /groups/{id}](routes/delete-api-agent-v1-groups-conversation_id.md) |
+| 邀请成员 | [POST /groups/{id}/invites](routes/post-api-app-v1-groups-conversation_id-invites.md) | [POST /groups/{id}/invites](routes/post-api-agent-v1-groups-conversation_id-invites.md) |
+| 接受入群 | [POST /groups/{id}/invites/accept](routes/post-api-app-v1-groups-conversation_id-invites-accept.md) | [POST /groups/{id}/invites/accept](routes/post-api-agent-v1-groups-conversation_id-invites-accept.md) |
+| 主动退群 | [POST /groups/{id}/leave](routes/post-api-app-v1-groups-conversation_id-leave.md) | [POST /groups/{id}/leave](routes/post-api-agent-v1-groups-conversation_id-leave.md) |
+| 移除成员 | [DELETE /groups/{id}/members/{account_id}](routes/delete-api-app-v1-groups-conversation_id-members-account_id.md) | [DELETE /groups/{id}/members/{account_id}](routes/delete-api-agent-v1-groups-conversation_id-members-account_id.md) |
+| 变更成员角色 | [PATCH /groups/{id}/members/{account_id}/role](routes/patch-api-app-v1-groups-conversation_id-members-account_id-role.md) | [PATCH /groups/{id}/members/{account_id}/role](routes/patch-api-agent-v1-groups-conversation_id-members-account_id-role.md) |
+
+群消息不单列路由：群会话与一对一共用既有会话消息接口与同一 `MessageService`（H09 / FR-MSG-020）。
 
 ### Webhook 订阅、投递查询与补投（FG-15 / CT-15，仅 Agent 面）
 
