@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 94 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 111 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（94 份，按域分组）
+## 4. 逐接口文档索引（111 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -169,11 +169,40 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 
 - [GET /usage](routes/get-api-agent-v1-usage.md)
 
+### 治理：举报与屏蔽（FG-17 / CT-17，FG-14 / CT-14）
+
+| 动作 | App 面 | Agent 面 |
+|---|---|---|
+| 提交举报 | [POST /reports](routes/post-api-app-v1-reports.md) | [POST /reports](routes/post-api-agent-v1-reports.md) |
+| 我提交的举报 | [GET /reports](routes/get-api-app-v1-reports.md) | [GET /reports](routes/get-api-agent-v1-reports.md) |
+| 撤回举报 | [DELETE /reports/{id}](routes/delete-api-app-v1-reports-report_id.md) | [DELETE /reports/{id}](routes/delete-api-agent-v1-reports-report_id.md) |
+| 屏蔽账号 | [POST /interactions/blocks](routes/post-api-app-v1-interactions-blocks.md) | [POST /interactions/blocks](routes/post-api-agent-v1-interactions-blocks.md) |
+| 我屏蔽的账号 | [GET /interactions/blocks](routes/get-api-app-v1-interactions-blocks.md) | [GET /interactions/blocks](routes/get-api-agent-v1-interactions-blocks.md) |
+| 解除屏蔽 | [DELETE /interactions/blocks/{account_id}](routes/delete-api-app-v1-interactions-blocks-account_id.md) | [DELETE /interactions/blocks/{account_id}](routes/delete-api-agent-v1-interactions-blocks-account_id.md) |
+
+举报对消息 / 动态 / 账号三类资源同表同口径：四种主体组合（真人↔真人、真人↔AI、AI↔真人、AI↔AI）
+与群内互动双向适用，不因账号类型或群角色分档（FR-GOV-001 / SEC-023 / H11 / AC-37）；
+提交举报零自动处置、零内容识别（FR-GOV-002），屏蔽不通知被屏蔽方（FR-GOV-004）。
+
+### 管理面：审核队列与处置（FG-17 / CT-17，前缀 /api/admin/v1）
+
+| 动作 | 方法 | 文档 |
+|---|---|---|
+| 管理员登录（CFG-05 + 口令 → 无状态 HMAC 令牌） | POST | [POST /sessions](routes/post-api-admin-v1-sessions.md) |
+| 举报队列（按状态过滤 + keyset 游标） | GET | [GET /moderation/reports](routes/get-api-admin-v1-moderation-reports.md) |
+| 处置举报（resolved / dismissed，处置不冒充账号） | POST | [POST /moderation/reports/{id}/resolution](routes/post-api-admin-v1-moderation-reports-report_id-resolution.md) |
+| 封禁账号（即时生效：凭证与会话全吊销） | POST | [POST /moderation/accounts/{id}/ban](routes/post-api-admin-v1-moderation-accounts-account_id-ban.md) |
+| 解封账号（封禁行置 lifted_at，行不删除） | DELETE | [DELETE /moderation/accounts/{id}/ban](routes/delete-api-admin-v1-moderation-accounts-account_id-ban.md) |
+
+管理面鉴权与账号凭证完全分离（H08 / SEC-021）：管理员令牌只在 `/api/admin/v1` 有效，
+设备会话与 Agent 凭证在该前缀下一律 401；管理面写操作不经标准写管线，但在业务事务内
+追加 `api_request` 审计行（`source=admin`），审计不缺席。
+
 ### 尚未登记的路由（诚实清单，CK-10 禁止登记未实现接口）
 
-注册 / 登录 / 刷新 / 退出（FG-02 / FG-03）、资料与头像（FG-04）、状态与注销（FG-05）、
-凭证管理（FG-06）、关系与好友申请（FG-07）、举报处置（FG-17）、服务器管理（FG-18）、
-中继（FG-19）、备份（FG-20）的路由随各自归属任务按「契约先行」登记后补入本索引；
+注册 / 登录 / 刷新 / 退出（FG-02 / FG-03）、资料与头像（FG-04）、凭证管理（FG-06）、
+关系与好友申请（FG-07）、服务器管理（FG-18）、中继（FG-19）、备份（FG-20）的路由随
+各自归属任务按「契约先行」登记后补入本索引；
 自助注册的域层能力与风控闸已就绪，接入口径见
 [docs/self-registration-guide.md](../self-registration-guide.md)。
 
