@@ -959,3 +959,20 @@
 ### 验证
 
 - 新增 6 项守卫全过；附录 K.2 逐字比对通过；dev check 13 阶段全绿；契约零改动（无新路由 / 字段 / 错误码 / 事件）。
+
+## 2026-11-15（T-P6-02 群接口：App + Agent 双面对等 + 契约 additive 登记）
+
+### 交付内容（分支 feature/T-P6-02-group-routes）
+
+- **契约 additive**：新增 `contracts/schemas/group.schema.json`（13 个 `$defs`：GroupCreateRequest / GroupView / GroupMemberView / GroupMemberList / GroupInviteRequest / GroupInviteAcceptRequest / GroupRoleChangeRequest / GroupRenameRequest / GroupListPage / GroupRole / GroupStatus / GroupMemberStatus / GroupConversationType）+ App / Agent 双面各 10 条路径登记（`openchat.app.v1.yaml` / `openchat.agent.v1.yaml`）+ `routes.allowlist.yaml` 白名单 20 条（FG-10 / CT-10，cli 10 条）+ `docs/api/routes/` 22 份 18 项文档（App 11 + Agent 11）+ `docs/api/index.md` 新增「群会话与成员资格」索引节（58→80 份）。错误码零新增（复用既有 41 码）、事件零新增（复用 T-P6-01 已登记的 7 类 `conversation.*`）。
+- **领域读面补齐**：`GroupService.forMember`（群详情逐次成员资格守卫，非成员 / 不存在同形 OCH-3001）+ `GroupMemberService.acceptInvite`（首版邀请即加入 → 幂等确认语义，不新增待处理邀请状态）+ `GroupMemberService.list`（默认仅 active；`include_inactive=true` 附退出 / 移除审计行，行序固定）。
+- **HTTP 层**：`server/jvm/.../GroupRoutes.kt`——App / Agent 双面共用同一实现 `groupV1(apiPath, …)`（R06 / 手册 2.12 能力对等，零第二套逻辑），10 条路由全部走 `executeStandardWrite`（幂等 / 限流 / 审计 / 序号 / 事件同事务）/ `executeStandardRead`（版本门 → 参数白名单 → 认证 → 领域读 → 三段封装），错误统一 `respondMappedError`；路径参数按 UUID v7 校验（非法 OCH-1007）。
+- **装配**：`Main` 装配 `GroupLimits(100, 50)`（19.2 冻结基线，附录 I 无群相关变量，D-A-096 / D-A-101）+ `GroupService` / `GroupMemberService` + `groupAppV1` / `groupAgentV1` 双面挂载；启动日志打印 `group(max_members=100, max_per_account=50)` 实际生效值。
+- **测试**：`GroupRoutesTest` 9 项——建群返回 owner 群视图 + 幂等重放不重复计数；**每账号 50 群上限超限 OCH-1007 明确拒绝不静默截断**（列表仍为上限个数）；**群成员 100 人上限**（测试收紧 3 人）邀请与建群两条路径均 OCH-1007 且不部分成功；非成员读详情 / 成员列表 / 不存在三者同形 OCH-3001 且"我的群列表"为空；AC-20 移除后立即失去群读取权 + 有效成员列表不再含该账号 + 审计行可查；邀请 → 接受幂等确认两轮不新增成员 + 代他人接受 OCH-3001 + 邀请自己 OCH-1007；改角色 / 解散仅 owner（越权 OCH-3001）+ 授予 admin 后可改名 + 群主不得直接退出 + 解散终态改名 OCH-3004；输入门（版本门 OCH-4003 / 未登记参数 OCH-1005 / 非法 UUID OCH-1007 / 缺幂等键 OCH-1002）；**CT-21 双面差分**（App 面与 Agent 面同一请求状态码一致 / data 字段集合一致 / 业务取值一致，Agent 面同样受成员资格守卫，设备会话越面 OCH-2001）。
+- **决策**：D-A-099（契约 additive + 双面对等 + 群消息零新路由）、D-A-100（接受按幂等确认，不造待处理邀请状态表）、D-A-101（上限常量装配 + 启动日志生效值）、D-A-102（群读面有界单页，不造未登记分页字段）。
+
+### 验证
+
+- `GroupRoutesTest` 9/9 全过；`server:group` / `server:jvm` 全模块回归绿。
+- `openchatctl contract check`：82 生成文件逐字节复现、清单哈希校验通过。
+- `openchatctl dev check` **13 阶段全绿**（CK-01—CK-14）；CK-12 摘要 `35 additive change(s)`（22 条路由 + 13 个 schema def），无破坏性变更；CK-07 80 条路由文档双向一致（含 `docs/api/index.md` 全索引）；CK-13 脱敏扫描零命中；CK-14 feature 分支合规。

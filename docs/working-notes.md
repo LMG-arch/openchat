@@ -4,60 +4,84 @@
 
 ## 已完成任务快照
 
-- **T-P5-09 安全测试集（已完成，已合入 develop）**
-  - `server/jvm/.../SecurityTest.kt` 14 项 / `server/core/.../SecurityDomainTest.kt` 2 项 / `docs/security/sec-coverage.md` + `tests/security/test_sec_coverage.py` 5 项守卫
-  - 决策 D-A-089—092。坑：①Kotlin 块注释里出现 `*/` 会提前闭合；②CK-13「密钥形赋值」会命中测试里的长字面量——用运行时拼接；③`full jvm test` 偶发 `OpenInterfaceContractTest` WS 5s 超时，重跑即过。
-
-- **T-P6-01 群与群成员模型（已完成，已合入 develop，提交 d2c64bd / 5f0d99e）**
-  - `M028_group_conversation.sql` / `M029_group_member.sql` / `M030_report.sql` / `M031_moderation_action.sql` + MANIFEST 哈希
+- **T-P6-01 群与群成员模型（已完成，已合入 develop，提交 d2c64bd / 5f0d99e / 0d368d2，合并 c24a02f）**
+  - `M028_group_conversation` / `M029_group_member` / `M030_report` / `M031_moderation_action` + MANIFEST 哈希
   - `server/core/.../conversation/GroupMembershipQuery.kt`（成员资格唯一事实源 + `memberPredicate` 统一读谓词）
   - `server/group/`：`GroupService` / `GroupMemberService` / `GroupModels` / `GroupExceptions` + `GroupDomainTest` 7 项
-  - 决策 **D-A-093—098**
+  - 决策 D-A-093—098；`dev check` 13/13 全绿
 
-### T-P6-01 关键坑（下次务必复用，别再踩）
+### T-P6-01 关键坑（务必复用，别再踩）
 
-1. **`conversation.type` 扩枚举必须走官方表重建**：SQLite 不能改 CHECK，也不能把唯一索引改成部分索引。M028 用 `PRAGMA legacy_alter_table=ON` + RENAME→CREATE→INSERT→DROP（同 M026 先例 D-A-069）。**不设 legacy 模式时，RENAME 会改写子表 REFERENCES 子句，子表外键悬空**。
-2. **direct 三处专属约束改成按 type 生效**：`CHECK (type <> 'direct' OR account_a_id < account_b_id)`、`CHECK (type <> 'direct' OR created_by = account_a_id OR created_by = account_b_id)`、`CREATE UNIQUE INDEX ... WHERE type = 'direct'`。
-3. **测试里写消息必须用 `ServerSequenceAllocator.next(connection, now)`**，不能手写 `serverSeq = 1/2/3`——否则与同事务的 `event` 行撞 `UNIQUE (server_seq, recipient_account_id)`。撤回 / 仅自己删除的 `writeServerSeq` 同理。
-4. **`SourceCoverageCheckTest` 是封闭守卫**：新表不登记就被判失败。正确做法是**给新表加 `source` + `credential_id` 列并登记进 `writeTables`**，不是把新表塞进豁免清单（那等于让 H06 对新区块失效）。
-5. **`SchemaConstraintsTest` 里那条「type 超出枚举拒绝」的用例**：M028 把 `group` 扩进枚举后，原断言用的 `type = "group"` 不再被拒绝，已改用 `channel` / `broadcast`。
-6. **`BootstrapMigrationTest` 的降级用例**注入的「未来版本行」必须 > 当前最高版本（M027→M031 后从 28 改成 32）。`BackupSnapshotTest` / `BootstrapMigrationTest` 的 schemaVersion 断言同步改成 31。
-7. **CK-08 禁止能力静态扫描按字面正则命中**：注释里逐字引用 FR-GRP-007 的「发言配额」会被拦。改写为「不设每条发言的次数上限」即可，**不要改 `forbidden_capabilities.json`**（那是冻结规则表）。
-8. **`RegistrationDomainServiceTest` 时间脆弱**：凭证在 2026-11-14T08:00Z 签发（TTL 24h），用真实时钟 `verify` 会在有效期过后击穿（KI-006 同类）。修法是显式传 `now`，不放宽断言。
+1. **`conversation.type` 扩枚举走官方表重建**：`PRAGMA legacy_alter_table=ON` + RENAME→CREATE→INSERT→DROP（M026 先例 D-A-069）。不设 legacy 模式时 RENAME 会改写子表 REFERENCES，外键悬空。
+2. **测试里写消息必须用 `ServerSequenceAllocator.next(connection, now)`**，手写 `serverSeq = 1/2/3` 会与同事务 `event` 行撞 `UNIQUE (server_seq, recipient_account_id)`。
+3. **`SourceCoverageCheckTest` 是封闭守卫**：新表要**加 `source` + `credential_id` 列并登记进 `writeTables`**，不能塞进豁免清单。
+4. **CK-08 按字面正则命中**注释里的冻结关键词（如「发言配额」）。改写措辞即可，**不改 `forbidden_capabilities.json`**。
+5. **时间脆弱断言**：凭证按固定 `now` 签发 + 真实时钟 `verify` 会过击穿。显式传 `now`，不放宽断言。
 
-### `memberPredicate` 使用契约（后续任务必读）
+### `memberPredicate` 使用契约
 
-`GroupMembershipQuery.memberPredicate(alias)` 返回一段 SQL 谓词，**占位符恒 3 个，全部绑同一账号 ID**，顺序固定：group 子查询 → `account_a_id` → `account_b_id`。调用方必须：
+`GroupMembershipQuery.memberPredicate(alias)` 占位符恒 **3 个、全部绑同一账号 ID**，顺序：group 子查询 → `account_a_id` → `account_b_id`。已接入五面：`ConversationListReadModel.pageFor`、`MessageService.changesForAccount`、`MessageLifecycleService.search`、`MessageLifecycleService.recallFrom`、`MediaService.readableByReference`。新增「某账号的会话」读面必须复用它。
 
-```kotlin
-"... WHERE " + GroupMembershipQuery.memberPredicate("c") + " ..."
-var i = 1
-repeat(GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) { statement.setString(i++, accountId) }
-```
+## 当前轮：T-P6-02（群接口：App + Agent 双面对等 + 契约 additive 登记）
 
-已接入的五面：`ConversationListReadModel.pageFor`、`MessageService.changesForAccount`、`MessageLifecycleService.search`、`MessageLifecycleService.recallChangesFor`、`MediaService.readableByReference`（其参数从 1 开始，用独立 `i = 2`）。**新增读面若涉及「某账号的会话」，必须复用此谓词，不得再写 `account_a_id = ? OR account_b_id = ?`**（那会把群会话整体过滤掉）。
+### 任务口径（计划书 7.5 第 383 行）
 
-## 当前轮：T-P6-02（群接口 HTTP 面 + 契约 additive 登记）
+群创建、邀请、接受、退出、移除、解散、群资料、成员角色、序号。依赖 T-P6-01。产物：**群接口**。DoD：**100 人上限、每账号 50 群；超限明确报错**。
 
-### 任务口径（计划书 7.5）
+计划书 434 行 P6 退出条件含 AC-16 / 20 / 21 / 33 / 34 / 35 / 36 / 37 / 39；FR-GRP-005 要求**群创建、邀请、接受、退出、移除、解散、资料变更与群消息均须提供 Agent 对等接口与事件**。
 
-群创建 / 邀请 / 接受 / 退出 / 移除 / 解散 / 角色 / 资料变更的**对外接口**；FR-GRP-005 要求 Agent 对等接口与事件。依赖 T-P6-01（已完成）。产物：`contracts/` additive 登记 + `server/jvm` 路由 + 域服务接线。
+### 设计决策（D-A-099 起）
 
-### 下一步（直接从这一步开始，禁止重新勘察）
+1. **契约新增 `contracts/schemas/group.schema.json`**（生成器按目录扫描自动发现，`CK-01` 要求每个 schema 文件有 `$defs`）。定义：`GroupCreateRequest` / `GroupView` / `GroupMemberView` / `GroupMemberList` / `GroupInviteRequest` / `GroupInviteAcceptRequest` / `GroupRoleChangeRequest` / `GroupRenameRequest` / `GroupListPage`。
+2. **路由集（App 面 10 条，Agent 面同一实现在 `/api/agent/v1` 镜像，共 20 条）**：
+   - `POST /groups` 建群；`GET /groups` 我的群列表；`GET /groups/{conversation_id}` 群详情
+   - `POST /groups/{conversation_id}/invites` 邀请（邀请即加入，T-P6-01 模型口径）
+   - `POST /groups/{conversation_id}/invites/accept` 接受（幂等把 pending 行转 active；首版邀请即加入，故接受为幂等确认语义）
+   - `PATCH /groups/{conversation_id}` 改名
+   - `PATCH /groups/{conversation_id}/members/{account_id}/role` 改角色
+   - `DELETE /groups/{conversation_id}/members/{account_id}` 移除成员
+   - `POST /groups/{conversation_id}/leave` 退出
+   - `DELETE /groups/{conversation_id}` 解散
+3. **写面全部走 `executeStandardWrite`**（幂等 / 限流 / 审计 / 序号 / 事件同事务），读面走 `executeStandardRead`；错误经 `respondMappedError` 统一三段封装。
+4. **`GroupLimits` 在 `Main` 装配**：19.2 基线 100 / 50，以常量给出并**启动日志打印实际生效值**（同 `MomentServiceLimits` 先例；附录 I 无群相关 CFG 变量，D-A-096）。
+5. **`GroupService` 需补 `acceptInvite`**：首版邀请即加入（`invite` 直接写 active 行），接受端点按幂等确认实现——已是 active 成员即返回该成员行，否则调用 `invite`。不新增待处理邀请状态机（M029 未登记该状态，不越界造表）。
+6. **事件零新增**：`conversation.group_created` / `group_updated` / `group_dissolved` / `member_invited` / `member_joined` / `member_left` / `member_removed` 已全部登记（T-P6-01 已发射）。
+7. **`docs/api/routes/` 文档条目 20 份同批补齐**（CK-07 要求 white-list 与文档双向一致）。
 
-1. 读 `server/jvm/src/main/kotlin/openchat/server/` 下既有 `MomentRoutes.kt` / `AppRoutes.kt` 的路由注册与装配形态（**只看装配骨架，不重读领域服务**）。
-2. 在 `contracts/openapi/app.v1.yaml`（+ `agent.v1.yaml`）**additive** 登记群路由；`contracts/routes.allowlist.yaml` 同步；跑 `contract generate` 再 `contract check` 逐字节复核。
-3. `server/jvm` 新增 `GroupRoutes.kt`，全部走 `executeStandardWrite`（标准写管线），装配 `GroupService` / `GroupMemberService` 并注入 `GroupLimits`（19.2 基线 100 / 50，先按 `MomentServiceLimits` 先例在 `Main` 里以常量 + 启动日志给出）。
-4. 路由测试 `GroupRoutesTest`：建群 / 邀请 / 退出 / 移除 / 解散 / 角色 + 越权同形 + Agent 面对等（CT-21 差分）。
-5. `dev check` 13 阶段全绿 → 提交 → 合 develop → 更新进度表。
+### 已完成步骤
 
-### 契约与配置确认
+1. [x] 读 working-notes / 计划书 7.5 T-P6-02 行与 P6 退出条件 / 既有路由装配形态
+2. [x] 本笔记落盘 + 提交（1bc911f）
+3. [x] `contracts/schemas/group.schema.json`（13 def，45ae6c2）
+4. [x] `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml` + `routes.allowlist.yaml` additive 登记（App 10 + Agent 10 路径，白名单 20 条，45ae6c2）
+5. [x] `contracts/errors.yaml` 核对（不新增错误码，41 码复用）
+6. [x] `server/group` 补 `acceptInvite`（幂等确认）+ `GroupService.forMember` 详情守卫 + `GroupMemberService.list`（含非活跃审计行），94360d9
+7. [x] `server/jvm` `GroupRoutes.kt`（App/Agent 双面 10 条路由同一实现）+ `Main` 装配 `GroupLimits` / `GroupService` / `GroupMemberService` + 启动日志打印生效上限，7eea33e
+8. [ ] `GroupRoutesTest`（含 CT-21 双面差分）← **下一步起点**
+9. [ ] `docs/api/routes/` 群接口 20 份文档条目（CK-07 双向一致）
+10. [ ] `contract generate` → `contract check` 逐字节 → `dev check` 13 阶段
 
-- 群事件已全部在 `contracts/events.yaml` 登记（`conversation.group_created` / `group_updated` / `member_invited` / `member_joined` / `member_left` / `member_removed` / `group_dissolved`），**本任务零新增事件类型**。
-- 群相关 CFG 变量：附录 I 已冻结，**无群成员上限变量**——按 D-A-096 以必填构造参数承载。
-- 群路由路径建议沿用既有风格：`/api/app/v1/groups`、`/api/app/v1/groups/{conversation_id}/members` 等，但**必须先查 `contracts/routes.allowlist.yaml` 现有命名与 `docs/api/routes/` 命名规则再定**，登记后 CK-07 文档条目必须同批补齐。
+### 下一步
 
-### 未解决阻塞
+- 群事件 7 类已登记，**零新增事件类型**。
+- 错误码全部复用既有 41 码：`OCH-1003` 跨服 / 字段范围、`OCH-1007` 上限与字段超限、`OCH-3001` 非成员与不存在同形、`OCH-3004` 群已解散 / 账号不可交互、`OCH-4001` 幂等冲突、`OCH-5001` 限流。
+- 群成员上限 / 每账号群数上限：附录 I 无变量 → 必填构造参数（D-A-096）。
 
-- **B-002 Android SDK**：维持跳过，只在 T-P7-02 开工前复评一次（用户 2026-11-14 裁决第 2 条）。
-- 无其它阻塞。
+### 下一步
+
+写 `server/jvm/src/test/kotlin/openchat/server/GroupRoutesTest.kt`：覆盖
+① 建群 → 群详情 / 成员列表 / 我的群列表（active 成员守卫，非成员同形 OCH-3001）；
+② 邀请 → 接受幂等确认 → 退出 / 移除（AC-20 移除后立即不再是成员）→ 改名（owner/admin）/ 改角色（仅 owner）/ 解散（仅 owner，终态 OCH-3004）；
+③ 上限：成员上限（测试收紧到 3）与每账号群数上限（收紧到 2）超限 OCH-1007 明确拒绝、不静默截断；
+④ CT-21 双面差分：同一请求打 `/api/app/v1` 与 `/api/agent/v1`，状态码 + data 结构一致（agent 面用 agentOnly 解析器与 agent 凭证）；
+⑤ 版本门 OCH-4003、未登记查询参数 OCH-1005、非法 UUID OCH-1007、缺幂等键 OCH-4001 面。
+
+测试装配照 `MomentRoutesTest.Stack`：种子 server_identity + 3 账号 + 设备会话 + agent 凭证，`groupAppV1` / `groupAgentV1` 同时挂载。
+
+### 关键取舍备忘（写代码时的既定口径）
+
+- `GET /groups` 读面当前 `GroupListPage` 无游标字段（契约仅 `items`）→ 用 `executeStandardRead` 的固定单页返回（`allowedQueryParams = emptySet()`），超 50 群上限天然有界，不引入未登记的分页字段。
+- `GET /groups/{id}/members` 的 `include_inactive` 是**查询参数**，需在 `allowedQueryParams` 登记（契约已登记该 query 名）。
+- 路径参数 `conversation_id` 与 `account_id` 按 UUID v7 校验，非法 OCH-1007。
+- 群限流 / 幂等复用 `executeStandardWrite`（`paramsDigestSeed` 覆盖全部请求字段）。
+- `GroupMemberService.changeRole` / `remove` / `leave` / `dissolve` 均需要 `connection`：写面直接传 `context.connection`。

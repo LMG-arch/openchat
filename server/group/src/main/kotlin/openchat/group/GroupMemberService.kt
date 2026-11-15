@@ -106,6 +106,37 @@ class GroupMemberService(
         return member
     }
 
+    /**
+     * 接受入群（T-P6-02 / FR-GRP-005 接口对等面）。
+     *
+     * **首版邀请即加入**（M029 未登记「待处理邀请」状态，本任务不越界造表，D-A-093），
+     * 因此本方法只做**幂等确认**，绝不提供「凭群 ID 自助入群」通道：
+     * - 已是 active 成员 → 返回该成员行，不写第二行、不重复发射事件（幂等）；
+     * - 其余（无成员行 / 已退出 / 已被移除 / 无该群）→ [GroupNotFoundException]（OCH-3001
+     *   同形），不区分不暴露群存在性。非成员只能经 [invite] 正式邀请路径加入。
+     *
+     * [accepterAccountId] 必须是 [accountId] 本人（不接受代他人接受，越权同形拒绝）。
+     */
+    fun acceptInvite(
+        connection: Connection,
+        conversationId: String,
+        accepterAccountId: String,
+        accountId: String,
+        now: String = UtcClock.now(),
+    ): GroupMember {
+        if (accepterAccountId != accountId) {
+            throw GroupAccessDeniedException("只能接受发给本账号的邀请: $accountId")
+        }
+        requireActiveGroup(conversationId)
+        val member = findBy(conversationId, accountId)
+        if (member == null || !member.active) {
+            throw GroupNotFoundException(
+                "无待接受的邀请（首版邀请即加入，非成员只能经邀请加入）: $conversationId",
+            )
+        }
+        return member
+    }
+
     // ---------- 退出（FR-GRP-003 退出记录） ----------
 
     /**
@@ -274,8 +305,7 @@ class GroupMemberService(
                 ?: throw GroupNotFoundException("成员行缺失（索引与行不一致）: $accountId")
         }
 
-    /** 单行查询（含非 active 行，供审计与重加入判定）；无行返回 null。 */
-    fun findBy(conversationId: String, accountId: String): GroupMember? =
+    /** 单行查询（含非 active 行，供审计与重加入判定）；无行返回 null。 */    fun findBy(conversationId: String, accountId: String): GroupMember? =
         db.connection.prepareStatement(
             "SELECT conversation_id, account_id, role, status, joined_at, left_at, removed_at, " +
                 "removed_by, created_at, updated_at, row_version FROM group_member " +
@@ -285,6 +315,31 @@ class GroupMemberService(
             statement.setString(2, accountId)
             statement.executeQuery().use { rs -> if (rs.next()) mapRow(rs) else null }
         }
+
+    /**
+     * 成员列表（T-P6-02 / FR-GRP-003 成员记录）：调用者必须是有效成员（非成员同形
+     * OCH-3001，不暴露成员构成）。[includeInactive] 为真时附带退出 / 移除历史行供管理员
+     * 审计；行序固定（active 在前，再按加入时间与账号 ID 决胜）保证响应稳定。
+     */
+    fun list(conversationId: String, viewerAccountId: String, includeInactive: Boolean): List<GroupMember> {
+        requireActiveGroup(conversationId)
+        if (!groups.isActiveMember(conversationId, viewerAccountId)) {
+            throw GroupNotFoundException("账号不是该群的有效成员: $conversationId")
+        }
+        val sql = "SELECT conversation_id, account_id, role, status, joined_at, left_at, removed_at, " +
+            "removed_by, created_at, updated_at, row_version FROM group_member " +
+            "WHERE conversation_id = ?" +
+            (if (includeInactive) "" else " AND status = 'active'") +
+            " ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, joined_at, account_id"
+        return db.connection.prepareStatement(sql).use { statement ->
+            statement.setString(1, conversationId)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<GroupMember>()
+                while (rs.next()) out.add(mapRow(rs))
+                out
+            }
+        }
+    }
 
     // ---------- 内部 ----------
 

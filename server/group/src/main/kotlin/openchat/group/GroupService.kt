@@ -243,6 +243,21 @@ class GroupService(
         return row.toGroup(groups.activeMemberCount(conversationId))
     }
 
+    /**
+     * 群详情读守卫（T-P6-02 / FR-GRP-006 / AC-20）：调用者必须是当前有效成员。
+     * 非成员 / 无该群 / 群行缺失一律 [GroupNotFoundException]（OCH-3001 同形），
+     * 不暴露群存在性与成员构成。成员判定只认 `group_member.status='active'`。
+     */
+    fun forMember(conversationId: String, accountId: String): Group {
+        if (groups.groupById(conversationId) == null) {
+            throw GroupNotFoundException("群会话不存在: $conversationId")
+        }
+        if (!groups.isActiveMember(conversationId, accountId)) {
+            throw GroupNotFoundException("账号不是该群的有效成员: $conversationId")
+        }
+        return byId(conversationId)
+    }
+
     /** 账号参与的**有效**群（active 成员 + 群未解散），按最近消息时间倒序（会话列表口径）。 */
     fun listFor(accountId: String): List<Group> =
         db.connection.prepareStatement(
