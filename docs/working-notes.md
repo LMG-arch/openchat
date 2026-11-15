@@ -545,3 +545,75 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 写 `DualControlCoexistenceTest`：装配照 `AccountStatusTest.Stack`（种子 server_identity + 两账号 +
 设备会话 + Agent 凭证 + `accountStatusAppV1` / `accountStatusAgentV1` 双面挂载），消息面复用
 `MessageService.sendText` + `ServerSequenceAllocator.next`。
+
+---
+
+## T-P6-08 已完成（2026-11-16，合入 develop b6dc9f8 / 55afee7）
+
+- `DualControlCoexistenceTest` 4 项全绿（e7a3dd7）：① 并存来源（真人设备会话 + Agent 凭证同一账号，
+  响应 source=app/agent、credential_id 各自在场、审计行各带自己来源）；② 并发序号（最终态恒等于
+  服务端序号最大者、序号无重复无缺口、每次尝试都留审计行）；③ CFG-34 两态（关闭时响应不显示
+  source 但审计行照写、幂等与序号判定不变）；④ 一键停用（`revokeAllForAccount` 后 Agent 下一笔
+  OCH-2004，同账号真人设备会话写不受影响，已完成写不回滚）。
+- `dev check` 13 阶段全绿（EXIT=0）。**坑：`server:jvm:test FAILED — Failed to delete some children`
+  是 Windows 文件占用，`gradle --stop` 后重跑即绿，不是用例红。**
+- 进度表：T-P6-08 已完成 + 断点卡切 T-P6-09 + P6 门禁补 AC-33 行。
+- **坑：develop 上直接 commit 被 pre-commit（CK-14）拒绝**——文档提交也要先开
+  `feature/T-Px-yy-*` 分支再合回。
+
+---
+
+## 当前轮：T-P6-09（举报 / 屏蔽 / 封禁 / 解封双向适用 + 统一 Web 审核后台，H17）
+
+### 任务口径（计划书 7.5 第 390 行）
+
+`T-P6-09 | 举报、屏蔽、封禁、解封对所有主体组合双向适用 + 统一 Web 审核后台（H17） | 依赖 T-P1-10 | 产物：server/governance/、Web 页面 | DoD：处置不冒充账号；群内互动同样可举报`
+
+判据：AC-37（举报 / 屏蔽 / 封禁对四种主体组合双向生效，处置不冒充）、AC-13（任何账号可屏蔽 /
+举报，管理员封禁或吊销凭证即时生效）、FR-GOV 系列、SEC-009 / SEC-021、H17。
+
+### 已确认现状（勿重建）
+
+- **数据模型已就绪**（T-P6-01）：`M030_report`（report_id / reporter / target / resource_type ∈
+  message·moment·account / conversation_id 可空 / reason_code 五态 / status 四态 open·resolved·
+  dismissed·withdrawn / source·credential_id / 唯一索引 `(reporter, resource_type, resource_id)`）+
+  `M031_moderation_action`（action 五态 warn·remove_content·mute·suspend·ban / report_id 必填 UNIQUE /
+  acted_by 不引用 account 表 / 只追加）。**两表零改动预期**。
+- **屏蔽已存在**：关系域 `RelationService`（T-P1-05）方向性屏蔽 + OCH-3004 双向语义，SecurityTest 已断言。
+  本任务只需核对 HTTP 面是否已登记，未登记则 additive 补，**不重建域逻辑**。
+- **`server/governance/` 是空壳**（只有 .gitkeep + build.gradle.kts）。
+- **管理员面**：`routes.allowlist.yaml` 已有 `/api/admin/v1` 前缀与 `admin` 认证类别声明，但**零 admin 路由**。
+- 事件：`relation.reported`（events.yaml 32）、`moment.report_moderated`（75）已登记。其余 report.* /
+  account.banned 类事件**未登记 → 不得发明**。
+
+### 设计决策（D-A-118 起，开工即落盘）
+
+1. **产物分三层**：① `server/governance` 域服务（举报提交 / 撤回 / 处置 / 封禁解封）；② HTTP 面
+   App + Agent 双面举报（R06 同一实现）+ Admin 面受理与处置；③ Web 审核后台页面（Vue，接 admin 面）。
+2. **零新增表**：M030 / M031 已建齐，本任务只接线；如发现缺列则按 additive 迁移（预期不需要）。
+3. **管理员认证**：沿用 allowlist 已声明的 `admin` 类别。若 `CallerAuthResolver` 无 admin 分支，
+   保守实现为「管理员令牌经 `OCH_` 运行期配置注入 + 恒定时间比较」，且**只登记一个** CFG 变量
+   （附录 I 是否有对应变量需核对；无则按 D-A-096 先例以必填构造参数 + 启动日志给出）。
+   admin 能力**永不授予任何账号凭证**（H08 / OCH-3005）。
+4. **处置不冒充（DoD）**：`moderation_action` 只写处置流水，绝不产生 message / moment 业务行；
+   测试断言处置后目标账号的消息 / 动态作者与内容逐字节不变、无新业务行。
+5. **群内互动同样可举报（DoD）**：群消息是 `resource_type='message'` + `conversation_id` 必填，
+   与一对一同表同口径；测试用真实群消息举报。
+6. **双向适用**：举报 / 屏蔽 / 封禁对「真人↔真人、真人↔AI、AI↔真人、AI↔AI」四种组合逐一断言，
+   两个方向都成立，且不因账号类型 / 群角色而不同（SEC-023 / H11 无分档）。
+7. **事件只用已登记项**：举报受理 / 处置经 `relation.reported`（现成）与 `moment.report_moderated`
+   （现成）；**不新造** report.created / account.banned。
+8. **错误码零新增**：越权 / 不存在同形 OCH-3001、无权限 OCH-3005、状态冲突 OCH-4002、
+   字段范围 OCH-1007、举报自己 OCH-1007。
+
+### 已完成步骤
+
+1. [x] 读计划书 390 / 474 / 498 行 + M030 / M031 模型 + governance 空壳现状
+2. [x] 本笔记落盘（本提交）
+3. [ ] 核对 `routes.allowlist.yaml` admin 面 / 屏蔽路由 / `CallerAuthResolver` admin 分支 / 附录 I admin 变量
+4. [ ] 契约 additive（report / moderation schema + 路由 + 白名单 + 文档 + CHG + baseline）
+5. [ ] `server/governance` 域服务
+6. [ ] 路由（App/Agent 举报双面 + Admin 受理处置）+ Main 装配
+7. [ ] Web 审核后台页面
+8. [ ] 测试（AC-37 四组合双向 / 处置不冒充 / 群消息可举报 / 封禁即时生效 / 越权同形）
+9. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
