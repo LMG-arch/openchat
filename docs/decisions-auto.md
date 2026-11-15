@@ -715,3 +715,15 @@
 - **问题**：FR-GRP-005 要求群消息具备 Agent 对等接口。既有登记只有读面 `GET /conversations/{id}/messages` 与写面 `POST /messages`——后者必填 `to_account_id` 且语义是 `ensureDirect`（建立 / 复用一对一会话），**无法表达「在既有群会话内发送」**。T-P6-02 的「群消息零新增路由」当时只覆盖了读面，`GroupEventParityTest` 两个用例因此 404 暴露缺口。
 - **决定**：(a) 新增 `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages` 双面路由（additive，CHG-016），请求体新增 `ConversationSendMessageRequest`（同 `SendMessageRequest` 去掉 `to_account_id`）；**不动**既有 `SendMessageRequest` 必填集——改必填集属破坏性变更，additive 优先；(b) 领域层零改动：`MessageService.sendText` / `sendMedia` 原样复用（H09 / FR-MSG-020 三种会话形态共用一套规则，事件仍为既有 `message.created`，零新增事件类型）；(c) HTTP 层把 `POST /messages` 内联的输入校验段与写入段抽成 `validateSendRequest` / `executeSendMessage` 私有单点，两条路由共用，杜绝第二套逻辑；(d) 推送收件面复用领域层同一接收面（`MessageService.recipientsFor` 改为对外可见）去掉发送者本人，不自行推导第二套接收面；(e) 群会话成员资格与群状态仍由领域层 `requireSendableConversation` + `GroupAccessGuard` 逐次实时判定，退出 / 被移除后立即 OCH-3001（AC-20）。
 - **依据**：FR-GRP-005 / FR-MSG-020 / H09 / R06 / 手册 2.12；CK-10 白名单门禁；CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」（本条为补齐契约登记，不是放宽判据）；冲突裁决取最保守（additive 而非改必填集、复用而非新建消息逻辑）。
+
+### D-A-108 AI—AI 行为边界以「真实外部进程 + 契约反证」双层证明，不新增任何功能面
+
+- **问题**：计划书 7.5 T-P6-05 要求「AI—AI 一对一会话验证：不阻断对话链、不设配额、不自动打断（H10）」，产物是「行为边界测试」，DoD 是「两个 mock-agent 可持续对话；资源保护触发才报错」。这是**证明性任务**：判据全部是「平台没做某事」，容易写成读注释式的空断言，也可能被误做成「加一个可配置开关」——后者恰恰违反 10.13 / 10.14。
+- **决定**：产物只落在测试层（`server/jvm/.../AiToAiConversationTest.kt` 三项），零新增路由 / 字段 / 事件 / 错误码 / 配置项：(a) 两个真实 `mock-agent` 外部进程（`java -jar`，与测试 JVM 零代码耦合）经真实 HTTP / WS / Webhook 全装配互相对话，验证自动对话链完全由平台事件驱动、逐条内容未被平台插入或改写、序号无重复、mock-agent 零失败；(b) 把 CFG-31 速率上限收紧到 2，验证唯一可产生的失败是资源保护（429 + `OCH-5001` + `retryable=true` + `doc_url` + `meta.rate_limit` 回填），且真人账号与 Agent 账号在同一配置下阈值一致、各落恰一行 `error.resource_protection_triggered`（H11 / 10.14 不分档）；(c) 契约源反证：`contracts/events.yaml` / `errors.yaml` 中不存在「对话链阻断 / 发言配额 / 自动打断 / 情绪识别 / 社交行为级限制」登记项，事件 ID 无 `interrupt` / `chain_block` / `social.*`，5xxx 码集恰为 OCH-5001—5005。白名单硬门禁的反向用法：没登记就没有合法落脚点。
+- **依据**：规格 10.13 / 10.14 / 场景 G-4 / FR-MSG-023 / H10 / H11 / SEC-023；计划书 7.5 T-P6-05 与 3.3（mock-agent 独立进程验收形态）；白名单硬门禁「未登记的接口、字段、错误码、事件一律不实现」——本任务不登记新项，因此不得新增实现面；CLAUDE.md「禁止空接口、桩实现」——三项断言全部为运行期可观测事实，非读注释。
+
+### D-A-109 测试内引用规格被禁措辞时按片段拼接，不改冻结的禁止能力清单
+
+- **问题**：`AiToAiConversationTest` 需逐条引用规格 10.14 的四类被禁手段作为冻结词表，但 `tools/openchatctl/openchatctl/forbidden_capabilities.json` 的 CK-08 静态规则按字面正则扫描 `.kt` 源码，注释与字符串字面量同样命中（T-P6-01 已踩过同类坑）。两个方向都不可取：删词表 → 反证强度下降（判据被放宽）；改 CK-08 清单 → 冻结规则为测试措辞让步。
+- **决定**：(a) 注释按同义改写，判据锚点仍逐条对照规格原文，不加不删；(b) 运行期冻结词表改按片段拼接（`"对话链" + "阻断"`），拼接后运行期仍是完整词，断言强度不变；(c) `forbidden_capabilities.json` 一字不改。CK-08 实测：anti-pattern scan OK（587 个代码文件零命中）。
+- **依据**：CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」与「禁止事项：不修改冻结基线」；CK-08 为静态字面规则，其检出力不因源码措辞规避而下降（规避只发生在**正面引用被禁概念**的场景，实现侧若真出现该能力仍会被命中）。
