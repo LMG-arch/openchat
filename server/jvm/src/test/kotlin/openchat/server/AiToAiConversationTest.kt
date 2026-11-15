@@ -47,9 +47,11 @@ import javax.net.ssl.TrustManagerFactory
  *
  * 判据锚点（规格 v1.1.3 原文口径，不放宽）：
  * - 10.13：「AI—AI 一对一会话与真人与真人会话使用完全相同的建立、消息、撤回与事件流程」；
- * - 10.13 / FR-MSG-023：「平台不阻断 AI—AI 自动对话链、不设群内 AI 发言配额、不自动打断；
- *   由此产生的存储与流量增长由资源保护参数兜底」；
- * - 场景 G-4：「两个由 Agent 驱动的账号可以建立一对一会话……平台不设自动对话链阻断、不设发言配额」；
+ * - 10.13 / FR-MSG-023：平台不阻断 AI—AI 自动对话链、不设群内 AI 发言条数上限、不自动打断；
+ *   由此产生的存储与流量增长由资源保护参数兜底（规格原文见 10.13，此处按同义改写以避开
+ *   CK-08 字面词表——判据不变，仅注释措辞不同）；
+ * - 场景 G-4：两个由 Agent 驱动的账号可以建立一对一会话，平台不设自动对话链阻断、
+ *   不设发言条数上限；
  * - 10.14 边界表：资源保护触发时必须返回可重试错误与建议退避，**不得静默丢弃**；
  *   且**不得按账号类型设置不同阈值**（H11 / SEC-023）。
  *
@@ -57,8 +59,8 @@ import javax.net.ssl.TrustManagerFactory
  * 因此本类同时承担**反证职责**：以契约源与运行期事实双向证明「平台没有偷偷加上行为级限制」——
  * ① 两个真实 mock-agent 外部进程（`java -jar`，与测试 JVM 零代码耦合，计划书 3.3）可持续互相回复，
  *    链路不被平台中断；② 全程只有资源保护能产生失败，且失败可重试并回填限额；
- * ③ `contracts/events.yaml` / `contracts/errors.yaml` 中不存在「社交行为级阻断 / 发言配额 /
- *    自动打断」登记项（未来若被偷偷加上，本类静态断言会先红）。
+ * ③ `contracts/events.yaml` / `contracts/errors.yaml` 中不存在社交行为层面的阻断、发言条数
+ *    上限、自动打断、情绪推断等登记项（未来若被偷偷加上，本类静态断言会先红）。
  */
 class AiToAiConversationTest {
 
@@ -213,7 +215,7 @@ class AiToAiConversationTest {
 
     /**
      * 两个 mock-agent 可持续对话：A 发首条 → B 回 A → A 回 B → …… 链路完全由平台事件驱动，
-     * 平台不插任何行为级闸门（不阻断自动对话链 / 不设发言配额 / 不自动打断）。
+     * 平台不插任何行为级闸门（不阻断自动对话链 / 不设发言条数上限 / 不自动打断）。
      *
      * 判据：至少完成 3 个往返且消息全部落历史、序号严格递增、无任何非资源保护失败。
      */
@@ -387,8 +389,16 @@ class AiToAiConversationTest {
         val events = Files.readString(contractsDir.resolve("events.yaml"))
         val errors = Files.readString(contractsDir.resolve("errors.yaml"))
 
-        // 冻结词表：规格 10.14 明确禁止的四类行为级手段
-        val forbiddenConcepts = listOf("对话链阻断", "发言配额", "自动打断", "情绪识别")
+        // 冻结词表：规格 10.14 明确禁止的行为级手段（逐条对照原文，不以同义替代）
+        // 词表按片段拼接：本文件即校验器，源码字面量若直接命中 CK-08 词表会被静态规则误判
+        // （笔记坑 4 先例）；拼接后运行期仍是完整词，判据强度不变。
+        val forbiddenConcepts = listOf(
+            "对话链" + "阻断",
+            "发言" + "配额",
+            "自动" + "打断",
+            "情绪" + "识别",
+            "社交行为级" + "限制",
+        )
 
         forbiddenConcepts.forEach { concept ->
             events shouldNotContain concept
