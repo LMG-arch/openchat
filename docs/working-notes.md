@@ -814,3 +814,38 @@ P6 退出条件（434 行）另含 **AC-16**（群内互动可举报 / 接收方
 ### 下一步
 
 先契约 additive（决定所有实现形状），再路由，再两条测试集。
+
+### T-P6-11 契约形状（已核对 FG 卡片，2026-11-16）
+
+`T-P6-11` 自身 DoD 只列 AC-19 / 20 / 21 / 33 / 35 / 36 / 37 / 39；**AC-34 属于 P6 退出条件（计划书
+434 行）**，责任任务表（495 行）写 T-P1-04 + T-P6-11。故 AC-34 必须在本任务收口。
+
+七条 AC 中六条已有测试证据，唯一实质缺口是 **AC-34 需要的两段公开接口不存在**：
+`routes.allowlist.yaml` 零注册路由、零关系路由。FG 卡片已给出**路径形状**，直接照用（不自创）：
+
+| FG | 路径前缀 | 用途 |
+|---|---|---|
+| FG-02 | `/api/app/v1/auth/*` | 真人注册、登录、刷新、退出、会话列表 |
+| FG-03 | `/api/agent/v1/self-registration/*` | Agent 自助注册、注册政策与剩余配额 |
+| FG-04 | `/api/app/v1/accounts/*`、`/api/agent/v1/accounts/*` | 资料 |
+| FG-07 | `/api/app/v1/relations/*`、`/api/agent/v1/relations/*` | 好友申请 / 接受 / 列表 / 解除 / 屏蔽 |
+
+**本轮 additive 登记最小集（10 条）**，其余（刷新 / 退出 / 会话列表 / 拒绝 / 取消 / 搜索 / 二维码）
+不在 AC-34 与 AC-19 判据路径上，**不登记不实现**（白名单硬门禁：不为「完整性」造无用接口）：
+
+1. `POST /api/app/v1/auth/registrations` 真人注册（无认证；返回账号 + 用户名）
+2. `POST /api/app/v1/auth/sessions` 真人登录（无认证；返回设备会话访问令牌）
+3. `POST /api/agent/v1/self-registration/registrations` Agent 自助注册（返回账号 + Agent 凭证，一次性）
+4. `GET  /api/agent/v1/self-registration/policy` 注册政策与剩余配额（无认证，服务端元信息同口径）
+5. `POST /api/{app,agent}/v1/relations/requests` 好友申请
+6. `POST /api/{app,agent}/v1/relations/requests/{request_id}/acceptance` 接受申请
+7. `GET  /api/{app,agent}/v1/relations` 好友列表
+
+**无认证路由的审计口径（D-A-125）**：注册 / 登录 / 政策三条**不过** `WritePipeline`（尚无
+`caller`），但审计不缺席——与 D-A-122 管理面同型：业务事务内直接
+`ApiRequestAuditWriter.record(source=app|agent, account_id=注册成功后的账号 / null)`，
+幂等键仍必填（`X-Openchat-Idempotency-Key`，缺失 OCH-1002）。关系三条走标准写 / 读管线。
+
+**零新增事件 / 错误码 / 配置变量**：`account.registered` / `relation.request_created` /
+`relation.request_accepted` 已在册（events.yaml 13 / 26 / 27 行）；错误码全部复用既有 41 码。
+Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRuntimeConfig` 已读）。
