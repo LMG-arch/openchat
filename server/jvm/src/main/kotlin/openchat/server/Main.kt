@@ -11,6 +11,7 @@ import openchat.core.account.AccountPresenceService
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.CredentialInvalidationBus
 import openchat.core.auth.DeviceSessionService
+import openchat.core.conversation.GroupAccessGuard
 import openchat.core.conversation.ConversationService
 import openchat.core.conversation.ConversationListReadModel
 import openchat.core.event.AgentEventPullService
@@ -247,6 +248,28 @@ fun buildOpenchatServer(
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
     val cursorCodec = OpaqueCursorCodec(identityPem.toByteArray())
+    // 治理域（T-P6-09 / FR-GOV-001—005 / H17 / AC-13 / AC-37）：举报、处置、封禁与屏蔽。
+    // 管理员鉴权唯一入口 = CFG-05 登记账号名 + 其既有口令（H08 管理员身份与账号凭证完全分离）；
+    // 未配置 CFG-05 时管理面不可用（不自动建号、不设默认值）。令牌无状态 HMAC，密钥取服务器
+    // 身份私钥字节（与游标签名同源，零新增配置变量 / 零新增表）。
+    val governanceAccess = GroupAccessGuard(db)
+    val reportService = openchat.governance.ReportService(db, moments, governanceAccess)
+    val moderationService = openchat.governance.ModerationService(
+        db = db,
+        agents = AgentCredentialService(db),
+        sessions = DeviceSessionService(db),
+    )
+    val blockService = openchat.governance.BlockService(db)
+    val adminAuthService = openchat.governance.AdminAuthService(
+        db = db,
+        adminAccountName = config.adminInitialAccount.orEmpty(),
+        hmacKey = identityPem.toByteArray(),
+    )
+    println(
+        "governance: admin account = " +
+            (config.adminInitialAccount ?: "<未配置 OCH_ADMIN_INITIAL_ACCOUNT，管理面不可用>") +
+            " , admin token ttl = ${adminAuthService.tokenTtlSeconds}s（管理面鉴权与账号凭证分离，H08）",
+    )
 
     // ---- Webhook 投递（T-P2-06 / 附录 E 状态机 / 手册 FG-15）----
     // 签名密钥 = 服务器身份私钥（CFG-04，D-A-047）；退避基数 = CFG-35（附录 I 明文把
@@ -517,6 +540,40 @@ fun buildOpenchatServer(
                 pipeline = agentPipeline,
                 rateLimiter = rateLimiter,
                 authResolver = agentAuthResolver,
+            )
+            // 治理接口（T-P6-09 / FG-17 / FG-14 / CT-17 / CT-14 / H17 / AC-13 / AC-37）：
+            // 举报与屏蔽 App / Agent 双面同一实现（governanceV1，R06 / 手册 2.12），
+            // 四种主体组合与群内互动双向适用（FR-GOV-001）；管理面独立鉴权（H08）。
+            governanceAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                reports = reportService,
+                moderation = moderationService,
+                blocks = blockService,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+            )
+            governanceAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                reports = reportService,
+                moderation = moderationService,
+                blocks = blockService,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+            )
+            governanceAdminV1(
+                db = db,
+                adminAuth = adminAuthService,
+                reports = reportService,
+                moderation = moderationService,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
             )
         }
     }
