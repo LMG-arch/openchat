@@ -19,8 +19,9 @@ import java.security.SecureRandom
  *   不是人工审批，也不替 Agent 判断是否应注销；凭证明文只在签发响应中返回一次，库内只存
  *   SHA-256 摘要，绑定签发账号，过期 / 已用 / 跨账号一律拒绝（SEC-020 防凭证被盗后一键毁号）；
  * - **冷却期可撤销**（CFG-29 / AC-36）：[requestDeletion] 时账号保持 `active`，仅写入
- *   `account_deletion` 冷却行（D-A-116：`deactivating` 是进入冷却的可见形态，由 presence
- *   派生而非 account.status，避免「撤销后状态不可回退」与单调性冲突）；[cancel] 在冷却期
+ *   `account_deletion` 冷却行（D-A-116：「注销中」由 `account_deletion.status='cooling'`
+ *   这一机器可读事实表达，不改 `account.status`——否则撤销时需回退 `deactivating→active`，
+ *   与 [AccountService.setStatus] 的单调性（13.7 deactivated 终态）冲突）；[cancel] 在冷却期
  *   删除该行回到「无进行中注销」；
  * - **到期未撤销即完成**（D-A-113）：[completeDue] 幂等，[complete] 单事务执行「状态终态 +
  *   凭证 / 会话全吊销 + 按 D-A-114 清理账号自有数据 + 发射 `account.deletion_completed`」，
@@ -242,10 +243,17 @@ class AccountDeletionService(
         }
         var completed = 0
         for (accountId in due) {
+            // 受控存储文件在**事务提交之后**才删除：提交失败时媒体行仍在库，文件不先一步消失
+            val storageKeys = mutableListOf<String>()
             val done = runCatching {
-                db.transaction { connection -> complete(connection, accountId, now) }
+                db.transaction { connection ->
+                    complete(connection, accountId, now, mediaFiles = storageKeys)
+                }
             }.isSuccess
-            if (done) completed += 1
+            if (done) {
+                deleteMediaFiles(storageKeys)
+                completed += 1
+            }
         }
         return completed
     }
@@ -259,6 +267,8 @@ class AccountDeletionService(
         accountId: String,
         now: String,
         source: Source = Source.ADMIN,
+        /** 受控存储待删文件键（available 媒体）；由调用方在**事务提交后**删除（见 [completeDue]）。 */
+        mediaFiles: MutableList<String> = mutableListOf(),
     ): AccountDeletion {
         val current = existing(accountId)
             ?: throw AccountDeletionNotFoundException(accountId)
@@ -281,7 +291,7 @@ class AccountDeletionService(
         openchat.core.auth.AgentCredentialService(db).revokeAllForAccount(accountId, now)
         openchat.core.auth.DeviceSessionService(db).revokeAllForAccount(accountId, now)
         // 4) 数据删除规则（D-A-114）：删账号自有、留他人历史与不可变事件行
-        purgeOwnedData(connection, accountId)
+        purgeOwnedData(connection, accountId, mediaFiles)
         // 5) 冷却行转终态 + 发射完成事件
         connection.prepareStatement(
             "UPDATE account_deletion SET status = 'completed', completed_at = ?, updated_at = ?, " +
@@ -315,7 +325,11 @@ class AccountDeletionService(
      * 保留：`account` 行（墓碑，他人消息 / 事件仍可解析发送方）、他人发出的消息、
      * `event` 不可变事件行、`api_request` 审计行（强审计留痕）。
      */
-    private fun purgeOwnedData(connection: java.sql.Connection, accountId: String) {
+    private fun purgeOwnedData(
+        connection: java.sql.Connection,
+        accountId: String,
+        mediaFiles: MutableList<String>,
+    ) {
         // 动态及其派生（叶 → 根）
         exec(connection, "DELETE FROM moment_like WHERE account_id = ?", accountId)
         exec(connection, "DELETE FROM moment_comment WHERE author_account_id = ?", accountId)
@@ -337,7 +351,8 @@ class AccountDeletionService(
         )
         exec(connection, "DELETE FROM moment WHERE author_account_id = ?", accountId)
         exec(connection, "DELETE FROM moment_draft WHERE owner_account_id = ?", accountId)
-        // 媒体：转写任务 → 引用行 → 资产行
+        // 媒体：转写任务 → 引用行 → 资产行（先收集受控存储文件键，提交后再删文件）
+        collectMediaFiles(connection, accountId, mediaFiles)
         exec(
             connection,
             "DELETE FROM media_transcription WHERE media_id IN " +
@@ -358,11 +373,42 @@ class AccountDeletionService(
         exec(connection, "DELETE FROM relation_request WHERE requester_account_id = ? OR recipient_account_id = ?", accountId, accountId)
         exec(connection, "DELETE FROM account_remark WHERE owner_account_id = ?", accountId)
         exec(connection, "DELETE FROM relation WHERE account_a_id = ? OR account_b_id = ?", accountId, accountId)
+        // 资料（账号行本身保留为墓碑，D-A-114；资料不再有归属主体，随注销清理）
+        exec(connection, "DELETE FROM account_profile WHERE account_id = ?", accountId)
         // 已读位置 / 订阅 / 注册与口令凭证
         exec(connection, "DELETE FROM message_read_position WHERE account_id = ?", accountId)
         exec(connection, "DELETE FROM agent_subscription WHERE account_id = ?", accountId)
         exec(connection, "DELETE FROM self_registration WHERE account_id = ?", accountId)
         exec(connection, "DELETE FROM password_credential WHERE account_id = ?", accountId)
+    }
+
+    /** 收集账号自有 available 媒体的受控存储键（`originals/<media_id>`），供提交后删文件。 */
+    private fun collectMediaFiles(
+        connection: java.sql.Connection,
+        accountId: String,
+        into: MutableList<String>,
+    ) {
+        connection.prepareStatement(
+            "SELECT storage_key FROM media_asset WHERE owner_account_id = ? AND status = 'available'",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                while (rs.next()) into.add(rs.getString("storage_key"))
+            }
+        }
+    }
+
+    /**
+     * 删除受控存储文件（D-A-114：媒体文件随资产行一起清理）。
+     * 由 [completeDue] 在事务提交**之后**调用——提交失败时行仍在库，文件不得先一步消失。
+     * 文件缺失视为已清理（幂等），任何异常不外溢（`runCatching`），因为业务事实已提交。
+     */
+    fun deleteMediaFiles(storageKeys: List<String>) {
+        if (storageKeys.isEmpty()) return
+        val mediaDir = db.dataRoot.mediaDir
+        storageKeys.forEach { key ->
+            runCatching { java.nio.file.Files.deleteIfExists(mediaDir.resolve(key)) }
+        }
     }
 
     private fun exec(connection: java.sql.Connection, sql: String, vararg params: String) {

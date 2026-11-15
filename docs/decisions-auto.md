@@ -802,3 +802,24 @@
   走 `requirePositive`（缺失即点名、`<=0` 即启动失败）。理由：CFG-29 原文「缺失或非正整数时启动失败；
   禁止设为 0 跳过冷却」——0 会让「冷却期可撤销」这一 AC-36 判据失去可测空间。
 - **快照而非实时读取**：申请时把当时的取值写入注销记录，之后改配置只影响新申请。
+
+### D-A-116 冷却期不改 `account.status`：「注销中」由 `account_deletion.status='cooling'` 表达
+
+- **问题**：规格 13.7 状态机写「已注册 → 在线 / 离线 / 隐身 → 注销中（冷却）→ 已注销」，
+  看上去要求进入冷却时把 `account.status` 置为 `deactivating`。但 AC-36 同时要求「冷却期可撤销」，
+  而 [AccountService.setStatus](server/core/src/main/kotlin/openchat/core/account/AccountService.kt)
+  的单调性（`active → deactivating → deactivated`，`deactivated` 终态）**禁止回退**——
+  撤销注销就要把 `deactivating` 退回 `active`，与既有单调性守卫直接冲突。
+- **决定**（按「FR-STS-004 冷却可撤销语义 > 13.7 状态机图示 > 直觉映射」取最保守口径）：
+  - 申请期 `account.status` 保持 `active`，账号的全部能力不受影响；「注销中」这一事实由
+    `account_deletion.status = 'cooling'` 承载，是**机器可读且带冷却起止时刻**的单一事实源；
+  - 撤销 = 删除冷却行（回到「无进行中注销」），账号状态从未变化，因而无需回退、不触碰单调性；
+  - 冷却到期未撤销才一次推进 `active → deactivating → deactivated`（终态不可回退，13.7 不变）；
+  - `account.presence` 也**不改**为 `deactivating`：`PresenceState.DEACTIVATING` 的既有一致性
+    规则（仅当 `account.status = deactivating` 时可用）保持不变，注销完成后 presence 置 `offline`
+    （对外同形于离线，不暴露「已注销」）。
+- **代价与自证**：`GET /accounts/deletion` 恒给出 `status` 三态与冷却剩余秒数，客户端与 Agent
+  无需从 `account.status` 推断注销阶段；`AccountDeletionTest` 用例①直接断言冷却期
+  `AccountService.byId(...).status == ACTIVE` 且业务表逐表零变化——口径可被机器验证。
+- **不新增错误码 / 事件 / 配置变量**：冷却中重复申请沿用既有 `OCH-4002`（契约字典本就把
+  OCH-4002 定义为「注销冷却中」），完成事件沿用既有 `account.deletion_completed`。
