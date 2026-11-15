@@ -22,7 +22,6 @@ import openchat.contracts.model.BlockRequest
 import openchat.contracts.model.BlockView
 import openchat.contracts.model.Meta
 import openchat.contracts.model.ModerationActionView
-import openchat.contracts.model.ModerationDecision
 import openchat.contracts.model.ModerationResolutionRequest
 import openchat.contracts.model.ReportPage
 import openchat.contracts.model.ReportRequest
@@ -41,6 +40,7 @@ import openchat.governance.CursorKey
 import openchat.governance.GovernanceAdminAuthException
 import openchat.governance.GovernanceFieldException
 import openchat.governance.ModerationActionType
+import openchat.governance.ModerationDecision
 import openchat.governance.ModerationService
 import openchat.governance.Report
 import openchat.governance.ReportReasonCode
@@ -49,6 +49,7 @@ import openchat.governance.ReportService
 import openchat.governance.ReportStatus
 import openchat.persistence.UuidV7
 import openchat.contracts.model.ModerationActionType as ContractAction
+import openchat.contracts.model.ModerationDecision as ContractDecision
 import openchat.contracts.model.ReportReasonCode as ContractReason
 import openchat.contracts.model.ReportResourceType as ContractResource
 import openchat.contracts.model.ReportStatus as ContractStatus
@@ -144,8 +145,8 @@ private fun Route.governanceV1(
         post("/reports") {
             try {
                 val body = parseJsonBody(call, ReportRequest.serializer())
-                val resourceType = ReportResourceType.fromWire(body.resourceType)
-                val reasonCode = ReportReasonCode.fromWire(body.reasonCode)
+                val resourceType = body.resourceType.toDomain()
+                val reasonCode = body.reasonCode.toDomain()
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
@@ -410,8 +411,8 @@ fun Route.governanceAdminV1(
                 val reportId = requireGovernanceUuid(call, "report_id")
                 val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
                 val body = parseJsonBody(call, ModerationResolutionRequest.serializer())
-                val decision = ModerationDecision.fromWire(body.decision)
-                val action = body.action?.let { ModerationActionType.fromWire(it) }
+                val decision = body.decision.toDomain()
+                val action = body.action?.toDomain()
                 val now = openchat.persistence.UtcClock.now()
                 val actionRow = db.transaction { connection ->
                     val result = moderation.resolve(
@@ -593,6 +594,34 @@ private fun auditRecord(
  * 两侧一一对应但不可互转（生成物禁止手改），故逐值显式映射——新增取值时编译器会报错，
  * 不会静默漏配（白名单硬门禁的反向守卫）。
  */
+// 反向映射（契约 DTO → 域枚举）：同样逐值显式，编译器兜底防漏配。
+private fun ContractResource.toDomain(): ReportResourceType = when (this) {
+    ContractResource.MESSAGE -> ReportResourceType.MESSAGE
+    ContractResource.MOMENT -> ReportResourceType.MOMENT
+    ContractResource.ACCOUNT -> ReportResourceType.ACCOUNT
+}
+
+private fun ContractReason.toDomain(): ReportReasonCode = when (this) {
+    ContractReason.SPAM -> ReportReasonCode.SPAM
+    ContractReason.HARASSMENT -> ReportReasonCode.HARASSMENT
+    ContractReason.ILLEGAL -> ReportReasonCode.ILLEGAL
+    ContractReason.IMPERSONATION -> ReportReasonCode.IMPERSONATION
+    ContractReason.OTHER -> ReportReasonCode.OTHER
+}
+
+private fun ContractDecision.toDomain(): ModerationDecision = when (this) {
+    ContractDecision.RESOLVED -> ModerationDecision.RESOLVED
+    ContractDecision.DISMISSED -> ModerationDecision.DISMISSED
+}
+
+private fun ContractAction.toDomain(): ModerationActionType = when (this) {
+    ContractAction.WARN -> ModerationActionType.WARN
+    ContractAction.REMOVE_CONTENT -> ModerationActionType.REMOVE_CONTENT
+    ContractAction.MUTE -> ModerationActionType.MUTE
+    ContractAction.SUSPEND -> ModerationActionType.SUSPEND
+    ContractAction.BAN -> ModerationActionType.BAN
+}
+
 private fun reportStatusToContract(value: ReportStatus): ContractStatus = when (value) {
     ReportStatus.OPEN -> ContractStatus.OPEN
     ReportStatus.RESOLVED -> ContractStatus.RESOLVED

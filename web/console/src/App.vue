@@ -6,6 +6,7 @@ import AccountsPage from './pages/AccountsPage.vue'
 import RegistrationConfigPage from './pages/RegistrationConfigPage.vue'
 import ServerSettingsPage from './pages/ServerSettingsPage.vue'
 import AdminRolesPage from './pages/AdminRolesPage.vue'
+import ModerationPage from './pages/ModerationPage.vue'
 
 const pages = {
   overview: OverviewPage,
@@ -13,6 +14,7 @@ const pages = {
   registration: RegistrationConfigPage,
   settings: ServerSettingsPage,
   admins: AdminRolesPage,
+  moderation: ModerationPage,
 }
 
 const active = useHashRoute()
@@ -33,8 +35,8 @@ const activePage = computed(() => routes.find((r) => r.hash === active.value).pa
         >{{ r.label }}</a>
       </nav>
       <p class="sidebar-note">
-        骨架阶段（T-P1-10）：仅总览等页接入已登记接口；
-        其余页面随 /api/admin/v1 契约登记后开放。
+        仅接入契约已登记的接口（白名单硬门禁）；
+        未接入的页面诚实说明依赖的待登记能力，不做伪接口。
       </p>
     </aside>
     <main class="content">
