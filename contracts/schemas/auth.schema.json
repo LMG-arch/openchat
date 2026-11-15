@@ -146,63 +146,26 @@
           "description": "账号创建时刻（服务端时间）"
         },
         "credential": {
-          "type": "object",
-          "description": "Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道不返回本字段",
-          "required": [
-            "credential_id",
-            "token",
-            "expires_at"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "credential_id": {
-              "$ref": "common.schema.json#/$defs/UuidV7",
-              "description": "凭证 ID"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuedAgentCredential"
             },
-            "token": {
-              "type": "string",
-              "minLength": 32,
-              "maxLength": 512,
-              "description": "凭证明文（**只在此处返回一次**；服务端只存 SHA-256 摘要）"
-            },
-            "expires_at": {
-              "$ref": "common.schema.json#/$defs/Timestamp",
-              "description": "凭证过期时刻（规格 11 要求凭证必须带过期时间）"
+            {
+              "type": "null"
             }
-          }
+          ],
+          "description": "Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道为 null"
         },
         "device_session": {
-          "type": "object",
-          "description": "真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时不返回",
-          "required": [
-            "session_id",
-            "access_token",
-            "refresh_token",
-            "expires_at"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "session_id": {
-              "$ref": "common.schema.json#/$defs/UuidV7",
-              "description": "设备会话 ID"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuedDeviceSessionView"
             },
-            "access_token": {
-              "type": "string",
-              "minLength": 32,
-              "maxLength": 512,
-              "description": "访问令牌明文（只在此处返回一次；服务端只存摘要）"
-            },
-            "refresh_token": {
-              "type": "string",
-              "minLength": 32,
-              "maxLength": 512,
-              "description": "刷新令牌明文（一次一换；服务端只存摘要）"
-            },
-            "expires_at": {
-              "$ref": "common.schema.json#/$defs/Timestamp",
-              "description": "会话到期时刻（CFG-07；禁止永不过期）"
+            {
+              "type": "null"
             }
-          }
+          ],
+          "description": "真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时为 null"
         }
       }
     },
@@ -300,6 +263,65 @@
         "invite_code"
       ],
       "description": "已登记的验证方式标识（CFG-26）。填未登记方式时报错并列出可用值，禁止降级为「无需验证」"
+    },
+    "IssuedAgentCredential": {
+      "type": "object",
+      "description": "Agent 自助注册时首份凭证的签发结果（一次性明文）。token 只在此处出现一次，服务端只存 SHA-256 摘要",
+      "required": [
+        "credential_id",
+        "token",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "credential_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "凭证 ID"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512,
+          "description": "凭证明文（只在此处返回一次）"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "凭证过期时刻（规格 11 要求凭证必须带过期时间）"
+        }
+      }
+    },
+    "IssuedDeviceSessionView": {
+      "type": "object",
+      "description": "设备会话签发结果（一次性明文）。access_token / refresh_token 只在此处出现一次，服务端只存摘要；refresh_token 一次一换",
+      "required": [
+        "session_id",
+        "access_token",
+        "refresh_token",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "设备会话 ID"
+        },
+        "access_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512,
+          "description": "访问令牌明文（只在此处返回一次）"
+        },
+        "refresh_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512,
+          "description": "刷新令牌明文（一次一换）"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "会话到期时刻（CFG-07；禁止永不过期）"
+        }
+      }
     }
   }
 }

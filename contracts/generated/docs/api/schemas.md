@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T22:47:05.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -90,8 +90,8 @@
 | register_channel | 是 | #/$defs/RegisterChannel | 注册通道（等价性事实记录，不改变能力面） |
 | display_name | 是 | common.schema.json#/$defs/AccountDisplayName | 账号显示名 |
 | created_at | 是 | common.schema.json#/$defs/Timestamp | 账号创建时刻（服务端时间） |
-| credential | 否 | object | Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道不返回本字段 |
-| device_session | 否 | object | 真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时不返回 |
+| credential | 否 | #/$defs/IssuedAgentCredential \| null | Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道为 null |
+| device_session | 否 | #/$defs/IssuedDeviceSessionView \| null | 真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时为 null |
 
 ## ActorType
 
@@ -141,6 +141,27 @@
 | username | 是 | string | 登录用户名（唯一；重复即 OCH-4001，不暴露他人账号是否存在以外的信息） |
 | password | 是 | string | 登录口令明文（仅传输层出现，服务端不落明文、不写日志；强 KDF 参数按 CFG-06） |
 | device_id | 否 | string | 可选：注册后立即签发设备会话时的设备标识；缺省则只创建账号不签发会话 |
+
+## IssuedAgentCredential
+
+`auth.schema.json#/$defs/IssuedAgentCredential` — Agent 自助注册时首份凭证的签发结果（一次性明文）。token 只在此处出现一次，服务端只存 SHA-256 摘要
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| credential_id | 是 | common.schema.json#/$defs/UuidV7 | 凭证 ID |
+| token | 是 | string | 凭证明文（只在此处返回一次） |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp | 凭证过期时刻（规格 11 要求凭证必须带过期时间） |
+
+## IssuedDeviceSessionView
+
+`auth.schema.json#/$defs/IssuedDeviceSessionView` — 设备会话签发结果（一次性明文）。access_token / refresh_token 只在此处出现一次，服务端只存摘要；refresh_token 一次一换
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| session_id | 是 | common.schema.json#/$defs/UuidV7 | 设备会话 ID |
+| access_token | 是 | string | 访问令牌明文（只在此处返回一次） |
+| refresh_token | 是 | string | 刷新令牌明文（一次一换） |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp | 会话到期时刻（CFG-07；禁止永不过期） |
 
 ## RegisterChannel
 

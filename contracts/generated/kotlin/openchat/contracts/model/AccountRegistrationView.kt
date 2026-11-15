@@ -2,13 +2,12 @@
 // Source: contracts (schemas / errors / events / allowlist) (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T22:47:05.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 package openchat.contracts.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.json.JsonElement
 
 /** 注册结果视图：**真人与 Agent 两通道共用同一形状**（AC-19 等价判据）。凭证明文只在签发响应出现一次，服务端只存哈希 */
 @Serializable
@@ -28,10 +27,10 @@ data class AccountRegistrationView(
     /** 账号创建时刻（服务端时间） */
     @SerialName("created_at")
     val createdAt: String,
-    /** Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道不返回本字段 */
+    /** Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道为 null */
     @SerialName("credential")
-    val credential: JsonElement? = null,
-    /** 真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时不返回 */
+    val credential: IssuedAgentCredential? = null,
+    /** 真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时为 null */
     @SerialName("device_session")
-    val deviceSession: JsonElement? = null
+    val deviceSession: IssuedDeviceSessionView? = null
 )

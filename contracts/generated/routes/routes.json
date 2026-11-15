@@ -2,7 +2,7 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T22:47:05.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
@@ -10,7 +10,7 @@
     "error_codes": 41,
     "event_types": 66,
     "routes": 121,
-    "schema_defs": 132
+    "schema_defs": 134
   },
   "event_contract_version": 1,
   "prefixes": [

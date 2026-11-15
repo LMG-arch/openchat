@@ -244,6 +244,32 @@ fun buildOpenchatServer(
     )
     val groups = GroupService(db, groupLimits)
     val groupMembers = GroupMemberService(db, groupLimits)
+    // 注册与关系（T-P6-11 / FG-02 / FG-03 / FG-07 / AC-19 / AC-34）：
+    // 注册双通道共用 RegistrationService 的同一账号创建路径（H04），Agent 自助注册受
+    // CFG-25—28 四道风控闸约束；关系域复用既有 RelationService / RelationRequestService。
+    val registrationService = openchat.registration.RegistrationService(
+        db = db,
+        policy = openchat.registration.RegistrationPolicy(
+            selfRegistrationEnabled = config.selfRegistrationEnabled,
+            verificationMethod = config.registrationMethod?.let {
+                openchat.registration.VerificationMethod.fromWire(it)
+            },
+            dailyQuotaPerSource = config.registrationDailyQuota.toInt(),
+            rateLimitRequests = config.rateLimitRequests,
+            rateLimitWindowSeconds = config.rateLimitWindowSeconds,
+            retryAfterSeconds = config.retryAfterSeconds,
+        ),
+        inviteService = openchat.registration.RegistrationInviteService(db),
+    )
+    val authRouteLimits = AuthRouteLimits(
+        sessionTtlSeconds = config.sessionExpiresSeconds,
+        credentialTtlSeconds = config.sessionExpiresSeconds,
+        credentialMaxPerAccount = config.credentialMaxPerAccount,
+    )
+    val relationService = openchat.core.relation.RelationService(db)
+    val relationRequests = openchat.core.relation.RelationRequestService(db)
+    val accountProfileService = openchat.core.account.AccountProfileService(db)
+    val accountService = openchat.core.account.AccountService(db)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
@@ -574,6 +600,39 @@ fun buildOpenchatServer(
                 cursorCodec = cursorCodec,
                 readDefaultLimit = config.paginationDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
+            )
+            // 注册 / 登录 / 关系（T-P6-11 / FG-02 / FG-03 / FG-07 / AC-19 / AC-34）：
+            // 注册两条通道共用同一账号创建领域服务（H04），响应视图同形（AC-19 等价判据）；
+            // 关系三条 App 面与 Agent 面同一实现（relationV1，R06 / 手册 2.12 / CT-21）。
+            authAppV1(
+                db = db,
+                registration = registrationService,
+                limits = authRouteLimits,
+                passwordHashParams = config.passwordHashParams,
+            )
+            authAgentV1(
+                db = db,
+                registration = registrationService,
+                limits = authRouteLimits,
+                passwordHashParams = config.passwordHashParams,
+            )
+            relationAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                relations = relationService,
+                requests = relationRequests,
+                accounts = accountService,
+                profiles = accountProfileService,
+            )
+            relationAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                relations = relationService,
+                requests = relationRequests,
+                accounts = accountService,
+                profiles = accountProfileService,
             )
         }
     }
