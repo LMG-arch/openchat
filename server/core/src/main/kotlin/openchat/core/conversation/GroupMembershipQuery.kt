@@ -146,6 +146,37 @@ class GroupMembershipQuery(private val db: SqliteDatabase) {
         /** [memberPredicate] 需要的账号绑定位数（调用方按位数重复 setString 同一账号）。 */
         const val MEMBER_PREDICATE_PARAMS = 3
 
+        /**
+         * 「事件行 [eventAlias] 在**投递时刻**仍可交付给该账号」的 SQL 谓词（T-P6-03 / AC-20）。
+         *
+         * 与 `GroupAccessGuard.deliverableTo` 完全同一语义（两处口径一致，禁止各造一套）：
+         * - 资源为群会话（`resource_type='conversation'` 且该会话 type='group'）：要求该群
+         *   未解散 **且** 接收账号此刻仍是 active 成员；
+         * - 资源为群会话内的消息（`resource_type='message'`，其会话 type='group'）：同上；
+         * - 其余（一对一会话 / 账号级事件）：恒真，维持写入时刻接收面（关系解除的历史事件
+         *   仍按既有语义交付，本谓词不改变该口径）。
+         *
+         * **占位符 2 个，均绑同一账号 ID。**
+         */
+        fun deliverablePredicate(eventAlias: String): String =
+            "(NOT EXISTS (SELECT 1 FROM conversation dc WHERE dc.conversation_id = $eventAlias.resource_id " +
+                "AND dc.type = 'group' AND $eventAlias.resource_type = 'conversation') " +
+                "AND NOT EXISTS (SELECT 1 FROM message dm JOIN conversation dc2 " +
+                "ON dc2.conversation_id = dm.conversation_id WHERE dm.message_id = $eventAlias.resource_id " +
+                "AND dc2.type = 'group' AND $eventAlias.resource_type = 'message') " +
+                "OR EXISTS (SELECT 1 FROM group_conversation gc JOIN group_member gm " +
+                "ON gm.conversation_id = gc.conversation_id WHERE gc.conversation_id = $eventAlias.resource_id " +
+                "AND gc.status = 'active' AND gm.account_id = ? AND gm.status = 'active' " +
+                "AND $eventAlias.resource_type = 'conversation') " +
+                "OR EXISTS (SELECT 1 FROM message dm3 JOIN group_conversation gc3 " +
+                "ON gc3.conversation_id = dm3.conversation_id JOIN group_member gm3 " +
+                "ON gm3.conversation_id = dm3.conversation_id WHERE dm3.message_id = $eventAlias.resource_id " +
+                "AND gc3.status = 'active' AND gm3.account_id = ? AND gm3.status = 'active' " +
+                "AND $eventAlias.resource_type = 'message'))"
+
+        /** [deliverablePredicate] 需要的账号绑定位数（调用方按位数重复 setString 同一账号）。 */
+        const val DELIVERABLE_PREDICATE_PARAMS = 2
+
         /** conversation.type 登记值（M028 扩展）；direct 由 M019 登记。 */
         const val TYPE_DIRECT = "direct"
         const val TYPE_GROUP = "group"
