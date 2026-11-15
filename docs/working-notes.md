@@ -873,8 +873,8 @@ Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRun
 5. [x] `docs/api/routes/` 10 份文档 + `docs/api/index.md` 两处计数 111→121 + 新章节 + 诚实清单收窄
    （`tests/unit/test_docs_api.py` 10 项全绿）
 6. [x] D-A-123—127 落盘
-7. [ ] `dev check` 13 阶段（进行中）
-8. [ ] 合回 develop + 进度表 T-P6-11 已完成 + P6 门禁完整收口 + 下一轮起点写 T-P7-01
+7. [x] `dev check` **ALL 13 STAGES GREEN / EXIT=0**（首轮红因三项新必填配置未同步到既有测试环境映射，dd52817 补齐后全绿；判据强度不变）
+8. [x] 合回 develop + 进度表 T-P6-11 已完成 + P6 门禁完整收口 + 下一轮起点 T-P7-01
 
 ### D-A-126 遗留（下一任务须知）
 
