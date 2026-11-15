@@ -83,6 +83,8 @@ fun main() {
             "recall_window=${config.recallWindowSeconds}s, " +
             "group(max_members=${GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP}, max_per_account=${GroupLimits.BASELINE_MAX_GROUPS_PER_ACCOUNT}), " +
             "agent(rest=conversations/messages/moments/webhooks/usage, auth=agent_credential-only), " +
+            "deletion(cooldown=${config.accountDeletionCooldownSeconds}s, confirm_ttl=" +
+            "${openchat.core.account.AccountDeletionService.DEFAULT_CONFIRMATION_TTL_SECONDS}s), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
             "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
@@ -117,6 +119,12 @@ fun buildOpenchatServer(
     // FR-STS-002 推送派生（T-P6-06）：离线 / 隐身账号不收系统通知；只影响通知渠道，
     // 不影响消息入库、事件投递与任何授权判定（D-A-110）。
     val presenceService = AccountPresenceService(db)
+    // 账号自助注销（T-P6-07 / FR-STS-003 / FR-STS-004 / CFG-29 / H15）：冷却秒数申请时快照进
+    // 注销记录，此后改配置只影响新申请（D-A-115）。
+    val accountDeletions = openchat.core.account.AccountDeletionService(
+        db = db,
+        cooldownSeconds = config.accountDeletionCooldownSeconds,
+    )
     val pushNotifier = MessagePushNotifier(
         dispatcher = pushDispatcher,
         pushable = presenceService::isPushable,
@@ -285,6 +293,29 @@ fun buildOpenchatServer(
             } catch (exc: Throwable) {
                 // 逐轮隔离：一轮失败不终止转写循环（FR-AUD-005 原媒体零依赖）
                 println("transcription dispatch round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
+            }
+        },
+        WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS.coerceAtMost(webhookPollSeconds),
+        webhookPollSeconds,
+        java.util.concurrent.TimeUnit.SECONDS,
+    )
+
+    // 注销冷却到期推进循环（T-P6-07 / FR-STS-004 / D-A-113 双通道之一）：无人访问的账号也一定在
+    // 到期后完成注销。轮次节奏复用 webhookPollSeconds（只作调度间隔，不新增配置变量）；
+    // 逐账号独立事务，单账号失败不影响其他账号（同 Webhook 逐轮隔离口径）。
+    val deletionScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "deletion-completion").apply { isDaemon = true }
+    }
+    deletionScheduler.scheduleWithFixedDelay(
+        {
+            try {
+                val completed = accountDeletions.completeDue(openchat.persistence.UtcClock.now())
+                if (completed > 0) {
+                    println("deletion completion round completed=$completed")
+                }
+            } catch (exc: Throwable) {
+                // 逐轮隔离：一轮失败不终止注销推进循环（不得留下半注销，事务已整体回滚）
+                println("deletion completion round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
             }
         },
         WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS.coerceAtMost(webhookPollSeconds),
@@ -470,6 +501,22 @@ fun buildOpenchatServer(
                 rateLimiter = rateLimiter,
                 authResolver = agentAuthResolver,
                 presence = presenceService,
+            )
+            // 账号自助注销双面接口（T-P6-07 / FR-STS-003 / FR-STS-004 / H15 / CT-21）：
+            // 4 条能力 × App / Agent 同一实现（accountDeletionV1），路径不带 account_id（SEC-012）。
+            accountDeletionAppV1(
+                db = db,
+                deletions = accountDeletions,
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+            )
+            accountDeletionAgentV1(
+                db = db,
+                deletions = accountDeletions,
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
             )
         }
     }

@@ -1765,3 +1765,144 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/accounts/deletion/confirmation:
+    post:
+      operationId: issueDeletionConfirmation
+      tags: [account]
+      summary: 签发注销幂等二次确认凭证（FR-STS-003 / FR-STS-004 / H15 / 附录 K）
+      description: >-
+        注销两步流程的第一步：签发一次性确认凭证，并同时下发不可恢复提示与影响范围（FR-STS-004 强制提示）。
+        平台不强制真人二次确认、也不替 Agent 判断是否应注销（FR-STS-003）——确认是机器可校验的第二步，
+        不是人工审批环节。令牌明文只在本响应返回一次，服务端只存 SHA-256 摘要；过期 / 已用 / 跨账号一律拒绝（OCH-1007）。
+        路径不带 account_id：只能为调用者自身签发（SEC-012）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 DeletionConfirmationIssued）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account-deletion.schema.json#/$defs/DeletionConfirmationIssued"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/accounts/deletion:
+    post:
+      operationId: requestAccountDeletion
+      tags: [account]
+      summary: 正式申请注销并进入冷却期（FR-STS-004 / CFG-29 / H15）
+      description: >-
+        注销两步流程的第二步：凭第一步签发的一次性确认凭证正式申请注销。申请成功后账号进入冷却期
+        （CFG-29 `OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS`，申请时快照），冷却期内可撤销；到期未撤销即完成注销
+        （终态 deactivated + 全部凭证与设备会话吊销 + 按数据删除规则清理账号自有数据）。
+        冷却期内重复申请 OCH-4002（可撤销）；确认凭证过期 / 已用 / 不匹配 OCH-1007。
+        发射 account.deletion_started（接收面 = 账号自身）。路径不带 account_id（SEC-012）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/account-deletion.schema.json#/$defs/AccountDeletionRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountDeletionView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account-deletion.schema.json#/$defs/AccountDeletionView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    delete:
+      operationId: cancelAccountDeletion
+      tags: [account]
+      summary: 冷却期内撤销注销申请（AC-36 / CFG-29）
+      description: >-
+        冷却期内撤销注销申请，账号回到无进行中注销的状态（数据全程未删除，FR-STS-002 / D-A-114 口径）。
+        已完成注销不可撤销（终态，13.7）；无进行中申请与不存在同形 OCH-3001，不暴露账号是否申请过。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountDeletionView，形态为 none）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account-deletion.schema.json#/$defs/AccountDeletionView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    get:
+      operationId: getAccountDeletion
+      tags: [account]
+      summary: 读取自身注销状态（FR-STS-004 / 13.7）
+      description: >-
+        返回调用者自身的注销状态（none / cooling / completed）、冷却剩余秒数与不可恢复提示。
+        冷却到期且无人访问时也会在本次读之前惰性推进完成（D-A-113）。路径不带 account_id（SEC-012）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountDeletionView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account-deletion.schema.json#/$defs/AccountDeletionView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

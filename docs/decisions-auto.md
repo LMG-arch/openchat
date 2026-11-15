@@ -739,3 +739,87 @@
 - **问题**：T-P6-06 的 DoD 是「离线不删除资料、关系、消息、动态」，这是**否定式判据**，若只断言「调用成功」等于没验证——任何实现都能通过。
 - **决定**：测试对同一账号在切 `offline` / `invisible` 前后，对 `account_profile` / `relation` / `conversation` / `message` / `moment` / `moment_media` / `media` / `group_member` / `account_presence` 逐表点行数并做全字段快照比对（`account_presence` 只允许 `presence_state` / `updated_at` / `row_version` / `source` 变化，其余列必须不变），断言除该行状态相关列外**逐字节零变化**；随后再断言离线账号仍可读历史、仍可作为发送方 / 接收方参与消息、仍可被事件投递（推送通知是另一条渠道，见 D-A-110(c)）。
 - **依据**：计划书 7.5 T-P6-06 DoD 原文；规格 FR-STS-002；CLAUDE.md「实现必须可运行、可验证」「不为了让测试通过而放宽 AC / CT 判据」；AC-35 措辞「切换不删除任何业务数据」。
+
+### D-A-112 注销路由形状：4 条能力 × 双面（申请凭证 / 进入冷却 / 冷却内撤销 / 读取状态）
+
+- **问题**：规格 FR-STS-004 与手册 FG-05 要求「注销申请、冷却、幂等确认、撤销、完成」五件事，但契约里此前**
+  一条注销路由都没有**；同时 FR-STS-003 明令「不得强制真人二次确认」，所以「二次确认」必须落成机器可
+  校验的第二步，而不是人工审批环节。
+- **决定**：登记 4 条能力，App / Agent 双面同一实现（R06 / 手册 2.12 / CT-21），共 8 条白名单条目：
+  | 方法 | 路径（`{face}` = `app` / `agent`） | 语义 |
+  |---|---|---|
+  | `POST` | `/api/{face}/v1/accounts/deletion/confirmation` | 签发**幂等二次确认凭证** + 不可恢复提示 + 影响范围（不改任何业务状态） |
+  | `POST` | `/api/{face}/v1/accounts/deletion` | 携带 `confirmation_token` 正式申请注销，账号进入**冷却中** |
+  | `DELETE` | `/api/{face}/v1/accounts/deletion` | 冷却期内**撤销**注销申请，账号回到 active |
+  | `GET` | `/api/{face}/v1/accounts/deletion` | 读取当前注销状态 / 冷却剩余 / 不可恢复提示与影响范围 |
+- **凭证口径**：确认凭证为一次性随机串，**明文只在签发响应中返回一次**，库内只存 SHA-256 摘要 +
+  签发时间 + 过期时间；过期、已用、跨账号一律拒绝（OCH-1007 字段范围，不新增错误码）。
+- **为什么不是「一个接口带 confirm=true」**：布尔字段无法阻止「同一个请求体被重放或误重放」，
+  而一次性凭证 + 标准写管线幂等键共同保证「一次签发只能确认一次」，且凭证与账号绑定，
+  换账号无法复用（SEC-020 防凭证被盗后一键毁号）。
+- **路径不带 account_id**：与 T-P6-06 同口径，只能操作调用者自身，从形状上消灭水平越权（SEC-012 / SEC-015）。
+- **不新增错误码**：重复申请冷却中 → 既有 `OCH-4002`；凭证无效 → `OCH-1007`；缺幂等键 → `OCH-1002`；
+  版本门 → `OCH-4003`；认证类 → 401 / 403。
+
+### D-A-113 冷却语义：确认即进入冷却，冷却到期由「读路径惰性推进 + 后台轮次」双通道完成
+
+- **问题**：附录 K 与 13.7 状态机把顺序写成「申请 → 冷却中 → 幂等二次确认 → 吊销 → 已注销」，
+  单看会误读成「冷却结束后还要再确认一次」，那等于给 Agent 加一道人工闸门，违反 FR-STS-003。
+- **决定**：以 CFG-29 原文为准（「账号先冻结多久才真正删除，期间可以撤销」）——**确认凭证在进入冷却之前
+  校验**，冷却期内只有「撤销」一种主动动作，**到期未撤销即完成**；不存在冷却后的第二次确认。
+- **完成动作**（幂等，可重复执行）：
+  1. `account.status` → `deactivated`（终态，`AccountService.setStatus` 的单调性保证不可回退）；
+  2. `account_presence.presence_state` → `offline`（对外同形于离线，不暴露「已注销」这一事实）；
+  3. `AgentCredentialService.revokeAllForAccount` + `DeviceSessionService.revokeAllForAccount`（凭证与会话全吊销）；
+  4. 按 D-A-114 的删除规则清理账号自有数据；
+  5. 同事务发射 `account.deletion_completed`（事件自 T-P1-01 登记起从未发射，本任务起真实发射）。
+- **到期判定只经服务端时间**：`cooldown_ends_at = started_at + cooldown_seconds`，`cooldown_seconds`
+  在申请时**快照进注销记录**，此后修改 CFG-29 不影响进行中的注销（CFG-29「已有进行中的注销按原值执行」）。
+- **双通道推进**：`completeDue(now)` 既在每次注销相关读写前被调用（惰性、可确定性测试），
+  也由 Main 的后台轮次周期调用（无人访问的账号也一定在到期后完成，不依赖调用者再回来）。
+
+### D-A-114 「数据删除规则」的落地边界：删账号自有数据、留他人历史，账号行作 deactivated 墓碑
+
+- **问题**：FR-STS-004 只写「数据删除规则」而未逐表列举；附录 K 的提示词文案说到「删除账号、关系、消息、
+  动态与媒体」，但那是**写给 Agent 的后果提示**（接入建议），不是逐表规格；而 41 张表以
+  `REFERENCES account(account_id)` 约束且运行期 `PRAGMA foreign_keys=ON`，物理删除账号行会连带
+  破坏**其他账号**的会话 / 消息 / 事件历史。
+- **决定**（按「规格 6.9 的 FR-STS-004 语义 > 附录 K 文案 > 常识」取最保守可验证口径）：
+  - **删除**（账号自身所有、且移除后不损害他人历史）：`message_read_position`、`agent_subscription`、
+    `account_remark`（本人写下的备注）、`relation_block`（本人发起的屏蔽）、`relation_request`（本人发起或收到的申请）、
+    `relation`（双方关系）、`self_registration`、`password_credential`、`moment` 及其
+    `moment_media` / `moment_audience` / `moment_comment` / `moment_like` / `moment_draft`、
+    账号自有的 `media_asset` 行与磁盘文件、`group_member` 成员资格；
+  - **保留**：`account` 行（置 `deactivated` 墓碑，让其他账号的消息 / 事件仍可解析发送方）、
+    由**他人**发出的消息（对方历史不因一方注销而被抹除）、`event` 不可变事件行（强审计留痕要求）、
+    `api_request` 审计行（强审计留痕与 CK 审计判据）；
+  - 删除顺序按外键依赖从叶到根，整段在**同一个事务**内完成，任一步失败整体回滚（不留半注销状态）。
+- **可验证性**：测试对注销完成前后逐表点行数，断言「该删的归零、该留的完整」——不是靠代码审阅。
+
+### D-A-115 CFG-29 冷却时长：缺失或非正整数启动失败，禁止 0 跳过冷却
+
+- **决定**：`OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS` 进入 `OchRuntimeConfig` 的**必填**集合，
+  走 `requirePositive`（缺失即点名、`<=0` 即启动失败）。理由：CFG-29 原文「缺失或非正整数时启动失败；
+  禁止设为 0 跳过冷却」——0 会让「冷却期可撤销」这一 AC-36 判据失去可测空间。
+- **快照而非实时读取**：申请时把当时的取值写入注销记录，之后改配置只影响新申请。
+
+### D-A-116 冷却期不改 `account.status`：「注销中」由 `account_deletion.status='cooling'` 表达
+
+- **问题**：规格 13.7 状态机写「已注册 → 在线 / 离线 / 隐身 → 注销中（冷却）→ 已注销」，
+  看上去要求进入冷却时把 `account.status` 置为 `deactivating`。但 AC-36 同时要求「冷却期可撤销」，
+  而 [AccountService.setStatus](server/core/src/main/kotlin/openchat/core/account/AccountService.kt)
+  的单调性（`active → deactivating → deactivated`，`deactivated` 终态）**禁止回退**——
+  撤销注销就要把 `deactivating` 退回 `active`，与既有单调性守卫直接冲突。
+- **决定**（按「FR-STS-004 冷却可撤销语义 > 13.7 状态机图示 > 直觉映射」取最保守口径）：
+  - 申请期 `account.status` 保持 `active`，账号的全部能力不受影响；「注销中」这一事实由
+    `account_deletion.status = 'cooling'` 承载，是**机器可读且带冷却起止时刻**的单一事实源；
+  - 撤销 = 删除冷却行（回到「无进行中注销」），账号状态从未变化，因而无需回退、不触碰单调性；
+  - 冷却到期未撤销才一次推进 `active → deactivating → deactivated`（终态不可回退，13.7 不变）；
+  - `account.presence` 也**不改**为 `deactivating`：`PresenceState.DEACTIVATING` 的既有一致性
+    规则（仅当 `account.status = deactivating` 时可用）保持不变，注销完成后 presence 置 `offline`
+    （对外同形于离线，不暴露「已注销」）。
+- **代价与自证**：`GET /accounts/deletion` 恒给出 `status` 三态与冷却剩余秒数，客户端与 Agent
+  无需从 `account.status` 推断注销阶段；`AccountDeletionTest` 用例①直接断言冷却期
+  `AccountService.byId(...).status == ACTIVE` 且业务表逐表零变化——口径可被机器验证。
+- **不新增错误码 / 事件 / 配置变量**：冷却中重复申请沿用既有 `OCH-4002`（契约字典本就把
+  OCH-4002 定义为「注销冷却中」），完成事件沿用既有 `account.deletion_completed`。
