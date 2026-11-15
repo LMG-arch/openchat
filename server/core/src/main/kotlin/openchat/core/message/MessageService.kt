@@ -7,9 +7,12 @@ import openchat.contracts.model.MediaType
 import openchat.contracts.model.MediaFormat
 import openchat.contracts.model.Source
 import openchat.contracts.OpenchatJson
+import openchat.core.conversation.Conversation
+import openchat.core.conversation.ConversationAccountUnavailableException
 import openchat.core.conversation.ConversationBlockedException
 import openchat.core.conversation.ConversationNotEstablishedException
 import openchat.core.conversation.ConversationService
+import openchat.core.conversation.GroupMembershipQuery
 import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.core.media.MediaAccessDeniedException
@@ -92,7 +95,7 @@ class MessageService(private val db: SqliteDatabase) {
         // 载荷（CHG-011）：标识字段，文字消息无 media 段
         appendCreatedEvent(
             connection, messageId, conversationId, senderAccountId, "text", serverSeq,
-            source, listOf(senderAccountId, requireRecipient(conversationId, senderAccountId)),
+            source, recipientsFor(ConversationService(db).byId(conversationId), senderAccountId),
             mediaRefView = null, traceId = traceId, now = now,
         )
         return byId(messageId)
@@ -155,22 +158,34 @@ class MessageService(private val db: SqliteDatabase) {
         ConversationService(db).touchLastMessage(conversationId, serverSeq, now, now)
         appendCreatedEvent(
             connection, messageId, conversationId, senderAccountId, asset.mediaType, serverSeq,
-            source, listOf(senderAccountId, requireRecipient(conversationId, senderAccountId)),
+            source, recipientsFor(ConversationService(db).byId(conversationId), senderAccountId),
             mediaRefView = asset.toRefView(), traceId = traceId, now = now,
         )
         return byId(messageId)
     }
 
     /** 发送守卫（sendText / sendMedia 共用）：成员 → 会话类型 → 双方 active → 关系与屏蔽。 */
+    /**
+     * 发送者可写判定（T-P6-01 群面扩展，FR-GRP-004 / H09：群与一对一共用本服务与同一规则集）：
+     * - `direct`（M019 口径，零变化）：参与者之一 → 双方 active → 关系已建立 → 互不屏蔽；
+     * - `group`（M028 / M029）：**只看 `group_member.status = 'active'`**（独立授权表）→
+     *   群行存在且未解散 → 发送者 active。群内不做关系判定：群成员资格本身就是授权事实
+     *   （FR-GRP-001 允许邀请任意本实例账号，含非好友），关系解除不影响群内已授权发言；
+     * - 其他登记外的类型 fail closed（不静默当作 direct 处理）。
+     */
     private fun requireSendableConversation(conversationId: String, senderAccountId: String, now: String) {
         val conversations = ConversationService(db)
         val conversation = conversations.byId(conversationId)
+        if (conversation.type == GroupMembershipQuery.TYPE_GROUP) {
+            requireSendableGroup(conversation, senderAccountId)
+            return
+        }
         if (senderAccountId != conversation.accountAId && senderAccountId != conversation.accountBId) {
             throw MessageNotMemberException("账号不是会话参与者，无权发送消息: $senderAccountId")
         }
-        if (conversation.type != "direct") {
+        if (conversation.type != GroupMembershipQuery.TYPE_DIRECT) {
             throw MessageConversationTypeException(
-                "会话类型 ${conversation.type} 的消息发送随对应任务接线（FR-MSG-020 同一服务）",
+                "会话类型 ${conversation.type} 的消息发送未登记（FR-MSG-020 同一服务）",
             )
         }
         val recipient = conversation.otherParticipant(senderAccountId)
@@ -184,8 +199,44 @@ class MessageService(private val db: SqliteDatabase) {
         }
     }
 
-    private fun requireRecipient(conversationId: String, senderAccountId: String): String =
-        ConversationService(db).byId(conversationId).otherParticipant(senderAccountId)
+    /**
+     * 群会话发送守卫（FR-GRP-004 / 006 / AC-20）：非 active 成员 OCH-3001（含已退出 /
+     * 已移出，不区分，避免成员状态探测）；群已解散 OCH-3004（行为拒绝，非权限拒绝）。
+     */
+    private fun requireSendableGroup(conversation: Conversation, senderAccountId: String) {
+        val groups = GroupMembershipQuery(db)
+        if (!groups.isActiveMember(conversation.conversationId, senderAccountId)) {
+            throw MessageNotMemberException("账号不是该群的有效成员，无权发送消息: $senderAccountId")
+        }
+        val group = groups.groupById(conversation.conversationId)
+            ?: throw MessageConversationTypeException(
+                "群会话行缺失，拒绝发送（fail closed）: ${conversation.conversationId}",
+            )
+        if (!group.active) {
+            throw ConversationNotEstablishedException(
+                "群已解散，不得发送消息: ${conversation.conversationId}",
+            )
+        }
+        val account = openchat.core.account.AccountService(db).byId(senderAccountId)
+        if (account.status != openchat.core.account.AccountStatus.ACTIVE) {
+            throw ConversationAccountUnavailableException(
+                "账号不在可交互状态（${account.status.wire}）: $senderAccountId",
+            )
+        }
+    }
+
+    /**
+     * 事件接收账号集合（H09 / AC-20）：direct = 发送方 + 对方（既有口径，零变化）；
+     * group = **当前 active 成员全集（升序，含发送方）** —— 被移出 / 已退出成员不在集合内，
+     * 因此收不到新群消息事件（FR-GRP-006）。
+     */
+    private fun recipientsFor(conversation: Conversation, senderAccountId: String): List<String> =
+        when (conversation.type) {
+            GroupMembershipQuery.TYPE_GROUP ->
+                GroupMembershipQuery(db).activeMemberIds(conversation.conversationId)
+                    .ifEmpty { listOf(senderAccountId) }
+            else -> listOf(senderAccountId, conversation.otherParticipant(senderAccountId))
+        }
 
     private fun insertMessageRow(
         connection: Connection,
@@ -339,13 +390,13 @@ class MessageService(private val db: SqliteDatabase) {
                 "m.quote_summary, m.forward_from_message_id, m.created_at, m.updated_at, " +
                 "m.row_version FROM message m " +
                 "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                "WHERE (c.account_a_id = ? OR c.account_b_id = ?) AND m.server_seq > ? " +
+                "WHERE " + GroupMembershipQuery.memberPredicate("c") + " AND m.server_seq > ? " +
                 "ORDER BY m.server_seq ASC LIMIT ?",
         ).use { statement ->
-            statement.setString(1, accountId)
-            statement.setString(2, accountId)
-            statement.setLong(3, afterServerSeq)
-            statement.setInt(4, limit)
+            var i = 1
+            repeat(GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) { statement.setString(i++, accountId) }
+            statement.setLong(i++, afterServerSeq)
+            statement.setInt(i, limit)
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<Message>()
                 while (rs.next()) out.add(mapRow(rs))

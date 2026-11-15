@@ -87,7 +87,7 @@ class ConversationListReadModel(private val db: SqliteDatabase) {
                     "r.updated_at AS rp_updated_at, r.row_version AS rp_row_version " +
                     "FROM conversation c " +
                     "LEFT JOIN message_read_position r ON r.conversation_id = c.conversation_id AND r.account_id = ? " +
-                    "WHERE (c.account_a_id = ? OR c.account_b_id = ?)",
+                    "WHERE " + GroupMembershipQuery.memberPredicate("c"),
             )
             if (cursorSortKey != null) {
                 append(
@@ -103,8 +103,8 @@ class ConversationListReadModel(private val db: SqliteDatabase) {
             statement.setString(i++, accountId) // unread_count 子查询的排除本人
             statement.setString(i++, accountId) // unread_count 子查询的读者 tombstone
             statement.setString(i++, accountId) // read position JOIN
-            statement.setString(i++, accountId) // 会话成员资格
-            statement.setString(i++, accountId) // 会话成员资格
+            // 会话成员资格（H09：direct 参与者 / group 有效成员，同一谓词三占位）
+            repeat(GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) { statement.setString(i++, accountId) }
             if (cursorSortKey != null) {
                 statement.setString(i++, cursorSortKey)
                 statement.setString(i++, cursorSortKey)

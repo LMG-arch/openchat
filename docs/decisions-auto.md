@@ -625,3 +625,39 @@
 - **问题**：SEC-007 字面包含「凭证尝试频率」，除 Agent 凭证与会话令牌外还含用户名口令登录尝试。而当前 `routes.allowlist` 未登记任何登录路由（B-003 口径下注册 / 登录 / 资料路由随首个依赖任务登记），`PasswordCredentialService.verify` 目前只有域层校验、没有频率闸。
 - **决定**：(a) 本任务在服务端**已登记**的三个频控面做真实断言——标准写管线 CFG-31（消息 / 动态 / 媒体共用第 4 步）、WS / 补拉 CFG-19、媒体 CFG-11；(b) 登录入口频率**不在本任务发明**路由或领域闸，登记为「随登录路由契约登记批次同批断言」，并在覆盖表中写明；(c) 该子项不影响 SEC-007 行的形态判定为「断言」——已登记面的频率限制逐项有断言，未登记面按白名单硬门禁不实现。
 - **依据**：CLAUDE.md 硬约束 2、附录 I CFG-19 / 31、`contracts/routes.allowlist.yaml` 现状；冲突裁决取最保守（宁缺不造）。
+
+### D-A-093 群模型拆分为 M028—M031 四表；本任务只交付模型与授权地基，群接口随 T-P6-02/03/04
+
+- **问题**：计划书 7.5 的 T-P6-01 只写「`Group` / `GroupMember` + M028—M031，群与一对一共用 `Message`」，DoD 只有两句（`Conversation.type` 区分 / 无第二套消息逻辑），但 5.2 批次表把 M028—M031 定义为四张表（含 `Report` / `ModerationAction`）。若本任务连群接口一起做，会越界实现尚未登记的路由。
+- **决定**：(a) M028—M031**一次建齐四表**，与 M027 动态模块先例一致；(b) 本任务只交付**数据模型 + 成员资格授权判定**，群创建 / 邀请 / 退出 / 移除 / 解散 / 角色 / 资料接口属 T-P6-02、群成员鉴权中间件属 T-P6-03、群事件投递面属 T-P6-04、举报与处置接口属 T-P6-09；(c) 举报与处置表只建模型、**不写任何领域服务与路由**（白名单硬门禁下不为未登记路由提前造服务）。
+- **依据**：计划书 7.5 T-P6-01 DoD 原文、5.2 批次表、CLAUDE.md 硬约束 2；冲突裁决取最保守（宁缺不造）。
+
+### D-A-094 群成员资格是独立授权表，会话行两列在群会话上不承载成员语义
+
+- **问题**：`conversation` 表（M019）的 `CHECK (account_a_id < account_b_id)`、`CHECK (created_by IN (a, b))` 与 `idx_conversation_direct_pair` 唯一索引都是 direct 专属语义，群会话无法填两列。
+- **决定**：(a) M028 按 SQLite 官方表重建流程把三处约束改为**按 `type` 生效**的条件 CHECK 与**部分唯一索引**（`WHERE type = 'direct'`），direct 行语义一字不变，群行合法化；(b) 群行 `account_a_id = account_b_id = created_by`，仅沿用既有行结构（字段可空化会波及全部消息 / 已读 / 同步 / 媒体读取面，属无收益的扩散改动）；(c) **成员判定绝不读这两列**——`ConversationService.isMember` / `requireMember` 对 `type='group'` 一律走 `group_member.status = 'active'`（`GroupMembershipQuery` 唯一事实源）。
+- **依据**：附录 F「群成员资格独立授权」、计划书 5.2、SQLite 官方 ALTER TABLE 替代流程；M026 表重建先例（D-A-069）。
+
+### D-A-095 群消息零新逻辑：读侧共用同一成员谓词，写侧共用同一 `MessageService` 方法
+
+- **问题**：H09「无第二套消息逻辑」要求在群会话上不复制消息规则。但既有多个读面（会话列表 / 同步变更流 / 搜索 / 撤回变更流 / 媒体引用派生授权）都以 `c.account_a_id = ? OR c.account_b_id = ?` 硬编码 direct 参与方，群会话会被全部过滤掉。
+- **决定**：(a) `GroupMembershipQuery.memberPredicate(alias)` 提供**同一个** SQL 谓词（direct 参与者 / group 有效成员），上述五个读面全部改用它，占位符恒 3 个绑同一账号 ID；(b) `MessageService` 的发送守卫按 `conversation.type` 分派，群面只校验「active 成员 + 群未解散 + 发送者 active」，不做关系判定（群成员资格本身就是授权事实）；(c) 事件接收面 `recipientsFor` 对群会话取 `activeMemberIds()` 全集，被移除 / 已退出成员不在集合内——这就是 AC-20 的地基。
+- **依据**：H09 / FR-MSG-020 / FR-GRP-004 / FR-GRP-006 / AC-20；D-A-067 派生授权先例。
+
+### D-A-096 群限制（成员上限 / 每账号群数上限）以必填构造参数承载，不写死兜底、不新增未登记配置项
+
+- **问题**：附录 I CFG-01—64 已冻结，无群成员上限变量；19.2 基线为 100 人 / 50 群。若在代码写死，部署者无法按第 19 节调整；若新增配置项，则绕过 CFG 字典冻结。
+- **决定**：`GroupLimits(maxMembersPerGroup, maxGroupsPerAccount)` 为**必填构造参数**，`GroupService` / `GroupMemberService` 均要求注入；`GroupLimits` 仅提供 `BASELINE_*` 常量作为装配层缺省建议，核心服务不读配置、无兜底值。超限抛 `GroupLimitExceededException`（OCH-1007）并点名变量语义与两个实际数值，不静默截断。`server-jvm` 装配接线随 T-P6-02。
+- **依据**：FR-GRP-002、附录 I 冻结现状、D-A-016 必填参数先例；冲突裁决取最保守。
+
+### D-A-097 新写表一律补 `source` / `credential_id`，不把新表塞进豁免清单
+
+- **问题**：T-P5-01 的 `SourceCoverageCheckTest` 是封闭守卫（实际表集合 = 写表 ∪ 仅 source 写表 ∪ 豁免表）。M028—M031 四张新表若登记进豁免清单，等于让「所有写表均有来源」这条 H06 判据对群与治理域失效。
+- **决定**：四张表（`group_conversation` / `group_member` / `report` / `moderation_action`）全部加 `source TEXT NOT NULL CHECK (source IN ('app','agent','web','admin'))` + `credential_id TEXT`，并登记进测试的 `writeTables` 清单。不放宽任何既有判据。
+- **依据**：H06 / FR-ACC-013 / 规格 175·176、T-P5-01 DoD；CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」。
+
+### D-A-098 群相关时间脆弱测试与 CK-08 关键词的处置
+
+- **问题**：(a) `RegistrationDomainServiceTest` 两处用真实时钟校验 2026-11-14T08:00Z 签发（TTL 24h）的凭证，真实时钟已越过有效期后必然击穿——与本任务改动无关的既有时间脆弱性（KI-006 同类）；(b) 测试注释里逐字引用 FR-GRP-007 的「发言配额」被 CK-08 禁止能力静态规则命中。
+- **决定**：(a) 把两处校验改为显式传 `now`（与同文件既有 `banSource(now = t0)` 同一纪律），**不放宽断言**、不删用例；(b) 注释改写为「不设每条发言的次数上限」，语义等价、不删除对 FR-GRP-007 的引用；**不改 CK-08 规则表**（规则表是冻结的禁止能力清单，不为注释方便而放宽）。
+- **依据**：KI-006 同类纪律、CLAUDE.md「普通测试失败先诊断修复并重跑」、CK-08 R11 冻结规则；冲突裁决取最保守。

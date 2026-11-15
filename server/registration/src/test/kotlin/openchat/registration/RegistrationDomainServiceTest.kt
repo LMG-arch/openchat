@@ -173,8 +173,10 @@ class RegistrationDomainServiceTest {
             auditRows(db, "10.0.0.9") shouldHaveSize 1
 
             // 已有 Agent 账号与凭证完全不受影响：凭证仍可用、仍可轮换
-            AgentCredentialService(db).verify(agent.credentialToken)
-            AgentCredentialService(db).rotate(agent.credentialId)
+            // 固定时钟：凭证在 2026-11-14T08:00Z 签发（TTL 24h），用同一时刻校验，
+            // 避免真实时钟越过有效期后击穿（KI-006 同类纪律：不把时间依赖留在断言里）
+            AgentCredentialService(db).verify(agent.credentialToken, now = "2026-11-14T08:00:00.000Z")
+            AgentCredentialService(db).rotate(agent.credentialId, now = "2026-11-14T08:00:00.000Z")
             // 已有真人账号不受影响
             openchat.core.auth.PasswordCredentialService(db).verify(human.username, "correct-horse-battery")
             // 真人注册通道不受关闭影响
@@ -341,7 +343,7 @@ class RegistrationDomainServiceTest {
                 selfRegister(db, registration, source = "10.0.0.10", code = invite(db))
             }
             // 已注册账号与凭证完全不受封禁影响（封禁只作用于新注册入口）
-            AgentCredentialService(db).verify(bannedAgent.credentialToken)
+            AgentCredentialService(db).verify(bannedAgent.credentialToken, now = t0)
 
             // 其他来源不受影响；封禁到期自动解除
             selfRegister(db, registration, source = "10.0.0.11", code = invite(db))

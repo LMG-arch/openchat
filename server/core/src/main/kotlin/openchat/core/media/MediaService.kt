@@ -428,11 +428,14 @@ class MediaService(
                 "SELECT 1 FROM message_media_ref r " +
                     "JOIN message m ON m.message_id = r.message_id " +
                     "JOIN conversation c ON c.conversation_id = m.conversation_id " +
-                    "WHERE r.media_id = ? AND (c.account_a_id = ? OR c.account_b_id = ?) LIMIT 1",
+                    "WHERE r.media_id = ? AND " +
+                    openchat.core.conversation.GroupMembershipQuery.memberPredicate("c") + " LIMIT 1",
             ).use { statement ->
                 statement.setString(1, mediaId)
-                statement.setString(2, accountId)
-                statement.setString(3, accountId)
+                var i = 2
+                repeat(openchat.core.conversation.GroupMembershipQuery.MEMBER_PREDICATE_PARAMS) {
+                    statement.setString(i++, accountId)
+                }
                 statement.executeQuery().use { rs -> return rs.next() }
             }
         }

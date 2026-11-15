@@ -446,8 +446,10 @@ class SchemaConstraintsTest {
                 shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b) }
                 // 守卫失效用例：无序对规范化底线（account_a_id < account_b_id）
                 shouldThrow<SQLException> { insertConversation(uuid7d, uuid7b, uuid7) }
-                // 守卫失效用例：会话类型超出登记枚举拒绝（group 随 T-P6-01 新迁移扩展）
-                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b, type = "group") }
+                // 守卫失效用例：会话类型超出登记枚举拒绝（M028 已把 group 扩进登记枚举，
+                // 因此非登记值改用 channel / broadcast 验证枚举守卫仍然生效）
+                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b, type = "channel") }
+                shouldThrow<SQLException> { insertConversation(uuid7d, uuid7, uuid7b, type = "broadcast") }
                 // 守卫失效用例：创建者必须是会话参与者
                 shouldThrow<SQLException> {
                     statement.executeUpdate(
