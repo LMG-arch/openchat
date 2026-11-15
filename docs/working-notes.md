@@ -25,10 +25,38 @@
 
 ### 已完成步骤
 1. [x] 读进度表 / working-notes / 计划书 7.6·8·9.1 / 规格 14 节 SEC 原文 / 既有测试与基础设施勘察
-2. [ ] 落盘本笔记 + 建分支提交
+2. [x] 落盘本笔记 + 建分支提交
 3. [ ] 写 `SecurityTest.kt`（HTTP 全链路行为断言）+ 必要的 `SecurityDomainTest.kt`
 4. [ ] 写 `docs/security/sec-coverage.md` 映射表 + `tests/security/test_sec_coverage.py` 机械化守卫
 5. [ ] 全模块测试 + `dev check` 13 阶段全绿 → 提交 → 合回 develop → 进度表 / decisions / 门禁更新
 
+### SEC → 测试落位（本轮既定方案，不再重新推演）
+
+| SEC | 落位 |
+|---|---|
+| 001 | SecurityTest：设备令牌打 Agent 面 OCH-2001 / Agent 令牌打 App 面 OCH-2001 |
+| 002 | SecurityTest 服务端面：签发后令牌不可回读（`AgentCredential` 无 token 字段）；APK 侧缺席 → T-P1-09（B-002） |
+| 003 | SecurityTest：Webhook 目标非 https 拒绝 + mock-agent 真实 TLS 闭环（MockAgentLoopE2ETest）；本地安全存储缺席 → T-P1-09 |
+| 004 | SecurityDomainTest：WebhookSignature 篡改 / 超窗 / 坏格式全 false |
+| 005 | SecurityTest：媒体非所有者读 OCH-3001 同形 |
+| 006 | SecurityTest：未知字段 OCH-1001 + 客户端自报 source/作者被服务端覆盖 |
+| 007 | SecurityTest：CFG-31 速率 429 + 补拉超限 OCH-5005 |
+| 008 | SecurityTest：actor_type 可见 + 提权到 ADMIN 拒绝 + 不改变接口能力 |
+| 009 | SecurityTest：屏蔽 / 吊销机制断言；举报与处置 → T-P6-09 登记缺席 |
+| 010 | SecurityTest：审计 params 不含正文 + PushDeliveryRequest.toString 不含载荷 |
+| 011 | 保存与第三方政策正文 → T-P8-06 登记缺席；`contracts/privacy.yaml` 七类分类由守卫校验 |
+| 012 | SecurityTest：读无关会话 OCH-3001 + 精确 ID 发现不可枚举 |
+| 013 | 目标年龄 / 敏感内容 / 上架合规 → T-P8-06 登记缺席（代码面无可断言对象） |
+| 014 | SecurityTest：水平越权 + 伪造作者（SecurityTest）+ PermissionMatrixTest 既有 |
+| 015 | SecurityTest：凭证—账号绑定每次写校验（他人消息撤回 OCH-3001） |
+| 016 | SecurityTest：注册风控四道闸（配额 / 速率 / 邀请原子消费 / 审计） |
+| 017 | SecurityTest：跨服 OCH-3003 + 元信息不含凭证 |
+| 018 | SecurityTest：CFG-45 未登记适配器拒绝 + 示例配置零凭证 |
+| 019 | SecurityTest：一键停用 / 最近使用 / 审计行 |
+| 020 | SecurityTest：注销冷却 + 幂等二次确认 + 全凭证吊销；平台不自动注销 |
+| 021 | SecurityTest：屏蔽双向 + 管理员不得冒充（提权拒绝） |
+| 022 | SecurityTest：真人与 AI 阈值一致（同一 RateLimiter 判定） |
+| 023 | SecurityTest：账号类型不参与能力判定（同一路由同一结果） |
+
 ### 下一步
-写 Kotlin 安全测试（先骨架可编译，再逐条补断言）。
+写 `SecurityTest.kt`（骨架可编译优先）→ `SecurityDomainTest.kt` → `docs/security/sec-coverage.md` → `tests/security/test_sec_coverage.py`。
