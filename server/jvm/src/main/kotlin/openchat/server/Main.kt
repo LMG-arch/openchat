@@ -7,6 +7,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.pingPeriod
 import io.ktor.server.websocket.timeout
+import openchat.core.account.AccountPresenceService
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.CredentialInvalidationBus
 import openchat.core.auth.DeviceSessionService
@@ -228,6 +229,9 @@ fun buildOpenchatServer(
     )
     val groups = GroupService(db, groupLimits)
     val groupMembers = GroupMemberService(db, groupLimits)
+    // 账号在线状态领域服务（T-P6-06 / FR-STS-001 / 002）：在线 / 离线 / 隐身只改变可见性与
+    // 推送行为，不删除任何业务数据（D-A-111 逐表零删除证明口径）。
+    val presenceService = AccountPresenceService(db)
     // 游标签名密钥：服务器身份私钥文件字节（CFG-04 启动时已保证存在），只驻进程内存，
     // 不落数据目录、不进配置（不发明新变量）
     val identityPem = java.nio.file.Files.readString(Path.of(config.identityKeyPath))
@@ -448,6 +452,21 @@ fun buildOpenchatServer(
                 cursorCodec = cursorCodec,
                 readDefaultLimit = config.paginationDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
+            )
+            // 账号在线状态双面接口（T-P6-06 / FG-05 / CT-05 / CT-21 / FR-STS-001 / 002）：
+            // App 面与 Agent 面共用同一实现（accountStatusV1），只读写调用者自身状态，
+            // 路径不带 account_id（SEC-012）；状态变更发射既有登记的 account.status_changed。
+            accountStatusAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                presence = presenceService,
+            )
+            accountStatusAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                presence = presenceService,
             )
         }
     }

@@ -802,3 +802,42 @@ routes:
     idempotent: true
     auth: agent_credential
     notes: 主动退群（Agent 入口，FR-GRP-003 / 006）：与 App 入口同一实现，群主不得直接退出；退出后立即不再收到新群消息事件（AC-20）
+  # T-P6-06 账号在线状态（FR-STS-001 / 002 / FG-05 / CT-05 / CT-21）：App 面 2 条 + Agent 面 2 条
+  # 同一实现（R06 / 手册 2.12）。路径不带 account_id —— 只能读写调用者自身状态，
+  # 从形状上消灭水平越权（SEC-012 / SEC-015）。事件零新增：account.status_changed 既有登记。
+  - method: GET
+    path: /api/app/v1/accounts/status
+    surface: app
+    fg: FG-05
+    ct: CT-05
+    cli: account status
+    idempotent: false
+    auth: session
+    notes: 读取自身在线状态（FR-STS-001）：路径不带 account_id，无任何读取他人状态的入口（SEC-012）；visible 为 FR-STS-002 可见性派生（只有 online 为 true，offline 与 invisible 对外同为 false 不可区分）
+  - method: PATCH
+    path: /api/app/v1/accounts/status
+    surface: app
+    fg: FG-05
+    ct: CT-05
+    cli: account status
+    idempotent: true
+    auth: session
+    notes: 变更自身在线状态（FR-STS-001 / 002）：只允许 online / offline / invisible（注销中由注销状态机驱动，未登记取值 OCH-1007）；经标准写管线发射 account.status_changed（接收面 = 账号自身，载荷含 status / visible / source / changed_at）；离线 / 隐身只改变在线可见性与推送行为，不删除资料 / 关系 / 消息 / 动态 / 媒体，不影响任何投递与授权判定
+  - method: GET
+    path: /api/agent/v1/accounts/status
+    surface: agent
+    fg: FG-05
+    ct: CT-21
+    cli: account status
+    idempotent: false
+    auth: agent_credential
+    notes: 读取自身在线状态（Agent 入口，FR-STS-001）：与 App 入口同一实现（R06 / 手册 2.12 / CT-21），差异只在认证适配层
+  - method: PATCH
+    path: /api/agent/v1/accounts/status
+    surface: agent
+    fg: FG-05
+    ct: CT-21
+    cli: account status
+    idempotent: true
+    auth: agent_credential
+    notes: 变更自身在线状态（Agent 入口，FR-STS-001 / 002 / AC-36 自助能力）：与 App 入口同一实现，发射同一 account.status_changed；账号类型不改变任何阈值与能力（SEC-023）

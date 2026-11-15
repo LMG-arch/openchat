@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T17:59:57.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T19:18:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 82,
-    "schema_defs": 89
+    "routes": 86,
+    "schema_defs": 93
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -923,6 +923,50 @@
       "method": "POST",
       "notes": "主动退群（Agent 入口，FR-GRP-003 / 006）：与 App 入口同一实现，群主不得直接退出；退出后立即不再收到新群消息事件（AC-20）",
       "path": "/api/agent/v1/groups/{conversation_id}/leave",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "account status",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身在线状态（FR-STS-001）：路径不带 account_id，无任何读取他人状态的入口（SEC-012）；visible 为 FR-STS-002 可见性派生（只有 online 为 true，offline 与 invisible 对外同为 false 不可区分）",
+      "path": "/api/app/v1/accounts/status",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account status",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "变更自身在线状态（FR-STS-001 / 002）：只允许 online / offline / invisible（注销中由注销状态机驱动，未登记取值 OCH-1007）；经标准写管线发射 account.status_changed（接收面 = 账号自身，载荷含 status / visible / source / changed_at）；离线 / 隐身只改变在线可见性与推送行为，不删除资料 / 关系 / 消息 / 动态 / 媒体，不影响任何投递与授权判定",
+      "path": "/api/app/v1/accounts/status",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account status",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身在线状态（Agent 入口，FR-STS-001）：与 App 入口同一实现（R06 / 手册 2.12 / CT-21），差异只在认证适配层",
+      "path": "/api/agent/v1/accounts/status",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account status",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "变更自身在线状态（Agent 入口，FR-STS-001 / 002 / AC-36 自助能力）：与 App 入口同一实现，发射同一 account.status_changed；账号类型不改变任何阈值与能力（SEC-023）",
+      "path": "/api/agent/v1/accounts/status",
       "surface": "agent"
     }
   ],
