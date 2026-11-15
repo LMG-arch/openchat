@@ -685,3 +685,21 @@
 - **问题**：`GroupListPage` 契约只有 `items`，`GroupMemberList` 只有 `items` + `active_member_count`，无 `cursor` / `has_more`；若为读面强推游标分页就必须扩契约字段。
 - **决定**：用 `executeStandardRead` 的固定单页返回（`allowedQueryParams = emptySet()`，成员列表仅放行已登记的 `include_inactive`）。上限天然有界（每账号 50 群 / 每群 100 人），不引入未登记的分页字段，也不做假游标。
 - **依据**：CK-10 白名单门禁、手册 2.6「未登记过滤参数一律拒绝」；冲突裁决取最保守（不加字段、不做假分页）。
+
+### D-A-103 群成员资格鉴权收敛为单一 `GroupAccessGuard`，不为五个面各造一套判定
+
+- **问题**：T-P6-03 要求「历史、搜索、撤回、已读、事件投递」五面逐项校验群成员资格。若各面各自实现判定，会出现群成员语义漂移（H09「无第二套消息逻辑」被破坏），且被移除成员的拒绝语义可能不一致（有的 OCH-3001、有的 OCH-3004）。
+- **决定**：新建 `server/core/.../conversation/GroupAccessGuard`，把「会话 + 账号 → 是否可访问」收敛为唯一入口：`canAccess`（不抛异常，供列表过滤与投递判别）、`requireAccess`（抛 OCH-3001 同形）、`requireAccessConversation`（守卫并返回会话行，免二次读取）、`deliverableTo` / `filterDeliverable`（投递面）。十面（历史 / 搜索 / 撤回 / 自删 / 引用来源 / 已读 / eventsAfter / Webhook claimDue / 群详情 / 群消息发送）全部改为调用它或它对应的 SQL 谓词形态。群面判 `group_member.status='active'` **且** `group_conversation.status='active'`（群行缺失 fail closed，不降级为 direct 语义）；direct 面逐字沿用会话行两列（M019 零变化）。
+- **依据**：规格 H09 / FR-GRP-006；计划书 7.5 T-P6-03 产物「授权中间件」字样即为「单一入口」；同形拒绝先例 D-A-061 / D-A-075。为守住「同形」：不存在会话 / 非成员 / 群已解散一律 OCH-3001，不暴露存在性。
+
+### D-A-104 投递面必须在**投递时刻**再校验，不能只依赖写入时刻的接收面
+
+- **问题**：T-P6-01 已让群消息事件的接收面取 `activeMemberIds`，但那只保证「写入时被移除者不在集合」。事件行不可变、不删除，若成员在被移除前已写入事件行（或在同一秒内被移除），仅凭写入时刻接收面无法满足 AC-20「被移除成员立即停止新消息投递」。
+- **决定**：新增 `GroupMembershipQuery.deliverablePredicate(eventAlias, accountSql)` 作为投递时刻谓词，接入两处选取面：`EventService.eventsAfter`（WS 实时推送 + pull 补拉 + `latestDeliverableSeqForAccount`）与 `WebhookDeliveryService.claimDue`（投递行选取）。同时 `GroupAccessGuard.deliverableTo` 提供 JVM 侧等价判定，测试断言两者对同一状态下结论一致。语义边界（保守）：资源类型 `conversation` / `message` 且归属群会话时过滤；一对一会话与账号级事件恒放行，不改变既有交付语义（关系解除的历史事件仍按原口径交付，不在本任务扩张）。
+- **依据**：计划书 7.5 T-P6-03 DoD 原文「被移除成员**立即**停止新消息投递」，「立即」只能在交付时刻成立；规格 AC-20；H20（事件不可变，只能过滤交付而非删除行）。
+
+### D-A-105 撤回事件接收面改按 active 成员全集（与 `MessageService.recipientsFor` 同口径）
+
+- **问题**：`MessageLifecycleService.recall` 原以 `conversation.accountAId / accountBId` 作为 `message.recalled` 的接收面。群会话行那两列按 M028 头注「不承载成员语义」（群会话填创建者），照抄会把撤回事件发给错误的账号集合。
+- **决定**：群会话改为 `GroupMembershipQuery.activeMemberIds`（空集时回落调用者自身，与 `recipientsFor` 同一写法）；direct 保持双方（零变化）。这一项是 T-P6-03「逐项校验」在撤回面上的必然后果——若接收面错，投递面谓词再准也无意义。
+- **依据**：H09（群与一对一共用同一规则集，接收面口径必须一致）；M028 头注；T-P6-01 已确立的 `recipientsFor` 先例。
