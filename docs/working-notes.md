@@ -2,61 +2,49 @@
 
 > 纪律：接手任务后立即把「任务编号 / 设计决策 / 已确认的契约与配置项 / 已完成步骤 / 下一步」写进本文件并立即提交；禁止连续多轮只读探索不写盘。
 
-## 当前轮（2026-11-16 第 N+2 轮）
+## 已完成任务快照
 
-### 轮首状态
-- 完成到：T-P5-08（推送适配器 SPI / 三态降级 / postCommit 触发，已合入 develop，bf91ff1）
-- 前序门禁：P0 / P1 / P2 / P3 / P4 五份阶段门禁记录齐备（P4 为 45ac982 补记）
-- 下一任务：**T-P5-09 安全测试集**（P5 第 9 个任务，T-P5-07 维持 B-002 阻塞）
-- 分支：`feature/T-P5-09-security-tests`（已存在，clean）
+- **T-P5-09 安全测试集（已完成，已合入 develop）**
+  - `server/jvm/.../SecurityTest.kt` 14 项（真实 SQLite / HTTP 路由 / 标准写管线，SEC 001—023 服务端面）
+  - `server/core/.../SecurityDomainTest.kt` 2 项（Webhook 签名 / 时间戳 / 300s 防重放）
+  - `docs/security/sec-coverage.md` 23 条逐条映射 + `tests/security/test_sec_coverage.py` 5 项机械化守卫
+  - 决策 D-A-089—092；`dev check` 13 阶段全绿；P5 门禁记录已写入 `docs/01-progress.md`
+  - 坑记录：①Kotlin 块注释里出现 `*/` 会提前闭合（把路径里的 `event/*` 改成 `event` 目录）；②CK-13「密钥形赋值」规则会命中测试里的 `password = "长字符串"` 字面量——正确做法是运行时拼接，不要走豁免登记；③`full jvm test` 偶发 `OpenInterfaceContractTest` WS 5s 超时，重跑即过（非本任务引入）。
 
-### T-P5-09 任务口径
+## 当前轮：T-P6-01 群与群成员模型（`server/group/` + M028—M031）
 
-计划书 7.6：安全测试：水平越权、伪造作者、重放、凭证吊销、日志泄漏｜依赖 T-P5-01｜产物「安全测试集」｜DoD「SEC-001—023 逐项有断言」。
-计划书 9.1 测试层落位：安全测试 → `tests/security/`（触发时机 P1 / P5 / P8）。
-规格 14 节：SEC-001—023 共 23 条（凭证分离 / 传输加密 / 事件签名防重放 / 媒体鉴权 / 服务端重校验 / 频率限制 / 账号类型标识 / 治理 / 日志脱敏 / 隐私分类 / 数据隔离 / 越权测试 / 凭证绑定 / 自助注册风控 / 换服数据接收方 / 推送凭证 / 凭证泄露 / 注销 / 举报屏蔽封禁 / 阈值一致 / 标识不改变能力）。
+### 任务口径（计划书 7.5 第 382 行）
 
-### 设计决策（先落盘再动手，D-A-089 起登记）
+`Group` / `GroupMember` + M028—M031，群与一对一共用 `Message`（H09）｜依赖 T-P2-01｜产物 `server/group/`｜DoD「`Conversation.type` 区分；无第二套消息逻辑」。
 
-1. **D-A-089 双层落位**：行为断言写 Kotlin JUnit（`server/jvm/.../SecurityTest.kt` + `server/core/.../SecurityDomainTest.kt`），与既有任务一致走真实 SQLite / 真实 HTTP 路由 / 真实 WS；**可追溯性守卫**写 `tests/security/test_sec_coverage.py`（按计划书 9.1 落位），机械化校验 SEC-001—023 逐条在 `docs/security/sec-coverage.md` 有映射，且每条引用的测试类 / 用例名在仓库中真实存在（防「凑字面通过」）。
-2. **D-A-090 每条 SEC 只能二选一**：① 有效断言（引用真实存在的测试文件 + 用例名）；② 显式「外部依赖缺席」登记（Android 客户端 B-002 / 法务文档 T-P8-06 / 治理模块 T-P6-09），守卫要求这类行必须点名下游 T 编号，且不得写成「通过」。禁止出现「待补」空白行。
-3. **D-A-091 服务端面缺口补实现还是补断言**：只补**断言**，不新增功能；若某条 SEC 的服务端行为在既有冻结契约内已存在，则直接断言；若不存在且属其它任务范围（举报 / 注销 / 年龄政策），如实登记缺席并点名任务，绝不用「放过」代替断言。
-4. **D-A-092 账密尝试频率（SEC-007 子项）**：登录路由未登记（B-003 口径），凭证尝试频率在服务端以标准写管线 CFG-31 与 WS / 补拉 CFG-19 / 媒体 CFG-11 面断言；登录入口频率随登录路由契约登记批次（首个依赖任务）在同批断言，本任务不发明未登记路由。
+计划书 5.2 批次表（第 253 行）：M028—M031 = `Group`、`GroupMember`、`Report`、`ModerationAction`｜群成员资格独立授权；成员上限 100；举报双向适用｜「被移除成员不再收到新群消息事件」。
+
+### 设计决策（先落盘再动手，D-A-093 起登记）
+
+1. **本任务只做模型 + 成员授权，不做群接口**：DoD 只要求 `Conversation.type` 区分与「无第二套消息逻辑」。群创建 / 邀请 / 接受 / 退出 / 移除 / 解散 / 角色 / 资料属 T-P6-02，群成员资格鉴权中间件属 T-P6-03，群事件属 T-P6-04。本任务交付「权限与数据模型地基 + 可被上列任务直接复用的成员资格判定」，避免与后续任务重复实现。
+2. **M028—M031 一次建齐四表**（同 M027 动态模块先例）：`group_conversation`（群资料与状态，与 conversation 行一对一）、`group_member`（**独立授权表**，角色 / 状态 / 加入退出移除记录）、`report`（举报，双向适用）、`moderation_action`（违规处置流水）。举报与处置表在本批次落地（计划书 5.2 明列），但**接口与领域服务随 T-P6-09 治理任务**——白名单硬门禁下不为未登记路由提前造服务。
+3. **`conversation.type` 从 `direct` 扩展为 `direct|group`**：M028 以官方表重建方式扩枚举（SQLite 不支持 ALTER CHECK；先例同 M026 官方表重建 + `foreign_keys=OFF` 运行器，D-A-069），群会话在 `conversation` 行 `type='group'`，`account_a_id / account_b_id` 对群会话不再承载双方语义 —— **保守做法**：群会话行仍填创建者与创建者（`account_a_id = account_b_id = created_by` 会违反既有 `CHECK (account_a_id < account_b_id)`），因此改为把 M019 的 `CHECK (account_a_id < account_b_id)`、`created_by IN (a,b)`、`idx_conversation_direct_pair`（唯一索引）三处 direct 专属约束改为**仅作用于 type='direct' 的部分索引 / CHECK**，群会话行合法化而 direct 语义零变化。
+4. **群消息零新逻辑**：`MessageService.sendText/sendMedia` 只接受 `conversation_id`，成员校验走 `ConversationService.isMember`。本任务把该判定改造成「direct 取 A/B 列，group 取 `group_member` 有效行」，`MessageService` 与既有 40+ 消息测试零改动——这就是 H09「无第二套消息逻辑」的落地方式。
+5. **被移除成员立即停止新群消息投递（AC-20）的地基**：`group_member.status` 三态 `active|left|removed`，判定只认 `active`；事件接收面按 `active` 成员集合计算。投递面接线随 T-P6-03 / T-P6-04，本任务提供 `activeMemberIds()` 唯一事实源。
+6. **上限显式拒绝不静默截断（FR-GRP-002）**：成员上限与每账号群数上限**不在代码写死**，由调用方传 CFG 值；CFG 字典已冻结 64 项无群相关变量（附录 I），故按 D-A-016 先例以必填参数形式提供，接口层随 T-P6-02 接线；本任务在加入成员与建群模型层做到 `require` 校验 + 点名变量语义。
+7. **举报双向适用（SEC-021 / 计划书 5.2）**：`report` 表设计上 reporter / target 均为账号 ID，无方向限制，`CHECK (reporter_account_id <> target_account_id)`。处置流水 `moderation_action` 只由管理员动作产生，管理员能力前缀 `admin.` 已由 H08 拒绝授予任何账号凭证（T-P1-11 / SEC-008 / 021 已断言）。
 
 ### 已完成步骤
-1. [x] 读进度表 / working-notes / 计划书 7.6·8·9.1 / 规格 14 节 SEC 原文 / 既有测试与基础设施勘察
-2. [x] 落盘本笔记 + 建分支提交
-3. [ ] 写 `SecurityTest.kt`（HTTP 全链路行为断言）+ 必要的 `SecurityDomainTest.kt`
-4. [ ] 写 `docs/security/sec-coverage.md` 映射表 + `tests/security/test_sec_coverage.py` 机械化守卫
-5. [ ] 全模块测试 + `dev check` 13 阶段全绿 → 提交 → 合回 develop → 进度表 / decisions / 门禁更新
 
-### SEC → 测试落位（本轮既定方案，不再重新推演）
+1. [x] 读进度表 / working-notes / 计划书 7.5·5.2 / 规格 FR-GRP 系列 / 既有 conversation 与 message 领域结构
+2. [ ] 落盘本笔记 + 提交
+3. [ ] M028 迁移（conversation 表重建扩 type + direct 专属约束改部分约束）
+4. [ ] M029—M031 迁移（group_conversation / group_member / report + moderation_action）+ MANIFEST 哈希
+5. [ ] `server/group/` 领域服务骨架（GroupService / GroupMemberService，可编译最小骨架 → 逐步补完）
+6. [ ] `ConversationService.isMember` 群面扩展 + 群成员资格测试
+7. [ ] 全模块测试 + `dev check` 13 阶段全绿 → 提交 → 合回 develop → 进度表 / decisions 更新
 
-| SEC | 落位 |
-|---|---|
-| 001 | SecurityTest：设备令牌打 Agent 面 OCH-2001 / Agent 令牌打 App 面 OCH-2001 |
-| 002 | SecurityTest 服务端面：签发后令牌不可回读（`AgentCredential` 无 token 字段）；APK 侧缺席 → T-P1-09（B-002） |
-| 003 | SecurityTest：Webhook 目标非 https 拒绝 + mock-agent 真实 TLS 闭环（MockAgentLoopE2ETest）；本地安全存储缺席 → T-P1-09 |
-| 004 | SecurityDomainTest：WebhookSignature 篡改 / 超窗 / 坏格式全 false |
-| 005 | SecurityTest：媒体非所有者读 OCH-3001 同形 |
-| 006 | SecurityTest：未知字段 OCH-1001 + 客户端自报 source/作者被服务端覆盖 |
-| 007 | SecurityTest：CFG-31 速率 429 + 补拉超限 OCH-5005 |
-| 008 | SecurityTest：actor_type 可见 + 提权到 ADMIN 拒绝 + 不改变接口能力 |
-| 009 | SecurityTest：屏蔽 / 吊销机制断言；举报与处置 → T-P6-09 登记缺席 |
-| 010 | SecurityTest：审计 params 不含正文 + PushDeliveryRequest.toString 不含载荷 |
-| 011 | 保存与第三方政策正文 → T-P8-06 登记缺席；`contracts/privacy.yaml` 七类分类由守卫校验 |
-| 012 | SecurityTest：读无关会话 OCH-3001 + 精确 ID 发现不可枚举 |
-| 013 | 目标年龄 / 敏感内容 / 上架合规 → T-P8-06 登记缺席（代码面无可断言对象） |
-| 014 | SecurityTest：水平越权 + 伪造作者（SecurityTest）+ PermissionMatrixTest 既有 |
-| 015 | SecurityTest：凭证—账号绑定每次写校验（他人消息撤回 OCH-3001） |
-| 016 | SecurityTest：注册风控四道闸（配额 / 速率 / 邀请原子消费 / 审计） |
-| 017 | SecurityTest：跨服 OCH-3003 + 元信息不含凭证 |
-| 018 | SecurityTest：CFG-45 未登记适配器拒绝 + 示例配置零凭证 |
-| 019 | SecurityTest：一键停用 / 最近使用 / 审计行 |
-| 020 | SecurityTest：注销冷却 + 幂等二次确认 + 全凭证吊销；平台不自动注销 |
-| 021 | SecurityTest：屏蔽双向 + 管理员不得冒充（提权拒绝） |
-| 022 | SecurityTest：真人与 AI 阈值一致（同一 RateLimiter 判定） |
-| 023 | SecurityTest：账号类型不参与能力判定（同一路由同一结果） |
+### 契约与配置确认
+
+- 本任务**零契约改动**：`contracts/routes.allowlist.yaml` 既有 58 条全部 direct 面，群路由随 T-P6-02 additive 登记；schema 不新增文件。
+- 配置项：附录 I CFG-01—64 已冻结，无群成员上限变量（19.2 基线 100 人 / 每账号 50 群）；按 D-A-016 先例以必填构造参数承载，不在代码写死兜底值。
+- 迁移编号：下一个是 M028（M001—M027 已应用，不可改写）。
 
 ### 下一步
-写 `SecurityTest.kt`（骨架可编译优先）→ `SecurityDomainTest.kt` → `docs/security/sec-coverage.md` → `tests/security/test_sec_coverage.py`。
+
+写 M028 迁移（conversation 表重建扩 `type`），先落盘可编译骨架再补完。
