@@ -676,3 +676,28 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 8. [ ] Web 审核后台页面（`web/console` 新页 + ConsoleRoutes 索引）
 9. [ ] 测试（AC-37 四组合双向 / 处置不冒充 / 群消息可举报 / 封禁即时生效 / 越权同形）
 10. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
+
+### T-P6-09 实况（2026-11-16 续跑）
+
+已完成（均已提交）：
+
+1. [x] M033_governance_account_ban 迁移（d20e22a）
+2. [x] `server/governance` 域服务（ReportService / ModerationService / BlockService /
+   AdminAuthService / GovernanceModels / GovernanceExceptions，eb5d534）
+3. [x] 契约 additive CHG-019（8bf42f9，白名单 94→111）
+4. [x] `GovernanceRoutes.kt` App/Agent 双面 6 条 + Admin 面 5 条 + `Main` 装配 +
+   CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT` 读取（339b0bb）
+5. [x] `docs/api` 17 份治理路由文档 + index 94→111（f1a3d7b，`test_docs_api` 10 项全绿）
+6. [ ] `GovernanceTest` 5 项（本轮写盘，跑测中）
+7. [ ] Web 审核后台页面（`web/console` 新页 + router 导航）
+8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
+
+复用坑（新增）：
+
+1. **管理面不过 `WritePipeline`**（没有账号主体），但审计不缺席：业务事务内直接
+   `ApiRequestAuditWriter.record(source=ADMIN, account_id=null)`（D-A-122）。
+2. **`CallerAuthResolver` 只认两类账号凭证**：管理员令牌必须由 `AdminAuthService.verifyToken`
+   独立校验，绝不能塞进 resolver（否则等于给管理员能力开账号提权路径，H08）。
+3. **错误码 → HTTP 由契约字典决定**：OCH-1007=422、OCH-3001=403、OCH-4002=409、
+   OCH-4003=409、OCH-2001/2003=401。
+4. `docs/api/index.md` 有两处计数（第 12 行表格 + 第 61 行标题）要同批改。
