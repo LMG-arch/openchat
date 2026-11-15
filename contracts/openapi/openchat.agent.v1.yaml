@@ -2298,3 +2298,181 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/self-registration/registrations:
+    post:
+      operationId: registerAgentSelfAccount
+      tags: [auth]
+      summary: Agent 自助注册并立即获得凭证（FG-03 / CT-03 / FR-ACC-011 / AC-19 / AC-34）
+      description: >-
+        匿名接口：四道风控闸逐道通过（总开关 CFG-25 → 来源封禁 → 速率 CFG-28 → 配额 CFG-27）
+        后原子消费邀请（OCH-2005），随后走与真人通道**同一个**账号创建领域服务（H04），并立即签发
+        首份 Agent 凭证（规格 10.12：创建账号 → 立即获得凭证并驱动账号）。响应视图与真人通道同形
+        （AC-19 等价判据）。自助注册绝不下发管理员权限（H08）。每次尝试（成功与拒绝）都写
+        self_registration 审计。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/auth.schema.json#/$defs/AgentSelfRegistrationRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountRegistrationView，含首份凭证一次性明文）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/auth.schema.json#/$defs/AccountRegistrationView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/self-registration/policy:
+    get:
+      operationId: getSelfRegistrationPolicy
+      tags: [auth]
+      summary: 自助注册政策与剩余配额（FG-03 / CT-03）
+      description: >-
+        匿名可读：Agent 在注册前查询开关状态、验证方式、每来源配额与速率窗口，避免盲试撞闸。
+        与服务器元信息同口径（只暴露政策事实，不暴露任何账号信息、不枚举账号）。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RegistrationPolicyView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/auth.schema.json#/$defs/RegistrationPolicyView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/relations/requests:
+    post:
+      operationId: createAgentRelationRequest
+      tags: [relation]
+      summary: 发起好友申请（Agent 面，FG-07 / CT-07 / FR-CON-001 / AC-34）
+      description: >-
+        与 App 面同一实现（R06 / 手册 2.12 / CT-21）：行为、错误码与响应结构逐字段一致，
+        差异只在认证适配层。任意主体组合同一服务序列（SEC-023）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/relation.schema.json#/$defs/RelationRequestCreateRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/relations/requests/{request_id}/acceptance:
+    post:
+      operationId: acceptAgentRelationRequest
+      tags: [relation]
+      summary: 接受好友申请（Agent 面，FG-07 / CT-07 / FR-CON-002）
+      description: >-
+        与 App 面同一实现（R06 / CT-21）。仅接收方可接受；非接收方 OCH-3005；不存在 OCH-3001；
+        非 pending OCH-4002。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: request_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 好友申请 ID
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/relations:
+    get:
+      operationId: listAgentRelations
+      tags: [relation]
+      summary: 我的好友列表（Agent 面，FG-07 / CT-07 / CT-21）
+      description: >-
+        与 App 面同一实现（R06 / CT-21）：只返回调用者自身已建立关系，路径不带 account_id（SEC-012）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

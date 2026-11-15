@@ -1071,3 +1071,96 @@ routes:
     idempotent: true
     auth: admin
     notes: 解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证
+  # ---- T-P6-11：注册 / 登录 / 关系（FG-02 / FG-03 / FG-07；AC-19 等价 + AC-34 自助注册 E2E 前置）----
+  # 这三组是本工程首次登记「匿名入口」与「关系域」路由：D-A-070（B-003 裁决「API 侧等价复评」）
+  # 预留的登记批次，也是 T-P2-09 记录的「注册 / 登录 / 关系路由无归属任务」的清偿。
+  - method: POST
+    path: /api/app/v1/auth/registrations
+    surface: app
+    fg: FG-02
+    ct: CT-02
+    cli: auth register
+    idempotent: true
+    auth: none
+    notes: 真人注册（AC-19 双通道等价的可断言面）；与 Agent 自助注册共用同一账号创建领域服务（H04）
+  - method: POST
+    path: /api/app/v1/auth/sessions
+    surface: app
+    fg: FG-02
+    ct: CT-02
+    cli: auth login
+    idempotent: true
+    auth: none
+    notes: 真人登录换设备会话（多设备并存、令牌一次一换、已注销账号拒绝）
+  - method: POST
+    path: /api/agent/v1/self-registration/registrations
+    surface: agent
+    fg: FG-03
+    ct: CT-03
+    cli: agent register
+    idempotent: true
+    auth: none
+    notes: Agent 自助注册并立即签发首份凭证（四道风控闸 + 邀请原子消费）；AC-34 链路起点
+  - method: GET
+    path: /api/agent/v1/self-registration/policy
+    surface: agent
+    fg: FG-03
+    ct: CT-03
+    cli: agent policy
+    idempotent: false
+    auth: none
+    notes: 自助注册政策与剩余配额（只暴露政策事实，不暴露任何账号信息）
+  - method: POST
+    path: /api/app/v1/relations/requests
+    surface: app
+    fg: FG-07
+    ct: CT-07
+    cli: relation request
+    idempotent: true
+    auth: session
+    notes: 发起好友申请（双方已建立 / 未完结申请 OCH-4005；任一方向屏蔽 OCH-3004）
+  - method: POST
+    path: /api/app/v1/relations/requests/{request_id}/acceptance
+    surface: app
+    fg: FG-07
+    ct: CT-07
+    cli: relation accept
+    idempotent: true
+    auth: session
+    notes: 接受好友申请并建立关系（仅接收方；非 pending OCH-4002）
+  - method: GET
+    path: /api/app/v1/relations
+    surface: app
+    fg: FG-07
+    ct: CT-07
+    cli: relation list
+    idempotent: false
+    auth: session
+    notes: 我的好友列表（只返回调用者自身关系，路径不带 account_id，SEC-012）
+  - method: POST
+    path: /api/agent/v1/relations/requests
+    surface: agent
+    fg: FG-07
+    ct: CT-07
+    cli: relation request
+    idempotent: true
+    auth: agent_credential
+    notes: 发起好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）；AC-34 链路
+  - method: POST
+    path: /api/agent/v1/relations/requests/{request_id}/acceptance
+    surface: agent
+    fg: FG-07
+    ct: CT-07
+    cli: relation accept
+    idempotent: true
+    auth: agent_credential
+    notes: 接受好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）
+  - method: GET
+    path: /api/agent/v1/relations
+    surface: agent
+    fg: FG-07
+    ct: CT-07
+    cli: relation list
+    idempotent: false
+    auth: agent_credential
+    notes: 我的好友列表（Agent 面，与 App 面同一实现 R06 / CT-21）

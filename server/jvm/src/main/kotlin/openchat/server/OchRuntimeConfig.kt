@@ -83,6 +83,12 @@ data class OchRuntimeConfig(
      * 未配置时管理面**整体不可用**（管理面返回 401 同形），不自动创建账号、不设默认值。
      */
     val adminInitialAccount: String?,
+    /** CFG-06 强密码哈希参数（算法 + 强度三元组）；低于算法最低要求即启动失败，禁止静默降级。 */
+    val passwordHashParams: openchat.core.auth.PasswordHashParams,
+    /** CFG-07 `OCH_SESSION_EXPIRES_SECONDS` 设备会话有效期（秒）；禁止永不过期兜底。 */
+    val sessionExpiresSeconds: Long,
+    /** CFG-30 `OCH_CREDENTIAL_MAX_PER_ACCOUNT` 每账号 Agent 凭证数量上限（份）。 */
+    val credentialMaxPerAccount: Int,
 ) {
     companion object {
 
@@ -199,6 +205,38 @@ data class OchRuntimeConfig(
             val transcribeAdapter = env("OCH_MEDIA_TRANSCRIBE_ADAPTER")?.trim().ifBlankToNull()
             val pushAdapter = env("OCH_PUSH_ADAPTER")?.trim().ifBlankToNull()
             val pushCredentialEnvName = env("OCH_PUSH_CREDENTIAL_ENV")?.trim().ifBlankToNull()
+            // CFG-06：强密码哈希参数，格式「迭代次数/盐字节/派生密钥位」，例如 210000/16/256
+            val passwordHashRaw = required("OCH_PASSWORD_HASH_PARAMS")
+            var passwordHashParams = openchat.core.auth.PasswordHashParams(
+                iterations = -1, saltBytes = -1, keyBits = -1,
+            )
+            if (passwordHashRaw.isNotEmpty()) {
+                val parts = passwordHashRaw.split("/")
+                if (parts.size != 3) {
+                    problems.add(
+                        "OCH_PASSWORD_HASH_PARAMS 必须写成「迭代次数/盐字节/派生密钥位」（例如 210000/16/256）: $passwordHashRaw")
+                } else {
+                    val iterations = parts[0].trim().toIntOrNull() ?: -1
+                    val saltBytes = parts[1].trim().toIntOrNull() ?: -1
+                    val keyBits = parts[2].trim().toIntOrNull() ?: -1
+                    if (iterations <= 0 || saltBytes <= 0 || keyBits <= 0) {
+                        problems.add("OCH_PASSWORD_HASH_PARAMS 三项都必须为正整数: $passwordHashRaw")
+                    } else {
+                        val candidate = openchat.core.auth.PasswordHashParams(
+                            iterations = iterations, saltBytes = saltBytes, keyBits = keyBits,
+                        )
+                        // CFG-06：低于算法最低要求即启动失败（不静默降级到弱参数）
+                        runCatching { candidate.requireValid() }.onFailure { exc ->
+                            problems.add("OCH_PASSWORD_HASH_PARAMS 低于最低要求: ${exc.message}")
+                        }
+                        passwordHashParams = candidate
+                    }
+                }
+            }
+            val sessionExpiresSeconds = requirePositive(
+                "OCH_SESSION_EXPIRES_SECONDS", required("OCH_SESSION_EXPIRES_SECONDS"))
+            val credentialMaxPerAccount = requirePositive(
+                "OCH_CREDENTIAL_MAX_PER_ACCOUNT", required("OCH_CREDENTIAL_MAX_PER_ACCOUNT")).toInt()
             val relayType = env("OCH_RELAY_TYPE")?.trim().ifBlankToNull()
             val relayUrl = env("OCH_RELAY_URL")?.trim().ifBlankToNull()
 
@@ -340,6 +378,9 @@ data class OchRuntimeConfig(
                 pushAdapter = pushAdapter,
                 pushCredentialEnvName = pushCredentialEnvName,
                 adminInitialAccount = env("OCH_ADMIN_INITIAL_ACCOUNT")?.trim().ifBlankToNull(),
+                passwordHashParams = passwordHashParams,
+                sessionExpiresSeconds = sessionExpiresSeconds,
+                credentialMaxPerAccount = credentialMaxPerAccount,
                 relayType = relayType,
                 relayUrl = relayUrl,
             )

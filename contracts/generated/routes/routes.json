@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T21:45:54.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 111,
-    "schema_defs": 117
+    "routes": 121,
+    "schema_defs": 134
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1243,6 +1243,116 @@
       "notes": "解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证",
       "path": "/api/admin/v1/moderation/accounts/{account_id}/ban",
       "surface": "admin"
+    },
+    {
+      "auth": "none",
+      "cli": "auth register",
+      "ct": "CT-02",
+      "fg": "FG-02",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "真人注册（AC-19 双通道等价的可断言面）；与 Agent 自助注册共用同一账号创建领域服务（H04）",
+      "path": "/api/app/v1/auth/registrations",
+      "surface": "app"
+    },
+    {
+      "auth": "none",
+      "cli": "auth login",
+      "ct": "CT-02",
+      "fg": "FG-02",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "真人登录换设备会话（多设备并存、令牌一次一换、已注销账号拒绝）",
+      "path": "/api/app/v1/auth/sessions",
+      "surface": "app"
+    },
+    {
+      "auth": "none",
+      "cli": "agent register",
+      "ct": "CT-03",
+      "fg": "FG-03",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "Agent 自助注册并立即签发首份凭证（四道风控闸 + 邀请原子消费）；AC-34 链路起点",
+      "path": "/api/agent/v1/self-registration/registrations",
+      "surface": "agent"
+    },
+    {
+      "auth": "none",
+      "cli": "agent policy",
+      "ct": "CT-03",
+      "fg": "FG-03",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "自助注册政策与剩余配额（只暴露政策事实，不暴露任何账号信息）",
+      "path": "/api/agent/v1/self-registration/policy",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "relation request",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发起好友申请（双方已建立 / 未完结申请 OCH-4005；任一方向屏蔽 OCH-3004）",
+      "path": "/api/app/v1/relations/requests",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "relation accept",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "接受好友申请并建立关系（仅接收方；非 pending OCH-4002）",
+      "path": "/api/app/v1/relations/requests/{request_id}/acceptance",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "relation list",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的好友列表（只返回调用者自身关系，路径不带 account_id，SEC-012）",
+      "path": "/api/app/v1/relations",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "relation request",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "发起好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）；AC-34 链路",
+      "path": "/api/agent/v1/relations/requests",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "relation accept",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "接受好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）",
+      "path": "/api/agent/v1/relations/requests/{request_id}/acceptance",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "relation list",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的好友列表（Agent 面，与 App 面同一实现 R06 / CT-21）",
+      "path": "/api/agent/v1/relations",
+      "surface": "agent"
     }
   ],
   "version": 1

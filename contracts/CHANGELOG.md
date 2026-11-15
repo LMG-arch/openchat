@@ -510,6 +510,42 @@
 - **文档与测试同步情况**：docs/api/routes/get-api-server-v1-metadata.md 按 18 项模板登记；CT-01 守卫测试随 server/jvm 实现；CLI server info / server health 同步实现
 - **提交标识**：见本仓库 feature/T-P1-07-server-metadata 合并记录
 
+## [0.1.0] - 2026-11-16（T-P6-11 注册 / 登录 / 关系契约登记）
+
+- **变更 ID**：CHG-020
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-11
+- **影响 FG / CT**：FG-02（CT-02）/ FG-03（CT-03）/ FG-07（CT-07）；判据面 AC-19（双通道注册等价 + 风控）/ AC-34（Agent 自助注册后独立完成加好友 / 私聊 / 群聊 / 发动态）
+- **变更内容**：
+  - 新增 `contracts/schemas/auth.schema.json`：`ActorType` / `RegisterChannel` / `HumanRegistrationRequest` /
+    `HumanLoginRequest` / `AgentSelfRegistrationRequest` / `AccountRegistrationView` / `HumanLoginView` /
+    `VerificationMethod` / `RegistrationPolicyView` 共 9 个 def；
+  - 新增 `contracts/schemas/relation.schema.json`：`RelationRequestStatus` / `RelationStatus` /
+    `RelationRequestCreateRequest` / `RelationRequestView` / `RelationView` / `RelationList` 共 6 个 def；
+  - `openapi.app.v1.yaml` 新增 5 条路径：`POST /auth/registrations`、`POST /auth/sessions`、
+    `POST /relations/requests`、`POST /relations/requests/{request_id}/acceptance`、`GET /relations`；
+  - `openapi.agent.v1.yaml` 新增 5 条路径：`POST /self-registration/registrations`、
+    `GET /self-registration/policy`、`POST /relations/requests`、
+    `POST /relations/requests/{request_id}/acceptance`、`GET /relations`；
+  - `routes.allowlist.yaml` 白名单 111 → 121（App 5 + Agent 5），全部标注 fg / ct / cli / idempotent / auth。
+- **是否有事件变更**：否。注册与关系事件 `account.registered` / `relation.request_created` /
+  `relation.request_accepted` 等**已在册**（`contracts/events.yaml` 13 / 26—32 行），本变更零新增事件类型。
+- **是否有错误码变更**：否。全部复用既有 41 码（OCH-1002 缺幂等键 / OCH-1003 跨服 / OCH-1007 字段范围 /
+  OCH-2003 口令或令牌无效 / OCH-2005 邀请无效 / OCH-3001 不存在 / OCH-3004 屏蔽 /
+  OCH-3005 越权 / OCH-4001 幂等冲突 / OCH-4002 状态冲突 / OCH-4005 重复申请 / OCH-5001 限流）。
+- **是否破坏性**：否（纯新增：新 schema 文件 + 新路径 + 新白名单条目，未改动任何既有字段、枚举、错误码、事件）。
+- **版本处理**：契约版本维持 0.1.0；CK-12 diff 判定 additive；兼容基线随生成更新（121 operations / 138 defs）。
+- **为何这三组此前未登记**：D-A-070（用户 2026-11-14 裁决「API 侧等价复评」）明确注册 / 登录 / 资料 /
+  关系路由的登记批次「随首个依赖任务落」；T-P2-09 亦记录「注册 / 登录 / 资料路由无归属任务」。
+  T-P6-11 的 AC-34（Agent 自助注册 E2E）与 AC-19（双通道等价）是首个真实依赖这两组路由的任务，
+  故在本任务契约先行登记并同批实现（D-A-124）。
+- **范围收敛（不登记不实现）**：刷新 / 退出 / 会话列表（FG-02 其余接口）、拒绝 / 取消好友申请、
+  账号 ID 搜索与二维码解析（FG-07 其余接口）**不在 AC-19 / AC-34 判据路径上**，按白名单硬门禁
+  不登记、不实现，留给各自归属任务。
+- **文档与测试同步情况**：10 份 `docs/api/routes/` 条目按 18 项模板登记并补 `docs/api/index.md`
+  索引；AC-19 / AC-34 断言见 `server/jvm` 的 `AgentSelfRegistrationE2ETest` 与 `P6SocialMatrixTest`。
+- **提交标识**：见 feature/T-P6-11-p6-test-suite 提交记录。
+
 ## [0.1.0] - 2026-11-14（T-P0-03 初始契约基线）
 
 - **变更 ID**：CHG-001

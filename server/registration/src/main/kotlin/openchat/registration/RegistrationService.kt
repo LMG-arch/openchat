@@ -24,7 +24,11 @@ import openchat.persistence.UuidV7
  */
 class RegistrationService(
     private val db: SqliteDatabase,
-    private val policy: RegistrationPolicy,
+    /**
+     * 自助注册策略（FG-03 `GET /self-registration/policy` 的唯一事实源）。
+     * 只暴露策略事实，不含任何账号信息——查询政策不得成为账号枚举入口。
+     */
+    val policy: RegistrationPolicy,
     private val inviteService: RegistrationInviteService = RegistrationInviteService(db),
 ) {
 

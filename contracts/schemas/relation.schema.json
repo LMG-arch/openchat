@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/schemas/relation.schema.json",
+  "title": "关系与好友申请契约（FG-07 / CT-07 / FR-CON-001—010 / AC-02 / AC-34 / SEC-009）",
+  "description": "好友申请的发起、接受与关系列表。首版不做推荐列表、不做跨服联邦（他服标识明确拒绝 OCH-1003）；关系解除与屏蔽立即使消息、动态受众与事件权限失效（FR-MOM-014A / FR-GOV-004）。任意两种主体类型（真人 / Agent）两两组合走同一服务序列，判定不读账号类型（SEC-023）。",
+  "$defs": {
+    "RelationRequestStatus": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected",
+        "cancelled",
+        "expired"
+      ],
+      "description": "好友申请状态（五态互斥）：pending=待处理；accepted=已接受；rejected=已拒绝；cancelled=发起方已取消；expired=已过期"
+    },
+    "RelationStatus": {
+      "type": "string",
+      "enum": [
+        "established"
+      ],
+      "description": "关系状态（首版只有建立态；解除即删除关系行并留下不可变事件）"
+    },
+    "RelationRequestCreateRequest": {
+      "type": "object",
+      "description": "好友申请发起请求（FR-CON-001）。双方已建立关系或存在未完结申请时 OCH-4005；任一方向存在屏蔽时 OCH-3004（FR-GOV-004）",
+      "required": [
+        "recipient_account_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recipient_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "接收方账号 ID（全局不可变 UUID v7；不含 server_id 即本服账号，带他服标识 OCH-1003）"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "可选附言（为空时必须传 null，避免空白字符串与缺省语义混淆）"
+        }
+      }
+    },
+    "RelationRequestView": {
+      "type": "object",
+      "description": "好友申请视图（发起 / 接受均返回本形状）",
+      "required": [
+        "request_id",
+        "requester_account_id",
+        "recipient_account_id",
+        "status",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "好友申请 ID"
+        },
+        "requester_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "发起方账号 ID"
+        },
+        "recipient_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "接收方账号 ID"
+        },
+        "status": {
+          "$ref": "#/$defs/RelationRequestStatus",
+          "description": "申请状态"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "附言（原文回显）"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "创建时刻（服务端时间）"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "最近状态变更时刻（服务端时间）"
+        }
+      }
+    },
+    "RelationView": {
+      "type": "object",
+      "description": "已建立关系视图（好友列表条目）",
+      "required": [
+        "account_id",
+        "other_account_id",
+        "status",
+        "established_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "观察者账号 ID（恒为调用者自身）"
+        },
+        "other_account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "对方账号 ID"
+        },
+        "other_display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "对方显示名（公开资料字段）"
+        },
+        "status": {
+          "$ref": "#/$defs/RelationStatus",
+          "description": "关系状态"
+        },
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本人对对方的本地备注（仅本人可见，绝不写进公开资料）"
+        },
+        "established_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "关系建立时刻（服务端时间）"
+        }
+      }
+    },
+    "RelationList": {
+      "type": "object",
+      "description": "关系列表（单页；好友数量以 CFG 分页上限为界，首版不分页游标）",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/RelationView"
+          },
+          "description": "已建立关系条目"
+        }
+      }
+    }
+  }
+}
