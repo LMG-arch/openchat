@@ -882,3 +882,38 @@ Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRun
 （全仓 grep 仅命中注释）。本轮按「测试任务不发明生产逻辑」不补，缺口登记在
 `docs/decisions-auto.md`。若后续任务涉及关系事件投递，必须先补发射再断言。
 
+---
+
+## T-P6-11 已完成（2026-11-16，合入 develop 42f0443）
+
+**P6 阶段门禁已完整收口**（T-P6-10 缺席维持 B-002，纯客户端 Compose 页面，解除后补做）。
+
+### 交付
+
+- 契约 CHG-020：`auth.schema.json` / `relation.schema.json` 15 def + 10 条路由双面 +
+  白名单 111→121 + 10 份 18 项路由文档 + `docs/api/index.md` 121 索引
+- `AuthRoutes.kt`（AuthSurface 按面精确挂载）/ `RelationRoutes.kt` 双面实现 + `Main` 装配
+- `P6TestSuiteTest` 5 项 + `AgentSelfRegistrationE2ETest` 1 项（真实 TCP + 生产装配）全绿
+- `dev check` ALL 13 STAGES GREEN / EXIT=0
+- 决策 D-A-123—127
+
+### 本轮七条复用坑（别重踩）
+
+1. **KDoc 里写 `/auth/*` 会开启 Kotlin 嵌套块注释** → Unclosed comment 编译失败。改写 `/auth/…`。
+2. **白名单硬门禁优先于「双面完整」**：路由函数不要一把挂多面，用枚举按面挂载；
+   未登记路径必须有 404 反向断言（D-A-127）。
+3. `RegistrationInviteService.issue` 签名是 `(method, maxUses, ttlSeconds, now)`。
+4. 真人注册响应要带 `device_session` 必须在请求体传 `device_id`（可选字段）。
+5. `GroupCreateRequest` 必填 `name`（不是 `title`）；动态受众是 `audience.scope`；
+   动态流是 `GET /api/moments`（不是 `/moments/feed`）。
+6. 已建立关系的账号对重复申请是 OCH-4005，**不能**用来断幂等重放（须用全新账号对）。
+7. 新增必填配置（如 CFG-06 / 07 / 30）后，**四处测试环境映射要同批补**：
+   `AiToAiConversationTest.serverEnv` / `MockAgentLoopE2ETest.serverEnv` /
+   `OchRuntimeConfigTest.fullEnv` + 其「缺失变量逐项点名」清单 / 新 E2E 自己的 serverEnv。
+   否则 fromEnv 阶段 ConfigValidationException，看起来像用例红。
+
+### 下一轮起点：T-P7-01（计划书 7.5 第 393 行）
+
+开工第一件事：读计划书 7.5 第 393—400 行确认 T-P7-01 的产物与 DoD（勿凭记忆），
+然后核对 `contracts/routes.allowlist.yaml` 是否已有对应路由（白名单硬门禁），
+再落盘 working-notes 设计决策后写代码。P7 前四项中 T-P7-02 / T-P7-03 受 B-002 阻塞。
