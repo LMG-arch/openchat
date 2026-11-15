@@ -976,3 +976,24 @@
 - `GroupRoutesTest` 9/9 全过；`server:group` / `server:jvm` 全模块回归绿。
 - `openchatctl contract check`：82 生成文件逐字节复现、清单哈希校验通过。
 - `openchatctl dev check` **13 阶段全绿**（CK-01—CK-14）；CK-12 摘要 `35 additive change(s)`（22 条路由 + 13 个 schema def），无破坏性变更；CK-07 80 条路由文档双向一致（含 `docs/api/index.md` 全索引）；CK-13 脱敏扫描零命中；CK-14 feature 分支合规。
+
+## 2026-11-16（T-P6-07 Agent 自助注销：24 小时冷却、幂等二次确认、不可恢复提示、强审计、凭证与会话全吊销）
+
+### 交付内容（分支 feature/T-P6-07-account-deletion）
+
+- **契约 additive（CHG-018）**：新增 `contracts/schemas/account-deletion.schema.json`（4 个 `$defs`：`DeletionStatus` / `AccountDeletionView` / `AccountDeletionRequest` / `DeletionConfirmationIssued`）+ App / Agent 双面各 4 条路径（`POST /accounts/deletion/confirmation`、`POST` / `DELETE` / `GET /accounts/deletion`）+ `routes.allowlist.yaml` 白名单 8 条（86→94）+ `docs/api/routes/` 8 份文档与 `docs/api/index.md` 索引；事件类型清单零新增（`account.deletion_started` / `account.deletion_completed` 自 T-P1-01 起登记、本任务起真实发射），错误码零新增（`OCH-4002` 契约字典本就定义为「注销冷却中」）。
+- **迁移 M032**：`account_deletion`（单行承载当前申请，`cooldown_seconds` 申请时快照，`status` cooling / completed）+ `account_deletion_confirmation`（`token_hash` 只存 SHA-256，绑定签发账号、过期与已用标记）；MANIFEST 哈希与迁移守卫测试版本 31→32 同步。
+- **领域服务 `AccountDeletionService`**：一次性确认凭证（明文只在签发响应返回一次、库内只存摘要、绑定签发账号、过期 / 已用 / 跨账号一律拒绝，SEC-020 防凭证被截获后一键毁号）+ 冷却快照 + 撤销（删冷却行回 `none`）+ 到期完成（`deactivated` 终态 → 凭证与会话全吊销 → 按 D-A-114 清理账号自有数据 → 媒体受控存储文件在**事务提交后**删除 → 发射完成事件，幂等且不重复清理）。
+- **HTTP 层 `AccountDeletionRoutes`**：App / Agent 双面同一实现（R06 / 手册 2.12），**路径不带 account_id**——四条能力只能作用于调用者自身，从形状上消灭水平越权（SEC-012 / SEC-015）；三条写路由走标准写管线（幂等 / 限流 / 审计 / 序号 / 事件同事务），GET 在读前惰性推进到期完成（D-A-113），`Main` 另有后台轮次兜底；CFG-29 `OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS` 进必填正整数组（缺失或 `<=0` 启动失败，禁止设 0 跳过冷却）。
+- **测试 `AccountDeletionTest` 5 项**：① 确认 → 申请进入冷却、业务表零删除、发 `account.deletion_started`、冷却期 `account.status` 仍 `active`、确认凭证摘要不落明文；② 凭证单次使用 OCH-1007 + 冷却重复申请 OCH-4002；③ 撤销回 `none` 且数据完整；④ 到期完成：终态 / `presence=offline` 对外同形 / 凭证与会话零未吊销 / 自有资料动态媒体关系口令订阅已读位置归零 / 媒体磁盘文件消失 / 账号行作墓碑 + 他人消息与不可变事件行保留 / 完成事件恰一条 / 终态不可再操作；⑤ 双面同一实现 + 仅自身可寻址 + 输入门（OCH-1005 / OCH-4003 / OCH-1002 / 401）。
+- **安全可追溯性**：`docs/security/sec-coverage.md` SEC-020 由「缺席（下游任务）」转为有效断言（填 `AccountDeletionTest` 五个用例与逐项判据要点），缺席汇总表移除该行；`tests/security/test_sec_coverage.py` 的「缺席行 ≥3」计数口径改为点名 `SEC-011` / `SEC-013`（法务 / 发布文档外部依赖）必须仍为缺席——判据强度不降，且 `SEC-020` 不再能被悄悄改写回缺席。
+
+### 决策
+
+- D-A-112 注销契约形状（4 条能力 × 双面，路径不带 account_id）、D-A-113 到期推进双通道、D-A-114 数据删除规则（删自有、留他人历史与不可变事件行与审计行）、D-A-115 CFG-29 必填正整数组、D-A-116 冷却期不改 `account.status`（「注销中」由 `account_deletion.status='cooling'` 表达，避免与 `active → deactivating → deactivated` 单调性冲突而导致撤销无法回退）。
+
+### 验证
+
+- `AccountDeletionTest` 5/5 全过；`server:persistence-sqlite` 迁移守卫测试全过（M032 落地后计数与新表清单同步）。
+- `openchatctl contract check`：91 生成文件逐字节复现、清单哈希校验通过；CK-07 路由文档 94 条双向一致。
+- `openchatctl dev check` **13 阶段全绿**（CK-01—CK-14）；CK-13 脱敏扫描零命中；CK-14 feature 分支合规。
