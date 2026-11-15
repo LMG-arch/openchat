@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T19:18:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T20:21:33.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -39,6 +39,45 @@
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | status | 是 | #/$defs/PresenceUpdateState | 目标状态（未登记取值 OCH-1007 明确拒绝，不静默回落） |
+
+## AccountDeletionRequest
+
+`account-deletion.schema.json#/$defs/AccountDeletionRequest` — 正式申请注销（FR-STS-004）。必须携带第一步签发的确认凭证；申请成功后账号进入冷却期（CFG-29），冷却到期未撤销即完成
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| confirmation_token | 是 | string | 第一步签发的一次性确认凭证；过期 / 已用 / 跨账号一律拒绝（OCH-1007） |
+
+## AccountDeletionView
+
+`account-deletion.schema.json#/$defs/AccountDeletionView` — 当前注销状态视图（读取 / 申请 / 撤销三面同一结构）。无进行中申请时 status = none
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| status | 是 | #/$defs/DeletionStatus |  |
+| started_at | 否 | common.schema.json#/$defs/Timestamp \| null | 申请提交时刻（服务端时间）；status = none 时为 null |
+| cooldown_ends_at | 否 | common.schema.json#/$defs/Timestamp \| null | 冷却结束时刻 = started_at + 申请时快照的冷却秒数（CFG-29「已有进行中的注销按原值执行」）；status = none 时为 null |
+| cooldown_seconds | 否 | integer \| null | 本次申请所用的冷却秒数快照（CFG-29）；status = none 时为 null |
+| remaining_seconds | 否 | integer \| null | 冷却剩余秒数（服务端按当前时间计算，已到期为 0）；status ≠ cooling 时为 null |
+| completed_at | 否 | common.schema.json#/$defs/Timestamp \| null | 注销完成时刻；status ≠ completed 时为 null |
+| irreversible_notice | 否 | string | 不可恢复提示原文（FR-STS-004 强制展示；status = none 时用于申请前告知） |
+
+## DeletionConfirmationIssued
+
+`account-deletion.schema.json#/$defs/DeletionConfirmationIssued` — 幂等二次确认凭证签发结果（FR-STS-004 / H15）。confirmation_token 明文**只在此处返回一次**，服务端只保存 SHA-256 摘要；过期 / 已用 / 跨账号一律拒绝
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| confirmation_token | 是 | string | 一次性确认凭证明文（小写 hex）。仅本次响应可见，丢失须重新签发；绑定签发账号，不可跨账号使用 |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp | 凭证过期时刻（服务端时间）；过期后须重新签发 |
+| irreversible_notice | 是 | string | 不可恢复提示原文（FR-STS-004 强制展示，由服务端下发以免各客户端自行拟稿产生漂移） |
+| affected_scope | 是 | array | 注销影响范围（账号资料、关系、消息、动态、媒体、群成员资格、凭证与设备会话等；机器可读清单，供 Agent 自行判断是否继续——平台不替 Agent 做决定） |
+
+## DeletionStatus
+
+`account-deletion.schema.json#/$defs/DeletionStatus` — 注销状态（13.7）：none=无进行中注销申请（可申请）；cooling=冷却中（可撤销，到期未撤销即完成）；completed=已完成注销（终态，不可撤销）
+
+枚举值：none、cooling、completed
 
 ## AccountDisplayName
 

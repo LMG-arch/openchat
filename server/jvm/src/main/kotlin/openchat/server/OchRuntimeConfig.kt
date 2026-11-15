@@ -63,6 +63,8 @@ data class OchRuntimeConfig(
     val webhookDeliveryTimeoutMs: Long,
     /** CFG-16 WebSocket 心跳间隔（秒）；RFC 6455 ping/pong 节奏，禁止零值（规格 I.6）。 */
     val wsHeartbeatSeconds: Long,
+    /** CFG-29 账号注销冷却时长（秒，19.2 冻结值 86400）；申请时快照，禁止 0 跳过冷却。 */
+    val accountDeletionCooldownSeconds: Long,
     /** CFG-19 单次事件补拉上限（条，19.2 冻结值 200）；显式超限 OCH-5005 不静默截断。 */
     val eventPullMaxCount: Int,
     /** CFG-33 单账号 WebSocket 连接数上限（条）；超限拒绝新连接 OCH-5003，不踢已有连接。 */
@@ -173,6 +175,9 @@ data class OchRuntimeConfig(
                 "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS", required("OCH_WEBHOOK_DELIVERY_TIMEOUT_MS"))
             val wsHeartbeatSeconds = requirePositive(
                 "OCH_WS_HEARTBEAT_SECONDS", required("OCH_WS_HEARTBEAT_SECONDS"))
+            val accountDeletionCooldownSeconds = requirePositive(
+                "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
+                required("OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS"))
             val eventPullMaxCount = requirePositive(
                 "OCH_EVENT_PULL_MAX_COUNT", required("OCH_EVENT_PULL_MAX_COUNT")).toInt()
             val wsConnectionsPerAccount = requirePositive(
@@ -321,6 +326,7 @@ data class OchRuntimeConfig(
                 recallWindowSeconds = recallWindowSeconds,
                 webhookDeliveryTimeoutMs = webhookDeliveryTimeoutMs,
                 wsHeartbeatSeconds = wsHeartbeatSeconds,
+                accountDeletionCooldownSeconds = accountDeletionCooldownSeconds,
                 eventPullMaxCount = eventPullMaxCount,
                 wsConnectionsPerAccount = wsConnectionsPerAccount,
                 federationNoticeEnabled = federationNoticeEnabled,

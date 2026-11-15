@@ -4,6 +4,45 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（T-P6-07 账号自助注销双面路由登记：App / Agent additive）
+
+- **变更 ID**：CHG-018
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-07
+- **影响 FG / CT**：FG-05 / CT-05 / CT-21 / FR-STS-003 / FR-STS-004 / FR-ACC-016 / CFG-29 / H15 /
+  13.7 / 附录 K / SEC-012 / SEC-015 / SEC-020 / SEC-023 / R06 / 手册 2.12 / AC-36
+- **变更内容**：账号自助注销路由登记（App / Agent 双面，同一实现）——
+  - `contracts/schemas/account-deletion.schema.json`（新增 schema 文件，4 def）：`DeletionStatus`
+    （none / cooling / completed）/ `DeletionConfirmationIssued`（confirmation_token / expires_at /
+    irreversible_notice / affected_scope）/ `AccountDeletionRequest`（confirmation_token 必填）/
+    `AccountDeletionView`（status / started_at / cooldown_ends_at / cooldown_seconds /
+    remaining_seconds / completed_at / irreversible_notice）；
+  - `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml`：各新增 4 条路径
+    `POST /accounts/deletion/confirmation`、`POST|DELETE|GET /accounts/deletion`
+    （沿用 account tag，security 分别为 deviceSession / agentCredential）；
+  - `contracts/routes.allowlist.yaml`：8 条 additive 登记（三条写路由幂等键必填，cli =
+    `account deletion`，App / Agent 同一命令族）；
+  - 事件类型清单零新增（`account.deletion_started` / `account.deletion_completed` 自 T-P1-01 起
+    已登记，从未发射，本任务起真实发射）；错误码清单零新增（确认凭证无效 OCH-1007，冷却中重复
+    申请沿用既有 OCH-4002，缺幂等键 OCH-1002，未登记查询参数 OCH-1005，无进行中申请 OCH-3001）。
+- **是否破坏性**：否（additive：仅新增 1 个 schema 文件 + 8 条路由；既有路由、模型、错误码、
+  事件与信封判据一字不改）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随生成器更新
+  （94 路由 / 97 schema defs / 41 错误码 / 66 事件类型）
+- **用户裁决结论**：无新增用户裁决；自动裁决——(a) 二次确认落成**一次性确认凭证**而非人工审批或
+  `confirm=true` 布尔字段：布尔无法阻止请求体重放与误重放，一次性凭证 + 标准写管线幂等键共同保证
+  「一次签发只能确认一次」，且凭证与账号绑定（SEC-020 防凭证被盗后一键毁号）；(b) 冷却期语义以
+  CFG-29 原文为准——**确认凭证在进入冷却前校验**，冷却期只有「撤销」一种主动动作，到期未撤销即完成，
+  不存在冷却后的第二次确认（FR-STS-003 不强制真人二次确认，D-A-113）；(c) 申请期账号仍为
+  `active`，冷却中由派生形态表达，避免「撤销后状态不可回退」与 `AccountService.setStatus`
+  单调性冲突（D-A-116）；(d) 数据删除边界按 D-A-114 取最保守可验证口径：删账号自有数据、留他人
+  历史与不可变事件行（`account` 行置 deactivated 墓碑）；(e) CFG-29 进必填正整数组，缺失或
+  `<=0` 启动失败，禁止 0 跳过冷却（D-A-115）；(f) 见 `docs/decisions-auto.md` D-A-112—116。
+- **文档与测试同步情况**：`docs/api/routes/` 8 份按 18 项模板写全并登记进 `docs/api/index.md`
+  （86 → 94 份）；`AccountDeletionTest` 覆盖签发 → 申请 → 冷却 → 撤销 / 到期完成、凭证一次性与
+  过期、双面对等与自身边界、数据删除规则逐表核对；生成物逐字节复现；CK-07 94 条路由双向一致
+- **提交标识**：见 `feature/T-P6-07-account-deletion` 分支提交与合并记录
+
 ## [0.1.0] - 2026-11-16（T-P6-06 账号在线状态双面路由登记：App / Agent additive）
 
 - **变更 ID**：CHG-017

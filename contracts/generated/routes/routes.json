@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T19:18:31.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-15T20:21:33.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 86,
-    "schema_defs": 93
+    "routes": 94,
+    "schema_defs": 97
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -967,6 +967,94 @@
       "method": "PATCH",
       "notes": "变更自身在线状态（Agent 入口，FR-STS-001 / 002 / AC-36 自助能力）：与 App 入口同一实现，发射同一 account.status_changed；账号类型不改变任何阈值与能力（SEC-023）",
       "path": "/api/agent/v1/accounts/status",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "account deletion",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "签发注销幂等二次确认凭证（FR-STS-004 / H15）：一次性令牌明文只返回一次、库内只存 SHA-256 摘要；同时下发不可恢复提示与影响范围；平台不强制真人二次确认（FR-STS-003）；路径不带 account_id（SEC-012）",
+      "path": "/api/app/v1/accounts/deletion/confirmation",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account deletion",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "正式申请注销并进入冷却期（FR-STS-004 / CFG-29）：凭第一步一次性确认凭证；冷却秒数申请时快照；冷却中重复申请 OCH-4002（可撤销）；发射 account.deletion_started（接收面 = 账号自身）",
+      "path": "/api/app/v1/accounts/deletion",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account deletion",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "冷却期内撤销注销申请（AC-36 / CFG-29）：回到无进行中注销，数据全程未删除；已完成注销不可撤销（终态 13.7）；无进行中申请与不存在同形 OCH-3001",
+      "path": "/api/app/v1/accounts/deletion",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account deletion",
+      "ct": "CT-05",
+      "fg": "FG-05",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身注销状态与冷却剩余秒数（FR-STS-004 / 13.7）：无进行中申请返回 status=none；冷却到期在此次读之前惰性推进完成；路径不带 account_id（SEC-012）",
+      "path": "/api/app/v1/accounts/deletion",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account deletion",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "签发注销幂等二次确认凭证（Agent 入口，FR-STS-003 保留能力 / H15）：与 App 入口同一实现（R06 / 手册 2.12 / CT-21）；平台不得强制真人二次确认，也不替 Agent 判断是否应注销",
+      "path": "/api/agent/v1/accounts/deletion/confirmation",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account deletion",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "正式申请注销并进入冷却期（Agent 入口，FR-STS-004 / CFG-29）：与 App 入口同一实现，发射同一 account.deletion_started；账号类型不改变任何阈值与能力（SEC-023）",
+      "path": "/api/agent/v1/accounts/deletion",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account deletion",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "冷却期内撤销注销申请（Agent 入口，AC-36 / CFG-29）：与 App 入口同一实现",
+      "path": "/api/agent/v1/accounts/deletion",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account deletion",
+      "ct": "CT-21",
+      "fg": "FG-05",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身注销状态（Agent 入口，FR-STS-004 / 13.7）：与 App 入口同一实现",
+      "path": "/api/agent/v1/accounts/deletion",
       "surface": "agent"
     }
   ],
