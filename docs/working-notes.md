@@ -535,9 +535,9 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 ### 已完成步骤
 
 1. [x] 读计划书 389 / 494 行 + 10.16.6 重评表 + 既有 T-P2-04 / T-P5-01 覆盖面
-2. [x] 本笔记落盘（本提交）
-3. [ ] `DualControlCoexistenceTest`
-4. [ ] `dev check` 13 阶段
+2. [x] 本笔记落盘（18e080e）
+3. [x] `DualControlCoexistenceTest` 4 项全绿（e7a3dd7：并存来源 / 并发序号 / CFG-34 两态 / 一键停用）
+4. [ ] `dev check` 13 阶段（进行中：首轮红因 Windows 文件占用 `Unable to delete directory .../binary`，已 `gradle --stop` 后重跑，属笔记坑 #2 非用例失败）
 5. [ ] 合回 develop + 进度表 + P6 门禁补 AC-33 行
 
 ### 下一步
