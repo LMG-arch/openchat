@@ -4,8 +4,8 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P6-05（群消息检索与已读回执对等面，见计划书 7.5 第 386 行）——T-P6-04（群事件与 App / Agent 双入口对等）已完成并合回 develop。T-P5-09（安全测试集）已完成；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
-- **当前分支**：develop（T-P6-04 已合入；开工 T-P6-05 时新建 feature/T-P6-05-*）
+- **下一任务编号**：T-P6-06（账号在线 / 离线 / 隐身状态与状态事件，FR-STS-001 / 002，见计划书 7.5 第 387 行）——T-P6-05（AI—AI 一对一会话行为边界验证，H10 / AC-21 / AC-39）已完成并合回 develop。T-P5-09（安全测试集）已完成；**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 维持 B-002 阻塞（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）**
+- **当前分支**：develop（T-P6-05 已合入；开工 T-P6-06 时新建 feature/T-P6-06-*）
 - **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
 
 ## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
@@ -182,7 +182,7 @@
 | T-P6-02 | P6 | 已完成 | 94360d9 / 7eea33e / 8869cdc / f8f260f / 4660b44 | 群接口 | 契约群组面 additive 登记（`group.schema.json` 13 def + App/Agent 双面 10 条路径 + 白名单 20 条 + 22 份路由文档条目）+ `GroupService.forMember` 成员详情守卫 / `GroupMemberService.acceptInvite` 幂等确认 / `GroupMemberService.list` 成员列表（含非活跃审计行）+ `GroupRoutes.kt` App/Agent 双面共用 `groupV1(apiPath,...)` 同一实现（10 条 × 2 面）+ `Main` 装配 `GroupLimits(100, 50)` 与启动日志生效值 + `GroupRoutesTest` 9 项（100 人 / 50 群上限 OCH-1007 明确拒绝不静默截断、成员资格非成员同形 OCH-3001、AC-20 移除即时失效、CT-21 双面对等、输入门 4 项），全绿 | 群成员鉴权中间件随 T-P6-03；群事件投递面随 T-P6-04；举报与处置随 T-P6-09 |
 | T-P6-03 | P6 | 已完成 | 0d7baec / 5b87e1b / ce6dbb5 | FR-GRP-006 / AC-20 / H09 | `GroupAccessGuard` 成员资格鉴权单一入口（`canAccess` / `requireAccess` / `requireAccessConversation` / `deliverableTo` / `filterDeliverable`）：群面判 `group_member.status='active'` 且群未解散、群行缺失 fail closed，direct 面沿用会话行双方列零变化，不可访问一律 OCH-3001 同形（不存在 / 非成员 / 已解散不可区分）+ `GroupMembershipQuery.deliverablePredicate` 投递时刻 SQL 谓词接入 `EventService.eventsAfter`（WS 实时推送 + pull 补拉）与 `WebhookDeliveryService.claimDue`（投递行选取）+ 五面逐项接入（历史 `MessageService.history` / 搜索 / 撤回与自删与引用来源 `MessageLifecycleService` / 已读 `ReadPositionService.markRead` / 投递）+ 撤回事件接收面改按 active 成员全集（与 `recipientsFor` 同口径 H09）+ `GroupAccessGuardTest` 6 项（移除后四面立即失效 / AC-20 投递面事件行保留但不再交付 / 群解散终态全员拒绝 / direct 口径零变化与同形不可区分 / guard 与 read predicate 四态一致 / 投递谓词与 deliverableTo 同一结论）；core + group + jvm 全量回归绿；`dev check` 13 阶段全绿；D-A-103—105 | 群事件对等发射面与 FR-GRP-022 随 T-P6-04 |
 | T-P6-04 | P6 | 已完成 | 7b203db / ac3bb4a / 8ab0465 / 190a368 / 6f4584e | FR-GRP-005 / FR-GRP-022（规格无此条目，D-A-106） | 群事件与群消息 App / Agent 双入口对等：① 契约 additive 登记 `POST /api/{app,agent}/v1/conversations/{conversation_id}/messages` 双面路由 + 新 def `ConversationSendMessageRequest`（同 `SendMessageRequest` 去 `to_account_id`，不动既有必填集）+ 白名单 2 条 + openapi 双面 + CHG-015 补登 / CHG-016（82 operations / 89 defs）+ 双面 18 项路由文档 2 份并补登 `docs/api/index.md` 索引（80 → 82 份）；② `AppRoutes` 发送单点抽取 `validateSendRequest` / `executeSendMessage`，`POST /messages` 与 `POST /conversations/{id}/messages` 共用同一实现，领域层零改动复用 `MessageService.sendText/sendMedia`（H09 无第二套消息逻辑）；③ `MessageService.recipientsFor` 统一收件面（群面 active 成员全集，AC-20 口径与 T-P6-03 投递谓词同源）；④ 群消息推送对群内其他 active 成员逐个 `notifyNewMessage`；⑤ 事件零新增（`message.created` 与 7 类 `conversation.*` 全部沿用既有登记，FR-GRP-005「Agent 对等接口与事件」由同一实现天然满足）；⑥ `GroupEventParityTest` 4 项（真人与 AI 成员信封除 recipient 外逐字段一致 / App 发 Agent 读语义一致 CT-21 / Agent 面建群邀请退出移除改名解散产生同类事件 / 被移除成员不再收到后续事件 AC-20 回归）；dev check 13 阶段全绿；D-A-106 / D-A-107 | 群消息检索与已读回执对等面随 T-P6-05；群消息写面原「零新增路由」结论修正为读面已覆盖、写面缺失，按 additive 补登记（D-A-107） |
-| T-P6-05 | P6 | 未开始 | — | H10 | — | — |
+| T-P6-05 | P6 | 已完成 | beccec1 / 2d553c1 / bb3c3d3（合并 a85812b） | H10 / FR-MSG-023 / 场景 G-4 / AC-21 / AC-39 | `AiToAiConversationTest` 3 项（`server/jvm`，零新增路由 / 字段 / 事件 / 错误码 / 配置项，D-A-108）：① **自动对话链**：两个真实 `mock-agent` 外部进程（`java -jar`，Webhook + WS 双通道）由一方发首条后完全由平台事件驱动自动往返，断言双方各 ≥3 条回复、A 侧除开局外内容逐一等于 replyA / B 侧全部等于 replyB（平台零插入零改写零打断）、序号无重复（历史倒序断言）、mock-agent 零 `REPLY_FAILED` / 零 `ERROR`；② **资源保护唯一失败来源**：CFG-31 收紧到 2，Agent 面第三笔 429 + `OCH-5001` + `retryable=true` + `doc_url` 非空 + `meta.rate_limit.limit=2 / remaining=0 / retry_after_seconds>0`，真人面独立窗口同阈值同样触发，两账号各落恰一行 `error.resource_protection_triggered`（kind=rate_limit、载荷 limit 同为 2）→ H11 / SEC-023 无账号类型分档；③ **契约反证**：`contracts/events.yaml` / `errors.yaml` 中不存在「对话链阻断 / 发言配额 / 自动打断 / 情绪识别 / 社交行为级限制」登记项，事件 ID 无 interrupt / chain_block / social.*，5xxx 码集恰为 OCH-5001—5005（只有资源保护能兜底）；CK-08 实测 anti-pattern scan OK（587 代码文件零命中）；`dev check` 13 阶段全绿；D-A-108 / D-A-109 | AC-16 接收方可限制部分随 T-P6-09；AC-21 / AC-39 本任务面通过，全量回归随 T-P8-03 |
 | T-P6-06 | P6 | 未开始 | — | FR-STS-001 / 002 | — | — |
 | T-P6-07 | P6 | 未开始 | — | H15 / CFG-29 | — | — |
 | T-P6-08 | P6 | 未开始 | — | AC-33 | — | — |
@@ -194,8 +194,10 @@
 | 门禁项 | 结果 |
 |---|---|
 | 进入条件：P5 门禁通过 | 通过（P5 门禁记录见上） |
-| T-P6-01—11 全部完成 | **进行中**：T-P6-01 / 02 / 03 / 04 已完成；T-P6-05—09 / 11 待做；T-P6-10 缺席（B-002） |
+| T-P6-01—11 全部完成 | **进行中**：T-P6-01 / 02 / 03 / 04 / 05 已完成；T-P6-06—09 / 11 待做；T-P6-10 缺席（B-002） |
 | 测试项：群成员鉴权五面逐项 | 通过（T-P6-03 `GroupAccessGuardTest` 6 项：历史 / 搜索 / 撤回 / 已读四面移除后立即失效 + guard 与读面 SQL 谓词四态一致） |
+| AC-21（两 Agent 账号可一对一，不阻断对话链、不设配额；资源保护才报错） | 通过（T-P6-05 `AiToAiConversationTest` 三项：双 mock-agent 真实外部进程自动对话链持续往返且平台零插入零改写；全程唯一可产生的失败是资源保护（429 + OCH-5001 + retryable + meta.rate_limit 回填）；契约源反证无任何行为级阻断 / 配额 / 打断登记项。资源保护一致性部分另见 T-P5-03 与 AC-39 行） |
+| AC-39（资源保护对所有账号一致，不用于自动阻断 AI—AI） | 通过（T-P6-05 用例②：CFG-31 同配置下真人与 Agent 阈值一致、各落恰一行 `error.resource_protection_triggered` 且载荷 limit 同值；用例① 证明资源保护之外的链路无任何平台闸门——资源保护不承担行为阻断职责） |
 | AC-20（被移除成员立即停止新消息投递） | 通过（T-P6-03：投递时刻逐项校验 `deliverablePredicate` 接入 `EventService.eventsAfter` 与 `WebhookDeliveryService.claimDue`；事件行保留在库为不可变审计，只过滤交付；测试断言被移除成员即使事件已写入也不再获得交付，仍在群成员照常收到） |
 
 | T-P7-01 | P7 | 未开始 | — | AC-23 | — | — |
