@@ -28,6 +28,7 @@ import openchat.core.infra.ResourceProtectionEventWriter
 import openchat.core.infra.WriteIdempotencyService
 import openchat.core.infra.WritePipeline
 import openchat.adapters.mediaasr.TranscriptionRegistry
+import openchat.adapters.push.PushNotificationDispatcher
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
 import openchat.core.media.TranscriptionService
@@ -80,7 +81,10 @@ fun main() {
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
             "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
-            "pull_max=${config.eventPullMaxCount})",
+            "pull_max=${config.eventPullMaxCount}), " +
+            // 推送三态之一（T-P5-08）：未配置是合法降级，启动日志如实写明（不打印凭证）
+            "push(${config.pushAdapter?.let { "adapter=$it, credential_env=${config.pushCredentialEnvName}" }
+                ?: "not-configured ← OCH_PUSH_ADAPTER 为空，核心聊天照常、仅无系统通知"})",
     )
     server.start(wait = true)
 }
@@ -99,7 +103,13 @@ fun buildOpenchatServer(
     db: SqliteDatabase,
     webhookTransport: WebhookTransport = HttpWebhookTransport(config.webhookDeliveryTimeoutMs),
     webhookPollSeconds: Long = WEBHOOK_DISPATCH_POLL_SECONDS,
+    /** 推送三态（T-P5-08）：未配置 / 已配置 / 失败均不影响核心消息同步（规格 1937 行）。 */
+    pushDispatcher: PushNotificationDispatcher =
+        PushNotificationDispatcher.fromEnvironment(config.pushAdapter, config.pushCredentialEnvName),
 ): io.ktor.server.engine.EmbeddedServer<*, *> {
+    // 推送通知触发器（T-P5-08 / CFG-45 / CFG-46）：未配置 = 合法降级（核心聊天照常，
+    // 仅无系统通知）；已配置 = 提交后尽力而为投递，失败隔离不阻塞消息入库（规格 1937 行）。
+    val pushNotifier = MessagePushNotifier(pushDispatcher)
     val metadataService = ServerMetadataService(
         db,
         ServerMetadataSettings(
@@ -302,6 +312,7 @@ fun buildOpenchatServer(
                 maxLimit = config.paginationMaxLimit,
                 recallWindowSeconds = config.recallWindowSeconds,
                 sourceTagEnabled = config.auditSourceTagEnabled,
+                pushNotifier = pushNotifier,
             )
             mediaAppV1(
                 pipeline = writePipeline,
@@ -375,6 +386,7 @@ fun buildOpenchatServer(
                 maxLimit = config.paginationMaxLimit,
                 recallWindowSeconds = config.recallWindowSeconds,
                 sourceTagEnabled = config.auditSourceTagEnabled,
+                pushNotifier = pushNotifier,
             )
             mediaAgentV1(
                 pipeline = agentPipeline,

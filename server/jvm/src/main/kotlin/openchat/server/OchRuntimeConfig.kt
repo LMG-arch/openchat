@@ -21,6 +21,7 @@ import java.util.Base64
  * - CFG-42 / CFG-44 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 / I.10 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
  * - CFG-13 / 45 / 47 / 48 可空为合法降级（适配器 / 中继未配置）；CFG-47 与 CFG-48 必须成对；
+ *   CFG-45 已启用则 CFG-46 必填且所指环境变量必须存在（T-P5-08，凭证值不进配置 / 日志）；
  * - HTTP 监听端口取 CFG-01 URL 的端口成分（http 默认 80 / https 默认 443），不发明新配置变量（D-A-022）。
  */
 data class OchRuntimeConfig(
@@ -68,7 +69,10 @@ data class OchRuntimeConfig(
     val wsConnectionsPerAccount: Int,
     val federationNoticeEnabled: Boolean,
     val transcribeAdapter: String?,
+    /** CFG-45 推送适配器标识；null = 未配置（合法降级：核心聊天照常，仅无系统通知）。 */
     val pushAdapter: String?,
+    /** CFG-46 推送凭证的**环境变量名**（只存名字，凭证值不进配置 / 备份 / 日志，SEC-018）。 */
+    val pushCredentialEnvName: String?,
     val relayType: String?,
     val relayUrl: String?,
 ) {
@@ -183,6 +187,7 @@ data class OchRuntimeConfig(
                 "OCH_FEDERATION_DISABLED_NOTICE_ENABLED", required("OCH_FEDERATION_DISABLED_NOTICE_ENABLED"))
             val transcribeAdapter = env("OCH_MEDIA_TRANSCRIBE_ADAPTER")?.trim().ifBlankToNull()
             val pushAdapter = env("OCH_PUSH_ADAPTER")?.trim().ifBlankToNull()
+            val pushCredentialEnvName = env("OCH_PUSH_CREDENTIAL_ENV")?.trim().ifBlankToNull()
             val relayType = env("OCH_RELAY_TYPE")?.trim().ifBlankToNull()
             val relayUrl = env("OCH_RELAY_URL")?.trim().ifBlankToNull()
 
@@ -258,6 +263,30 @@ data class OchRuntimeConfig(
                 )
             }
 
+            // CFG-45 / CFG-46（T-P5-08）：空值是合法降级（不启用推送，核心聊天照常）；
+            // 填了未登记标识启动失败并列出可用值，禁止偷偷改走其他厂商；已启用则凭证变量名
+            // 必填且所指环境变量必须存在（规格 I.11「缺失 / 非法」口径）。
+            if (pushAdapter != null &&
+                pushAdapter !in openchat.adapters.push.PushAdapterRegistry.ALL
+            ) {
+                problems.add(
+                    "OCH_PUSH_ADAPTER 未登记: $pushAdapter" +
+                        "（可用值: ${openchat.adapters.push.PushAdapterRegistry.registeredIdentifiers().joinToString(", ")}）",
+                )
+            } else if (pushAdapter != null && pushCredentialEnvName == null) {
+                problems.add("OCH_PUSH_CREDENTIAL_ENV 缺失：OCH_PUSH_ADAPTER 已启用时必须登记凭证环境变量名")
+            } else if (pushAdapter != null && pushCredentialEnvName != null &&
+                env(pushCredentialEnvName)?.trim().isNullOrEmpty()
+            ) {
+                problems.add(
+                    "OCH_PUSH_CREDENTIAL_ENV 指向的环境变量不存在或为空: $pushCredentialEnvName" +
+                        "（凭证只走环境变量，禁止明文写进配置）",
+                )
+            } else if (pushAdapter == null && pushCredentialEnvName != null) {
+                // 半配置状态同样点名（先例同 CFG-48 依赖 CFG-47）：避免一个被静默忽略的值
+                problems.add("OCH_PUSH_CREDENTIAL_ENV 已配置而 OCH_PUSH_ADAPTER 缺失（CFG-46 依赖 CFG-45）")
+            }
+
             if (problems.isNotEmpty()) {
                 throw ConfigValidationException(problems.joinToString("\n") { "- $it" })
             }
@@ -297,6 +326,7 @@ data class OchRuntimeConfig(
                 federationNoticeEnabled = federationNoticeEnabled,
                 transcribeAdapter = transcribeAdapter,
                 pushAdapter = pushAdapter,
+                pushCredentialEnvName = pushCredentialEnvName,
                 relayType = relayType,
                 relayUrl = relayUrl,
             )
