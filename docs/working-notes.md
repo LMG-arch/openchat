@@ -51,16 +51,17 @@
 ### 已完成步骤
 
 1. [x] 读 working-notes / 计划书 7.5 T-P6-02 行与 P6 退出条件 / 既有路由装配形态
-2. [ ] 本笔记落盘 + 提交
-3. [ ] `contracts/schemas/group.schema.json`
-4. [ ] `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml` + `routes.allowlist.yaml` additive 登记
-5. [ ] `contracts/errors.yaml` 核对（不新增错误码）
-6. [ ] `server/group` 补 `acceptInvite` + `GroupService.listFor` 已有
-7. [ ] `server/jvm` `GroupRoutes.kt` + `Main` 装配 + `GroupLimits`
+2. [x] 本笔记落盘 + 提交（1bc911f）
+3. [x] `contracts/schemas/group.schema.json`（13 def，45ae6c2）
+4. [x] `contracts/openapi/openchat.app.v1.yaml` + `openchat.agent.v1.yaml` + `routes.allowlist.yaml` additive 登记（App 10 + Agent 10 路径，白名单 20 条，45ae6c2）
+5. [x] `contracts/errors.yaml` 核对（不新增错误码，41 码复用）
+6. [x] `server/group` 补 `acceptInvite`（幂等确认）+ `GroupService.forMember` 详情守卫 + `GroupMemberService.list`（含非活跃审计行），94360d9
+7. [ ] `server/jvm` `GroupRoutes.kt` + `Main` 装配 + `GroupLimits`（下一步起点）
 8. [ ] `GroupRoutesTest`（含 CT-21 双面差分）
-9. [ ] `contract generate` → `contract check` 逐字节 → `dev check` 13 阶段
+9. [ ] `docs/api/routes/` 群接口 20 份文档条目（CK-07 双向一致）
+10. [ ] `contract generate` → `contract check` 逐字节 → `dev check` 13 阶段
 
-### 契约与配置确认
+### 下一步
 
 - 群事件 7 类已登记，**零新增事件类型**。
 - 错误码全部复用既有 41 码：`OCH-1003` 跨服 / 字段范围、`OCH-1007` 上限与字段超限、`OCH-3001` 非成员与不存在同形、`OCH-3004` 群已解散 / 账号不可交互、`OCH-4001` 幂等冲突、`OCH-5001` 限流。
@@ -68,4 +69,12 @@
 
 ### 下一步
 
-写 `contracts/schemas/group.schema.json`（最小骨架先落盘）。
+写 `server/jvm/.../GroupRoutes.kt`：App/Agent 双面 10 条路由（共用 `groupV1(apiPath,...)`），全部写面 `executeStandardWrite`、读面 `executeStandardRead`；随后 Main 装配 `GroupService(db, GroupLimits(BASELINE_MAX_MEMBERS_PER_GROUP, BASELINE_MAX_GROUPS_PER_ACCOUNT))` + 启动日志打印生效上限；再写 `GroupRoutesTest`。
+
+### 关键取舍备忘（写代码时的既定口径）
+
+- `GET /groups` 读面当前 `GroupListPage` 无游标字段（契约仅 `items`）→ 用 `executeStandardRead` 的固定单页返回（`allowedQueryParams = emptySet()`），超 50 群上限天然有界，不引入未登记的分页字段。
+- `GET /groups/{id}/members` 的 `include_inactive` 是**查询参数**，需在 `allowedQueryParams` 登记（契约已登记该 query 名）。
+- 路径参数 `conversation_id` 与 `account_id` 按 UUID v7 校验，非法 OCH-1007。
+- 群限流 / 幂等复用 `executeStandardWrite`（`paramsDigestSeed` 覆盖全部请求字段）。
+- `GroupMemberService.changeRole` / `remove` / `leave` / `dissolve` 均需要 `connection`：写面直接传 `context.connection`。
