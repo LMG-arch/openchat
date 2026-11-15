@@ -692,6 +692,15 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 7. [x] Web 审核后台页面（`web/console` ModerationPage + router 导航，6c79544）
 8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行 ← **下一步起点**
 
+**dev check 首轮实况（2026-11-16）**：`dev test unit` FAILED（exit 4），三个失败点全部是
+**M033 引入的既有基线未同步**，不是新逻辑缺陷：
+- `MigrationRegistryTest`：`migrations shouldHaveSize 32` / `latestVersion 32` → 33；
+- `BootstrapMigrationTest`：`fresh boot` 表清单缺 `governance_account_ban`；
+- `BackupSnapshotTest`：`snapshot.schemaVersion` 与快照内 `MAX(version)` 断言 32 → 33。
+已按「同步基线、判据强度不变」修正（d4a63b4），`:server:persistence-sqlite:test` 复跑
+BUILD SUCCESSFUL，随后重跑完整 `dev check`。**坑记录**：新增迁移后必须同批更新这三处
+基线（T-P6-07 的 31→32 同型），否则 `dev test unit` 必红。
+
 复用坑（新增）：
 
 1. **管理面不过 `WritePipeline`**（没有账号主体），但审计不缺席：业务事务内直接
