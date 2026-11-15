@@ -12,9 +12,9 @@ import org.junit.jupiter.api.Test
 class MigrationRegistryTest {
 
     @Test
-    fun `embedded registry holds thirty-one contiguous migrations with hex checksums`() {
+    fun `embedded registry holds thirty-two contiguous migrations with hex checksums`() {
         val registry = MigrationRegistry.embedded()
-        registry.migrations shouldHaveSize 31
+        registry.migrations shouldHaveSize 32
         registry.latestVersion shouldBeEqual 32
         registry.migrations.forEachIndexed { index, migration ->
             migration.version shouldBeEqual index + 1

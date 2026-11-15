@@ -121,6 +121,8 @@ class BootstrapMigrationTest {
                 "group_member",
                 "report",
                 "moderation_action",
+                "account_deletion",
+                "account_deletion_confirmation",
             )
         }
     }
