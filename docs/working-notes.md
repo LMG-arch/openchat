@@ -688,9 +688,9 @@ AC-33（计划书 494 行）：真人与 Agent 并存：CFG-34 开启时含来�
 4. [x] `GovernanceRoutes.kt` App/Agent 双面 6 条 + Admin 面 5 条 + `Main` 装配 +
    CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT` 读取（339b0bb）
 5. [x] `docs/api` 17 份治理路由文档 + index 94→111（f1a3d7b，`test_docs_api` 10 项全绿）
-6. [ ] `GovernanceTest` 5 项（本轮写盘，跑测中）
-7. [ ] Web 审核后台页面（`web/console` 新页 + router 导航）
-8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行
+6. [x] `GovernanceTest` 5 项全绿（34e13e6：四种主体组合双向 / 群消息可举报 / 处置不冒充 / 封禁即时吊销 / CT-21 双面 + 撤回；管理员 Bearer 归一化）
+7. [x] Web 审核后台页面（`web/console` ModerationPage + router 导航，6c79544）
+8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P6 门禁 AC-37 / AC-13 行 ← **下一步起点**
 
 复用坑（新增）：
 
