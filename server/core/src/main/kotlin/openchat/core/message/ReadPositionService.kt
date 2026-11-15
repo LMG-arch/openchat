@@ -2,7 +2,7 @@ package openchat.core.message
 
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
-import openchat.core.conversation.ConversationService
+import openchat.core.conversation.GroupAccessGuard
 import openchat.core.event.EventService
 import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
@@ -42,7 +42,8 @@ class ReadPositionService(private val db: SqliteDatabase) {
         now: String = UtcClock.now(),
         traceId: String = UuidV7.generate(),
     ): ReadPosition {
-        val conversation = ConversationService(db).requireMember(conversationId, accountId)
+        // 成员资格经 guard 单点判定（T-P6-03 / AC-20）：群面 = group_member.status='active'
+        val conversation = GroupAccessGuard(db).requireAccessConversation(conversationId, accountId)
         if (upToSeq < 1) {
             throw ReadPositionFieldException("已读位置必须为正的服务端序号: $upToSeq")
         }

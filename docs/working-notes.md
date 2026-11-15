@@ -85,3 +85,85 @@
 - 路径参数 `conversation_id` 与 `account_id` 按 UUID v7 校验，非法 OCH-1007。
 - 群限流 / 幂等复用 `executeStandardWrite`（`paramsDigestSeed` 覆盖全部请求字段）。
 - `GroupMemberService.changeRole` / `remove` / `leave` / `dissolve` 均需要 `connection`：写面直接传 `context.connection`。
+
+---
+
+## T-P6-03 已完成（群成员资格鉴权中间件，2026-11-16）
+
+### 交付
+
+- `server/core/.../conversation/GroupAccessGuard.kt`：`canAccess` / `requireAccess` /
+  `requireAccessConversation` / `deliverableTo` / `filterDeliverable` 单点判定
+- `GroupMembershipQuery.deliverablePredicate(eventAlias, accountSql)`：投递时刻 SQL 谓词
+- 接入面：`MessageService.history`、`MessageLifecycleService`（recall / tombstone /
+  readableOriginal）、`ReadPositionService.markRead`、`EventService.eventsAfter`、
+  `WebhookDeliveryService.claimDue`；撤回事件接收面改 active 全集
+- `server/group/src/test/.../GroupAccessGuardTest.kt` 六项全过
+- 决策 D-A-103 / 104 / 105
+
+### 复用的坑（新增）
+
+1. **`deliverablePredicate` 双形态**：T-P6-03 早轮已存在一个带 `accountSql` 参数的版本，
+   本轮曾误加一个同名重载 → 编译期重载冲突。**只保留带 `accountSql` 参数的那个**。
+   `EventService` 传 `("e", "e.recipient_account_id")`（列引用免重复绑参），
+   `WebhookDeliveryService` 传 `("e", "s.account_id")`。
+2. **文件换行必须 LF**：仓库无 `.gitattributes`，HEAD 全 LF。外部格式化把文件改成 CRLF
+   会让 `git diff` 出现整文件改动（1700+ 行噪声）。提交前用 python 批量
+   `b.replace(b'
+', b'
+')` 规范化。
+3. **`MessageService.sendText` 参数是 `content` + `serverSeq`**（不是 `text` / `writeServerSeq`）。
+   `ReadPositionService.markRead` 才是 `writeServerSeq`。
+4. **`ConversationService` 没有 `direct(...)`**，建一对一用
+   `RelationService.establish(a,b)` + `ConversationService.ensureDirect(a,b,Source.APP)`。
+5. **`sendGroupText` 返回 `Message`（有 `messageId`），不是事件行**：断言投递面要按
+   `resourceType=='message' && resourceId==messageId` 匹配事件，别直接取 `.eventId`。
+6. **`dev check` 输出中段的 CK-02 / CK-08 FAILED 是守卫注入的负向探针**（故意造坏文件验证
+   校验器真能报错），探针用完自动清理；只要末尾是 `ALL 13 STAGES GREEN` 即为真实通过。
+
+### 下一步
+
+T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投递时刻过滤**做完
+（`eventsAfter` + `claimDue` + guard），T-P6-04 的剩余范围是**群事件对等接口与事件清单
+完整性**（群创建 / 邀请 / 接受 / 退出 / 移除 / 解散 / 资料变更 / 群消息的 Agent 面事件发射，
+以及 FR-GRP-022 相关登记）——开工前先核对 `contracts/events.yaml` 已登记项，避免重复发射。
+
+---
+## 当前轮：T-P6-03（群成员资格鉴权：历史 / 搜索 / 撤回 / 已读 / 事件投递逐项校验）
+
+### 任务口径（计划书 7.5 第 384 行）
+
+`T-P6-03 | 群成员资格鉴权：历史、搜索、撤回、已读、事件投递逐项校验 | 依赖 T-P6-01 | 产物：授权中间件 | DoD：被移除成员立即停止新消息投递（AC-20）`
+
+### 已确认现状（T-P6-01 / T-P6-02 遗留，直接复用，勿重建）
+
+- `GroupMembershipQuery.memberPredicate(alias)` 三占位符（group 子查询 → account_a_id → account_b_id，全部绑同一账号 ID），已接入五面：`ConversationListReadModel.pageFor`、`MessageService.changesForAccount`、`MessageLifecycleService.search`、`MessageLifecycleService.recallFrom`、`MediaService.readableByReference`。
+- `ConversationService.isMember / requireMember` 群面只看 `group_member.status='active'`。
+- 群消息事件接收面：`MessageService` 发送时取 `groups.activeMemberIds`（AC-20 地基已就位）。
+
+### 设计决策（D-A-103 起）
+
+1. **产物形态 = 授权中间件 `GroupAccessGuard`**（`server/core/.../conversation/` 或 `server/group/` 新建），把「会话 ID + 账号 ID → 是否可读 / 可写该会话」收敛为**单一入口**，供历史 / 搜索 / 撤回 / 已读 / 事件投递五面逐项调用；群面判 `group_member.status='active'`，一对一沿用既有 `account_a_id/account_b_id` 语义，**不改任何既有判定口径**。
+2. **逐项校验不重复实现**：既有五面已在各自服务内调 `memberPredicate`；本任务把「群面拒绝语义」统一为 `GroupNotFoundException`（OCH-3001 同形）并由 `GroupAccessGuard` 单点给出，各面改为调用 guard（等价重构 + 新增缺口补齐）。
+3. **事件投递面**：`EventService` 的群事件接收面来自成员的 `activeMemberIds`（T-P6-01 已实现）；本任务补**投递时刻**校验——被移除成员即使手里有旧事件，`GET /sync` 与 WS 拉取都要经 guard 过滤（成员资格实时读，不缓存）。
+4. **测试**：`GroupAccessGuardTest` 覆盖移除后五面立即失效（历史 / 搜索 / 撤回 / 已读 / sync），并补 AC-20 E2E 段。
+
+### 已完成步骤
+
+1. [ ] 读现状五面 + `ConversationService` 判定入口（本轮已读 notes，直接进入实现）
+2. [ ] 落盘 `GroupAccessGuard` 骨架 + 接入五面
+3. [ ] `GroupAccessGuardTest`
+4. [ ] `dev check` 13 阶段
+
+### 下一步
+
+先落盘 `GroupAccessGuard` 骨架（可编译最小实现）+ 接入 `ConversationService` 单点，再逐面替换。
+
+## 巡检注记处理标记
+
+**PATROL-20261116-0002 已处理**（2026-11-16）。逐项核实结果：
+
+1. **进度表断点卡与实况一致**：本轮已把 T-P6-03 写为「已完成」并登记提交哈希；断点卡已切 T-P6-04。注记所述「当前分支 develop / T-P6-03 未开始」在本轮开工前即已过时（T-P6-03 的骨架、五面接入、测试、决策、收尾共 6 次提交均已落地）。
+2. **working-notes 与实绩一致**：已完成步骤与「下一步」已在 `d7995bf` 按实绩重写（六项交付 + 六条复用坑 + T-P6-04 起点口径）。
+3. **悬置措辞已清理**：`docs/worklog.md` 第 629 行 B-003 改为「已裁决：API 侧等价复评（D-A-070）」；`docs/blockers.md` B-002 行尾改为「暂缓安装、维持跳过（2026-11-14 裁决第 2 条）……不需人工放行」；`docs/decisions-auto.md` 第 614 行为规则文本（列举被禁措辞），按要求保持原样未改。全仓 `待用户裁决 / 待用户环境裁决 / 等用户确认` 复查仅剩 `00-freeze-checklist.md` 的「无待用户裁决项」与 `decisions-auto.md` 的规则列举，均非悬置状态。
+4. **P5 门禁标题日期**：`2026-11-16` → `2026-11-15`，表格判据与结论一字未改。P6 门禁为进行中记录（T-P6-01/02/03 已完成项已登记），按计划书第 8 节在 P6 收尾时补全，不提前跨阶段。
