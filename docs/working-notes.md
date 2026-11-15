@@ -167,3 +167,46 @@ T-P6-04（群事件投递面：FR-GRP-005 / 022）。注意 T-P6-03 已把**投�
 2. **working-notes 与实绩一致**：已完成步骤与「下一步」已在 `d7995bf` 按实绩重写（六项交付 + 六条复用坑 + T-P6-04 起点口径）。
 3. **悬置措辞已清理**：`docs/worklog.md` 第 629 行 B-003 改为「已裁决：API 侧等价复评（D-A-070）」；`docs/blockers.md` B-002 行尾改为「暂缓安装、维持跳过（2026-11-14 裁决第 2 条）……不需人工放行」；`docs/decisions-auto.md` 第 614 行为规则文本（列举被禁措辞），按要求保持原样未改。全仓 `待用户裁决 / 待用户环境裁决 / 等用户确认` 复查仅剩 `00-freeze-checklist.md` 的「无待用户裁决项」与 `decisions-auto.md` 的规则列举，均非悬置状态。
 4. **P5 门禁标题日期**：`2026-11-16` → `2026-11-15`，表格判据与结论一字未改。P6 门禁为进行中记录（T-P6-01/02/03 已完成项已登记），按计划书第 8 节在 P6 收尾时补全，不提前跨阶段。
+
+## 当前轮：T-P6-04（群事件 + 群消息 App/Agent 双入口对等，FR-GRP-005）
+
+### 任务口径（计划书 7.5 第 385 行）
+
+`T-P6-04 | 群事件、群消息与 App / Agent 双入口对等（FR-GRP-005 / 022） | 依赖 T-P2-05 | 产物：群事件与接口 | DoD：真人与 AI 成员收到语义一致的事件`
+
+### 已确认现状（勿重建）
+
+- 7 类群事件**全部已登记**（`contracts/events.yaml` 37—43 行）：`conversation.group_created` /
+  `group_updated` / `member_invited` / `member_joined` / `member_left` / `member_removed` /
+  `group_dissolved`，且**全部已真实发射**（`GroupService` 117/163/225 行、`GroupMemberService`
+  85/97/165/220 行）。**零新增事件类型**。
+- 群消息事件 `message.created` 走 `MessageService`（与一对一同一路径，H09）；
+  接收面 = `activeMemberIds`（T-P6-01），投递时刻过滤在 T-P6-03 已完成。
+- 群 HTTP 双入口 T-P6-02 已完成（App 10 + Agent 10 同一实现）。
+- **FR-GRP-022 在规格 v1.1.3 中不存在**（全文检索无该编号；只有 FR-GRP-005 有实质内容）。
+  按「白名单硬门禁 / 不发明需求」保守处置：以 FR-GRP-005 为唯一判据，FR-GRP-022 记为
+  规格无此条目（D-A-106），不凭空造功能。
+
+### 设计决策（D-A-106 起）
+
+1. **FR-GRP-022 不存在 → 不新增任何功能面**，只按 FR-GRP-005 交付并登记（D-A-106）。
+2. **本任务实质 = 对等性验收 + 缺口补齐**，不动已登记的 7 类事件与既有路由。
+3. 测试落点 `server/jvm`（需要双入口真实 HTTP + 真实事件表），新建
+   `GroupEventParityTest`：① 真人与 AI 成员收到同一群事件且信封字段语义一致（除
+   recipient 外逐字段相等）；② 群消息经 App 面发送、Agent 面读取，事件语义一致（CT-21）；
+   ③ Agent 面发起群操作（建群 / 邀请 / 退出 / 移除 / 改名 / 解散）产生与 App 面同类的
+   事件（FR-GRP-005「Agent 对等接口与事件」）；④ 被移除成员不收到后续事件（AC-20 回归）。
+
+### 已完成步骤
+
+1. [x] 读计划书 T-P6-04 行 + 规格 FR-GRP-005 + 现有 7 类群事件登记与发射点
+2. [ ] 落盘 `GroupEventParityTest`（双入口装配）
+3. [ ] dev check 13 阶段
+4. [ ] 合回 develop + 进度表
+
+### 下一步
+
+写 `server/jvm/src/test/kotlin/openchat/server/GroupEventParityTest.kt`。
+装配照 `GroupRoutesTest.Stack`（已有 groupAppV1 / groupAgentV1 双挂载），事件断言用
+`EventService.eventsAfter` + 按 `resource_id` 过滤。注意 T-P6-03 的投递时刻过滤会
+排除被移除成员，断言「被移除者收不到」时正好复用。
