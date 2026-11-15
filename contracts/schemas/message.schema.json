@@ -47,6 +47,22 @@
         "forward_from_message_id": { "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }], "description": "转发来源消息 ID（FR-MSG-017）：文字复制正文、媒体复制引用（同一 MediaAsset 新引用行，不复制文件）；转发与引用、转发与媒体消息不得并用、不得携带 content" }
       }
     },
+    "ConversationSendMessageRequest": {
+      "type": "object",
+      "description": "在既有会话内发送消息请求（FR-MSG-001 / 016 / 017 / FR-MED-006 / FR-GRP-005 / T-P6-04）：会话由路径参数 conversation_id 指定，故不带 to_account_id；与 POST /messages 共用同一领域服务与同一守卫集（H09 / FR-MSG-020：一对一会话 / AI↔AI 会话 / 混合群会话三者无第二套消息逻辑）。正文 / 媒体引用 / 转发三选一（anyOf）；引用与转发不得并用；媒体消息首版不带引用与附言。群会话发送者必须是 group_member.status=active 的成员，退出 / 被移除后立即失去写权限（OCH-3001 同形，AC-20）；一对一会话逐字沿用 to_account_id 面同一关系与屏蔽守卫（FR-MSG-012 / FR-CON-010）。App 与 Agent 双入口同一实现（R06 / 手册 2.12）",
+      "required": [],
+      "anyOf": [
+        { "required": ["content"] },
+        { "required": ["media_id"] },
+        { "required": ["forward_from_message_id"] }
+      ],
+      "properties": {
+        "content": { "$ref": "#/$defs/MessageContent", "description": "文字消息正文；转发请求不得携带（正文由服务端从原消息复制），媒体消息不得携带（FR-MED-004 引用不写正文）" },
+        "media_id": { "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }], "description": "媒体消息引用的 MediaAsset ID（FR-MED-006）：必须已完成内容受理（available）且调用者可引用；与 content / quoted_message_id / forward_from_message_id 互斥" },
+        "quoted_message_id": { "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }], "description": "引用的原消息 ID（FR-MSG-016）：原消息必须在同一会话内且调用者可读、未撤回，否则 OCH-3001 / OCH-1007" },
+        "forward_from_message_id": { "anyOf": [{ "$ref": "common.schema.json#/$defs/UuidV7" }, { "type": "null" }], "description": "转发来源消息 ID（FR-MSG-017）：原消息必须在同一会话内且调用者可读；服务端复制正文或媒体引用，保留来源" }
+      }
+    },
     "SendMessageResult": {
       "type": "object",
       "description": "发送受理结果；幂等重放返回首次结果（FR-MSG-006）",

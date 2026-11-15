@@ -194,6 +194,52 @@ paths:
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
 
+    post:
+      operationId: agentSendConversationMessage
+      tags: [conversation]
+      summary: 会话内发送消息（FG-08 / FG-09 / CT-08 / CT-21 / FR-GRP-005，Agent 入口）
+      description: >-
+        群消息与一对一会话消息的 Agent 对等发送入口（FR-GRP-005「群消息须提供 Agent 对等
+        接口与事件」/ R06 / 手册 2.12）：与 App 入口**同一实现同一判据**，仅认证适配层不同，
+        作者归属恒取凭证绑定账号（AI 成员与真人成员无分档）。守卫集与 POST /messages 一致
+        （H09 / FR-MSG-020）：群会话发送者必须 `group_member.status='active'`，退出 /
+        被移除后立即 OCH-3001（AC-20）；一对一会话沿用关系与屏蔽守卫（FR-MSG-012 /
+        FR-CON-010）。仅接受 Agent 凭证。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "../schemas/message.schema.json#/$defs/ConversationSendMessageRequest" }
+      responses:
+        "200":
+          description: 发送受理结果（同一 SendMessageResult；幂等重放返回首次结果）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/message.schema.json#/$defs/SendMessageResult"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+
   /api/agent/v1/conversations/{conversation_id}/read_position:
     patch:
       operationId: agentMarkConversationRead
