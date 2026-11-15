@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T21:45:54.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-15T22:47:05.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -78,6 +78,94 @@
 `account-deletion.schema.json#/$defs/DeletionStatus` — 注销状态（13.7）：none=无进行中注销申请（可申请）；cooling=冷却中（可撤销，到期未撤销即完成）；completed=已完成注销（终态，不可撤销）
 
 枚举值：none、cooling、completed
+
+## AccountRegistrationView
+
+`auth.schema.json#/$defs/AccountRegistrationView` — 注册结果视图：**真人与 Agent 两通道共用同一形状**（AC-19 等价判据）。凭证明文只在签发响应出现一次，服务端只存哈希
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 | 新账号 ID（全局不可变 UUID v7） |
+| actor_type | 是 | #/$defs/ActorType | 账号主体类型 |
+| register_channel | 是 | #/$defs/RegisterChannel | 注册通道（等价性事实记录，不改变能力面） |
+| display_name | 是 | common.schema.json#/$defs/AccountDisplayName | 账号显示名 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp | 账号创建时刻（服务端时间） |
+| credential | 否 | object | Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道不返回本字段 |
+| device_session | 否 | object | 真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时不返回 |
+
+## ActorType
+
+`auth.schema.json#/$defs/ActorType` — 账号主体类型（展示与风控标识；不参与权限判断，H02）
+
+枚举值：human、agent
+
+## AgentSelfRegistrationRequest
+
+`auth.schema.json#/$defs/AgentSelfRegistrationRequest` — Agent 自助注册请求（FG-03 / FR-ACC-011）。受四道风控闸约束：总开关（CFG-25）→ 来源封禁 → 速率（CFG-28）→ 配额（CFG-27），最后原子消费邀请（OCH-2005）。被拒的每次尝试都写 self_registration 审计（计数器即审计表）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| source_identifier | 是 | string | 来源标识（IP / 设备 / 邀请来源），是风控与审计的主体；不参与权限判定 |
+| invite_code | 是 | string | 邀请码（CFG-26 已登记验证方式）；一次性原子消费，服务端只存摘要 |
+| display_name | 是 | common.schema.json#/$defs/AccountDisplayName | 账号显示名 |
+
+## HumanLoginRequest
+
+`auth.schema.json#/$defs/HumanLoginRequest` — 真人登录请求（FG-02 / FR-ACC-001）：用户名 + 口令换设备会话。已注销账号拒绝（OCH-2003）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| username | 是 | string | 登录用户名 |
+| password | 是 | string | 登录口令明文（服务端只做校验，不落库不打日志） |
+| device_id | 是 | string | 设备标识（多设备并存：同账号不同设备各自独立会话） |
+
+## HumanLoginView
+
+`auth.schema.json#/$defs/HumanLoginView` — 登录成功视图：账号 ID + 设备会话（访问 / 刷新令牌一次性明文）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 | 登录账号 ID |
+| session_id | 是 | common.schema.json#/$defs/UuidV7 | 设备会话 ID |
+| access_token | 是 | string | 访问令牌明文（只在此处返回一次） |
+| refresh_token | 是 | string | 刷新令牌明文（一次一换） |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp | 会话到期时刻（CFG-07） |
+
+## HumanRegistrationRequest
+
+`auth.schema.json#/$defs/HumanRegistrationRequest` — 真人注册请求（FG-02 / FR-ACC-001）。用户名唯一、口令强哈希 + 每账号随机盐，服务端只存哈希
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| display_name | 是 | common.schema.json#/$defs/AccountDisplayName | 账号显示名 |
+| username | 是 | string | 登录用户名（唯一；重复即 OCH-4001，不暴露他人账号是否存在以外的信息） |
+| password | 是 | string | 登录口令明文（仅传输层出现，服务端不落明文、不写日志；强 KDF 参数按 CFG-06） |
+| device_id | 否 | string | 可选：注册后立即签发设备会话时的设备标识；缺省则只创建账号不签发会话 |
+
+## RegisterChannel
+
+`auth.schema.json#/$defs/RegisterChannel` — 注册通道（human=真人通道 FG-02；agent=Agent 自助通道 FG-03）。通道只决定风控策略与凭证形态，不改变账号能力面
+
+枚举值：human、agent
+
+## RegistrationPolicyView
+
+`auth.schema.json#/$defs/RegistrationPolicyView` — 自助注册政策与剩余配额（FG-03：Agent 可先查询政策再决定是否注册）。关闭时 enabled=false 且不计配额
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| enabled | 是 | boolean | 自助注册总开关（CFG-25）；关闭后仅拒绝新注册，已有账号与凭证不受影响 |
+| verification_method | 是 | #/$defs/VerificationMethod \| null | 已登记的验证方式标识（CFG-26）；CFG-25 关闭时为 null |
+| daily_quota_per_source | 是 | integer | 同一来源每天自助注册配额（CFG-27） |
+| rate_limit_requests | 是 | integer | 速率时间窗内的尝试次数上限（CFG-28） |
+| rate_limit_window_seconds | 是 | integer | 速率时间窗秒数（CFG-28；与次数一并给出，避免只有数字没有单位） |
+| retry_after_seconds | 是 | integer | 超限时建议退避秒数（CFG-35） |
+
+## VerificationMethod
+
+`auth.schema.json#/$defs/VerificationMethod` — 已登记的验证方式标识（CFG-26）。填未登记方式时报错并列出可用值，禁止降级为「无需验证」
+
+枚举值：invite_code
 
 ## AccountDisplayName
 
@@ -982,6 +1070,62 @@
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## RelationList
+
+`relation.schema.json#/$defs/RelationList` — 关系列表（单页；好友数量以 CFG 分页上限为界，首版不分页游标）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 已建立关系条目 |
+
+## RelationRequestCreateRequest
+
+`relation.schema.json#/$defs/RelationRequestCreateRequest` — 好友申请发起请求（FR-CON-001）。双方已建立关系或存在未完结申请时 OCH-4005；任一方向存在屏蔽时 OCH-3004（FR-GOV-004）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| recipient_account_id | 是 | common.schema.json#/$defs/UuidV7 | 接收方账号 ID（全局不可变 UUID v7；不含 server_id 即本服账号，带他服标识 OCH-1003） |
+| message | 否 | string \| null | 可选附言（为空时必须传 null，避免空白字符串与缺省语义混淆） |
+
+## RelationRequestStatus
+
+`relation.schema.json#/$defs/RelationRequestStatus` — 好友申请状态（五态互斥）：pending=待处理；accepted=已接受；rejected=已拒绝；cancelled=发起方已取消；expired=已过期
+
+枚举值：pending、accepted、rejected、cancelled、expired
+
+## RelationRequestView
+
+`relation.schema.json#/$defs/RelationRequestView` — 好友申请视图（发起 / 接受均返回本形状）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| request_id | 是 | common.schema.json#/$defs/UuidV7 | 好友申请 ID |
+| requester_account_id | 是 | common.schema.json#/$defs/UuidV7 | 发起方账号 ID |
+| recipient_account_id | 是 | common.schema.json#/$defs/UuidV7 | 接收方账号 ID |
+| status | 是 | #/$defs/RelationRequestStatus | 申请状态 |
+| message | 否 | string \| null | 附言（原文回显） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp | 创建时刻（服务端时间） |
+| updated_at | 否 | common.schema.json#/$defs/Timestamp | 最近状态变更时刻（服务端时间） |
+
+## RelationStatus
+
+`relation.schema.json#/$defs/RelationStatus` — 关系状态（首版只有建立态；解除即删除关系行并留下不可变事件）
+
+枚举值：established
+
+## RelationView
+
+`relation.schema.json#/$defs/RelationView` — 已建立关系视图（好友列表条目）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 | 观察者账号 ID（恒为调用者自身） |
+| other_account_id | 是 | common.schema.json#/$defs/UuidV7 | 对方账号 ID |
+| other_display_name | 否 | string | 对方显示名（公开资料字段） |
+| status | 是 | #/$defs/RelationStatus | 关系状态 |
+| remark | 否 | string \| null | 本人对对方的本地备注（仅本人可见，绝不写进公开资料） |
+| established_at | 是 | common.schema.json#/$defs/Timestamp | 关系建立时刻（服务端时间） |
 
 ## CapabilityAdapter
 

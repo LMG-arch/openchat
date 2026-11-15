@@ -2119,3 +2119,188 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/auth/registrations:
+    post:
+      operationId: registerHumanAccount
+      tags: [auth]
+      summary: 真人注册（FG-02 / CT-02 / FR-ACC-001 / AC-19）
+      description: >-
+        匿名接口（尚无凭证）：用户名唯一 + 强 KDF 口令哈希（每账号随机盐，服务端不落明文）。
+        与 Agent 自助注册走同一个账号创建领域服务（FR-ACC-005 / H04），响应视图同形（AC-19 等价判据）。
+        注册绝不下发管理员权限（H08）。重复用户名 OCH-4001。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/auth.schema.json#/$defs/HumanRegistrationRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountRegistrationView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/auth.schema.json#/$defs/AccountRegistrationView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/auth/sessions:
+    post:
+      operationId: loginHumanSession
+      tags: [auth]
+      summary: 真人登录并签发设备会话（FG-02 / CT-02 / FR-ACC-001）
+      description: >-
+        匿名接口：用户名 + 口令换设备会话。多设备并存（同账号不同设备各自独立会话，互不顶替）；
+        令牌明文只在本次响应出现一次，服务端只存摘要。已注销账号登录拒绝（OCH-2003）。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/auth.schema.json#/$defs/HumanLoginRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 HumanLoginView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/auth.schema.json#/$defs/HumanLoginView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/relations/requests:
+    post:
+      operationId: createRelationRequest
+      tags: [relation]
+      summary: 发起好友申请（FG-07 / CT-07 / FR-CON-001）
+      description: >-
+        任意两种主体类型两两组合走同一服务序列（SEC-023 判定不读账号类型）。双方已建立关系或存在
+        未完结申请 OCH-4005；任一方向屏蔽 OCH-3004（FR-GOV-004）；他服标识 OCH-1003（首版无跨服）。
+        接受后关系建立，关系解除与屏蔽立即让消息、动态受众与事件权限失效（FR-MOM-014A）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/relation.schema.json#/$defs/RelationRequestCreateRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/relations/requests/{request_id}/acceptance:
+    post:
+      operationId: acceptRelationRequest
+      tags: [relation]
+      summary: 接受好友申请（FG-07 / CT-07 / FR-CON-002）
+      description: >-
+        仅接收方可接受：pending → accepted 并建立关系。非接收方 OCH-3005；申请不存在 OCH-3001；
+        状态非 pending OCH-4002。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: request_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+          description: 好友申请 ID
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/relations:
+    get:
+      operationId: listRelations
+      tags: [relation]
+      summary: 我的好友列表（FG-07 / CT-07）
+      description: >-
+        只返回调用者自身已建立关系，路径不带 account_id（SEC-012）。不做推荐列表、不枚举无关账号。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }

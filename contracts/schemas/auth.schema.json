@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/schemas/auth.schema.json",
+  "title": "注册与登录契约（FG-02 / FG-03 / CT-02 / CT-03 / FR-ACC-001 / 005 / 011 / H04 / H08 / AC-19 / AC-34）",
+  "description": "真人注册与登录（FG-02）和 Agent 自助注册与注册政策（FG-03）的请求与响应模型。两条通道都走同一个账号创建领域服务（FR-ACC-005 / H04：生成账号在接口、数据与权限上完全等价，差异只在认证方式与风控策略），因此两通道的响应视图共用一个 AccountRegistrationView 形状，只以 actor_type / register_channel 区分事实，不以字段集区分（AC-19 的可断言面）。自助注册绝不下发管理员权限（H08）。",
+  "$defs": {
+    "ActorType": {
+      "type": "string",
+      "enum": [
+        "human",
+        "agent"
+      ],
+      "description": "账号主体类型（展示与风控标识；不参与权限判断，H02）"
+    },
+    "RegisterChannel": {
+      "type": "string",
+      "enum": [
+        "human",
+        "agent"
+      ],
+      "description": "注册通道（human=真人通道 FG-02；agent=Agent 自助通道 FG-03）。通道只决定风控策略与凭证形态，不改变账号能力面"
+    },
+    "HumanRegistrationRequest": {
+      "type": "object",
+      "description": "真人注册请求（FG-02 / FR-ACC-001）。用户名唯一、口令强哈希 + 每账号随机盐，服务端只存哈希",
+      "required": [
+        "display_name",
+        "username",
+        "password"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "$ref": "common.schema.json#/$defs/AccountDisplayName",
+          "description": "账号显示名"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "description": "登录用户名（唯一；重复即 OCH-4001，不暴露他人账号是否存在以外的信息）"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 128,
+          "description": "登录口令明文（仅传输层出现，服务端不落明文、不写日志；强 KDF 参数按 CFG-06）"
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "可选：注册后立即签发设备会话时的设备标识；缺省则只创建账号不签发会话"
+        }
+      }
+    },
+    "HumanLoginRequest": {
+      "type": "object",
+      "description": "真人登录请求（FG-02 / FR-ACC-001）：用户名 + 口令换设备会话。已注销账号拒绝（OCH-2003）",
+      "required": [
+        "username",
+        "password",
+        "device_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "description": "登录用户名"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "登录口令明文（服务端只做校验，不落库不打日志）"
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "设备标识（多设备并存：同账号不同设备各自独立会话）"
+        }
+      }
+    },
+    "AgentSelfRegistrationRequest": {
+      "type": "object",
+      "description": "Agent 自助注册请求（FG-03 / FR-ACC-011）。受四道风控闸约束：总开关（CFG-25）→ 来源封禁 → 速率（CFG-28）→ 配额（CFG-27），最后原子消费邀请（OCH-2005）。被拒的每次尝试都写 self_registration 审计（计数器即审计表）",
+      "required": [
+        "source_identifier",
+        "invite_code",
+        "display_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_identifier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "来源标识（IP / 设备 / 邀请来源），是风控与审计的主体；不参与权限判定"
+        },
+        "invite_code": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256,
+          "description": "邀请码（CFG-26 已登记验证方式）；一次性原子消费，服务端只存摘要"
+        },
+        "display_name": {
+          "$ref": "common.schema.json#/$defs/AccountDisplayName",
+          "description": "账号显示名"
+        }
+      }
+    },
+    "AccountRegistrationView": {
+      "type": "object",
+      "description": "注册结果视图：**真人与 Agent 两通道共用同一形状**（AC-19 等价判据）。凭证明文只在签发响应出现一次，服务端只存哈希",
+      "required": [
+        "account_id",
+        "actor_type",
+        "register_channel",
+        "display_name",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "新账号 ID（全局不可变 UUID v7）"
+        },
+        "actor_type": {
+          "$ref": "#/$defs/ActorType",
+          "description": "账号主体类型"
+        },
+        "register_channel": {
+          "$ref": "#/$defs/RegisterChannel",
+          "description": "注册通道（等价性事实记录，不改变能力面）"
+        },
+        "display_name": {
+          "$ref": "common.schema.json#/$defs/AccountDisplayName",
+          "description": "账号显示名"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "账号创建时刻（服务端时间）"
+        },
+        "credential": {
+          "type": "object",
+          "description": "Agent 自助注册时首份凭证的签发结果（一次性明文）；真人通道不返回本字段",
+          "required": [
+            "credential_id",
+            "token",
+            "expires_at"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "credential_id": {
+              "$ref": "common.schema.json#/$defs/UuidV7",
+              "description": "凭证 ID"
+            },
+            "token": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 512,
+              "description": "凭证明文（**只在此处返回一次**；服务端只存 SHA-256 摘要）"
+            },
+            "expires_at": {
+              "$ref": "common.schema.json#/$defs/Timestamp",
+              "description": "凭证过期时刻（规格 11 要求凭证必须带过期时间）"
+            }
+          }
+        },
+        "device_session": {
+          "type": "object",
+          "description": "真人注册并传 device_id 时立即签发的设备会话（一次性明文）；不传 device_id 时不返回",
+          "required": [
+            "session_id",
+            "access_token",
+            "refresh_token",
+            "expires_at"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "session_id": {
+              "$ref": "common.schema.json#/$defs/UuidV7",
+              "description": "设备会话 ID"
+            },
+            "access_token": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 512,
+              "description": "访问令牌明文（只在此处返回一次；服务端只存摘要）"
+            },
+            "refresh_token": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 512,
+              "description": "刷新令牌明文（一次一换；服务端只存摘要）"
+            },
+            "expires_at": {
+              "$ref": "common.schema.json#/$defs/Timestamp",
+              "description": "会话到期时刻（CFG-07；禁止永不过期）"
+            }
+          }
+        }
+      }
+    },
+    "HumanLoginView": {
+      "type": "object",
+      "description": "登录成功视图：账号 ID + 设备会话（访问 / 刷新令牌一次性明文）",
+      "required": [
+        "account_id",
+        "session_id",
+        "access_token",
+        "refresh_token",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "登录账号 ID"
+        },
+        "session_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "设备会话 ID"
+        },
+        "access_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512,
+          "description": "访问令牌明文（只在此处返回一次）"
+        },
+        "refresh_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512,
+          "description": "刷新令牌明文（一次一换）"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "会话到期时刻（CFG-07）"
+        }
+      }
+    },
+    "RegistrationPolicyView": {
+      "type": "object",
+      "description": "自助注册政策与剩余配额（FG-03：Agent 可先查询政策再决定是否注册）。关闭时 enabled=false 且不计配额",
+      "required": [
+        "enabled",
+        "verification_method",
+        "daily_quota_per_source",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "retry_after_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "自助注册总开关（CFG-25）；关闭后仅拒绝新注册，已有账号与凭证不受影响"
+        },
+        "verification_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerificationMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "已登记的验证方式标识（CFG-26）；CFG-25 关闭时为 null"
+        },
+        "daily_quota_per_source": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "同一来源每天自助注册配额（CFG-27）"
+        },
+        "rate_limit_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "速率时间窗内的尝试次数上限（CFG-28）"
+        },
+        "rate_limit_window_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "速率时间窗秒数（CFG-28；与次数一并给出，避免只有数字没有单位）"
+        },
+        "retry_after_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "超限时建议退避秒数（CFG-35）"
+        }
+      }
+    },
+    "VerificationMethod": {
+      "type": "string",
+      "enum": [
+        "invite_code"
+      ],
+      "description": "已登记的验证方式标识（CFG-26）。填未登记方式时报错并列出可用值，禁止降级为「无需验证」"
+    }
+  }
+}
