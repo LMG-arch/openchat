@@ -3940,3 +3940,13 @@ KI-018，变为 8 条——前 7 条为环境 / 外部依赖，KI-018 是本轮�
 **下一轮第一件事**：本笔改动（守卫 + D-A-225 + 进度表 + 本节）提交并 `--no-ff` 合回 `develop`，
 随后跑一次 `dev check` 取当前 HEAD 的 13 阶段证据（本轮改了 Python 测试与文档，按 D-A-220 只认日志末尾判据）。
 之后仍无待开工 T 任务。
+
+**本轮门禁证据（已取得）**：`develop` HEAD（`0cb91dc`）上 `dev check` →
+**ALL 13 STAGES GREEN (CK framework enforced) / `EXIT=0`**（`/d/work/toolchain/tmp/dc14.log`，
+逐阶段 `[PASS]`：CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`、
+`dev test unit: OK (221 test(s), 0 failed)`、`dev test contract: OK (23 test(s), 0 failed)`、
+CK-10 `135 routes / 63 cli / 0 pending`、CK-08 `634 code files`、CK-13 `686 tracked files` 零命中）。
+日志中段的 `CK-02 FAILED (routes/routes.json)` / `CK-06 FAILED (ApiVersions.kt)` 是**阶段内的负向探针**，
+按 D-A-217 同口径属预期输出，非回归（同一次 `dev check` 末尾仍 `ALL 13 STAGES GREEN`）。
+**本轮实测缺陷小结**：`OCH-4009` 幽灵码已在 KI-016 与两处测试注释中更正为 `OCH-4001`；
+第八族守卫 `tests/unit/test_error_code_docs_guard.py`（7 项）已冻结。
