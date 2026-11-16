@@ -3924,3 +3924,19 @@ KI-018，变为 8 条——前 7 条为环境 / 外部依赖，KI-018 是本轮�
 3. 零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量 / 迁移 / `contracts/` 改动；**不新增登记码**（白名单硬门禁）。
 
 **下一步**：按上述 1→2→3 执行，跑 Python 单元，跑 `.dc8.sh` 式 `dev check` 取证据，提交并 `--no-ff` 合回 develop。
+
+### 续会话 9 执行结果（D-A-225）
+
+| 步骤 | 结果 |
+|---|---|
+| 机械核对 | 738 跟踪文件扫 `OCH-\d{4}` → 3 个未登记码：`OCH-1999`（负向探针，合法）/ `OCH-9999`（契约模型单测造值，合法）/ **`OCH-4009`（真实缺陷）** |
+| 真实缺陷 | 生产实际抛 `OCH_4001`（`RelationModels.kt:15` `errorCode = OchErrorCode.OCH_4001`），KI-016 行与 `RelationDomainServiceTest` 两处注释写成 4009 |
+| 新增守卫 | `tests/unit/test_error_code_docs_guard.py`（7 项）：文档→字典 + 字典→导览（HTTP / retryable 逐行相等）+ 排除清单自检 + 负向自证 |
+| 负向验证（实测） | 注入 `OCH-1999` 到 `docs/known-issues.md` → 点名 `OCH-1999 <- ['docs/known-issues.md']` FAILED（rc=1）；逐字节还原后同一命令 OK（rc=0） |
+| 修复前证据 | `git show HEAD:docs/known-issues.md` 原文 + 守卫纯函数复算 → `{'OCH-4009': {'docs/known-issues.md'}}`（证明不是恒绿） |
+| 顺带核对 | 150 个 schema `$defs` 全部被真实 `#/$defs/` 引用（无孤儿）；`docs/error-codes.md` 41 行与字典零偏差 |
+| 回归 | Python 单元 **221 项 / 0 失败**（214 → +7） |
+
+**下一轮第一件事**：本笔改动（守卫 + D-A-225 + 进度表 + 本节）提交并 `--no-ff` 合回 `develop`，
+随后跑一次 `dev check` 取当前 HEAD 的 13 阶段证据（本轮改了 Python 测试与文档，按 D-A-220 只认日志末尾判据）。
+之后仍无待开工 T 任务。

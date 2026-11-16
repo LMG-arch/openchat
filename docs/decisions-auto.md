@@ -2286,3 +2286,45 @@
   ③ `test_final_release_docs.py` 14 项全绿（含新增列数守卫）；④ Python 单元 **214 项 / 0 失败**。
 - **零改动面**：路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 一律未动，
   只新增一个守卫文件、一处 KI 行修正与一处文档守卫加强。
+### D-A-225 规范性文档 ↔ 错误码字典双向封闭守卫（第八族静默缺口，修 OCH-4009 幽灵码）
+
+- **问题**：前七族封闭守卫之后仍有一个方向没有任何判据——**文档里写的错误码是否真的登记过**。
+  既有的判据只覆盖：① `docs/error-codes.md` 必须**包含**每个登记码（`test_docs_api`，子串断言，
+  方向是「字典 → 导览」）；② 实现侧抛出的码必须已登记（`test_error_code_guard` + CK，方向是
+  「实现 → 字典」）。**「文档 → 字典」方向完全空白**。
+- **实测缺陷（不是推演）**：以 `contracts/errors.yaml` 的 41 码为字典，对 738 个跟踪文件逐文件扫
+  `OCH-\d{4}`，命中 3 个未登记码：`OCH-1999`（`test_error_code_guard` 的负向探针，合法）、
+  `OCH-9999`（`contracts/src/test/.../ModelJsonTest.kt` 造值，合法）、
+  **`OCH-4009`（真实缺陷）**——生产实际抛的是 `OCH_4001`
+  （`RelationModels.kt` 的 `RelationIdempotencyConflictException.errorCode = OchErrorCode.OCH_4001`，
+  `errors.yaml` 里 `OCH-4001` 的 summary 正是「幂等键参数冲突」），但
+  `docs/known-issues.md` 的 KI-016 行与 `RelationDomainServiceTest` 两处注释都写成 `OCH-4009`。
+  调用方照 KI-016 的「同键异参仍 OCH-4009 冲突」写 `case` 分支**永远进不去**，且没有任何门禁会报错。
+- **决定**：
+  1. 新增 `tests/unit/test_error_code_docs_guard.py`（7 项），判据**双向封闭**：
+     - **文档 → 字典**：`docs/` 规范性面出现未登记 `OCH-` 码 → FAILED，并点名文件；
+     - **字典 → 导览**：`docs/error-codes.md` 的行集合与 `errors.yaml` 相等、`HTTP` 与 `retryable`
+       逐行相等、行数相等、无多余行 → 否则 FAILED（既有子串断言无法发现「行在但 HTTP 写错」）。
+  2. **扫描面的口径（勿改）**：排除四份**只追加工程过程日志**
+     （`01-progress.md` / `working-notes.md` / `decisions-auto.md` / `worklog.md`），
+     理由是 D-A-215 / D-A-224 的负向验证**必须**能在其中记载「注入 `OCH-1999` → 守卫 FAILED」
+     这类故意不存在的探针码；若把过程日志算作规范面，负向自证与守卫本体互斥。
+     排除清单是**白名单常量并逐条带理由**，且有专门用例断言「清单恰好 4 条、每个文件存在、
+     每条理由非空、`error-codes.md` / `known-issues.md` 不得被排除」——**禁止为变绿扩充清单**。
+  3. 修缺陷：KI-016 行与 `RelationDomainServiceTest` 两处注释改为真实码 `OCH-4001`。
+     **只改注释与文档，不改任何断言、不放宽判据**。
+- **依据**：CLAUDE.md 硬约束 2（契约唯一真相源 / 未登记不实现）与「不为通过而放宽判据」；
+  D-A-214 / 215 / 224 同族先例；D-A-185 终态冻结（只在机械核对发现实测缺陷时施工）。
+- **验证**：
+  ① 新守卫 7 项全绿；
+  ② **负向验证（实测）**：往 `docs/known-issues.md` 注入 `OCH-1999` →
+     `test_normative_docs_only_use_registered_codes` 点名 `OCH-1999 <- ['docs/known-issues.md']`
+     并 FAILED（rc=1），逐字节还原后同一命令 OK（rc=0）——两个方向都不是恒真；
+  ③ **修复前证据（不是恒绿的证明）**：用 `git show HEAD:docs/known-issues.md` 原文 + 守卫纯函数
+     `unregistered_codes(...)` 复算 → `{'OCH-4009': {'docs/known-issues.md'}}`，
+     即该守卫在修复前确实会红；
+  ④ 顺带核对面（本轮一并无缺陷）：150 个 schema `$defs` 全部被真实 `#/$defs/` 引用（无孤儿 def）；
+     `docs/error-codes.md` 41 行与字典零偏差；
+  ⑤ Python 单元 **221 项 / 0 失败**（214 → +7）。
+- **零改动面**：路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 一律未动；
+  未新增任何登记码（白名单硬门禁）。只新增一个守卫文件、一处 KI 行更正、两处测试注释更正。
