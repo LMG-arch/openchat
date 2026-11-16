@@ -1961,12 +1961,29 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 
 1. [x] 读计划书 417 行 + 规格 10.6 全节 + 现有文档盘点（唯一缺口是边界说明）
 2. [x] 本笔记 + D-A-175—177 落盘（本提交）
-3. [ ] `docs/single-instance-boundary.md`
-4. [ ] `tests/unit/test_single_instance_boundary.py`
-5. [ ] 索引与交叉引用（`docs/api/index.md` / `docs/agent-guide.md` / README / CHANGELOG）
-6. [ ] Python unit + `dev check` 13 阶段
-7. [ ] 合回 develop + 进度表 + P8 门禁开发者文档行
+3. [x] `docs/single-instance-boundary.md`（五节 + 规格对应表，覆盖规格 10.6 四段）
+4. [x] `tests/unit/test_single_instance_boundary.py`（9 项守卫全绿）
+5. [x] 索引与交叉引用（`docs/api/index.md` / `docs/agent-guide.md` / README / CHANGELOG）
+6. [x] Python unit 123 项 OK + `dev check` ALL 13 STAGES GREEN / EXIT=0
+7. [x] 合回 develop + 进度表 + P8 门禁开发者文档行
+
+### 完成记录
+
+- 交付物：`docs/single-instance-boundary.md`（第 0 节结论 / 第 1 节硬边界 / 第 2 节保留扩展点与
+  禁止的半成品 / 第 3 节五类重评范围 / 第 4 节中继不是联邦 / 第 5 节机械判据表 / 第 6 节规格映射）。
+- 守卫：`tests/unit/test_single_instance_boundary.py` 9 项——文档长度与版本、硬边界 12 锚点、
+  扩展点 10 锚点、五类重评 23 锚点、中继口径 5 锚点、仓库事实（白名单与全部 OpenAPI 无
+  `/api/federation`）、交叉引用可解析、索引三处均含链接、零隐私 / 悬置措辞。
+- 顺带修正 `docs/agent-guide.md` 第 6 节：账号状态与注销路由已由 T-P6-06 / T-P6-07 登记，
+  删除过期的「尚未登记」诚实声明。
+- 质量证据：`python -m unittest discover -s tests/unit` = **123 tests OK**；
+  `devcheck-tp807.log` 末行 `dev check: ALL 13 STAGES GREEN (CK framework enforced)` / `EXIT=0`
+  （其中 CK-02 / CK-08 的 FAILED 行是负向探针，最终退出码 0）。
+- 决策：D-A-175—177（文档增量范围 / 边界文档结构 / CFG-53 与中继口径）。
 
 ### 下一步
 
-先落边界文档（决定守卫锚点），再写守卫，最后补索引。
+T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行：
+已知问题清单、版本兼容说明、升级与备份指南、进度表最终状态；DoD：未解决问题全部标注影响与后续版本）。
+先盘点既有 `docs/deployment.md` / `docs/backup-restore.md` / `docs/release.md` / 进度表，
+本任务增量应是**已知问题清单 + 版本兼容说明 + 最终状态收口**，避免重复造文档。

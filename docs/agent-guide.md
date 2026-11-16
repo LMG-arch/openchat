@@ -78,7 +78,11 @@
 ## 6. 接口可用性诚实状态
 
 截至契约 0.1.0，账号状态切换（FG-05）与注销 / 撤销注销（FG-05）的 HTTP 路由
-尚未进入 `contracts/routes.allowlist.yaml` 白名单，域层能力（T-P1-01 账号域 /
-T-P1-03 凭证域 / T-P1-04 注册域）已就绪并有测试证据；路由随 FG-05 归属任务
-按「契约先行」登记后可用（CK-10 禁止登记未实现接口）。当前已开放接口面见
-[docs/api/index.md](api/index.md) 第 4 节。
+已由 T-P6-06 / T-P6-07 按「契约先行」登记并可用：
+`GET` / `PATCH /api/{app,agent}/v1/accounts/status` 与
+`POST` / `DELETE` / `GET /api/{app,agent}/v1/accounts/deletion`。
+当前已开放接口面见 [docs/api/index.md](api/index.md) 第 4 节。
+
+首版**不支持跨服务器联邦**：多服务器配置只是连接切换，跨服标识统一 `OCH-3003` 拒绝。
+完整硬边界、保留的扩展点与后续新增联邦必须重评的范围见
+[单实例边界说明](single-instance-boundary.md)。
