@@ -1310,3 +1310,73 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
    （除非规格明确要求导出接口；开工先 grep allowlist 有无 backup 前缀）。
 4. 落盘 working-notes 决策（D-A-140 起）并立即 commit，再写代码。
 
+---
+
+## 当前轮：T-P7-06（全量加密备份：一致性快照、清单、分块媒体、校验值、导出）
+
+### 任务口径（计划书 7.8 第 403 行）
+
+`T-P7-06 | 全量加密备份：一致性快照、清单、分块媒体、校验值、导出 | 依赖 T-P7-01 | 备份模块 | 覆盖账号、凭证、好友、群、消息、媒体、动态、配置、主题、审计`
+
+规格条文来源：10.11「全量可移植备份与恢复」（786—815 行）备份范围 / 格式与安全；
+附录 I.12：CFG-54 加密开关 / CFG-55 恢复前保护份数 / CFG-58 备份密钥变量名；CFG-10 备份输出目录。
+
+### 已确认现状（勿重建）
+
+- `SqliteDatabase.createConsistentSnapshot(targetDir)` 已存在（T-P0-04）：`VACUUM INTO` 事务一致快照 +
+  `integrity_check` + 迁移版本核对 + sha256，且**拒绝写入数据根目录内部**、**拒绝覆盖已存在文件**。
+- `DataRoot`：`mediaDir` / `audit` / `manifests` 固定子目录 + `backupDefaultDir`（根目录之外）。
+- 契约侧 `routes.allowlist.yaml` **零 backup 路由**（`grep backup` 无命中）。
+- `openchatctl` 命令注册表是**封闭 14 条**（`test_cli_registry.py` 守卫），本任务不动它。
+
+### 设计决策（D-A-140 起）
+
+1. **D-A-140 产物 = 新模块 `server/backup`（包 `openchat.backup`），零新增 HTTP 路由 / 契约面**。
+   白名单硬门禁：备份是运维面能力，规格 10.11 只要求「导出到明确目录」，没有任何机读接口条文。
+   模块依赖方向：`:server:backup -> { :contracts, :server:persistence-sqlite }`（读快照与数据根，
+   不依赖 core，避免把业务域拖进运维模块）。
+2. **D-A-141 备份包结构（版本化清单 + 分块媒体 + 校验值）**：
+   ```
+   <OCH_BACKUP_DIR>/openchat-backup-<UTC 文件戳>/
+     manifest.json                    版本化清单（唯一入口，恢复侧只读它）
+     data/openchat.sqlite3            一致性快照（VACUUM INTO；非「复制".sqlite3" 文件」）
+     media/<相对路径>.chunk0001..NNNN 媒体分块（默认 4 MiB/块，逐块 sha256，可断点续传）
+     config/settings.json             运行期配置快照（只含 `OCH_*` 变量名与**非敏感值**）
+     audit/backup-audit.jsonl         备份自身的审计流水（见 D-A-143）
+   ```
+   清单字段对齐规格 801：`format_version` / `app_version` / `schema_version`（迁移版本）/
+   `server_id` / `created_at` / `encryption{enabled, kdf, salt, key_env_name}` /
+   `database{path, bytes, sha256}` / `media[]{path, bytes, sha256, chunks[]{index, bytes, sha256}}` /
+   `tables[]{name, rows}`（覆盖账号 / 凭证 / 好友 / 群 / 消息 / 媒体 / 动态 / 配置 / 主题 / 审计）/
+   `warnings[]`。
+3. **D-A-142 加密形态（CFG-54 / CFG-58）**：开启时对**每个载荷文件**做 AES-256-GCM，
+   密钥由 PBKDF2WithHmacSHA256（口令取自 CFG-58 所指环境变量；本任务只接收**口令值**，
+   变量名解析在调用方，模块不读环境）派生，盐存清单、每文件随机 96-bit IV 存清单条目。
+   关闭时：清单 `encryption.enabled=false`、`warnings` 必含未加密风险条目、写一条强审计
+   （D-A-143）。**密钥值不进清单、不进日志、不进备份**（CFG-58「变量名进备份、密钥值不进」）。
+4. **D-A-143 未加密备份的强审计落点**：不新增表（避免 M034 + 三处迁移基线改动），
+   写入数据根 `audit/backup-audit.jsonl`（DataRoot 已登记 `audit` 子目录）+ 同时在清单
+   `warnings[]` 与返回值 `BackupResult.warnings` 里显式给出，调用方（CLI / Web 控制台）
+   据此展示风险警告（规格 804）。
+5. **D-A-144 不阻塞消息服务**：数据库走 `VACUUM INTO`（SQLite 内部一致性读，不抢写锁）；
+   媒体逐块流式读写（默认 4 MiB/块），只在块边界计算摘要，不整体读入内存（规格 803）。
+6. **D-A-145 分块与断点续传**：每块独立文件 + 独立 sha256；`createBackup` 遇到已存在且校验通过的
+   块**直接跳过**（续传），校验不通过的块重写。恢复侧（T-P7-07）按清单顺序拼回。
+7. **零新增配置变量**：CFG-54 / CFG-55 / CFG-58 / CFG-10 全部已登记；本模块以必填构造参数
+   接收（`BackupOptions`），变量名解析留给装配层（D-A-096 同型先例）。
+
+### 已完成步骤
+
+1. [x] 读计划书 403 行 + 规格 10.11 全节 + 附录 I.12 CFG-54/55/58 + 现状核对
+2. [x] 本笔记 + D-A-140—145 落盘（本提交）
+3. [ ] `:server:backup` 模块骨架（settings / build.gradle.kts / modules.py 依赖矩阵登记）
+4. [ ] `BackupModels` / `BackupCrypto`（PBKDF2 + AES-GCM）/ `BackupService` / `BackupVerifier`
+5. [ ] `BackupServiceTest`（清单字段 / 一致性快照 / 分块与续传 / 加密开与关 / 未加密强审计 /
+   拒绝写入数据根内 / 拒绝覆盖）
+6. [ ] `docs/backup-restore.md`（备份范围对照 / 包结构 / 加密与风险警告 / 导出路径三端 / 与 CFG-54·55·58 关系）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁行
+
+### 下一步
+
+先落模块骨架（可编译空实现不允许 → 直接落 `BackupModels` + `BackupCrypto` 两个可用类），
+再 `BackupService`，再验证器与测试。
