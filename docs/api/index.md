@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 129 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 135 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（129 份，按域分组）
+## 4. 逐接口文档索引（135 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -86,6 +86,19 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 路径不带 `account_id`：只能读写调用者自身资料，不存在他人资料入口（SEC-012 / SEC-015）。头像只以媒体 ID
 引用呈现，资源本体经媒体路由按所有权读取；写操作在事务内发射既有登记的 `account.profile_updated`
 （接收面 = 账号自身），零新增事件、零新增错误码（KI-007 清偿，D-A-200）。
+
+### 设备推送令牌（FG-04 / CT-04 / CT-21 / KI-011）
+
+| 动作 | App 面 | Agent 面 |
+|---|---|---|
+| 登记推送令牌 | [POST /accounts/me/push_tokens](routes/post-api-app-v1-accounts-me-push_tokens.md) | [POST /accounts/me/push_tokens](routes/post-api-agent-v1-accounts-me-push_tokens.md) |
+| 列出推送令牌 | [GET /accounts/me/push_tokens](routes/get-api-app-v1-accounts-me-push_tokens.md) | [GET /accounts/me/push_tokens](routes/get-api-agent-v1-accounts-me-push_tokens.md) |
+| 撤销推送令牌 | [DELETE /accounts/me/push_tokens/{token_id}](routes/delete-api-app-v1-accounts-me-push_tokens-token_id.md) | [DELETE /accounts/me/push_tokens/{token_id}](routes/delete-api-agent-v1-accounts-me-push_tokens-token_id.md) |
+
+路径不带 `account_id`：只能登记 / 查看 / 撤销调用者自身账号的令牌（SEC-012 / SEC-015）。令牌**只写不读**
+（任何响应与日志都不回显令牌本体，SEC-010 / SEC-018），对外只以 `token_id` 引用；同一厂商令牌被他人
+登记明确 `OCH-4001` 拒绝而不静默迁移归属。撤销保留行可追溯（`revoked_at` 非空），零新增事件、零新增错误码
+（KI-011 清偿，D-A-203）。
 
 ### 账号状态（FG-05 / CT-05 / CT-21）
 

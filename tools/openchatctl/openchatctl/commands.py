@@ -183,6 +183,12 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
      "[--idempotency-key <key>] [--json]",
      "自身资料：不带任何资料字段读取（GET），带字段写入（PATCH，KI-007 / FG-04）",
      "FG-04 / CT-04 / CT-21 / 手册 2.7 / 6.7", bizcmd.runner("account profile")),
+    ("account push-token",
+     "account push-token --server <url> --token <bearer> [--push-token <token> --platform <android|ios|web> "
+     "--provider <fcm|vendor> [--device-id <id>] | --revoke --token-id <token_id>] [--surface app|agent] "
+     "[--idempotency-key <key>] [--json]",
+     "设备推送令牌登记（KI-011）：无动作=列出自身令牌；带 --push-token=登记；--revoke --token-id=撤销",
+     "FG-04 / CT-04 / CT-21 / 手册 2.7 / 6.7", bizcmd.runner("account push-token")),
     ("account deletion",
      "account deletion --server <url> --token <bearer> [--confirmation | --start --confirmation-token <t> | --cancel] [--surface app|agent] [--idempotency-key <key>] [--json]",
      "自助注销四段流程：--confirmation 取确认令牌 / --start 启动冷却 / --cancel 撤销 / 缺省查询现状",

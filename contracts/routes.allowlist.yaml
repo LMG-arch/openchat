@@ -1239,3 +1239,61 @@ routes:
     idempotent: true
     auth: agent_credential
     notes: 更新自身资料（Agent 入口，与 App 入口同一实现）：作者归属恒取凭证绑定账号（AC-09 口径），账号类型不改变任何字段约束或阈值（SEC-023）；发射同一 account.profile_updated
+
+  # KI-011 设备推送令牌登记面：App 面 3 条 + Agent 面 3 条同一实现（R06 / 手册 2.12）。
+  # 路径不带 account_id —— 只能登记 / 查看 / 撤销调用者自身的令牌（SEC-012 / SEC-015）。
+  # 令牌是通知渠道的目标，不是业务主数据（规格 637 行）：登记与撤销不写业务事件。
+  - method: POST
+    path: /api/app/v1/accounts/me/push_tokens
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: account push-token
+    idempotent: true
+    auth: session
+    notes: 登记设备推送令牌（KI-011）：同一账号重复登记同一 (provider, token) 为幂等 upsert；platform / provider 封闭枚举，未登记取值 OCH-1007；同一厂商令牌已被他人登记 OCH-4001（不静默迁移归属）；令牌本体只写不读
+  - method: GET
+    path: /api/app/v1/accounts/me/push_tokens
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: account push-token
+    idempotent: false
+    auth: session
+    notes: 列出自身账号已登记的推送令牌（KI-011）：不含令牌本体（SEC-010 / SEC-018），只以 token_id 引用
+  - method: DELETE
+    path: /api/app/v1/accounts/me/push_tokens/{token_id}
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: account push-token
+    idempotent: true
+    auth: session
+    notes: 撤销自身账号的一个推送令牌（KI-011）：撤销保留行可追溯（revoked_at 非空），重复撤销幂等成功；他人令牌与不存在同形 OCH-3001
+  - method: POST
+    path: /api/agent/v1/accounts/me/push_tokens
+    surface: agent
+    fg: FG-04
+    ct: CT-21
+    cli: account push-token
+    idempotent: true
+    auth: agent_credential
+    notes: 登记设备推送令牌（Agent 入口，与 App 入口同一实现 R06 / CT-21）：账号归属恒取凭证绑定账号，账号类型不改变字段约束或阈值（SEC-023）
+  - method: GET
+    path: /api/agent/v1/accounts/me/push_tokens
+    surface: agent
+    fg: FG-04
+    ct: CT-21
+    cli: account push-token
+    idempotent: false
+    auth: agent_credential
+    notes: 列出自身账号已登记的推送令牌（Agent 入口，与 App 入口同一实现）
+  - method: DELETE
+    path: /api/agent/v1/accounts/me/push_tokens/{token_id}
+    surface: agent
+    fg: FG-04
+    ct: CT-21
+    cli: account push-token
+    idempotent: true
+    auth: agent_credential
+    notes: 撤销自身账号的一个推送令牌（Agent 入口，与 App 入口同一实现）

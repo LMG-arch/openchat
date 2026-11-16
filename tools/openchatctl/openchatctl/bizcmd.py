@@ -76,6 +76,12 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     "--signature": ("signature", "value"),
     "--bio": ("bio", "value"),
     "--expected-row-version": ("expected_row_version", "value"),
+    # KI-011 设备推送令牌登记（`account push-token`）：令牌本体只写不读
+    "--push-token": ("push_token", "value"),
+    "--platform": ("platform", "value"),
+    "--provider": ("provider", "value"),
+    "--token-id": ("token_id", "value"),
+    "--revoke": ("revoke", "switch"),
     "--username": ("username", "value"),
     "--password": ("password", "value"),
     "--device-id": ("device_id", "value"),
@@ -559,6 +565,37 @@ def _build_account_profile(parsed: dict) -> Request:
     if body:
         return Request(method="PATCH", path=path, body=body, idempotent=True)
     return Request(method="GET", path=path)
+
+
+def _build_account_push_token(parsed: dict) -> Request | None:
+    """设备推送令牌登记（KI-011）：显式开关口径（D-A-196 同型），路由由动作决定。
+
+    - `--revoke --token-id <id>`：撤销（DELETE /accounts/me/push_tokens/{token_id}）
+    - 带 `--push-token`：登记（POST /accounts/me/push_tokens，需 --platform / --provider）
+    - 都不给：列出自身令牌（GET /accounts/me/push_tokens）
+    """
+    base = f"{_base(parsed)}/accounts/me/push_tokens"
+    if parsed.get("revoke"):
+        if not parsed.get("token_id"):
+            print("openchatctl account push-token: --revoke 需要 --token-id <token_id>"
+                  "（可由不带参数的列表取得）", file=sys.stderr)
+            return None
+        return Request(method="DELETE", path=f"{base}/{_quote(parsed['token_id'])}", idempotent=True)
+    if parsed.get("push_token"):
+        missing = [name for name in ("platform", "provider")
+                   if not parsed.get(name)]
+        if missing:
+            print("openchatctl account push-token: 登记令牌需要 "
+                  + " / ".join("--" + name.replace("_", "-") for name in missing), file=sys.stderr)
+            return None
+        return Request(
+            method="POST",
+            path=base,
+            body=_json_body(parsed, ("push_token", "token"), ("platform", "platform"),
+                            ("provider", "provider"), ("device_id", "device_id")),
+            idempotent=True,
+        )
+    return Request(method="GET", path=base)
 
 
 def _build_account_deletion(parsed: dict) -> Request | None:
@@ -1214,6 +1251,12 @@ SPECS: dict[str, Command] = {
         options=_COMMON | _DUAL_SURFACE | {"display_name", "avatar_media_id", "signature",
                                            "bio", "expected_row_version", "idempotency_key"},
         build=_build_account_profile,
+    ),
+    "account push-token": Command(
+        name="account push-token", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"push_token", "platform", "provider", "device_id",
+                                           "token_id", "revoke", "idempotency_key"},
+        build=_build_account_push_token,
     ),
     "account deletion": Command(
         name="account deletion", surface="both",

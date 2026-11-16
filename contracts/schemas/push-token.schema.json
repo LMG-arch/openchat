@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/schemas/push-token.schema.json",
+  "title": "设备推送令牌登记契约（KI-011 / C26 / 规格 637、1117、1937 行 / CFG-45、CFG-46）",
+  "description": "系统通知的设备令牌登记面：账号把自己的厂商令牌登记到服务器，服务器据此把「有新消息」这一事实投递到该账号的每个活跃令牌。判据锚点：令牌是通知渠道的目标，不是业务主数据（规格 637 行）——登记 / 撤销令牌不产生任何业务事实、不改变消息入库与事件投递；令牌只能登记与撤销调用者自身账号的（路径不带 account_id，SEC-012 防水平越权枚举）；同一厂商令牌只允许一个账号登记，跨账号抢占明确拒绝而不是静默迁移归属；令牌本体**不出现在任何响应与日志中**（SEC-010 / SEC-018 脱敏口径），对外只以 token_id 引用。",
+  "$defs": {
+    "PushTokenPlatform": {
+      "type": "string",
+      "enum": ["android", "ios", "web"],
+      "description": "令牌所属平台（封闭三态；web 仅代表浏览器推送端点，不引入新通道）"
+    },
+    "PushTokenProvider": {
+      "type": "string",
+      "enum": ["fcm", "vendor"],
+      "description": "推送厂商通道标识（封闭两态，规格 C26 / 1338 行「FCM 或国内厂商通道」）；与 CFG-45（OCH_PUSH_ADAPTER）的适配器标识是两个正交概念——本字段描述**令牌来自哪个厂商**，CFG-45 决定**用哪个适配器投递**"
+    },
+    "RegisterPushTokenRequest": {
+      "type": "object",
+      "description": "登记一个设备推送令牌（KI-011）。同一账号重复登记同一 (provider, token) 为幂等 upsert：返回既有活跃令牌行，不产生新行",
+      "required": ["token", "platform", "provider"],
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 4096,
+          "description": "厂商令牌本体（不透明字符串）。只写不读：任何响应与日志都不回显该值（SEC-010 / SEC-018）"
+        },
+        "platform": {
+          "$ref": "#/$defs/PushTokenPlatform",
+          "description": "令牌所属平台（未登记取值 OCH-1007 明确拒绝，不静默回落）"
+        },
+        "provider": {
+          "$ref": "#/$defs/PushTokenProvider",
+          "description": "令牌来自哪个厂商通道（未登记取值 OCH-1007）"
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "关联设备标识（可选，与设备会话同一概念但不引用 device_session 表：撤销会话不等于撤销通知目标）"
+        }
+      }
+    },
+    "PushTokenView": {
+      "type": "object",
+      "description": "已登记令牌的对外视图。**不含令牌本体**（只写不读，SEC-010 / SEC-018）：调用方以 token_id 引用该令牌做撤销",
+      "required": [
+        "token_id",
+        "account_id",
+        "platform",
+        "provider",
+        "registered_at",
+        "row_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "token_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7",
+          "description": "令牌登记行 ID（撤销时作为路径参数引用；不是厂商令牌本体）"
+        },
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "platform": {
+          "$ref": "#/$defs/PushTokenPlatform"
+        },
+        "provider": {
+          "$ref": "#/$defs/PushTokenProvider"
+        },
+        "device_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "登记时提供的设备标识（可为空）"
+        },
+        "registered_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp",
+          "description": "登记时刻（服务端时间）"
+        },
+        "revoked_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "撤销时刻；null 表示活跃可用。撤销保留行可追溯，不删除（与 M030 / M031 / M033 同口径）"
+        },
+        "row_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "行版本（撤销时自增，供调用方判断是否已被撤销）"
+        }
+      }
+    },
+    "PushTokenList": {
+      "type": "object",
+      "description": "调用者自身账号的令牌列表（不含令牌本体）；跨账号永远不可见（SEC-012）",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PushTokenView"
+          },
+          "description": "令牌视图列表（活跃优先，按登记时间倒序）"
+        }
+      }
+    }
+  }
+}

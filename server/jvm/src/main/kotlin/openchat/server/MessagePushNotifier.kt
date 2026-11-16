@@ -33,6 +33,22 @@ class MessagePushNotifier(
      * 会收到系统通知。**只影响通知渠道，不影响消息入库、事件投递与任何授权判定**。
      */
     private val pushable: ((String) -> Boolean)? = null,
+    /**
+     * 令牌解析钩子（KI-011 / 规格 637 行）：返回该账号当前全部活跃推送令牌。
+     * 为 null 时沿用既有行为（按接收账号整条投递一次，适配器自行解决目标）；
+     * 装配后一条通知对每个活跃令牌各投递一次，通知 ID = `messageId + ":" + tokenId`
+     * （同一条通知重发同 ID，接收端可去重）。
+     *
+     * **未配置推送时本钩子根本不调用**（[notifyNewMessage] 首行即按 `configured` 返回，
+     * 零查表——D-A-088(c) 未配置代价为零的语义不变）。
+     */
+    private val tokensFor: ((String) -> List<String>)? = null,
+    /**
+     * 令牌失效自愈回调（KI-011）：适配器报**不可重试**失败时把该令牌标记撤销
+     * （M034 `revoked_at`），保留行可追溯；可重试失败不动令牌。为 null 时不自愈。
+     * 回调异常一律吞掉（自愈失败不得影响消息与事件投递）。
+     */
+    private val onTokenRejected: ((String, String) -> Unit)? = null,
 ) {
 
     /** CFG-45 是否已配置（未配置时代价为零，可安全在热路径上判定）。 */
@@ -66,19 +82,42 @@ class MessagePushNotifier(
             suppressed.incrementAndGet()
             return
         }
-        val request = PushDeliveryRequest(
-            notificationId = messageId,
-            recipientAccountId = recipientAccountId,
-            title = "新消息",
-            body = "",
-            data = mapOf("conversation_id" to conversationId, "message_id" to messageId),
-        )
+        // 令牌解析：未装配钩子时沿用既有单条投递（适配器自行解决目标）；
+        // 装配后对每个活跃令牌各投递一次（无活跃令牌 = 无通知目标，合法降级，不是失败）。
+        val tokenIds = try {
+            tokensFor?.invoke(recipientAccountId)
+        } catch (exc: Throwable) {
+            // 解析失败只影响通知渠道：记一次失败并返回，绝不向消息写路径抛
+            failed.incrementAndGet()
+            return
+        }
+        val targets: List<String?> = tokenIds?.takeIf { it.isNotEmpty() } ?: listOf(null)
         try {
             executor.execute {
-                when (dispatcher.dispatch(request)) {
-                    is PushDispatchOutcome.Delivered -> delivered.incrementAndGet()
-                    is PushDispatchOutcome.Failed -> failed.incrementAndGet()
-                    PushDispatchOutcome.NotConfigured -> Unit
+                targets.forEach { tokenId ->
+                    val request = PushDeliveryRequest(
+                        notificationId = if (tokenId == null) messageId else "$messageId:$tokenId",
+                        recipientAccountId = recipientAccountId,
+                        title = "新消息",
+                        body = "",
+                        data = buildMap {
+                            put("conversation_id", conversationId)
+                            put("message_id", messageId)
+                            if (tokenId != null) put("token_id", tokenId)
+                        },
+                    )
+                    // 单次投递：结果只判定一次，绝不重复 dispatch（同一条通知不得投递两遍）
+                    when (val outcome = dispatcher.dispatch(request)) {
+                        is PushDispatchOutcome.Delivered -> delivered.incrementAndGet()
+                        is PushDispatchOutcome.Failed -> {
+                            failed.incrementAndGet()
+                            // 令牌失效自愈：只有**不可重试**失败才撤销令牌（可重试不动，同 CFG-35 退避口径）
+                            if (!outcome.retryable && tokenId != null) {
+                                runCatching { onTokenRejected?.invoke(tokenId, outcome.reason) }
+                            }
+                        }
+                        PushDispatchOutcome.NotConfigured -> Unit
+                    }
                 }
             }
         } catch (exc: Throwable) {

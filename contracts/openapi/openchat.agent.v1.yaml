@@ -2018,6 +2018,120 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/accounts/me/push_tokens:
+    post:
+      operationId: registerPushTokenAgent
+      tags: [account]
+      summary: 登记设备推送令牌（KI-011 / FG-04 / CT-21）
+      description: >-
+        登记一个设备推送令牌供系统通知使用（规格 C26 / 637 行：令牌是通知渠道的目标，不是业务主数据）。
+        同一账号重复登记同一 (provider, token) 为幂等 upsert；路径不带 account_id——只能登记调用者自身账号的令牌
+        （SEC-012 / SEC-015，水平越权在路由形状层不可能）。platform / provider 为封闭枚举，未登记取值 OCH-1007；
+        同一厂商令牌已被他人登记 OCH-4001（不静默迁移归属，否则等于把他人设备变成自己的通知出口）。
+        令牌本体**只写不读**：任何响应与日志都不回显该值（SEC-010 / SEC-018）。
+        与 App 入口同一实现（R06 / 手册 2.12 / CT-21）：账号归属恒取凭证绑定账号，账号类型不改变任何字段约束或阈值（SEC-023）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/push-token.schema.json#/$defs/RegisterPushTokenRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 PushTokenView；不含令牌本体）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/push-token.schema.json#/$defs/PushTokenView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    get:
+      operationId: listPushTokensAgent
+      tags: [account]
+      summary: 列出自身账号的推送令牌（KI-011 / FG-04 / CT-21）
+      description: >-
+        只返回调用者自身账号已登记的令牌（以 token_id 引用，不含令牌本体，SEC-010 / SEC-018）。
+        路径不带 account_id——不存在任何查看他人令牌的入口（SEC-012）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 PushTokenList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/push-token.schema.json#/$defs/PushTokenList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/accounts/me/push_tokens/{token_id}:
+    delete:
+      operationId: revokePushTokenAgent
+      tags: [account]
+      summary: 撤销自身账号的一个推送令牌（KI-011 / FG-04 / CT-21）
+      description: >-
+        撤销保留行可追溯（revoked_at 非空，行永久保留，不删除）；重复撤销幂等成功（返回已撤销的同一行）。
+        他人令牌与不存在同形 OCH-3001（不暴露资源存在性）。撤销令牌不改变任何业务事实：
+        消息、事件投递、会话与授权判定一律照常（规格 637 行）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            $ref: "../schemas/common.schema.json#/$defs/UuidV7"
+          description: 令牌登记行 ID（不是厂商令牌本体）
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载撤销后的 PushTokenView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/push-token.schema.json#/$defs/PushTokenView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
   /api/agent/v1/accounts/deletion/confirmation:
     post:
       operationId: issueDeletionConfirmationAgent
