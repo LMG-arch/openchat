@@ -12,14 +12,17 @@ import org.junit.jupiter.api.Test
 class MigrationRegistryTest {
 
     @Test
-    fun `embedded registry holds thirty-four contiguous migrations with hex checksums`() {
+    fun `embedded registry holds thirty-five contiguous migrations with hex checksums`() {
         val registry = MigrationRegistry.embedded()
-        registry.migrations shouldHaveSize 34
-        registry.latestVersion shouldBeEqual 34
+        registry.migrations shouldHaveSize 35
+        registry.latestVersion shouldBeEqual 35
         registry.migrations.forEachIndexed { index, migration ->
             migration.version shouldBeEqual index + 1
             migration.checksum shouldMatch Regex("^[0-9a-f]{64}$")
-            ((("CREATE TABLE" in migration.sql) || ("ALTER TABLE" in migration.sql))) shouldBeEqual true
+            // 每个迁移必须是**真实的结构变更**（空迁移 / 仅注释的迁移不得混入注册表）。
+            // 允许的形态：建表、改表、建索引（含部分唯一索引，M035）、删索引（配套重建）。
+            listOf("CREATE TABLE", "ALTER TABLE", "CREATE UNIQUE INDEX", "CREATE INDEX", "DROP INDEX")
+                .any { it in migration.sql } shouldBeEqual true
         }
     }
 

@@ -457,4 +457,45 @@ class PushTokenTest {
         notifier.failedCount() shouldBe 0L
         // 资源回收由 @AfterEach 统一完成（Stack 已登记 dbs / roots）
     }
+
+    @Test
+    fun `revoked token can be registered by another account while active ownership stays exclusive`() {
+        // D-A-210 / M035：唯一约束只约束**活跃**归属（部分唯一索引）。
+        // 设备转手 / 重装后换账号登录，旧账号已撤销的令牌必须能被新账号登记——
+        // 否则该设备的通知通道永久失效，且表设计不允许删行、运维无法恢复。
+        val st = Stack()
+        st.withServer { client ->
+            val shared = "tk-shared-device-0001"
+            // A 首次登记成功（活跃归属 = A）
+            val (firstStatus, tokenIdA) = client.register(st.tokenA, token = shared)
+            firstStatus shouldBe HttpStatusCode.OK
+
+            // A 仍活跃时 B 抢占 → 409 + 稳定错误码（跨账号抢占守卫不减弱）
+            val (conflictStatus, _) = client.register(st.tokenB, token = shared)
+            conflictStatus shouldBe HttpStatusCode.Conflict
+
+            // A 撤销后，B 可以正常登记同一令牌（原缺陷：这里会永远 409）
+            client.delete("/api/app/v1/accounts/me/push_tokens/$tokenIdA") {
+                header("Authorization", "Bearer ${st.tokenA}")
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Idempotency-Key", "revoke-shared-${System.nanoTime()}")
+            }.status shouldBe HttpStatusCode.OK
+            val (secondStatus, tokenIdB) = client.register(st.tokenB, token = shared)
+            secondStatus shouldBe HttpStatusCode.OK
+            (tokenIdB != tokenIdA) shouldBe true
+
+            // 两行共存（A 的撤销历史行保留可追溯 + B 的活跃行），活跃归属唯一 = B
+            st.tokenRowCount() shouldBe 2
+            st.tokens.activeTargets(st.accountB).map { it.tokenId } shouldBe listOf(tokenIdB)
+            st.tokens.activeTargets(st.accountA).map { it.tokenId } shouldBe emptyList()
+            (st.tokens.byId(tokenIdA).revokedAt != null) shouldBe true
+            st.tokens.byId(tokenIdB).revokedAt shouldBe null
+
+            // B 再登记一次 → 幂等返回同一行，不新增（活跃行唯一）
+            val (againStatus, againId) = client.register(st.tokenB, token = shared)
+            againStatus shouldBe HttpStatusCode.OK
+            againId shouldBe tokenIdB
+            st.tokenRowCount() shouldBe 2
+        }
+    }
 }
