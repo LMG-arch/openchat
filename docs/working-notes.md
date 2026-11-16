@@ -2071,3 +2071,9 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 全仓 162 份 Markdown 相对链接扫描发现 2 处真实断链，已修正（decisions-auto 的 server/ 相对路径、error-codes 的 ../version-migration.md）。
 - 新增 `tests/unit/test_docs_links.py` 两项守卫（全量可解析 / docs 下禁止仓库根相对路径）；D-A-182。
 - 复跑：`test_docs_links` 2 项 + `test_final_release_docs` 13 项 + `test_docs_api` 10 项全绿。
+
+## 新增守卫后的最终门禁复核（2026-11-16，develop `4dedb78`）
+
+- 新增 `tests/unit/test_docs_links.py` 后复跑完整 `dev check`：Python unit **138 项 0 失败**，`ALL 13 STAGES GREEN / EXIT=0`。
+- 链接守卫已并入 CK-09 单元测试阶段，后续文档断链会使门禁变红。
+- 无代码 / 契约 / 配置改动。
