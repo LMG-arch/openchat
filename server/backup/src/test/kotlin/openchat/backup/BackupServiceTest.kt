@@ -353,6 +353,10 @@ class BackupServiceTest {
             // 排除项必须写明理由（规格 796）
             manifest.excluded.map { it.item }.any { it.contains("thumbs") } shouldBe true
             manifest.excluded.all { it.reason.isNotBlank() } shouldBe true
+            // D-A-207：账号绑定类数据（含推送令牌）必须落在某一条取证条款下，不得漏格
+            manifest.scope.flatMap { it.tables } shouldContain "push_token"
+            // 推送令牌随快照保存但恢复默认撤销，必须像设备会话一样登记在排除说明里
+            manifest.excluded.map { it.item }.any { it.contains("push_token") } shouldBe true
         }
     }
 

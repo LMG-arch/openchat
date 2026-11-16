@@ -406,11 +406,17 @@ class RestoreService(private val dataRoot: DataRoot) {
 
     // ------------- 恢复后处理与核对 -------------
 
-    /** 规格 799 / AC-28：恢复后默认撤销全部活跃设备会话（要求设备重新登录）。 */
+    /**
+     * 规格 799 / AC-28：恢复后默认撤销全部活跃设备会话（要求设备重新登录）。
+     *
+     * 同事务内一并撤销活跃**推送令牌**（D-A-207）：设备会话与推送令牌都是「设备侧持有凭证」，
+     * 恢复后必须重新登录 / 重新登记。只撤销一半等于留后门——备份恢复到另一实例后，
+     * 旧设备的系统通知通道仍会继续收到通知。两处撤销同一事务提交，不留中间态。
+     */
     private fun revokeAllDeviceSessions(database: SqliteDatabase, options: RestoreOptions): Int {
         val now = BackupClock.iso(options.clock())
         return database.transaction { connection ->
-            connection.prepareStatement(
+            val sessions = connection.prepareStatement(
                 "UPDATE device_session SET revoked_at = ?, updated_at = ?, row_version = row_version + 1 " +
                     "WHERE revoked_at IS NULL",
             ).use { statement ->
@@ -418,6 +424,15 @@ class RestoreService(private val dataRoot: DataRoot) {
                 statement.setString(2, now)
                 statement.executeUpdate()
             }
+            // 推送令牌同口径撤销：保留行可追溯，不删除（M034 撤销语义）
+            connection.prepareStatement(
+                "UPDATE push_token SET revoked_at = ?, row_version = row_version + 1 " +
+                    "WHERE revoked_at IS NULL",
+            ).use { statement ->
+                statement.setString(1, now)
+                statement.executeUpdate()
+            }
+            sessions
         }
     }
 

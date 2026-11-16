@@ -1795,3 +1795,21 @@
 - **影响**：KI-012 描述单元格补记本机实测证据与「结构性不可执行」定性；状态维持「未解决」，
   `known-issues.md` 条数与表格列数不变（判据强度不变），`tests/unit/test_final_release_docs.py`
   13 项仍全绿。
+
+### D-A-207 推送令牌纳入备份取证条款与恢复撤销范围（KI-011 遗留缺口）
+- **问题**：KI-011 新增的 `push_token`（M034）是 `BackupService.scopeClauses` 显式表清单的漏项，
+  且 `RestoreService` 恢复时只撤销 `device_session` 不撤销 `push_token`。是否算「新功能」？
+- **决定**：**不算新功能，是既有判据的缺陷补齐**（同 D-A-187 口径，不新增 T 编号）。两处修正：
+  ① `scopeClauses` 的 **10.11-范围-1**（服务器身份、全部账号与资料、账号类型标识、
+  **Agent 凭证绑定关系与账号状态**）补入 `push_token` —— 推送令牌是账号绑定的通知渠道目标
+  （`account_id` 外键、撤销保留行），与 `agent_credential` / `account_presence` 同属绑定 / 状态类；
+  **不归入范围-5** 是因为那条承载服务端侧订阅与投递队列，推送令牌属客户端渠道；
+  ② `RestoreService` 在既有 `revokeDeviceSessions` 为真时，**同一事务内**把 `push_token`
+  中 `revoked_at IS NULL` 的行全部置撤销。**不新增 `RestoreOptions` 字段**，语义并入既有开关。
+- **依据**：规格 796 / 799（恢复后要求设备重新登录）；设备会话与推送令牌都是「设备侧持有凭证」，
+  只撤销一半等于留后门——备份恢复到另一实例后旧设备的系统通知通道仍活跃。
+  规格 10.11 备份范围六条条款要求「全部账号与资料」可取证，漏掉一张账号绑定表即取证不完整。
+- **影响**：`BackupService` 的 `exclusions` 增「活跃推送令牌」条（与 device_session 条同形）；
+  `BackupServiceTest` 断言 scope 覆盖 `push_token` 且排除说明含该词；
+  `RestoreServiceTest` 断言恢复后活跃令牌 0 行、总行数 1（撤销不删除）。
+  **判据只加不减**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，备份包格式与契约面零改动。
