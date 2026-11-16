@@ -4,9 +4,9 @@
 
 ## 断点续接卡
 
-- **下一任务编号**：T-P7-01（计划书 7.5 第 393 行起）。T-P6-11（群聊测试集 / 通用社交三组合 / 生命周期 / 资源保护一致性 + AC-34 自助注册 E2E，计划书 7.5 第 392 行）已完成并合回 develop，**P6 阶段门禁已完整收口**（见下方 P6 门禁记录）。**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 维持 B-002 阻塞**（Android SDK 缺失，客户端面不开工，不自行下载；下次复评点 T-P7-02 开工前）
-- **当前分支**：develop（T-P6-11 已合入 42f0443，P6 阶段门禁完整收口；开工 T-P7-01 时新建 feature/T-P7-01-*）
-- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK，下次复评点 T-P7-02 开工前；B-003 已裁决「API 侧复评」，登记批次随首个依赖任务，见 D-A-070）
+- **下一任务编号**：T-P7-02（计划书 7.5 第 394 行起）。T-P7-01（三端部署 / 健康检查 / 升级与迁移验证，计划书 7.5 第 393 行）已完成并合回 develop，**P7 门禁记录已于本轮建立**（见下方 P7 门禁记录）。**T-P3-02 / T-P3-03 / T-P4-06 / T-P1-09 / T-P2-11 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03 维持 B-002 阻塞**（Android SDK 缺失，客户端面不开工，不自行下载；**T-P7-02 是本轮唯一复评点**，复评结论见 P7 门禁缺席说明）
+- **当前分支**：develop（T-P7-01 已合入，P7 门禁记录已建立；开工 T-P7-02 时新建 feature/T-P7-02-*）
+- **未解决阻塞**：见 `docs/blockers.md`（B-002 Android SDK：T-P7-02 开工前已按用户裁决复评一次，结论仍缺，维持跳过；B-003 已裁决「API 侧复评」并已由 T-P6-11 落地清偿，见 D-A-070 / D-A-124）
 
 ## P2 阶段门禁记录（2026-11-14，计划书第 8 节）
 
@@ -211,8 +211,18 @@
 | 退出条件 | 计划书 434 行要求 AC-16 / 19 / 20 / 21 / 33 / 34 / 35 / 36 / 37 / 39 通过：十条全部通过（逐项见上，AC-34 由 T-P6-11 E2E 收口）；T-P6-11 自身 DoD 八条 AC 亦全部通过。四项测试项全过，五项产物齐备，**门禁通过，进入 P7** |
 | 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | 通过（可运行版本：server-jvm 含 121 条登记路由 + mock-agent jar + `adapters/push` 三态降级；自动化测试：`P6TestSuiteTest` 5 + `AgentSelfRegistrationE2ETest` 1 + 全模块回归绿；接口文档：`docs/api/routes` 121 份 + auth / relation schema 15 def + `docs/api/index.md` 121 索引 + 诚实清单；已知问题清单：KI-001 / 003 / 005 / 006 在册，B-002 维持，D-A-126 关系事件未发射；验收结果：本表） |
 
-| T-P7-01 | P7 | 未开始 | — | AC-23 | — | — |
-| T-P7-02 | P7 | 未开始 | — | AC-24 | — | B-002 Android SDK |
+## P7 阶段门禁记录（进行中，计划书第 8 节）
+
+| 门禁项 | 结果 |
+|---|---|
+| 进入条件：P6 门禁通过 | 通过（P6 门禁记录见上，T-P6-11 收口，AC-16 / 19 / 20 / 21 / 33 / 34 / 35 / 36 / 37 / 39 十条全通过） |
+| T-P7-01—08 全部完成 | **进行中**：T-P7-01 已完成（2026-11-16）；T-P7-02—08 未开始 |
+| T-P7-02 / T-P7-03 缺席说明 | **B-002 Android SDK 缺失**（用户 2026-11-14 裁决：只在 T-P4-06 或 T-P7-02 开工前复评一次）。本轮 T-P7-01 收尾时为 **T-P7-02 开工前唯一授权复评点**：`ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 均为空、`D:\work\toolchain` 与系统 Android SDK 目录均不存在、`sdkmanager` / `adb` 均不可用 → **维持跳过，未自行下载安装、未修改冻结基线、未放宽 AC / CT**。T-P7-02（Android 端同接口与迁移版本、AC-24）与 T-P7-03（Android 数据根目录与升级，AC-26 客户端侧）解除 B-002 后补做，不阻塞 JVM 面门禁（先例同 T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10）。AC 条文一字不改 |
+| AC-23（Windows / Linux / Android 同接口与迁移版本，三环境核心测试通过；三端数据根目录默认路径可查、可自定义） | **JVM / 容器面通过，Android 列缺席（B-002）**：`DeploymentMatrixTest` 5 项以机械化判据承担——① 三端（容器 / systemd / Windows 服务）只消费同一份 `openchat-server.jar`，Dockerfile 指令行零构建命令（反向断言），故「同接口」由同一构建产物物理保证而非巧合；② 三端各数据根初始化后 schema 版本等于注册表最新版本（33），旧库 + 新程序自动前进且版本单调、既有数据不丢、降级运行被拒绝；③ 数据根默认路径三端可算可查、显式 `OCH_DATA_DIR` 可自定义、相对路径拒绝、固定子目录三端同一份（10.16.2 / 10.16.3）；④ 备份输出目录在数据根之外、`secrets/` 与 `backups/` 不得出现在根内。**Android 列维持 B-002 缺席**，AC 条文一字不改、不放宽；**实机拉起验证未执行**（本机无 Docker / Linux 宿主），已在 T-P7-01 行如实登记 |
+| 五项产物：可运行版本 / 自动化测试 / 接口文档 / 已知问题清单 / 验收结果 | P7 进行中：本项目前提供——可运行版本（`openchat-server.jar` fat jar + mock-agent jar + adapters/push 三态）/ 自动化测试（`DeploymentMatrixTest` 5 项 + 全模块回归绿）/ 接口文档（`docs/deployment.md`；本任务零新增路由，121 条登记路由文档数不变）/ 已知问题清单（KI-001 / 003 / 005 / 006 在册，B-002 维持，D-A-126 关系事件未发射，D-A-129 健康检查语义弱于专用探针）/ 验收结果（本表）. 待 T-P7-04—08 完成后收口 |
+
+| T-P7-01 | P7 | 已完成 | 9c983a3 / ec0b3ee / 8678d26 | AC-23 / 计划书 7.5 第 393 行 | 三端部署产物与集成矩阵：① `server/jvm:jar` 固定名 `openchat-server.jar` fat jar（`Main-Class=openchat.server.MainKt`、runtimeClasspath 打平、排除签名与 module-info）——**三端同一构建产物、部署端零编译**；② 容器：`Dockerfile`（无任何构建指令，非 root uid 1001，`OCH_DATA_DIR=/var/lib/openchat/data`）+ `.dockerignore` 白名单 + `docker-compose.yml`（env_file / 数据卷 / 私钥只读卷 / stop_grace_period 30s）+ `deploy/container/healthcheck.sh`；③ Linux：`deploy/linux/openchat.service`（`EnvironmentFile` + `ProtectSystem=strict` + `ReadWritePaths` + `Restart=on-failure`）；④ Windows：`deploy/windows/install-service.ps1`（机器级环境变量 + `OCH_DATA_DIR` 绝对路径与安装目录分离校验 + `sc failure` 异常重启 + `-Uninstall` / `-NoStart`）；⑤ `docs/deployment.md`：三端步骤 / 数据根目录（10.16.2 / 10.16.3）/ 健康检查 / 升级与迁移验证（版本单调、降级拒绝、搬迁）/ AC-23 判据对照 / 常见启动失败；⑥ `DeploymentMatrixTest` 5 项全绿：同 jar 三端不重建（含 Dockerfile 指令行零 gradle/kotlinc 反向断言）/ 三端同迁移版本 + 升级单调 + 降级拒绝（截断 MANIFEST 造「旧程序 + 新库」）/ 数据根默认路径可算可查 + 可自定义 + 相对路径拒绝 + 固定子目录三端同一份 / `secrets/` `backups/` 禁入根目录且备份目录在根外 + 健康检查只打已登记一条路由；⑦ **健康检查零新增路由**（复用已登记 `GET /api/server/v1/metadata`，D-A-129），**零新增配置变量**（只用附录 I 已登记项）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**；D-A-128 / 129 / 130 | Android 执行端列维持 **B-002** 缺席（本轮为 T-P7-02 开工前的唯一授权复评点，`ANDROID_HOME` / `ANDROID_SDK_ROOT` 仍为空、无 SDK 目录、`sdkmanager` / `adb` 均不存在 → 维持跳过，不自行下载，记入 P7 门禁缺席说明）；容器 / systemd / Windows 三端的**实机**拉起验证未执行（本机无 Docker 与 Linux 宿主），AC-23 判据以「同一 jar + 同一迁移版本 + 三端部署物引用同一产物」的机械化断言承担 |
+| T-P7-02 | P7 | 未开始 | — | AC-24 | — | B-002 Android SDK（T-P7-01 收尾时唯一授权复评点已复评：`ANDROID_HOME` / `ANDROID_SDK_ROOT` 仍空、无 SDK 目录、无 `sdkmanager` / `adb`，维持跳过，不自行下载） |
 | T-P7-03 | P7 | 未开始 | — | AC-26 | — | B-002 Android SDK |
 | T-P7-04 | P7 | 未开始 | — | AC-26 / 27 | — | — |
 | T-P7-05 | P7 | 未开始 | — | AC-32 | — | — |

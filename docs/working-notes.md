@@ -1009,5 +1009,52 @@ AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版�
 3. `docker-compose.yml` 里我一开始写了 `compose shouldContain "openchat-server.jar".let { ... }`
    这种残句，编译前已改为断言镜像名 `openchat/server:local`。
 
-**下一步**：编译通过 → 跑 `:server:jvm:test --tests *DeploymentMatrixTest*` → `dev check` 13 阶段 →
-合回 develop → 进度表 + P7 门禁行（Android 列按 B-002 记缺席理由）。
+---
+
+## T-P7-01 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- `server/jvm:jar` 固定名 `openchat-server.jar` fat jar —— **三端同一构建产物、部署端零编译**
+- 容器：`Dockerfile`（零构建指令）+ `.dockerignore` 白名单 + `docker-compose.yml` + `deploy/container/healthcheck.sh`
+- Linux：`deploy/linux/openchat.service`；Windows：`deploy/windows/install-service.ps1`
+- `docs/deployment.md`：三端步骤 / 数据根（10.16.2·3）/ 健康检查 / 升级与迁移验证 / AC-23 对照表
+- `DeploymentMatrixTest` 5 项全绿；`dev check` **ALL 13 STAGES GREEN / EXIT=0**
+- 决策 D-A-128（三端同产物零新增路由）/ D-A-129（健康检查复用 metadata）/ D-A-130（断言字面对齐）
+- P7 门禁记录已建立（进行中，T-P7-01 行已登记，Android 列缺席理由已写明）
+
+### T-P7-01 复用坑（新增）
+
+1. **`DeploymentMatrixTest` 首轮红是断言字面量写错**，不是被测物有问题：manifest 实际写法是
+   `attributes["Main-Class"] = "openchat.server.MainKt"`，不是 Groovy 风格的 `Main-Class" to ...`。
+   修的是断言字面量（判据强度不变），**不存在放宽判据**。
+2. **后台 bash 会在 dev check 跑到一半被杀**（日志停在 gradle 启动行且无 `EXIT=`）。
+   正确做法：`powershell Start-Process -FilePath <bat> -WindowStyle Hidden` 独立进程 +
+   `until grep -q "EXIT=" <log>; do sleep 15; done` 轮询。**日志被占用时 `rm` 会报
+   `Device or resource busy`** —— 说明上一轮还在写，等 `EXIT=` 出现即可，别强删。
+3. **dev check 中段的 CK-02 `/routes/routes.json` 缺失 与 CK-01 `ApiVersions.kt` 内容不一致是
+   守卫负向探针**，末尾 `ALL 13 STAGES GREEN` 才是真通过（老坑，本轮再次确认）。
+4. Windows PowerShell 服务只能读**机器级**环境变量，用户级不生效（`install-service.ps1` 已按此写）。
+5. `.dockerignore` 必须是白名单式且放行 `!server/jvm/build/libs/openchat-server.jar`，
+   否则镜像上下文里没有 jar，只能退化成容器内构建 = 破坏三端同产物判据。
+
+### Android SDK 复评（T-P7-02 开工前唯一授权复评点，已执行）
+
+`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；`D:\work\toolchain\android-sdk` 与
+`C:\Users\Admin\AppData\Local\Android\Sdk` 均不存在；`sdkmanager` / `adb` 均不可用。
+→ **维持 B-002 跳过，未自行下载安装**，结论已写入 `docs/01-progress.md` P7 门禁缺席说明。
+
+---
+
+## 下一轮起点：T-P7-02 / T-P7-03 缺席（B-002），实际可执行起点 T-P7-04
+
+**开工前必读**：计划书 7.5 第 395—400 行（勿凭记忆）。T-P7-02 / T-P7-03 受 **B-002** 阻塞，
+且**用户授权的唯一复评点已在本轮用掉**（结论：SDK 仍缺）——**不得重复复评**，按缺席登记跳过。
+
+下一轮开工步骤（按序，别重复勘察）：
+
+1. 读计划书 7.5 第 394—395 行确认 T-P7-02 / T-P7-03 口径（用于缺席说明），再读第 396 行
+   T-P7-04 的产物与 DoD（`AC-26 / 27`）。
+2. 核对 `contracts/routes.allowlist.yaml` 是否已有 T-P7-04 对应路由（白名单硬门禁，没有则 additive）。
+3. 落盘 working-notes 设计决策（D-A-131 起）并**立即 commit**，再写代码。
+4. 在 P7 门禁表把 T-P7-02 / T-P7-03 行标为「缺席（B-002）」，不写悬置措辞、不重复复评。
