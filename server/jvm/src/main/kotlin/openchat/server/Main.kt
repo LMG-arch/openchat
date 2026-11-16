@@ -69,7 +69,8 @@ fun main() {
     val config = OchRuntimeConfig.fromEnv(System.getenv()::get)
     val dataRoot = DataRoot.of(Path.of(config.dataDir), resolvedFrom = "OCH_DATA_DIR")
     // 单实例边界（规格 10.6 / AC-29 / D-A-156）：先占数据根独占锁，再打开数据库。
-    // 同一数据根被第二个进程打开时在这里就 OCH-7005 失败，不会出现两进程共写一个库的分裂状态。
+    // 同一数据根被第二个进程打开时在这里就 OCH-4006 失败（冲突 / 409，D-A-216），
+    // 不会出现两进程共写一个库的分裂状态。
     val lease = InstanceLease.acquire(dataRoot)
     val db = SqliteDatabase.open(dataRoot)
     val identity = ServerIdentityBootstrap.ensure(db, config.identityKeyPath)

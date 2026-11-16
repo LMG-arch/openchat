@@ -56,11 +56,6 @@ TEST_SEGMENTS = ("src/test/", "/test/", "src/androidTest/")
 
 # 冻结的不可达清单：code -> 理由。清单是「当前事实」快照，双向封闭校验。
 UNREACHABLE = {
-    "OCH-4006": (
-        "服务器 ID 冲突（字典 409）。实现按 D-A-155 统一抛 OCH-7005（503），"
-        "故本码当前无抛出处。字典措辞与实现的 HTTP 状态分歧已登记 KI-017，"
-        "按现网行为为准，不在终态期改契约。"
-    ),
     "OCH-6001": (
         "Webhook 投递超时。投递是表驱动的异步状态机，失败落在 "
         "event_delivery.status='retrying'/'dead' + error 列，不经 HTTP 返回给调用方，"
