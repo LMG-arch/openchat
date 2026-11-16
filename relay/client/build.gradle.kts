@@ -9,4 +9,6 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.assertions.core)
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

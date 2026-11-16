@@ -67,17 +67,16 @@ class RelayTunnelTest {
             }
         }
 
-        // 服务器侧隧道客户端
+        // 服务器侧隧道客户端：测试内直接按线路协议实现（不跨模块依赖，check-deps 矩阵保持
+        // `relay:server -> :contracts` 单一方向）。生产实现见 `relay/client` 的 RelayTunnelClient，
+        // 两者线路格式由 TunnelFrameTest 逐字节锁定。
         val registration = registry.register(serverId, publicKey, fingerprint, "self_hosted", "tcp://relay:9000")
-        val client = openchat.relay.client.RelayTunnelClient(
+        val clientSocket = wireTunnelClient(
+            tunnelPort = tunnel.boundTunnelPort,
             serverId = serverId,
             tunnelToken = registration.tunnelToken,
-            relayDataHost = "127.0.0.1",
-            relayDataPort = tunnel.boundTunnelPort,
-            localHost = "127.0.0.1",
             localPort = localEcho.localPort,
         )
-        client.start()
         awaitTunnel(tunnel, expected = 1)
 
         // 远程客户端：写一段"密文"（此处用任意字节，判据是"逐字节原样"而非"能否解开"）
@@ -113,7 +112,7 @@ class RelayTunnelTest {
         (endpoint.bytesIn + endpoint.bytesOut) shouldNotBe 0L
 
         runCatching { remote.close() }
-        client.stop()
+        runCatching { clientSocket.close() }
         tunnel.stop()
         localEcho.close()
     }
@@ -173,14 +172,6 @@ class RelayTunnelTest {
         shouldThrow<RelayException> {
             registry.heartbeat("0192f3a4-5b6c-7d8e-9f01-ffffffffffff")
         }.code shouldBe "OCH-4002"
-
-        // 重连退避：1s 起、翻倍、上限 30s，永不自弃
-        val policy = openchat.relay.client.ReconnectPolicy()
-        policy.delayFor(1) shouldBe 1_000
-        policy.delayFor(2) shouldBe 2_000
-        policy.delayFor(3) shouldBe 4_000
-        policy.delayFor(10) shouldBe 30_000
-        policy.delayFor(1_000) shouldBe 30_000
     }
 
     // ---------- 4) 限流不误伤既有连接 ----------
@@ -233,6 +224,79 @@ class RelayTunnelTest {
         }
         latch.await(10, TimeUnit.SECONDS) shouldBe true
         waiter.join(1_000)
+    }
+
+    /**
+     * 线路级隧道客户端（测试脚手架）：按 `TunnelFrame` 线上格式与中继对话，
+     * 把中继下发的每条逻辑流拨回本地 echo 端并双向复制字节。
+     */
+    private fun wireTunnelClient(
+        tunnelPort: Int,
+        serverId: String,
+        tunnelToken: String,
+        localPort: Int,
+    ): Socket {
+        val socket = Socket("127.0.0.1", tunnelPort).apply { tcpNoDelay = true }
+        val input = DataInputStream(socket.getInputStream().buffered())
+        val output = DataOutputStream(socket.getOutputStream().buffered())
+        val handshake = (serverId + "\n" + tunnelToken).toByteArray(Charsets.UTF_8)
+        synchronized(output) {
+            output.writeLong(0)
+            output.writeByte(1)
+            output.writeInt(handshake.size)
+            output.write(handshake)
+            output.flush()
+        }
+        thread(isDaemon = true, name = "wire-tunnel-client") {
+            val locals = java.util.concurrent.ConcurrentHashMap<Long, Socket>()
+            try {
+                while (true) {
+                    val streamId = input.readLong()
+                    val typeCode = input.readByte()
+                    val length = input.readInt()
+                    val payload = ByteArray(length)
+                    if (length > 0) input.readFully(payload)
+                    when (typeCode.toInt()) {
+                        1 -> {
+                            val local = Socket("127.0.0.1", localPort).apply { tcpNoDelay = true }
+                            locals[streamId] = local
+                            thread(isDaemon = true) {
+                                val buf = ByteArray(16 * 1024)
+                                try {
+                                    val localIn = local.getInputStream()
+                                    while (true) {
+                                        val n = localIn.read(buf)
+                                        if (n <= 0) break
+                                        synchronized(output) {
+                                            output.writeLong(streamId)
+                                            output.writeByte(2)
+                                            output.writeInt(n)
+                                            output.write(buf, 0, n)
+                                            output.flush()
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                } finally {
+                                    locals.remove(streamId)
+                                    runCatching { local.close() }
+                                }
+                            }
+                        }
+                        2 -> locals[streamId]?.let { local ->
+                            runCatching {
+                                local.getOutputStream().write(payload)
+                                local.getOutputStream().flush()
+                            }
+                        }
+                        3 -> locals.remove(streamId)?.let { runCatching { it.close() } }
+                        4 -> Unit
+                    }
+                }
+            } catch (_: Exception) {
+                locals.values.forEach { runCatching { it.close() } }
+            }
+        }
+        return socket
     }
 
     private fun readExactly(input: java.io.InputStream, size: Int, timeoutMillis: Int): ByteArray {
