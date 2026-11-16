@@ -232,7 +232,13 @@ private fun Route.governanceV1(
                     paramsDigestSeed = "blocked=${body.accountId}",
                     resultSerializer = BlockView.serializer(),
                 ) { context ->
-                    blocks.block(context.caller.accountId, body.accountId, context.now).toBlockView()
+                    blocks.block(
+                        blockerAccountId = context.caller.accountId,
+                        targetAccountId = body.accountId,
+                        now = context.now,
+                        source = context.caller.source,
+                        traceId = context.requestId,
+                    ).toBlockView()
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)

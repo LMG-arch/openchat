@@ -97,6 +97,8 @@ private fun Route.relationV1(
                         idempotencyKey = context.idempotencyKey ?: "",
                         message = body.message,
                         now = context.now,
+                        source = context.caller.source,
+                        traceId = context.requestId,
                     )
                     created.toView()
                 }
@@ -118,7 +120,13 @@ private fun Route.relationV1(
                     paramsDigestSeed = "request=$requestId",
                     resultSerializer = RelationRequestView.serializer(),
                 ) { context ->
-                    requests.accept(requestId, context.caller.accountId, context.now).toView()
+                    requests.accept(
+                        requestId = requestId,
+                        byAccountId = context.caller.accountId,
+                        now = context.now,
+                        source = context.caller.source,
+                        traceId = context.requestId,
+                    ).toView()
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
