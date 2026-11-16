@@ -1781,3 +1781,17 @@
   CFG-35 退避口径（可重试 ≠ 令牌失效）。
 - **影响**：`PushTokenTest` 断言两令牌各投递一次（attempted 两条 / 成功一条）、被拒令牌
   `revoked_at` 非空且活跃目标只剩另一条、行数不变、未配置构造下 `queried == 0`。
+
+### D-A-206 KI-012 容器 / systemd 实机演练：本机结构性不可执行，维持登记不伪造
+- **问题**：KI-012 登记「三端（容器 / systemd / Windows 服务）未实机拉起」。本轮是否可清偿？
+- **决定**：**维持登记，不补伪证据**。本机复核结果：`docker` 命令不存在（`command not found`，
+  `where docker` 无输出）、无 Linux 宿主、无 systemd 管理器 —— 容器列与 systemd 列的实机演练
+  在本机**结构性不可执行**；Windows 服务列同理需管理员级服务注册，不擅自改动宿主服务。
+  照旧由 `DeploymentMatrixTest` 的机械判据（同一 jar 三端不重建 / 同迁移版本 / 升级单调 /
+  降级拒绝 / 数据根可查可自定义 / 健康检查只打已登记路由）承担可验证部分。
+- **依据**：CLAUDE.md「依赖缺失时不要自作主张下载或替换系统级组件」「不得为让测试通过而放宽判据」；
+  用户全局裁决第 2 条同类口径（环境缺失如实登记、不伪造）。Docker Desktop 安装属系统级组件
+  变更，超出本工程写入边界（仅 `D:\work\openchat` 与 `D:\work\toolchain`）。
+- **影响**：KI-012 描述单元格补记本机实测证据与「结构性不可执行」定性；状态维持「未解决」，
+  `known-issues.md` 条数与表格列数不变（判据强度不变），`tests/unit/test_final_release_docs.py`
+  13 项仍全绿。
