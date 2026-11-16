@@ -2721,3 +2721,50 @@ KI-012 / KI-013。
    仅在 B-002 / B-004 解除或环境具备容器 / 外部服务凭证后，按 `docs/known-issues.md` 的计划
    解决版本走 additive 任务并先补契约登记。每轮若确无可执行项，允许的唯一写盘是补记实测证据
    与裁决（同 D-A-186 口径）。
+
+---
+
+## 当前轮：KI-011 遗留缺口（push_token 未进备份取证条款 · 恢复未撤销）
+
+### 定位
+
+断点卡仍为「无下一 T 任务」（D-A-185 终态）。本项**不是新功能**，是 KI-011 新增表
+`push_token`（M034）对**既有备份 / 恢复判据**的遗漏——属 D-A-207 口径的缺陷补齐，不新增 T 编号。
+
+### 已确认缺口（勿重复勘察）
+
+1. `server/backup/.../BackupService.kt` 的 `scopeClauses`（规格 10.11 六条取证）是**显式表清单**，
+   `push_token` 不在任何一条里 → 清单取证不覆盖它（备份快照本身是全库 `VACUUM INTO`，
+   数据不会丢，但「已备份 / 未备份」的取证声明缺一格）。
+2. `RestoreService` 恢复时**只撤销** `device_session`（规格 796 / 799：恢复后要求设备重新登录），
+   **不撤销 `push_token`** → 把备份恢复到另一台实例后，旧设备的推送令牌仍活跃，
+   系统通知会继续投往旧设备。设备会话已撤销而推送令牌没有，属同一安全口径的不一致。
+3. `BackupService` 的 `exclusions` 也没有关于推送令牌的说明。
+
+### 设计决策（D-A-207）
+
+1. **归入 10.11-范围-1**（服务器身份信息、全部账号与资料、账号类型标识、**Agent 凭证绑定关系与
+   账号状态**）：推送令牌是**账号绑定的通知渠道目标**（一行一令牌、`account_id` 外键、
+   撤销保留行），与 `agent_credential` / `account_presence` 同属「账号的绑定 / 状态类数据」；
+   不放进「范围-5 开放接口配置」是因为那条承载的是**服务端侧订阅与投递队列**，推送令牌属客户端渠道。
+2. **恢复时与设备会话同口径撤销**：`RestoreService` 在既有 `revokeDeviceSessions` 为真时，
+   **同一事务内**把 `push_token` 中 `revoked_at IS NULL` 的行全部置为已撤销。
+   理由：两条都是「设备侧持凭证」，恢复后必须重新登录 / 重新登记；只撤销一半等于留后门。
+   **不新增 `RestoreOptions` 字段**（避免改动既有调用方与契约面），语义并入既有开关并在 KDoc 写明。
+3. **exclusions 补一条**：说明推送令牌随快照保存但恢复默认撤销（与 device_session 条同形）。
+4. **判据加强不放松**：`BackupServiceTest` 补断言——`scope` 中承载 `push_token` 的条款存在；
+   `RestoreServiceTest` 补断言——备份前登记的活跃令牌，恢复后 `revoked_at` 非空且行为 0 条活跃。
+5. 零新增路由 / 字段 / 事件 / 错误码 / CFG 变量。
+
+### 已完成步骤
+
+1. [x] 定位缺口（scopeClauses 显式清单 + RestoreService 只撤 device_session）
+2. [x] 本笔记 + D-A-207 落盘（本提交）
+3. [ ] `BackupService.scopeClauses` 范围-1 加 `push_token` + exclusions 补一条
+4. [ ] `RestoreService` 恢复时同事务撤销活跃推送令牌
+5. [ ] `BackupServiceTest` / `RestoreServiceTest` 补断言
+6. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + known-issues 补记
+
+### 下一步
+
+先改 `BackupService`（一条表名 + 一条 exclusions），再改 `RestoreService`（一个 UPDATE），最后补测试断言。
