@@ -1668,7 +1668,19 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 ### 已完成 / 下一步
 
 1. [x] 读计划书 411 / 483 行 + CFG-45 / CFG-46 原文 + 现有 push 实现与测试
-2. [x] 决策 D-A-160 落盘（本提交）
-3. [ ] 新增三态同步判据用例 + 文档
-4. [ ] `:server:jvm:test --tests PushDegradationTest` → `dev check` 13 阶段
-5. [ ] 合回 develop → 进度表 T-P8-01 + P8 门禁 AC-22 行 → 下一任务 T-P8-02 写回断点卡
+2. [x] 决策 D-A-160 落盘（6ad916a）
+3. [x] 新增三态同步判据用例（`PushDegradationTest` 第 6 例「all three push states leave the
+   message sync channel untouched」：未配置 / 已配置 / 失败三态各自独立数据根，真实
+   `POST /api/app/v1/messages` + 真实 `GET /api/app/v1/sync`，断言消息落库、同步补拉能看到
+   message_id，且三态计数分别为 0/0、1/0、0/1）+ `docs/push-three-state.md`（6ad916a）
+4. [x] `:server:jvm:test --tests openchat.server.PushDegradationTest` **6 例全过 / EXIT=0**（本轮实测 22s）
+5. [ ] `dev check` 13 阶段（进行中）→ 合回 develop → 进度表 T-P8-01 + P8 门禁 AC-22 行
+   → 下一任务 T-P8-02 写回断点卡
+
+### T-P8-01 复用坑（新增）
+
+1. 上一轮的「开工笔记」提交 6ad916a 已同时包含用例与文档（提交信息只写了笔记），
+   续跑时先 `git show --stat` 看实际内容，别只看提交标题就重复写一遍。
+2. 三态用例必须每态独立 `Stack()`（独立数据根 + 账号），共用会撞关系 / 会话的唯一键。
+3. `GET /api/app/v1/sync` 是同步补拉的真实登记入口（无查询参数时返回默认页），断言用
+   `bodyAsText().contains(messageId)` 即可，不必解析信封结构。
