@@ -3892,3 +3892,35 @@ KI-018，变为 8 条——前 7 条为环境 / 外部依赖，KI-018 是本轮�
 `OPENCHATCTL_GRADLE_HOME` 是 **Gradle 安装目录**（`D:/tools/gradle-8.14.2`），二者不可混用。
 改回后 `dc13.log`：**ALL 13 STAGES GREEN / `EXIT=0`**，Python 单元 214 项 0 失败。
 后续轮次照抄 `.dc8.sh`（已被 `.gitignore` 的 `/.dc*.sh` 覆盖，不入历史）。
+
+## 2026-11-17 续会话 9：终态维护第八族——「文档 → 错误码字典」封闭守卫（实测抓到 OCH-4009 幽灵码）
+
+**开工读入**：断点卡「下一任务 = 无」（80 项：70 完成 + 10 环境缺席，D-A-185 终态冻结口径）；
+`dc13.log` 在当前 HEAD 全绿；B-005 已解除。按 D-A-214/215/224 同族继续做封闭面，**不新增 T 编号**。
+
+**本轮机械核对（已实测，非推演）**：以 `contracts/errors.yaml`（41 码）为字典，对 738 个跟踪文件
+逐文件正则扫 `OCH-\d{4}`，命中 3 个未登记码：
+
+| 码 | 出现位置 | 性质 |
+|---|---|---|
+| `OCH-4009` | `docs/01-progress.md`、`docs/known-issues.md`（KI-016 行）、`docs/working-notes.md`、`server/core/src/test/.../RelationDomainServiceTest.kt`（注释） | **真实文档缺陷**：生产实际抛的是 `OCH_4001`（`RelationIdempotencyConflictException.errorCode = OchErrorCode.OCH_4001`），文档写成 4009 属幻影码 |
+| `OCH-1999` | `tests/unit/test_error_code_guard.py`、`docs/01-progress.md` / `docs/working-notes.md`（D-A-215 负向探针记录） | 合法：负向自证用 |
+| `OCH-9999` | `contracts/src/test/kotlin/.../ModelJsonTest.kt` | 合法：契约模型单测造值 |
+
+**已核无误的两面**：`docs/error-codes.md` 41 行与 `errors.yaml` 的 `http_status` / `retryable` **逐行零偏差**；
+150 个 schema `$defs` 全部被 `#/$defs/` 真实引用（无孤儿 def）。
+
+### 本轮计划（先落盘再动手）
+
+1. **修缺陷**：`docs/known-issues.md` KI-016 行把 `OCH-4009` 改为 `OCH-4001`（生产真实码），并在行内注明更正；
+   `server/core/.../RelationDomainServiceTest.kt` 两处注释同改（只改注释，不改断言——判据不动）。
+2. **新增守卫** `tests/unit/test_error_code_docs_guard.py`：**文档 → 字典**方向封闭。
+   - 扫描面＝`docs/` 下**规范性文档**；明确排除四份**只追加工程日志**
+     （`01-progress.md` / `working-notes.md` / `decisions-auto.md` / `worklog.md`）——理由：历史记录里允许出现
+     负向探针码与历史码，但排除清单必须在守卫里写明理由，不得「因为红就加进排除」；
+   - 判据：规范性文档中出现的每个 `OCH-\d{4}` 必须在 `errors.yaml` 登记，否则 FAILED；
+   - 反向：登记码必须在 `docs/error-codes.md` 有行（复用既有事实，防字典与导览脱节）；
+   - **负向验证**：在 `docs/api/index.md` 注入 `OCH-1999` → 必 FAILED，还原后绿。
+3. 零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量 / 迁移 / `contracts/` 改动；**不新增登记码**（白名单硬门禁）。
+
+**下一步**：按上述 1→2→3 执行，跑 Python 单元，跑 `.dc8.sh` 式 `dev check` 取证据，提交并 `--no-ff` 合回 develop。
