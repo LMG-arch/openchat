@@ -129,6 +129,7 @@ MEDIA = "0190f5b2-0000-7000-8000-000000000004"
 MOMENT = "0190f5b2-0000-7000-8000-000000000005"
 COMMENT = "0190f5b2-0000-7000-8000-000000000006"
 REPORT = "0190f5b2-0000-7000-8000-000000000007"
+PUSH_ID = "0190f5b2-0000-7000-8000-000000000008"
 
 # 命令名 → [(用例标签, 额外参数, 期望请求数)]
 CASES: dict[str, list[tuple[str, list[str], int]]] = {
@@ -145,6 +146,12 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
     "account status": [
         ("read", [], 1),
         ("write", ["--status", "online", "--idempotency-key", IDEMPOTENCY], 1),
+    ],
+    "account push-token": [
+        ("list", [], 1),
+        ("register", ["--push-token", "tk-1", "--platform", "android", "--provider", "fcm",
+                      "--device-id", "dev-1", "--idempotency-key", IDEMPOTENCY], 1),
+        ("revoke", ["--revoke", "--token-id", PUSH_ID, "--idempotency-key", IDEMPOTENCY], 1),
     ],
     "account profile": [
         ("read", [], 1),

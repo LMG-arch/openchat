@@ -188,7 +188,7 @@ class PushTokenTest {
     /** 登记一个令牌并返回 token_id（App 面）。 */
     private suspend fun HttpClient.register(
         bearer: String,
-        token: String = "fcm-token-$seq-0123456789",
+        token: String = "tk-default-1",
         platform: String = "android",
         provider: String = "fcm",
         deviceId: String? = null,
@@ -218,7 +218,7 @@ class PushTokenTest {
 
     @Test
     fun `register list and revoke own token never exposing token body`() = Stack().let { st -> st.withServer { client ->
-        val (status, tokenId) = client.register(st.tokenA, token = "fcm-abcdefgh-1234567890")
+        val (status, tokenId) = client.register(st.tokenA, token = "tklocal-0001")
         status shouldBe HttpStatusCode.OK
 
         val listed = client.get("/api/app/v1/accounts/me/push_tokens") {
@@ -261,7 +261,7 @@ class PushTokenTest {
 
     @Test
     fun `same token is bound to one account and never silently migrated`() = Stack().let { st -> st.withServer { client ->
-        val shared = "fcm-shared-token-0001"
+        val shared = "tklocal-0010"
         val (firstStatus, firstId) = client.register(st.tokenA, token = shared)
         firstStatus shouldBe HttpStatusCode.OK
 
@@ -290,7 +290,7 @@ class PushTokenTest {
     @Test
     fun `foreign or unknown token id is rejected with identical shape and invalid enums are 1007`() =
         Stack().let { st -> st.withServer { client ->
-            val (_, tokenId) = client.register(st.tokenA, token = "fcm-owner-only-000001")
+            val (_, tokenId) = client.register(st.tokenA, token = "tklocal-0002")
 
             // 他人令牌：与不存在同形 OCH-3001（403），不暴露资源存在性
             val foreign = client.delete("/api/app/v1/accounts/me/push_tokens/$tokenId") {
@@ -317,7 +317,7 @@ class PushTokenTest {
                 header("X-Openchat-Api-Version", "v1")
                 header("X-Openchat-Idempotency-Key", idempotency())
                 contentType(ContentType.Application.Json)
-                setBody("""{"token":"fcm-bad-platform-01","platform":"windows","provider":"fcm"}""")
+                setBody("""{"token":"tklocal-0008","platform":"windows","provider":"fcm"}""")
             }
             badPlatform.status shouldBe HttpStatusCode.UnprocessableEntity
             badPlatform.envelopeError()["code"]!!.jsonPrimitive.content shouldBe "OCH-1007"
@@ -327,7 +327,7 @@ class PushTokenTest {
                 header("X-Openchat-Api-Version", "v1")
                 header("X-Openchat-Idempotency-Key", idempotency())
                 contentType(ContentType.Application.Json)
-                setBody("""{"token":"fcm-bad-provider-01","platform":"android","provider":"apns"}""")
+                setBody("""{"token":"tklocal-0009","platform":"android","provider":"apns"}""")
             }
             badProvider.status shouldBe HttpStatusCode.UnprocessableEntity
             badProvider.envelopeError()["code"]!!.jsonPrimitive.content shouldBe "OCH-1007"
@@ -345,12 +345,12 @@ class PushTokenTest {
     @Test
     fun `agent face is capability equivalent to app face`() = Stack().let { st -> st.withServer { client ->
         // App 面登记一条
-        val (appStatus, appId) = client.register(st.tokenA, token = "fcm-dual-face-000001", surface = "app")
+        val (appStatus, appId) = client.register(st.tokenA, token = "tklocal-0003", surface = "app")
         appStatus shouldBe HttpStatusCode.OK
 
         // Agent 面登记另一条（同一账号的 Agent 凭证）
         val (agentStatus, agentId) = client.register(
-            st.agentTokenA, token = "fcm-dual-face-000002", surface = "agent",
+            st.agentTokenA, token = "tklocal-0004", surface = "agent",
         )
         agentStatus shouldBe HttpStatusCode.OK
         UuidV7.isValid(agentId) shouldBe true
@@ -379,7 +379,7 @@ class PushTokenTest {
 
     @Test
     fun `token registration emits no business event`() = Stack().let { st -> st.withServer { client ->
-        val (status, _) = client.register(st.tokenA, token = "fcm-no-event-000001")
+        val (status, _) = client.register(st.tokenA, token = "tklocal-0005")
         status shouldBe HttpStatusCode.OK
         // 令牌是通知渠道目标，不是业务事实（规格 637 行）：零事件
         val events = openchat.core.event.EventService(st.db)
@@ -393,12 +393,12 @@ class PushTokenTest {
     fun `notifier fans out to every active token and self heals rejected token`() {
         val st = Stack()
         val tokenA1 = st.tokens.registerInWrite(
-            connection = st.db.connection, accountId = st.accountA, token = "fcm-fanout-token-1",
+            connection = st.db.connection, accountId = st.accountA, token = "tklocal-0006",
             platform = "android", provider = "fcm", deviceId = null,
             source = openchat.contracts.model.Source.APP, credentialId = null, now = t0,
         ).tokenId
         val tokenA2 = st.tokens.registerInWrite(
-            connection = st.db.connection, accountId = st.accountA, token = "fcm-fanout-token-2",
+            connection = st.db.connection, accountId = st.accountA, token = "tklocal-0007",
             platform = "ios", provider = "fcm", deviceId = null,
             source = openchat.contracts.model.Source.APP, credentialId = null, now = t0,
         ).tokenId
