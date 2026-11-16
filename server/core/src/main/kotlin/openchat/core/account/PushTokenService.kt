@@ -191,6 +191,30 @@ class PushTokenService(private val db: SqliteDatabase) {
             }
         }
 
+    /**
+     * 撤销账号名下**全部活跃令牌**（注销 / 封禁等「设备侧持有凭证必须全失效」的场景，D-A-208）。
+     *
+     * 与 [openchat.core.auth.DeviceSessionService.revokeAllForAccount] 同形同口径：
+     * - **撤销保留行、不删除**（M034 撤销语义）：`revoked_at` 置位后行永久保留，可追溯；
+     * - **幂等**：只命中 `revoked_at IS NULL` 的行，重复调用返回 0；
+     * - **不恢复**：反向操作（解封 / 恢复备份）不自动复活通知通道，需设备重新登记（D-A-207 同口径）。
+     *
+     * 调用方必须在**与业务事实同一事务**内调用（注销完成 / 封禁置位同事务），不留中间态。
+     */
+    fun revokeAllForAccount(
+        connection: java.sql.Connection,
+        accountId: String,
+        now: String = UtcClock.now(),
+    ): Int = connection.prepareStatement(
+        "UPDATE push_token SET revoked_at = ?, updated_at = ?, row_version = row_version + 1 " +
+            "WHERE account_id = ? AND revoked_at IS NULL",
+    ).use { statement ->
+        statement.setString(1, now)
+        statement.setString(2, now)
+        statement.setString(3, accountId)
+        statement.executeUpdate()
+    }
+
     /** 令牌失效自愈：适配器报不可重试失败后把该令牌标记撤销（保留行可追溯）。 */
     fun markRejected(tokenId: String, now: String = UtcClock.now()): Boolean =
         db.connection.prepareStatement(

@@ -290,6 +290,9 @@ class AccountDeletionService(
         // 3) 凭证与会话全吊销（FR-STS-004 / 13.7「注销必须吊销全部凭证与设备会话」）
         openchat.core.auth.AgentCredentialService(db).revokeAllForAccount(accountId, now)
         openchat.core.auth.DeviceSessionService(db).revokeAllForAccount(accountId, now)
+        // 推送令牌同口径撤销（D-A-208）：令牌是「设备侧持有凭证」，注销后通知通道不得继续活跃；
+        // 撤销保留行不删除（M034 撤销语义），与恢复备份时的撤销口径一致（D-A-207）。
+        PushTokenService(db).revokeAllForAccount(connection, accountId, now)
         // 4) 数据删除规则（D-A-114）：删账号自有、留他人历史与不可变事件行
         purgeOwnedData(connection, accountId, mediaFiles)
         // 5) 冷却行转终态 + 发射完成事件

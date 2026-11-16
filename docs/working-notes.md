@@ -2768,3 +2768,57 @@ KI-012 / KI-013。
 ### 下一步
 
 先改 `BackupService`（一条表名 + 一条 exclusions），再改 `RestoreService`（一个 UPDATE），最后补测试断言。
+
+---
+
+## 当前轮：KI-011 遗留缺口第二处（注销 / 封禁只吊凭证与会话，不吊推送令牌）
+
+### 定位（2026-11-16 续跑，D-A-208）
+
+上一轮 D-A-207 把 `push_token` 补进**备份取证**与**恢复撤销**。同型缺口还有**两处未覆盖**：
+
+1. `AccountDeletionService.complete`（291—292 行）只调 `AgentCredentialService.revokeAllForAccount`
+   + `DeviceSessionService.revokeAllForAccount`，**不吊销推送令牌** → 账号注销后
+   （FR-STS-004 / 13.7「注销必须吊销全部凭证与设备会话」），旧设备的系统通知通道仍活跃。
+2. `ModerationService.ban`（242—243 行）「即时生效：同事务吊销全部 Agent 凭证与设备会话」（H07 /
+   AC-13），同样**不吊销推送令牌** → 被管理员封禁的账号仍会被推送。
+
+### 设计决策（D-A-208）
+
+- `PushTokenService` 补 `revokeAllForAccount(accountId, now)`（撤销保留行，幂等，返回撤销行数），
+  与既有 `DeviceSessionService.revokeAllForAccount` 同形同口径。
+- 两处调用点在同一事务内追加一次调用：注销 `complete`、封禁 `ban`。
+- 解封**不恢复**令牌（反向操作不自动复活通知通道，需设备重新登记——与恢复备份同口径 D-A-207）。
+- 判据只加不减：`AccountDeletionTest` / `GovernanceTest` 补断言「活跃令牌 0 行、行保留」。
+- 零新增路由 / 字段 / 事件 / 错误码 / CFG 变量。
+
+### 已完成步骤
+
+1. [x] 定位两处缺口（grep `revokeAllForAccount` 全仓 4 处调用点）
+2. [x] 本笔记落盘
+3. [ ] `PushTokenService.revokeAllForAccount`
+4. [ ] 注销 / 封禁两处接线
+5. [ ] 两处测试断言
+6. [ ] 门禁复核 → 合回 develop → 进度表 + known-issues
+
+## KI-011 遗留缺口第二处已完成（2026-11-16）
+
+- `PushTokenService.revokeAllForAccount` 新增 + 注销 `complete` / 封禁 `banAccount` 同事务接线
+  （D-A-208，提交 24d9339 / 决策 8200498）
+- `AccountDeletionTest` 5 项 + `GovernanceTest` 5 项全绿；`dev check` ALL 13 STAGES GREEN / EXIT=0
+- 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，M034 表结构与契约面零改动
+
+### 复用坑（新增）
+
+- `PushTokenService.PROVIDERS` 是封闭二值 `fcm` / `vendor`（**没有 `simulated`**，那是
+  `PushAdapterRegistry` 的适配器名）。测试直接调 `registerInWrite` 时 provider 只能填这两个值，
+  填别的抛 `AccountFieldException`（OCH-1007）。
+- **同类「吊销全部凭证」判据是成组的**：新增一张「设备侧持有凭证」表（token / session / key）时，
+  必须同批检查 4 个吊销点——注销 `complete`、封禁 `banAccount`、恢复备份 `RestoreService`、
+  令牌失效自愈；只补一处会在另外三处留下同一个后门。用 `grep -rn revokeAllForAccount` 可一次列全。
+
+### 下一轮起点
+
+断点卡仍为「无下一 T 任务」。KI 开放列表：KI-001 / KI-002 / KI-009 / KI-010 / KI-011（已收窄，
+剩余项需真实厂商凭证与公网）/ KI-012（需 Docker / Linux 宿主）/ KI-013（需真实 ASR）。
+**全部为环境或外部依赖，无可机械清偿项**——不得为「有活可干」虚构 T 任务。

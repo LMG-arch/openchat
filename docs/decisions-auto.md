@@ -1813,3 +1813,23 @@
   `BackupServiceTest` 断言 scope 覆盖 `push_token` 且排除说明含该词；
   `RestoreServiceTest` 断言恢复后活跃令牌 0 行、总行数 1（撤销不删除）。
   **判据只加不减**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，备份包格式与契约面零改动。
+
+### D-A-208 注销完成与管理员封禁同事务吊销推送令牌（KI-011 遗留缺口第二处）
+- **问题**：D-A-207 已把 `push_token` 补进备份取证与恢复撤销。全仓 `revokeAllForAccount` 调用点
+  审计（4 处）发现同型缺口还有两处：① `AccountDeletionService.complete`（注销完成）只吊销
+  `agent_credential` + `device_session`；② `ModerationService.banAccount`（管理员封禁）同样只吊销
+  这两类。两处都不吊销 `push_token`。是否算「新功能」？
+- **决定**：**不算新功能，是既有判据的缺陷补齐**（同 D-A-187 / D-A-207 口径，不新增 T 编号）。
+  ① `PushTokenService` 补 `revokeAllForAccount(connection, accountId, now)`：只命中
+  `revoked_at IS NULL` 的行，置撤销时刻 + 自增 `row_version`，**撤销保留行不删除**，幂等（重复调用
+  返回 0）——与 [`DeviceSessionService.revokeAllForAccount`] 同形同口径；
+  ② 注销 `complete` 与封禁 `banAccount` 在同一事务内追加一次调用（不留中间态）；
+  ③ **反向操作不恢复**：解封与备份恢复都不自动复活通知通道，需设备重新登记
+  （与 D-A-207 恢复撤销同口径）。
+- **依据**：FR-STS-004 / 13.7「注销必须吊销全部凭证与设备会话」；H07 / AC-13「管理员封禁或吊销
+  凭证即时生效」；AC-13 的「即时生效」在结构上意味着**所有对外通知 / 调用通道同刻失效**——
+  只撤凭证与会话而留推送令牌，等于封禁后仍向该账号设备推送系统通知，是安全口径的不一致。
+  规格 637 行「令牌是通知渠道目标」不改变这一点：渠道目标失效是账号级吊销的必然结果。
+- **影响**：`AccountDeletionTest` 的注销完成用例补断言「活跃令牌 0 行 / 总行数 1（撤销不删除）」；
+  `GovernanceTest` 的封禁用例补同形断言。**判据只加不减**：零新增路由 / 字段 / 事件 / 错误码 /
+  `OCH_*` 变量，契约面与备份包格式零改动，M034 表结构零改动。

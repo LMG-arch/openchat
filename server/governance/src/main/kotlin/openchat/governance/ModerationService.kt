@@ -1,6 +1,7 @@
 package openchat.governance
 
 import openchat.contracts.model.Source
+import openchat.core.account.PushTokenService
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
 import openchat.persistence.SqliteDatabase
@@ -20,8 +21,8 @@ import java.sql.Connection
  * - **处置必须有举报依据**（M031 CHECK）：`report_id` 必填，处置与举报状态同事务推进；
  * - **只追加不可改写**（M031 口径）：同一举报只能处置一次（`report_id` UNIQUE），重复处置
  *   [GovernanceStateException]（OCH-4002）；
- * - **封禁即时生效**（AC-13 / FR-GOV-005）：同事务吊销该账号全部 Agent 凭证与设备会话；
- *   封禁状态落 M033 单行（解封在原行记 `lifted_at`，不删除历史）；
+ * - **封禁即时生效**（AC-13 / FR-GOV-005）：同事务吊销该账号全部 Agent 凭证、设备会话与推送令牌
+ *   （D-A-208）；封禁状态落 M033 单行（解封在原行记 `lifted_at`，不删除历史）；
  * - 管理员主体 `acted_by` 只留标识，**不引用 account 表**——管理员不是「某个账号」。
  */
 class ModerationService(
@@ -238,9 +239,12 @@ class ModerationService(
             }
         }
 
-        // 即时生效：同事务吊销全部 Agent 凭证与设备会话（H07 / AC-13）
+        // 即时生效：同事务吊销全部 Agent 凭证、设备会话与推送令牌（H07 / AC-13）
         agents.revokeAllForAccount(accountId, now)
         sessions.revokeAllForAccount(accountId, now)
+        // 推送令牌同口径撤销（D-A-208）：被判封禁的账号不得继续收到系统通知；
+        // 撤销保留行不删除（M034），解封不自动复活（需设备重新登记，D-A-207 同口径）。
+        PushTokenService(db).revokeAllForAccount(connection, accountId, now)
 
         return banByAccount(accountId)!!
     }
