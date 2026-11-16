@@ -1736,3 +1736,49 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
    优先做成**可重复执行的演练脚本 / 步骤清单 + 机械断言**（例如 staging 数据根 → 启动 →
    备份 → 修改 → 恢复 → 逐字节核对；升级演练用旧库 + 新 jar），不伪造未执行的环境。
 4. 落盘 working-notes 决策（D-A-162 起）并立即 commit，再动手。
+
+---
+
+## 当前轮：T-P8-04（隐私、安全、备份、升级、全新环境自部署演练）
+
+### 任务口径（计划书 7.9 第 414 行，已读原文）
+
+`T-P8-04 | 隐私、安全、备份、升级、全新环境自部署演练 | T-P7-01/07 | 演练记录 | 全新环境可依文档完成部署、升级、备份、恢复`
+
+### 已确认现状（勿重建）
+
+- 部署 / 备份 / 恢复 / 迁移能力全部已就绪：`DeploymentMatrixTest`（三端同产物 + 迁移单调 + 降级拒绝）、
+  `BackupServiceTest` 12 项、`RestoreServiceTest` 9 项、`MigrationWizardTest` 9 项。
+- 上一轮已落盘未提交的 `server/jvm/src/test/kotlin/openchat/server/FreshEnvironmentDrillTest.kt`
+  （真实 TCP + `buildOpenchatServer` 生产装配）——本轮在其上完成、修正并提交。
+- 已核实：`/api/app/v1/auth/registrations` 与 `/auth/sessions` 已登记；`HumanLoginView` 是**扁平**字段
+  （`account_id` / `session_id` / `access_token` / ...，**没有** `device_session` 嵌套）；资料 HTTP 面
+  未登记（白名单硬门禁，不在演练中发明），演练核对走数据根直读。
+- `OCH_REG_SELF_ENABLED=false` 只影响 Agent 自助注册（`registerAgentSelf`），真人 `registerHuman` 不受影响。
+
+### 设计决策（D-A-162 起）
+
+1. **D-A-162 产物 = 演练记录 + 一条真实链路 E2E 测试**：`docs/drill-2026-11-16.md` +
+   `FreshEnvironmentDrillTest`。零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；不新增 CLI 命令
+   （openchatctl 命令注册表是封闭 14 条，`test_cli_registry.py` 守卫）。
+2. **D-A-163 演练链路七步**（全部真实生产装配与真实 TCP）：① 空数据根 + 身份私钥启动，自动迁移到
+   最新版本且 metadata 200；② 经开放注册路由建真人账号（口令 + 设备会话）；③ 停服后加密全量备份
+   （`BackupVerifier` 八类校验全过，含 `privacy.no_secrets`）；④ 直接改库制造「误操作」；⑤ 七步恢复
+   （保护副本 / 暂存 / 切换 / 撤销设备会话 / 核对）；⑥ 恢复后资料回到备份时刻、迁移版本不降级；
+   ⑦ 同一数据根再次启动，用备份中的口令重新登录成功。
+3. **D-A-164 隐私 / 安全判据**：数据根内不得出现 PEM 私钥明文与 `secrets/` 目录（身份私钥在数据根外）；
+   加密备份包内同样零私钥明文且验证器 `privacy.no_secrets` 通过；未认证调用已登记读面返回 401
+   （凭证校验真实生效，不是演练旁路）。
+4. **D-A-165 升级演练口径**：本机无独立旧版本二进制，「升级」以两段机械判据承担——(a) 同一数据根
+   重启后 schema 版本不变、业务数据零丢失（本测试第 7 步）；(b) 旧库 + 新程序的版本单调前进、
+   降级运行被拒绝由 `DeploymentMatrixTest` 承担并交叉引用。**不伪造跨版本二进制、不把未执行写成已执行**。
+5. **环境边界如实登记**：本机仅 Windows 宿主，无 Docker / Linux 宿主 / Android 设备；容器与 systemd
+   三端以「同一 fat jar + 部署物零构建」的机械判据承担，不声称实机拉起。
+
+### 已完成步骤
+
+1. [x] 读计划书 414 行原文 + P8 退出条件 + 复核既有资产与未提交测试
+2. [x] 本笔记 + D-A-162—165 落盘（本提交）
+3. [ ] `FreshEnvironmentDrillTest` 修正并跑绿（登录响应扁平字段 / 隐私安全断言 / 清理）
+4. [ ] `docs/drill-2026-11-16.md` 演练记录（步骤 / 证据 / 环境边界 / 复跑命令）
+5. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P8 门禁
