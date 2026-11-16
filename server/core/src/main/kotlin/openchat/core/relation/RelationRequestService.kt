@@ -57,7 +57,7 @@ class RelationRequestService(private val db: SqliteDatabase) {
         requireInteractiveAccount(recipientId, now)
 
         // 幂等键先判：同键同参幂等返回，同键异参 OCH-4001（不执行第二次写入）
-        byIdempotencyKey(idempotencyKey)?.let { existing ->
+        byIdempotencyKey(requesterId, idempotencyKey)?.let { existing ->
             val same = existing.requesterAccountId == requesterId &&
                 existing.recipientAccountId == recipientId &&
                 existing.message == message
@@ -96,7 +96,7 @@ class RelationRequestService(private val db: SqliteDatabase) {
             statement.setString(7, now)
             statement.executeUpdate()
         }
-        return byIdempotencyKey(idempotencyKey)!!.also { created ->
+        return byIdempotencyKey(requesterId, idempotencyKey)!!.also { created ->
             // KI-008 / D-A-188：接收方得一行申请创建事件（发起方自己发起，不需自收）
             events.append(
                 connection = db.connection,
@@ -206,8 +206,27 @@ class RelationRequestService(private val db: SqliteDatabase) {
     fun byId(requestId: String): RelationRequest = findByColumn("request_id", requestId)
         ?: throw RelationRequestNotFoundException(requestId)
 
-    fun byIdempotencyKey(idempotencyKey: String): RelationRequest? =
-        findByColumn("idempotency_key", idempotencyKey)
+    /**
+     * 按「**发起人 + 幂等键**」解析已提交的申请（D-A-212 / KI-016）。
+     *
+     * M037 之后唯一性是 `(requester_account_id, idempotency_key)` 复合唯一：幂等的正确作用域是
+     * 「同一调用者的同一操作」，不是「全库同一字符串」。M016 的全局唯一曾导致 **A 用某幂等键
+     * 发起申请后，B 用同一个键发起申请被 409 拒绝**（B 从未发起过任何申请）——幂等键是客户端
+     * 自选的请求头，按请求体摘要派生很常见，等于两个账号互相顶掉。
+     *
+     * 因此本方法**必须**带发起人过滤；跨账号同键互不可见。
+     */
+    fun byIdempotencyKey(requesterAccountId: String, idempotencyKey: String): RelationRequest? =
+        db.connection.prepareStatement(
+            "SELECT request_id FROM relation_request WHERE requester_account_id = ? " +
+                "AND idempotency_key = ?",
+        ).use { statement ->
+            statement.setString(1, requesterAccountId)
+            statement.setString(2, idempotencyKey)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) findByColumn("request_id", rs.getString(1)) else null
+            }
+        }
 
     /** 收到的申请（接收方视角，FR-CON-008）。 */
     fun listForRecipient(recipientAccountId: String, status: RelationRequestStatus? = null): List<RelationRequest> =
