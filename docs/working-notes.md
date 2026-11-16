@@ -2643,3 +2643,31 @@ AC-22 的系统通知段）：真实推送厂商通道未接入（仅 `simulated
 ### 下一步
 
 先落 M034 迁移与三处基线（否则 `dev test unit` 必红），再契约 additive，再服务 / 路由 / 测试。
+
+### KI-011 实况（2026-11-16 续跑）
+
+1. [x] M034_push_token 迁移 + MANIFEST + 三处迁移基线同步（4f1bf85）
+2. [x] 契约 additive CHG-023（push-token.schema.json 5 def + 6 条路径双面 + 白名单 129 到 135
+   + 6 份路由文档 + baseline routes 135 / defs 150）+ PushTokenService + PushTokenRoutes
+   双面 + MessagePushNotifier 令牌扇出与自愈 + Main 装配 + CLI account push-token（e218221）
+3. [x] CHG-023 正式登记进 contracts/CHANGELOG.md（此前只写在笔记里，e366c82）
+4. [x] 决策 D-A-203 / 204 / 205（令牌只写不读与自身路径 / (provider,token) 唯一归属与幂等复活 /
+   通知扇出与失效自愈、未配置零查表）
+5. [x] PushTokenTest 7 项全绿（293aa7b）：令牌只写不读往返 / 跨账号抢占 409 且归属不变 /
+   越权同形 403 / 非法枚举与 UUID 422 / CT-21 双面对等 / 零业务事件但审计留痕 /
+   通知扇出与失效自愈 / 未配置零查表
+6. [x] CK-07 文档文件名对齐（push_tokens 保留下划线，02bb60a）；tests/unit/test_docs_api 10 项全绿
+7. [ ] dev check 13 阶段（进行中）
+8. [ ] 合回 develop + 进度表 + KI-011 收窄登记（已在 known-issues 落笔，待合入确认）
+
+### KI-011 复用坑（新增）
+
+1. **CK-07 文档文件名必须把路径里的 `_` 原样保留**（`push_tokens` 不是 `push-tokens`），
+   否则检查器报「已登记接口缺少文档条目」+「文档条目未登记进白名单」成对出现——
+   这是文件名规范化不一致，不是缺文档。
+2. **`contract generate` 会重写全部生成物的时间戳注释**（144 文件整片 diff）。仅登记 CHANGELOG
+   而不改契约源时不要跑 generate，或跑完 `git checkout -- contracts/generated`；
+   契约源有实质改动才保留生成物（本例契约已在 e218221 提交，故回滚时间戳后 contract check 仍 OK）。
+3. 测试类里对 Stack 内部私有列表（dbs / roots）做手工清理会编译失败——资源回收统一放 @AfterEach。
+4. PushAdapter 匿名实现里 `deliver` 若要先记录再判断，必须显式写返回类型 `PushDeliveryResult`
+   并用 `return if (...) ... else ...`，否则推断成 Unit 导致编译错。
