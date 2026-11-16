@@ -2065,3 +2065,9 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 ## P8 退出条件措辞精确化（2026-11-16）
 
 - 「未通过的 14 项差额」改为「未完全满足的 14 项（11 部分通过 + 3 缺席）」，避免与验收报告的 11 项部分通过矛盾；归因与判据不变。
+
+## 文档链接审计（2026-11-16，T-P8-08 收尾维护）
+
+- 全仓 162 份 Markdown 相对链接扫描发现 2 处真实断链，已修正（decisions-auto 的 server/ 相对路径、error-codes 的 ../version-migration.md）。
+- 新增 `tests/unit/test_docs_links.py` 两项守卫（全量可解析 / docs 下禁止仓库根相对路径）；D-A-182。
+- 复跑：`test_docs_links` 2 项 + `test_final_release_docs` 13 项 + `test_docs_api` 10 项全绿。
