@@ -3841,3 +3841,10 @@ git checkout develop && git merge --no-ff feature/T-P8-08-chain
 逐条确认全部是**环境或外部依赖**（Android SDK / 真机 / Docker+systemd 宿主 / 真实 ASR 厂商通道 /
 多实例外置限流 / 跨机租约），本机结构性不可执行，按既有裁决维持登记。
 **结论：无合法可施工项**——不新增 T 任务、不改判据、不伪造实现（D-A-185 终态冻结口径）。
+
+**本轮最终门禁（第四次全绿，`dc11.log`）**：因 `Bash` 已恢复，对 `develop` HEAD 复跑完整
+`dev check` → **ALL 13 STAGES GREEN (CK framework enforced) / `EXIT=0`**，13 阶段逐段 `[PASS]`；
+CK-01 `shared schema defs 150 / error codes 41 / event types 66 / allowlisted routes 135`；
+CK-12 无未登记破坏性变更；CK-14 分支合规。**不是「为跑而跑」**：本轮把续会话 6 遗留的未提交
+文档改动落盘并合入，HEAD 已变，故取一次当前 HEAD 的门禁证据（D-A-220 口径：只认日志末尾判据）。
+与 `dc8` / `dc9` / `dc10` 结论一致，无回归。
