@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 125 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 129 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（125 份，按域分组）
+## 4. 逐接口文档索引（129 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -75,6 +75,17 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 - [POST /api/relay/v1/heartbeats](routes/post-api-relay-v1-heartbeats.md)
 - [GET /api/relay/v1/endpoints/current](routes/get-api-relay-v1-endpoints-current.md)
 - [DELETE /api/relay/v1/registrations/current](routes/delete-api-relay-v1-registrations-current.md)
+
+### 账号资料（FG-04 / CT-04 / CT-21 / KI-007）
+
+| 动作 | App 面 | Agent 面 |
+|---|---|---|
+| 读取自身资料 | [GET /accounts/me/profile](routes/get-api-app-v1-accounts-me-profile.md) | [GET /accounts/me/profile](routes/get-api-agent-v1-accounts-me-profile.md) |
+| 更新自身资料 | [PATCH /accounts/me/profile](routes/patch-api-app-v1-accounts-me-profile.md) | [PATCH /accounts/me/profile](routes/patch-api-agent-v1-accounts-me-profile.md) |
+
+路径不带 `account_id`：只能读写调用者自身资料，不存在他人资料入口（SEC-012 / SEC-015）。头像只以媒体 ID
+引用呈现，资源本体经媒体路由按所有权读取；写操作在事务内发射既有登记的 `account.profile_updated`
+（接收面 = 账号自身），零新增事件、零新增错误码（KI-007 清偿，D-A-200）。
 
 ### 账号状态（FG-05 / CT-05 / CT-21）
 
@@ -230,8 +241,7 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 ### 尚未登记的路由（诚实清单，CK-10 禁止登记未实现接口）
 
 注册 / 登录已按 CHG-020 登记最小集（刷新 / 退出 / 会话列表未登记）；
-好友申请与好友列表已登记（拒绝 / 取消 / 搜索 / 二维码未登记）。资料与头像（FG-04）、
-凭证管理（FG-06）、服务器管理（FG-18）、中继（FG-19）、备份（FG-20）的路由随
+好友申请与好友列表已登记（拒绝 / 取消 / 搜索 / 二维码未登记）。头像二进制本体仍经媒体路由读取（FG-04 资料已登记）；凭证管理（FG-06）、服务器管理（FG-18）、中继（FG-19）、备份（FG-20）的路由随
 各自归属任务按「契约先行」登记后补入本索引；
 自助注册的域层能力与风控闸已就绪，接入口径见
 [docs/self-registration-guide.md](../self-registration-guide.md)。

@@ -146,6 +146,12 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
         ("read", [], 1),
         ("write", ["--status", "online", "--idempotency-key", IDEMPOTENCY], 1),
     ],
+    "account profile": [
+        ("read", [], 1),
+        ("write", ["--display-name", "Alice", "--signature", "sig-1",
+                   "--bio", "bio-1", "--expected-row-version", "1",
+                   "--idempotency-key", IDEMPOTENCY], 1),
+    ],
     "account deletion": [
         ("read", [], 1),
         ("confirmation", ["--confirmation", "--idempotency-key", IDEMPOTENCY], 1),

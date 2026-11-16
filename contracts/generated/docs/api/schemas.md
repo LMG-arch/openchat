@@ -2,11 +2,28 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-16T00:21:00.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-16T11:02:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
 来源：`contracts/schemas/*.schema.json`（JSON Schema 2020-12，契约 0.1.0）。一处定义全平台引用（手册 3.1）；DTO 与本表由同一生成链路产出。
+
+## AccountProfileView
+
+`account.schema.json#/$defs/AccountProfileView` — 资料视图（KI-007：资料读写的对外模型）。只描述调用者自身资料，不提供任何他人资料的读取入口（SEC-012 防越权枚举）；头像只以媒体 ID 引用呈现，资源本体经媒体路由按所有权读取（D-A-067）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| display_name | 是 | string | 展示名（非空白，空白即 OCH-1007） |
+| avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067） |
+| signature | 否 | string \| null | 个性签名 |
+| bio | 否 | string \| null | 简介 |
+| profile_version | 是 | integer | 资料版本号，每次成功修改自增（用于可追溯与乐观并发参考） |
+| source | 是 | common.schema.json#/$defs/Source | 最近一次资料写入的真实调用来源（CFG-34 关闭时字段可空，审计仍写） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| row_version | 是 | integer | 乐观并发版本（可作为 PATCH 的 expected_row_version） |
 
 ## AccountStatusView
 
@@ -31,6 +48,18 @@
 `account.schema.json#/$defs/PresenceUpdateState` — 可经本接口设置的目标状态（FR-STS-001）。注销中（deactivating）由注销状态机驱动（T-P6-07），不在此列
 
 枚举值：online、offline、invisible
+
+## UpdateAccountProfileRequest
+
+`account.schema.json#/$defs/UpdateAccountProfileRequest` — 更新自身资料请求（KI-007）。全字段可选，未提供的字段保持原值；显式传 null 的字段清空。字段集封闭为四字段，未登记字段按手册 2.9 前向兼容忽略
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| display_name | 否 | string | 展示名（空白即 OCH-1007，不静默接受） |
+| avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001（不暴露资源是否存在） |
+| signature | 否 | string \| null | 个性签名 |
+| bio | 否 | string \| null | 简介 |
+| expected_row_version | 否 | integer | 可选乐观并发校验：与当前 row_version 不一致即 OCH-4001（并发状态冲突），不覆盖他人写入 |
 
 ## UpdateAccountStatusRequest
 

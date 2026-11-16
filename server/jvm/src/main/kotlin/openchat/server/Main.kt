@@ -568,6 +568,23 @@ fun buildOpenchatServer(
                 authResolver = agentAuthResolver,
                 presence = presenceService,
             )
+            // 资料读写双面接口（KI-007 / FG-04 / CT-04 / CT-21）：App 面与 Agent 面共用同一实现
+            // （accountProfileV1），路径为 accounts/me/profile 不带 account_id——只能读写自身资料
+            // （SEC-012 / SEC-015）；写面发射既有登记的 account.profile_updated（接收面 = 账号自身）。
+            accountProfileAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                profiles = accountProfileService,
+                media = media,
+            )
+            accountProfileAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                profiles = accountProfileService,
+                media = media,
+            )
             // 账号自助注销双面接口（T-P6-07 / FR-STS-003 / FR-STS-004 / H15 / CT-21）：
             // 4 条能力 × App / Agent 同一实现（accountDeletionV1），路径不带 account_id（SEC-012）。
             accountDeletionAppV1(

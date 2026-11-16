@@ -1,5 +1,10 @@
 package openchat.core.account
 
+import openchat.contracts.OpenchatJson
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.event.EventService
+import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import java.sql.SQLException
@@ -94,4 +99,103 @@ class AccountProfileService(private val db: SqliteDatabase) {
         }
         return byId(accountId)
     }
+
+    /**
+     * 写管线内的资料更新（KI-007）：与 `account.profile_updated` 事件**同事务**提交，
+     * 序号继承本次写的 server_seq（同 D-A-044 事件与业务写同事务口径）。
+     *
+     * 字段语义与 [update] 一致（未提供保持原值），差异只在事务与事件：
+     * - 调用方（路由层）已把未提供的字段归一为「不改」，此处不做二次猜测；
+     * - 事件接收面 = 账号自身（资料是账号级事实，向他人广播属未登记可见性面，D-A-110）；
+     * - 事件类型为既有登记（events.yaml 14 行），本方法为该事件的唯一生产者。
+     */
+    fun updateInWrite(
+        connection: java.sql.Connection,
+        accountId: String,
+        displayName: String? = null,
+        avatarMediaId: String? = null,
+        signature: String? = null,
+        bio: String? = null,
+        source: Source,
+        credentialId: String?,
+        expectedRowVersion: Long? = null,
+        writeServerSeq: Long,
+        traceId: String,
+        now: String,
+    ): AccountProfile {
+        displayName?.let { if (it.isBlank()) throw AccountFieldException("display_name 不能为空（OCH-1007）") }
+        val current = byId(accountId)
+        if (expectedRowVersion != null && expectedRowVersion != current.rowVersion) {
+            throw ProfileVersionConflictException(
+                "资料并发冲突：期望 row_version=$expectedRowVersion，实际=${current.rowVersion}")
+        }
+        connection.prepareStatement(
+            "UPDATE account_profile SET " +
+                "display_name = ?, avatar_media_id = ?, signature = ?, bio = ?, " +
+                "profile_version = profile_version + 1, source = ?, credential_id = ?, " +
+                "updated_at = ?, row_version = row_version + 1 WHERE account_id = ?",
+        ).use { statement ->
+            statement.setString(1, displayName ?: current.displayName)
+            statement.setString(2, avatarMediaId ?: current.avatarMediaId)
+            statement.setString(3, signature ?: current.signature)
+            statement.setString(4, bio ?: current.bio)
+            statement.setString(5, source.wire())
+            statement.setString(6, credentialId)
+            statement.setString(7, now)
+            statement.setString(8, accountId)
+            statement.executeUpdate()
+        }
+        val updated = byId(accountId)
+        val payload = OpenchatJson.encodeToString(
+            AccountProfileUpdatedPayload.serializer(),
+            AccountProfileUpdatedPayload(
+                accountId = accountId,
+                profileVersion = updated.profileVersion,
+                displayName = updated.displayName,
+                avatarMediaId = updated.avatarMediaId,
+                signature = updated.signature,
+                bio = updated.bio,
+                source = source.wire(),
+                changedAt = updated.updatedAt,
+            ),
+        )
+        EventService(db).append(
+            connection = connection,
+            type = EventType.ACCOUNT_PROFILE_UPDATED,
+            actorAccountId = accountId,
+            source = source,
+            resourceType = "account",
+            resourceId = accountId,
+            recipientAccountIds = listOf(accountId),
+            traceId = traceId,
+            serverSeq = writeServerSeq,
+            payload = payload,
+            now = now,
+        )
+        return updated
+    }
 }
+
+/**
+ * `account.profile_updated` 载荷（KI-007；events.yaml 14 行既有登记，本批次起真实发射）。
+ * 只含资料字段与来源，不含任何他人可读的身份扩展信息。
+ */
+@kotlinx.serialization.Serializable
+data class AccountProfileUpdatedPayload(
+    @kotlinx.serialization.SerialName("account_id")
+    val accountId: String,
+    @kotlinx.serialization.SerialName("profile_version")
+    val profileVersion: Long,
+    @kotlinx.serialization.SerialName("display_name")
+    val displayName: String,
+    @kotlinx.serialization.SerialName("avatar_media_id")
+    val avatarMediaId: String?,
+    @kotlinx.serialization.SerialName("signature")
+    val signature: String?,
+    @kotlinx.serialization.SerialName("bio")
+    val bio: String?,
+    @kotlinx.serialization.SerialName("source")
+    val source: String,
+    @kotlinx.serialization.SerialName("changed_at")
+    val changedAt: String,
+)

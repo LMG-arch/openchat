@@ -4,6 +4,43 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（KI-007 资料读写路由登记：`/accounts/me/profile` additive）
+
+- **变更 ID**：CHG-022
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-08 / KI-007（终态期按 `docs/known-issues.md` 计划版本清偿，不新增 T 编号，D-A-187）
+- **影响 FG / CT**：FG-04 / CT-04 / CT-21 / FR-ACC-013 / AC-01 / AC-08 / AC-30 / SEC-012 / SEC-015 / H05
+- **变更内容**：资料（头像 / 签名 / 简介）读写路由登记（此前资料只有域层与审计判据，无开放接口）——
+  - `contracts/schemas/account.schema.json`（既有文件，新增 2 def，累计 6 def）：
+    `AccountProfileView`（account_id / display_name / avatar_media_id / signature / bio /
+    profile_version / source / created_at / updated_at / row_version）与
+    `UpdateAccountProfileRequest`（display_name / avatar_media_id / signature / bio /
+    expected_row_version 全部可选，`additionalProperties: false` 封闭四字段）；
+    头像只以媒体 ID 引用呈现，**不含任何资源本体或转写文本**；
+  - `contracts/openapi/openchat.app.v1.yaml` / `openchat.agent.v1.yaml`：各新增 2 条操作
+    `GET` / `PATCH /accounts/me/profile`（App 面 `deviceSession`、Agent 面 `agentCredential`）；
+  - `contracts/routes.allowlist.yaml`：4 条 additive 登记（App 2 + Agent 2，同 cli 名
+    `account profile`，fg=FG-04，ct=CT-04 / CT-21，auth=session / agent_credential），
+    路由总数 125 → 129；
+  - `docs/api/routes/`：4 份路由文档按手册 4.2 的 18 项模板补齐；`docs/api/index.md` 两处计数
+    125 → 129；
+  - 事件类型清单**零新增**：`account.profile_updated` 自 T-P0-03 起已登记（events.yaml 14 行），
+    本批次首次真实发射，接收面 = 账号自身（同 `account.status_changed` 口径 D-A-110）；
+  - 错误码清单**零新增**：字段空白 / 未登记取值复用 OCH-1007，非本人媒体与不可用资源同形
+    OCH-3001（D-A-067），乐观并发冲突复用 OCH-4001。
+- **是否破坏性**：否（additive：仅新增 2 个 schema def + 4 条操作；既有 125 条路由、全部模型、
+  错误码字典与事件字典一字不改；`/api/app/v1/accounts`、`/api/agent/v1/accounts` 前缀与
+  `session` / `agent_credential` 认证类别早已登记）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随生成器更新
+  （operations 125 → 129）
+- **安全判据**：**路径不带 account_id**——资料只能读 / 改调用者自身，水平越权在路由形状层不可能
+  （SEC-012 / SEC-015 / H05）；Agent 面作者归属恒取凭证绑定账号（AC-09 口径）；头像只登记为媒体 ID
+  引用，其可读性仍由媒体路由的所有者判定单独把关（D-A-067），本批次不放宽任何授权口径
+- **文档与测试同步情况**：`docs/api/routes/` 4 份 + index 索引；`AccountProfileTest` 覆盖读写往返 /
+  仅自身可达 / 乐观并发冲突 / 非本人媒体同形拒绝 / display_name 空白 / CT-21 双面差分 /
+  `account.profile_updated` 事件 / 未登记路径 404；`openchatctl contract generate` 后
+  `contract check` 逐字节复现
+
 ## [0.1.0] - 2026-11-16（T-P7-04 中继控制面路由登记：`/api/relay/v1` additive）
 
 - **变更 ID**：CHG-021

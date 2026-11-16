@@ -177,6 +177,12 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
      "account status --server <url> --token <bearer> [--status <online|offline|invisible>] [--surface app|agent] [--idempotency-key <key>] [--json]",
      "自身在线状态：不带 --status 读取（GET），带 --status 写入（PATCH，FR-STS-001 / 002）",
      "FG-05 / CT-05 / CT-21 / 手册 2.7 / 6.7", bizcmd.runner("account status")),
+    ("account profile",
+     "account profile --server <url> --token <bearer> [--display-name <t>] [--avatar-media-id <id>] "
+     "[--signature <t>] [--bio <t>] [--expected-row-version <n>] [--surface app|agent] "
+     "[--idempotency-key <key>] [--json]",
+     "自身资料：不带任何资料字段读取（GET），带字段写入（PATCH，KI-007 / FG-04）",
+     "FG-04 / CT-04 / CT-21 / 手册 2.7 / 6.7", bizcmd.runner("account profile")),
     ("account deletion",
      "account deletion --server <url> --token <bearer> [--confirmation | --start --confirmation-token <t> | --cancel] [--surface app|agent] [--idempotency-key <key>] [--json]",
      "自助注销四段流程：--confirmation 取确认令牌 / --start 启动冷却 / --cancel 撤销 / 缺省查询现状",

@@ -98,4 +98,8 @@ class AccountStateException(message: String, val errorCode: OchErrorCode = OchEr
     RuntimeException(message)
 
 /** 资料并发版本冲突：请求基于过期 row_version。 */
-class ProfileVersionConflictException(message: String) : RuntimeException(message)
+class ProfileVersionConflictException(message: String) :
+    RuntimeException(message) {
+    /** 并发状态冲突对应既有登记码 OCH-4001（不新增错误码，D-A-200）。 */
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4001
+}

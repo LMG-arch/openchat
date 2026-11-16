@@ -2463,3 +2463,120 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
   KI-001 / 002 / 010 是环境阻塞登记。若下一轮启动，优先 **KI-007**（additive 补资料路由，
   可解除 AC-01 / 01A / 02 的「资料 HTTP 面缺口」），开工前先读 `docs/known-issues.md` KI-007 行
   与 `contracts/routes.allowlist.yaml` 的 `/accounts/*` 现状，再落盘设计决策。
+
+---
+
+## 当前轮：KI-007 清偿（资料头像 / 签名 HTTP 面 additive 登记）
+
+### 定位
+
+断点卡仍为「无下一 T 任务」（D-A-185 终态）。`docs/known-issues.md` KI-007：资料（头像 / 签名）
+写与读**未登记 HTTP 路由**，域层（`AccountProfileService.byId` / `update`）、权限与审计判据齐备，
+客户端与绑定 Agent 都不能经开放接口改资料。影响面：AC-01 / AC-08 的开放接口段。
+沿用条目「影响任务」前缀 `T-P6-08` 施工，**不虚构 T 编号**（同 KI-003 / 005 / 008 / 014 口径，D-A-187）。
+
+### 已确认现状（勿重建）
+
+- `server/core/.../account/AccountProfileService.kt` 已就绪：`byId(accountId)` + `update(...)`
+  含 `expectedRowVersion` 乐观并发（不匹配 `ProfileVersionConflictException`）、
+  `display_name` 非空白校验、`profile_version` 自增、`source` / `credential_id` 审计列、`row_version` 自增。
+- `contracts/routes.allowlist.yaml` 中 `/accounts/*` 只有 `moments` / `status` / `deletion` 三族，
+  **零资料路由**（已 grep 核实）。
+- `contracts/schemas/account.schema.json` 四个 def：`PresenceState` / `PresenceUpdateState` /
+  `AccountStatusView` / `UpdateAccountStatusRequest`，**零资料 def**。
+- `M005—M010` 已有 `account_profile` 表（display_name / avatar_media_id / signature / bio /
+  profile_version / source / credential_id / updated_at / row_version）。
+- 事件登记：`account.profile_updated` **需核对**是否在册；若无则不发射（不发明事件）。
+
+### 设计决策（D-A-200 起）
+
+1. **additive 补两条路由 × 双面 = 4 条白名单**：`GET` / `PATCH /api/{app,agent}/v1/accounts/me/profile`。
+   **路径不带 account_id**——资料只能改自己（SEC-012 / SEC-015 先例，同 `accounts/status` 形态），
+   水平越权在路由形状层就不可能。App / Agent 共用同一实现（R06 / 手册 2.12）。
+2. **写面走 `executeStandardWrite`**（幂等 / 限流 / 审计 / 序号 / 事件同事务），读面走
+   `executeStandardRead`；错误经 `respondMappedError` 统一三段封装。
+3. **乐观并发暴露但不强制**：请求体 `expected_row_version` 可选；提供则走
+   `AccountProfileService.update(expectedRowVersion=…)`，冲突映射 `OCH-4001`（既有幂等冲突码
+   语义为「同一资源并发状态冲突」）。不新增错误码。
+4. **字段白名单封闭**：`display_name` / `avatar_media_id` / `signature` / `bio` 四字段；
+   未登记字段由 `OpenchatJson ignoreUnknownKeys` 前向兼容（手册 2.9），不报错但也不生效。
+   `display_name` 空白 → `OCH-1007`（域层已抛 `AccountFieldException`）。
+   `avatar_media_id` 必须是**本人自有 available 图片**——复用 `MediaService` 既有所有者判定，
+   越权同形 `OCH-3001`（先例 D-A-067）。
+5. **事件**：核对 `contracts/events.yaml` 是否有 `account.profile_updated`；**在册则发射**
+   （接收面 = 账号自身，同 D-A-110 口径），**不在册则零事件**，并在决策里写明依据——
+   绝不新增事件类型（白名单硬门禁）。
+6. **零新增错误码 / 零新增 `OCH_*` 配置**：`display_name` 长度上限若契约有登记则复用，
+   无登记则不在本任务发明（KI-007 只说「未登记路由」，不扩面）。
+7. **文档 4 份 + index 计数**：`docs/api/routes/` 新增 4 份（app/agent × GET/PATCH），
+   `docs/api/index.md` 两处计数同批改（CK-07 双向一致）。
+
+### 已完成步骤
+
+1. [x] 读 KI-007 条目 + `AccountProfileService` 接口 + allowlist / schema 现状核对
+2. [x] 本笔记落盘（本提交）
+3. [ ] 契约 additive：schema def + 4 条路径 + 白名单 + openapi 双面 + CHG + baseline
+4. [ ] `AccountProfileRoutes.kt` 双面同一实现 + `Main` 装配
+5. [ ] `docs/api` 4 份文档 + index 计数
+6. [ ] `AccountProfileTest`（读写往返 / 仅自己 / 乐观并发冲突 / 非本人媒体 OCH-3001 /
+   display_name 空白 OCH-1007 / CT-21 双面差分 / 未登记路径 404）
+7. [ ] `dev check` 13 阶段 → 合回 develop → KI-007 已解决 + 进度表
+
+### 下一步
+
+先契约 additive（决定实现形状），再路由 + 装配，再文档与测试。
+
+## KI-007 清偿完成（2026-11-16，T-P6-08 / 资料 HTTP 面）
+
+**结论**：KI-007 已解决。分支 `feature/T-P6-08-account-profile-routes`。
+
+**提交链**
+- `e24ce4d` 设计落盘（资料 HTTP 面 additive 登记方案）
+- `39f4f5f` 契约 additive + 路由实现 + Main 接线（147 文件含 generated）
+- `6163bc0` `AccountProfileTest` 7 项全绿 + `ProfileVersionConflictException` 错误码修正
+- `cb8bd75` CLI `account profile` + 4 份接口文档 + 索引 129 + CASES 两例
+- （待补）docs 收尾 + 合回 develop
+
+**交付面**
+- 契约：`contracts/schemas/account.schema.json` 新增 `AccountProfileView` /
+  `UpdateAccountProfileRequest`；`routes.allowlist.yaml` 125 → 129（4 条，`cli: account profile`，
+  FG-04 / CT-04 / CT-21）；两个 OpenAPI 各 GET+PATCH；CHG-022。
+- 服务端：`AccountProfileService.updateInWrite`（`expectedRowVersion` 校验 + `account.profile_updated`
+  同事务）、`AccountProfileRoutes.kt`（`accountProfileAppV1` / `accountProfileAgentV1` 共用
+  `accountProfileV1`）、`Main.kt` 接线。
+- CLI：`account profile`（`_build_account_profile`，无资料字段 GET / 带字段 PATCH），
+  `_OPTIONS` 补 `--avatar-media-id` / `--signature` / `--bio` / `--expected-row-version`。
+- 文档：`docs/api/routes/{get,patch}-api-{app,agent}-v1-accounts-me-profile.md`，
+  `docs/api/index.md` 129 份 + 资料索引段。
+
+**真实缺陷修正（非放水）**：`ProfileVersionConflictException` 原本不带 `errorCode`，
+`carriedErrorCode` 反射取不到 → 落到 OCH-7002 / 503；补 `OchErrorCode.OCH_4001` 后按契约返 409。
+
+**验证**：Python unit 180/180 OK；`dev check` 13 段（日志 `D:/work/toolchain/devcheck-ki007.log`）。
+
+**下一轮起点**：KI 开放列表 = KI-001 / KI-002 / KI-009 / KI-010 / KI-011 / KI-012 / KI-013。
+其中 KI-011（真实推送通道 + 设备令牌登记）需 additive 契约，可优先；KI-009 / 012 / 013
+属环境或外部依赖，与 B-002 同类需如实登记缺席。
+
+---
+
+## 续轮记录：KI-007 收尾（2026-11-16 之后续跑）
+
+### 本轮实况
+
+1. 工作树干净，`feature/T-P6-08-account-profile-routes` 上 KI-007 的代码 / 契约 / 文档均已提交
+   （e24ce4d / 39f4f5f / 6163bc0 / cb8bd75 / 70ec142），**只差「合回 develop」**。
+2. 复核上一轮 `dev check` 日志（`D:/work/toolchain/devcheck-ki007.log`）实际是 **EXIT=4**，
+   失败点唯一：`tests/unit/test_final_release_docs.py::KnownIssuesTest::
+   test_every_open_issue_has_impact_and_followup_version`（13 < 14）。
+   根因不是判据问题，而是 KI-007 行状态单元格里写了转义竖线 `GET\|PATCH`，表格解析器按 `|`
+   切分后该行变成 11 个单元格，被 `len(cells) == 10` 过滤掉 → 清单只数到 13 行。
+3. **修正方式（判据强度不变）**：改文档措辞为「`GET` 与 `PATCH` 两条动词 × App / Agent 两面
+   共 4 条」，不碰测试守卫、不放宽阈值。`test_final_release_docs` 13 项 OK，Python unit 180 OK。
+
+### 本轮坑（新增）
+
+1. **Markdown 表格单元格内不要写 `|`（含转义 `\|`）**：仓库的机械守卫按 `|` 切分，
+   转义竖线一样会被切开，导致整行被列数过滤，表现为「清单条数不足」这种看似判据问题的失败。
+2. 上一轮笔记把 `dev check` 记成「13 段全绿」但日志实为 EXIT=4 —— 收尾前必须 `tail` 日志确认
+   `EXIT=0`，不能凭印象下结论。
