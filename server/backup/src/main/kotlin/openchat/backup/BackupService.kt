@@ -113,21 +113,53 @@ class BackupService(
         if (dataRoot.isInsideRoot(packageDir)) {
             throw BackupException(
                 "OCH-7001",
-                "备份输出目录必须位于数据根目录之外（CFG-10 / 规格 10.16.5）：$packageDir 在 ${dataRoot.path} 内",
+                "备份输出目录必须位于数据根目录之外（CFG-10 / 规格 10.16.5）：$packageDir 在 " +
+                    "OCH_DATA_DIR=${dataRoot.path} 之内；请把备份输出目录指到数据根之外的空目录",
             )
         }
         val resume = options.resumePackage != null
         if (resume && !Files.isDirectory(packageDir)) {
             throw BackupException("OCH-7001", "断点续传目标包不存在：$packageDir")
         }
+        // 续传：沿用中断包的备份 ID 与加密盐，否则新旧块用不同密钥派生，已写块全部判为不可复用
+        // （规格 803 断点续传会退化成整包重写）。清单缺失（真正的「写到一半」）时按新包处理。
+        val previous: BackupManifest? = if (resume) {
+            try {
+                readManifestOf(packageDir)
+            } catch (_: BackupException) {
+                null
+            }
+        } else {
+            null
+        }
+        val serverId = readServerId()
+        if (serverId.isEmpty()) {
+            // 规格 801：清单必须带服务器 ID；没有身份就没有「可移植备份」这件事。
+            // 在任何写盘动作之前拒绝，避免留下无意义的半成品包。
+            throw BackupException(
+                "OCH-7001",
+                "备份失败：数据库内没有稳定服务器身份（server_identity 为空），无法生成可移植备份清单",
+            )
+        }
         Files.createDirectories(packageDir)
         val dataDir = Files.createDirectories(packageDir.resolve("data"))
-        val mediaDir = Files.createDirectories(packageDir.resolve("media/originals"))
+        // 包内媒体根是 `media/`；`mediaSources()` 的相对路径已含 `originals/` 前缀，
+        // 这里不能再指向 `media/originals`，否则包内会多一层 `originals/originals/`，
+        // 清单路径与实际落盘路径分离（读块时 NoSuchFile）。
+        val mediaDir = Files.createDirectories(packageDir.resolve("media/originals")).parent
         val configDir = Files.createDirectories(packageDir.resolve("config"))
         val auditDir = Files.createDirectories(packageDir.resolve("audit"))
 
+        // 续传时上一包残留的快照文件会触发持久层的「拒绝覆盖」守卫（H22），
+        // 它只针对同一文件名重复写；先清掉本包自己的旧快照，再生成新的。
+        if (resume) clearPreviousSnapshots(dataDir)
+
         val warnings = mutableListOf<String>()
-        val salt = if (options.encryptionEnabled) BackupCrypto.newSalt() else null
+        val salt = when {
+            !options.encryptionEnabled -> null
+            previous?.encryption?.enabled == true -> previous.encryption.salt_base64 ?: BackupCrypto.newSalt()
+            else -> BackupCrypto.newSalt()
+        }
         val key: SecretKeySpec? =
             if (options.encryptionEnabled) BackupCrypto.deriveKey(options.passphrase!!, salt!!) else null
 
@@ -186,7 +218,7 @@ class BackupService(
             backup_id = UuidV7.generate(),
             app_version = options.appVersion,
             schema_version = snapshot.schemaVersion,
-            server_id = readServerId(),
+            server_id = serverId,
             created_at = BackupClock.iso(createdAt),
             encryption = encryption,
             database = databaseEntry,
@@ -214,15 +246,22 @@ class BackupService(
     }
 
     /** 读回清单（恢复侧与验证器的入口；不猜包内结构）。 */
-    fun readManifest(packageDir: Path): BackupManifest {
-        val path = packageDir.resolve("manifest.json")
-        if (!Files.isRegularFile(path)) {
-            throw BackupException("OCH-7001", "备份包缺少 manifest.json：$packageDir")
-        }
-        return try {
-            BackupManifest.json.decodeFromString(BackupManifest.serializer(), Files.readString(path))
-        } catch (exc: Exception) {
-            throw BackupException("OCH-7001", "备份清单无法解析：$path", exc)
+    fun readManifest(packageDir: Path): BackupManifest = readManifestOf(packageDir)
+
+    /**
+     * 续传前清掉本包内上一轮的数据库快照文件。
+     *
+     * `createConsistentSnapshot` 的「拒绝覆盖已存在文件」（H22）守的是**同一文件名**重复写，
+     * 而快照文件名含时间戳，续传时并不冲突——但它会一份份堆积。续传语义是「同一个包只保留
+     * 一份当前快照」，因此显式清掉同类文件（只删本包 `data/` 下的 `openchat-snapshot-*`）。
+     */
+    private fun clearPreviousSnapshots(dataDir: Path) {
+        if (!Files.isDirectory(dataDir)) return
+        Files.list(dataDir).use { stream ->
+            stream.toList()
+                .filter { Files.isRegularFile(it) }
+                .filter { it.fileName.toString().startsWith("openchat-snapshot-") }
+                .forEach { Files.deleteIfExists(it) }
         }
     }
 
@@ -488,6 +527,24 @@ class BackupService(
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND,
             )
+        }
+    }
+
+    companion object {
+        /** 清单文件名的唯一常量：创建与读取共用，避免两侧写死字符串后漂移。 */
+        const val MANIFEST_FILE_NAME: String = "manifest.json"
+
+        /** 只读清单（无实例依赖，验证器与恢复流程可直接用）。 */
+        fun readManifestOf(packageDir: Path): BackupManifest {
+            val path = packageDir.resolve(MANIFEST_FILE_NAME)
+            if (!Files.isRegularFile(path)) {
+                throw BackupException("OCH-7001", "备份包缺少 $MANIFEST_FILE_NAME：$packageDir")
+            }
+            return try {
+                BackupManifest.json.decodeFromString(BackupManifest.serializer(), Files.readString(path))
+            } catch (exc: Exception) {
+                throw BackupException("OCH-7001", "备份清单无法解析：$path", exc)
+            }
         }
     }
 }
