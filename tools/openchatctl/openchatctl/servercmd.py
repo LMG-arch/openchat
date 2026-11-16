@@ -129,7 +129,7 @@ def _error_from(envelope: dict) -> dict:
     return envelope.get("error") if isinstance(envelope.get("error"), dict) else {}
 
 
-def _print_business_error(envelope: dict) -> None:
+def print_business_error(envelope: dict) -> None:
     error = _error_from(envelope)
     code = error.get("code", "<缺失>")
     print(f"服务器返回错误 {code}: {error.get('message', '')}")
@@ -139,7 +139,7 @@ def _print_business_error(envelope: dict) -> None:
         print(f"  doc_url: {error['doc_url']}")
 
 
-def _print_json(envelope: dict) -> None:
+def print_envelope(envelope: dict) -> None:
     print(json.dumps(envelope, ensure_ascii=False, indent=2))
 
 
@@ -155,13 +155,13 @@ def run_info(argv: list[str], _root=None) -> int:
     if code == EXIT_BUSINESS:
         if json_mode:
             # --json 与 REST 同构：错误时 data 段为 null，error 段承载登记错误（手册 6.4）
-            _print_json(envelope)
+            print_envelope(envelope)
         else:
-            _print_business_error(envelope)
+            print_business_error(envelope)
         return EXIT_BUSINESS
     data = envelope["data"]
     if json_mode:
-        _print_json(envelope)
+        print_envelope(envelope)
         return EXIT_OK
     meta = envelope["meta"] if isinstance(envelope.get("meta"), dict) else {}
     print(f"服务器元信息（来自 {server_url}）")
@@ -216,9 +216,9 @@ def run_health(argv: list[str], _root=None) -> int:
                 "contract_version": data.get("contract_version"),
                 "federation_enabled": (data.get("federation") or {}).get("enabled"),
             }
-            _print_json({"data": health, "meta": envelope.get("meta"), "error": None})
+            print_envelope({"data": health, "meta": envelope.get("meta"), "error": None})
         else:
-            _print_json({"data": None,
+            print_envelope({"data": None,
                          "meta": {"server": server_url},
                          "error": error or {"code": None, "message": message, "retryable": False}})
         return code
@@ -228,7 +228,7 @@ def run_health(argv: list[str], _root=None) -> int:
         return EXIT_ENV
     if code == EXIT_BUSINESS:
         print("openchatctl server health: 服务器应答错误")
-        _print_business_error(envelope or {})
+        print_business_error(envelope or {})
         return EXIT_BUSINESS
 
     meta = envelope["meta"] if isinstance(envelope.get("meta"), dict) else {}

@@ -6,7 +6,7 @@
 
 ## 0. 发布判定（v0.1.0）
 
-- 共 13 条：开放 9 条、已解决 3 条（KI-004 / KI-008 / KI-003）、已关闭纪律登记 1 条（KI-006）。
+- 共 14 条：开放 9 条、已解决 4 条（KI-004 / KI-008 / KI-003 / KI-005）、已关闭纪律登记 1 条（KI-006）。
 - **无高严重度问题，首版不阻断**：唯一「中」severity 的 KI-001 是环境缺失（Android SDK），
   不影响服务端 / 契约 / Web / Agent 链路；10 项 Android 相关 T 任务按 B-002 / B-004 缺席登记，
   验收报告如实标注「部分通过 / 缺席」，未把「未执行」写成「通过」。
@@ -21,7 +21,7 @@
 | KI-002 | P1 | T-P5-03 / 多实例部署 | H11 / CFG-31 | 低 | `RateLimiter` 固定窗口计数保存在进程内存（`ConcurrentHashMap`），多进程 / 多实例部署时各持一份计数 | 用户：单实例无影响；开发者：多实例限流口径失真；运维：部署前须外置计数 | 首版按单实例部署（规格首版范围无横向扩展要求） | 0.2.0（出现多实例需求时随 T-P5-03 评估） | 未解决 |
 | KI-003 | P2 | T-P2-09 / T-P2-10 | AC-03 / CT-15 | 低 | `agent.webhook_status_changed` 已接线；`agent.offline` / `agent.recovered` 尚无生产者，未发射 | 开发者：Agent 无法经事件感知离线 / 恢复，需以超时或轮询推断；用户：消息同步不受影响 | 投递状态可经 `event_delivery` 查询路由获取 | — | **已解决（2026-11-16，T-P2-09）**：`WsConnectionRegistry` 按「零连接 ↔ 有连接」真实迁移发射 `agent.recovered` / `agent.offline`（接收面 = 账号自身，D-A-190），凭证吊销断链不误报离线（D-A-191）；`AgentPresenceEventTest` 4 项（含缺省监听器零事件回归） |
 | KI-004 | P2 | T-P2-10 | AC-03 | 低 | Webhook 投递目标强制 https（D-A-050）：mock-agent 需提供 HTTPS 回调端点 | 开发者：HTTP 回调目标直接死信；用户 / 运维：无影响 | mock-agent 以 JDK 内置 HttpsServer + 注入 PEM 提供本地 HTTPS | — | **已解决（2026-11-14，T-P2-10）**：真实 HTTPS POST 全链路 `MockAgentLoopE2ETest` 确认 confirmed；未启用任何豁免（D-A-058 / 059） |
-| KI-005 | P2 | T-P2-09 | CT-15 | 低 | `openchatctl` 业务命令（conversation / message / event / usage）尚未进入命令注册表；按 T-P0-06 纪律不注册桩命令 | 开发者：业务操作须走 HTTP，无法脚本化 CLI；用户 / 运维：无影响 | 域层与 HTTP 路由判据齐备；allowlist 的 cli 列已登记命令名映射 | 0.2.0（首个需要 CLI 验收面的任务批次） | 未解决 |
+| KI-005 | P2 | T-P2-09 | CT-15 | 低 | `openchatctl` 业务命令（conversation / message / event / usage）未进入命令注册表；按 T-P0-06 纪律不注册桩命令 | 开发者：业务操作须走 HTTP，无法脚本化 CLI；用户 / 运维：无影响 | 域层与 HTTP 路由判据齐备；allowlist 的 cli 列已登记命令名映射 | — | **已解决（2026-11-16，T-P2-09）**：13 条命令名（conversation list/history/send/read/sync、message send/recall/delete/search、event subscribe/deliveries/replay、usage query）注册为真实 HTTP 客户端（`bizcmd.py`，Bearer + 版本头 + 写命令必带幂等键，D-A-192—D-A-195）；CK-10 增加「接口有命令、命令有接口、无孤儿命令」双向核对；`tests/unit/test_biz_cli.py` 23 项 |
 | KI-006 | P2 | T-P2-10 | AC-03 | 低 | `UuidV7.generate()` 同一毫秒内不保证字典序单调；依赖该假设的测试断言不稳定 | 开发者：仅测试纪律，生产分页 / 排序不受影响；用户 / 运维：无影响 | 新测试不得假设同毫秒 UUID 字典序单调；需要有序 ID 时用确定性合法 UUID v7 字面量 | 无（纪律登记） | 已关闭（纪律） |
 | KI-007 | P8 | T-P6-08 / T-P8-03 | AC-01 / AC-08 的开放接口段 | 低 | 资料（头像 / 签名）写与读未登记 HTTP 路由：域层、权限与审计判据齐备，客户端与 Agent 不能经开放接口改资料（D-A-124 最小集取舍） | 用户：资料编辑入口受限；开发者：绑定 Agent 不能改资料；运维：无影响 | 白名单硬门禁下未登记即不实现；需要时先 additive 契约登记再实现 | 0.2.0（additive 契约登记后） | 未解决 |
 | KI-008 | P6 | T-P6-09 / T-P6-11 | 不直接影响已验收 AC；关系事件投递面 | 低 | `relation.*` 7 类事件已在契约登记，但 `RelationRequestService` / `RelationService` 未发射（D-A-126） | 开发者：Agent 不能经事件感知好友申请 / 接受 / 删除等变化；用户：关系功能本身可用 | 关系状态可经 HTTP 查询路由读取 | — | **已解决（2026-11-16，T-P6-11）**：`RelationRequestService` 发射 `request_created` / `accepted` / `rejected` / `cancelled`，`RelationService` 发射 `removed`（双方）/ `blocked`（仅屏蔽发起者），接收面与来源口径见 D-A-188；`RelationEventEmissionTest` 4 项（真实 HTTP 双面 + 幂等重放不重复 + 守卫失败不落事件）。第 7 类 `relation.reported` 的写面在 `server/governance`，按 D-A-189 不在关系域发射，未实现事件化 |
@@ -30,14 +30,15 @@
 | KI-011 | P5 | T-P5-08 / T-P8-01 | AC-22 的系统通知段 | 低 | 真实推送厂商通道未接入：仅 `simulated` 适配器登记；设备令牌登记面无契约路由（D-A-088） | 用户：无系统级推送，仅应用内提醒；开发者：接入真实厂商需新增登记与凭证变量；运维：三态降级不影响核心同步 | 未配置推送是合法降级；核心消息入库 / 同步 / 事件不受影响 | 0.2.0（真实厂商通道与令牌登记契约） | 未解决 |
 | KI-012 | P8 | T-P8-04 | 部署 / 升级演练的实机证据 | 低 | 三端（容器 / systemd / Windows 服务）未实机拉起；旧二进制跨版本升级未实机执行（D-A-165）；由 `DeploymentMatrixTest` 机械判据承担 | 运维：部署矩阵有测试证据但缺实机演练记录；用户 / 开发者：无影响 | 首个补丁版发布前在具备 Docker / Linux 宿主的环境补演练 | 0.1.1（首个补丁版发布前） | 未解决 |
 | KI-013 | P3 | T-P3-04 | AC-05 的转写服务段 | 低 | 真实 ASR 服务未接入：`TranscriptionRegistry` 仅登记 `simulated`（确定性模拟），真实适配器是注册表扩展点 | 用户：转写为模拟结果，非真实识别；开发者：接入真实 ASR 需实现 SPI 并登记；运维：无影响 | 转写五态与失败不破坏原媒体的判据已由模拟适配器覆盖 | 0.2.0（真实 ASR 适配器） | 未解决 |
+| KI-014 | P8 | T-P8-08 / CLI 验收面 | 手册 6.11「禁止只能靠直接调接口完成的管理动作」 | 低 | allowlist `cli:` 列登记的命令族中，`account` / `admin` / `agent` / `auth` / `credential` / `group` / `media` / `moderation` / `moment` / `relation` / `relay` 共 47 个命令名尚无 CLI 实现（KI-005 只清偿 conversation / message / event / usage 四族，D-A-193） | 开发者：这些族的操作仍须直接调 HTTP，无法脚本书面化；用户：无影响（客户端与 SDK 面不受影响）；运维：部署 / 备份类命令族另由 CMD-F 覆盖范围承接 | CK-10 把这些命令名计为「待实现」而非失败，出现清单外新命令族仍失败；实现时按族补齐并同步更新待办清单 | 0.2.0（CLI 全量验收面） | 未解决 |
 
 ## 2. 与断点登记表的对应
 
 | 已知问题 | 断点 | 说明 |
 |---|---|---|
-| KI-001 / KI-007—KI-013 的 Android 段 | B-002 | Android SDK 缺失；只影响客户端判据与 Android 构建 |
+| KI-001 / KI-007—KI-011 / KI-013 的 Android 段 | B-002 | Android SDK 缺失；只影响客户端判据与 Android 构建 |
 | KI-010 | B-004 | 真机缺失；T-P8-02 不执行、不伪造报告 |
-| KI-007—KI-013 的其他项 | — | 已在 `docs/decisions-auto.md` 对应决策（D-A-088 / 124 / 126 / 156 / 165）登记，不属于环境阻塞 |
+| KI-007—KI-014 的其他项 | — | 已在 `docs/decisions-auto.md` 对应决策（D-A-088 / 124 / 126 / 156 / 165）登记，不属于环境阻塞 |
 
 ## 3. 维护规则
 

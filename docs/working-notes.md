@@ -2314,3 +2314,68 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：002 / 005 / 007 / 009 / 011 / 012 / 013。
 其中**不需要新契约**的候选：KI-005（`openchatctl` 业务命令入注册表，allowlist cli 列已登记
 命令名映射）。KI-007 / 011 需 additive 契约登记，KI-012 / 013 / 002 / 009 属环境或外部依赖。
+
+## KI-005 清偿（T-P2-09：openchatctl 业务命令入注册表）— 2026-11-16
+
+### 任务编号与定位
+无新 T 任务（80 个 T 已收口，D-A-185 终态）。本轮清偿 `docs/known-issues.md` KI-005：
+`openchatctl` 的 conversation / message / event / usage 四族命令未进命令注册表，
+allowlist `cli:` 列早已登记这 13 个命令名但无实现。沿用 KI-005 的「影响任务」前缀
+T-P2-09 作为分支名，不新造 T 编号（同 KI-008 / KI-003 口径，D-A-187）。
+
+### 设计决策（详见 docs/decisions-auto.md D-A-192—D-A-195）
+- D-A-192：命令实现走**真实 HTTP**（`Authorization: Bearer <token>` + 版本头 +
+  幂等头），与 App / Agent 入口同一契约，不直连数据库（手册 6.10 / R18）。
+- D-A-193：只实现 KI-005 点名的 13 个命令名（conversation list/history/send/read/sync、
+  message send/recall/delete/search、event subscribe/deliveries/replay、usage query），
+  不扩面到 group / moment / media / moderation 等族；剩余族的 CLI 面登记为 KI-014。
+- D-A-194：写命令**必填** `--idempotency-key`（手册 2.7：写接口幂等键由调用方给出，
+  CLI 不自造随机键掩盖重复提交）。
+- D-A-195：`event` / `usage` 只接受 Agent 凭证（allowlist `auth: agent_credential`），
+  CLI 侧拒绝 `--surface app`（exit 2）；conversation / message 双面可选，缺省 agent。
+
+### 已完成步骤
+1. `openchatctl` 现注册 server info / health 两个只读命令；`COMMANDS` 单表驱动，runner 签名
+   `(argv, repo_root) -> int`，未登记命令名 exit 2。
+2. allowlist 已登记四族 13 个 cli 名与对应 method/path/query 参数（conversations、
+   .../messages、read_position、/messages、/sync、/messages/search、webhooks/subscriptions、
+   webhooks/deliveries、replay、/usage）。
+3. 契约请求字段：SendMessageRequest{to_account_id, content|media_id|forward_from_message_id,
+   quoted_message_id}；ConversationSendMessageRequest 同三选一；ReadPositionRequest{last_read_seq}；
+   WebhookSubscribeRequest{url, event_types}。
+
+### 下一步
+- 写 `tools/openchatctl/openchatctl/bizcmd.py`（HTTP 客户端 + 参数校验 + 输出）。
+- 在 `commands.py` 注册 13 行；`tests/unit/test_biz_cli.py` 环回 HTTP 测试。
+- `dev check` 到 ALL 13 STAGES GREEN → 更新 known-issues / decisions / progress → 合回 develop。
+
+### 完成（2026-11-16，KI-005 已解决）
+- 提交链：`9c3605d`（设计与步骤）→ `feature/T-P2-09-openchatctl-business-commands` 上实现与门禁。
+- 代码：`tools/openchatctl/openchatctl/bizcmd.py`（13 命令 / 单 Command 表 / 统一 `Request`）、
+  `commands.py` +13 行、`servercmd.py` 打印助手改公开名（`print_envelope` / `print_business_error`）、
+  `ck_checks.py` 新增 `check_cli_wiring` 与 `DELIVERED_CLI_FAMILIES` / `PENDING_CLI_FAMILIES` /
+  `DERIVED_CLI_COMMANDS`、`contractgen/routes.py` 报告 registered / pending。
+- 测试：`tests/unit/test_biz_cli.py` 28 项；Python unit 166 项全绿。
+- 文档：`known-issues.md`（KI-005 已解决 + 新增 KI-014，共 14 条：开放 9 / 已解决 4 / 纪律关闭 1）、
+  `decisions-auto.md`（D-A-192—195）、`01-progress.md`（断点卡新增本轮条目 + T-P8-08 行口径更新）、
+  `worklog.md`、本文件；`test_final_release_docs.py` 的 KI 编号上界 13 → 14。
+- 门禁：`dev check` ALL 13 STAGES GREEN（本轮最后一次运行见提交信息摘要）。
+
+### 复用坑（写给下一轮）
+1. `commands.COMMANDS` 是**单表**且被 `ck_checks` 延迟导入；在 `ck_checks` 顶层 `import commands`
+   会形成循环导入——用函数内 `from . import commands`。
+2. `server health` 没有独立 allowlist 行（读的是 `server info` 的元信息路由），已登记为
+   `DERIVED_CLI_COMMANDS`；新增此类「本地组合命令」必须同时登记该集合，否则 CK-10 报孤儿命令。
+3. 新增命令族时同步改 `DELIVERED_CLI_FAMILIES`（族内命令必须真实现）与 `PENDING_CLI_FAMILIES`
+   （族内命令允许待实现），两处都不在 → CK-10 判「未登记的命令族」失败。
+4. 本机跑 Python 必须带 `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl`
+   并使用 `D:/tools/python313/python.exe`（系统 python3.15 无 PyYAML）；`dev check` 还需
+   `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `JAVA_HOME`。
+5. 环回测试里 `_Loopback(status, body)` 的位置参数顺序是 (status, body)，只传 body 要写
+   `_Loopback(body=...)`，否则 `send_response(dict)` 抛 `unhashable type: 'dict'`。
+
+### 下一轮起点
+无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：001/002/007/009/010/011/012/013/014。
+其中不需要新契约、可继续清偿的候选：**KI-014**（其余 11 族 47 个命令名，命令族清单已在
+`ck_checks.PENDING_CLI_FAMILIES`，按族推进：auth / account / credential → relation → group →
+media → moment → moderation / admin → relay）。

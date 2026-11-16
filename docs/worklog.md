@@ -997,3 +997,22 @@
 - `AccountDeletionTest` 5/5 全过；`server:persistence-sqlite` 迁移守卫测试全过（M032 落地后计数与新表清单同步）。
 - `openchatctl contract check`：91 生成文件逐字节复现、清单哈希校验通过；CK-07 路由文档 94 条双向一致。
 - `openchatctl dev check` **13 阶段全绿**（CK-01—CK-14）；CK-13 脱敏扫描零命中；CK-14 feature 分支合规。
+
+## 2026-11-16 — 终态维护：KI-005 清偿（openchatctl 业务命令，T-P2-09 前缀，无新 T 编号）
+
+- 依据：`docs/known-issues.md` KI-005（`openchatctl` 业务命令未进命令注册表）；决策 D-A-192—D-A-195。
+- 实现：新增 `tools/openchatctl/openchatctl/bizcmd.py`——13 条命令（conversation list / history /
+  send / read / sync、message send / recall / delete / search、event subscribe / deliveries / replay、
+  usage query）全部是**契约 HTTP 客户端**：`Authorization: Bearer`、`X-Openchat-Api-Version: v1`、
+  写命令 `X-Openchat-Idempotency-Key` 必填（缺失 exit 2，零网络请求）；路径与查询参数与 allowlist
+  逐字对应，`--surface app|agent` 切换双面前缀（event / usage 只允许 agent）。
+- 注册：`commands.py` 的 `COMMANDS` 单表新增 13 行（usage / help / refs 全填，无桩实现 R75）。
+- 门禁：CK-10 增补「接口有命令、命令有接口、无孤儿命令」双向核对——
+  `ck_checks.check_cli_wiring` 区分「已交付族缺实现（失败）」「登记命令族待实现（KI-014 计数）」
+  「清单外新命令族（失败）」；`server health` 登记为派生命令（读 `server info` 的元信息路由）。
+- 测试：`tests/unit/test_biz_cli.py` 28 项（真实环回 HTTP：方法 / 路径编码 / 头 / body /
+  退出码 0-1-2-5 / 三选一与必填拦截 / allowlist ↔ 注册表双向核对 / 待实现族计数）。
+- 登记：KI-005 → 已解决；新增 KI-014（其余 47 个命令名待实现，0.2.0）；`test_final_release_docs.py`
+  的 KI 编号上界随之到 14，开放条数（9）仍由清单表机械统计。
+- 门禁结果：Python unit 161 → 166 项全绿；`dev check` **ALL 13 STAGES GREEN**。
+- 零新增契约面：无新路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，`contracts/` 未改动。
