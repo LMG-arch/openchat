@@ -2150,3 +2150,51 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
   进度表续跑规则补充终态期唯一允许的写入。分支 `feature/T-P8-08-blockers-noise-cleanup` →
   `4803366` → 合入 develop `df2bcc7`。Python 单测 138 项 OK（CK-08 负向探针 FAILED 属预期）。
 - 状态未变：下一任务编号仍为「无」（70 完成 / 10 环境缺席），冻结条件与 D-A-185 一致。
+
+---
+
+## 当前轮：KI-008 清偿（关系事件发射，契约登记 7 类从未发射）
+
+### 为什么做这件事（而非新造 T 任务）
+
+断点卡「无下一 T 任务」，但 `docs/known-issues.md` 有已登记开放缺陷 KI-008：`relation.*` 7 类事件
+已在 `contracts/events.yaml` 26—32 行登记，实现层从未发射（D-A-126 遗留）。契约是唯一真相源，
+「登记了但不发射」属真实缺陷；KI-008 的**影响任务列写 T-P6-09 / T-P6-11**，故沿用既有任务前缀，
+**不虚构新 T 任务**。
+
+### 设计决策（D-A-187 起）
+
+1. **零新增契约面**：6 类关系的写入侧发射只用已登记事件 ID；载荷维持 null（信封字段全集已足够，
+   `events.yaml` 未声明关系事件载荷 schema，不发明）。
+2. **同事务发射**：`SqliteDatabase.connection` 是共享写连接，域方法内 `EventService(db).append(
+   connection = db.connection, …)` 与业务写处在同一事务（与 `GroupService` 同一形态）。
+3. **source / credentialId 由调用方传**：新增可选参数 `source: Source = Source.APP`、
+   `credentialId: String? = null`、`traceId: String = UuidV7.generate()`；路由按
+   `context.caller.source` / `context.caller.credentialRef` 传真实值，域层单测沿用缺省。
+4. **接收面**（保守口径，D-A-188）：
+   - `request_created` → 接收方（`recipient_account_id`）
+   - `request_accepted` / `request_rejected` → 发起方（`requester_account_id`）
+   - `request_cancelled` → 接收方
+   - `relation.removed` → 双方（解除是双边事实，两侧视图都变）
+   - `relation.blocked` → **仅屏蔽发起者本人**（通知被屏蔽方等于对外泄露屏蔽行为，
+     FR-GOV-004 既有语义下屏蔽是发起方的单向动作；同 `account.status_changed` 自收先例 D-A-110）
+5. **幂等重放不重复发射**：`send` 命中幂等键返回既有行时不发射；`block` 重复屏蔽不发射；
+   状态迁移 `resolve` 失败（并发抢先）时整事务回滚，事件随之不落。
+6. **`relation.reported`** 不属两个关系服务的职责（举报在 `server/governance` 的 `ReportService`），
+   本任务按「影响任务列点名的是 RelationRequestService / RelationService」处置：不改治理面，
+   在 KI-008 条目里把 6 类标为已解决、`relation.reported` 单列说明归属（D-A-189）。
+
+### 已完成步骤
+
+1. [x] 读 KI-008 + `events.yaml` 登记 + `RelationService` / `RelationRequestService` 写入面 +
+       `GroupService` 发射形态 + `EventService.append` 签名 + `CallerContext` 字段
+2. [x] 本笔记落盘（本提交）
+3. [ ] `RelationService`：`dissolve` → `relation.removed`；`block` → `relation.blocked`
+4. [ ] `RelationRequestService`：`send` / `accept` / `reject` / `cancel` 四类发射
+5. [ ] `RelationRoutes` 传 `source` / `credentialId` / `traceId`
+6. [ ] `RelationEventEmissionTest`（6 类接收面 / 幂等不重复 / Agent 面 source=agent / 无新事件类型）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 更新 `known-issues.md` KI-008 状态 + 进度表
+
+### 下一步
+
+先落领域层最小骨架（`RelationService.dissolve` / `block` 发射），再补申请服务四类，最后路由传参 + 测试。
