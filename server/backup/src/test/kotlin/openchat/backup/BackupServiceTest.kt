@@ -114,7 +114,7 @@ class BackupServiceTest {
 
             manifest.format_version shouldBe BackupManifest.FORMAT_VERSION
             manifest.app_version shouldBe "0.1.0"
-            manifest.schema_version shouldBe 34
+            manifest.schema_version shouldBe 35
             manifest.server_id.isNotEmpty() shouldBe true
             UuidV7.isValid(manifest.backup_id) shouldBe true
             manifest.created_at.matches(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z""")) shouldBe true
@@ -403,7 +403,9 @@ class BackupServiceTest {
             row[0] shouldBe result.manifest.backup_id
             row[1] shouldBe BackupManifest.FORMAT_VERSION.toString()
             row[2] shouldBe result.manifest.server_id
-            row[3] shouldBe "34"
+            // 清单行的迁移版本必须等于**当前库的实际 schema 版本**（不硬编码常量，
+            // 避免每加一条迁移就要手改这处判据——D-A-209 同型基线漂移）
+            row[3] shouldBe db.schemaVersion().toString()
             row[4] shouldBe "admin"
         }
     }

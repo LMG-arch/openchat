@@ -1851,3 +1851,27 @@
   恢复后 PASSED。证明守卫不是恒真断言，判据强度真实。
 - **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，备份包格式零改动，
   `server:backup:test` 全绿（含 11 项 BackupServiceTest + 9 项 RestoreServiceTest）。
+
+### D-A-210 推送令牌唯一索引改部分唯一：已撤销令牌可被新账号重新登记（KI-011 遗留缺口第四处）
+- **问题**（实测缺陷，非猜测）：`M034_push_token.sql` 的注释明文承诺「撤销保留行、不删除……再次
+  登记同一令牌视为新行（旧行仍是撤销态），历史可回溯」，但实际索引是**全量唯一**
+  （`CREATE UNIQUE INDEX ux_push_token_provider_token ON push_token (provider, token)`），
+  配合 `PushTokenService.ownerOf` 不过滤 `revoked_at` 的查询 → **A 账号撤销某令牌后，B 账号永远
+  无法登记同一令牌**（`ownerOf` 仍返回 A → `PushTokenConflictException`）。设备转手 / 重装后换账号
+  登录，通知通道**永久失效**，且表设计不允许删行，运维无任何手段恢复。迁移注释承诺的「视为新行」
+  在结构上不可能发生——注释与索引自相矛盾。次生缺陷：A 有撤销行、B 有同令牌活跃行时，`ownerOf`
+  的 `WHERE` 无序返回，判定依赖行扫描顺序（非确定行为）。
+- **决定**：① 索引改为**部分唯一** `WHERE revoked_at IS NULL`——唯一约束的真实语义是「同一时刻
+  一个令牌只能有一个活跃归属」（SEC-012 / SEC-015），已撤销行不参与唯一性，注释承诺才成立；
+  ② `ownerOf` 只认活跃行，消除多行时非确定返回；③ `registerInWrite` 复活分支改为「全局无活跃行 +
+  本账号有撤销历史行」才复活，他人撤销历史行不阻塞本次登记；④ 新增迁移 **M035**（DROP 旧索引 +
+  CREATE 部分唯一索引），同步 MANIFEST 与三处迁移基线（`MigrationRegistryTest` /
+  `BootstrapMigrationTest` / `BackupSnapshotTest` 34→35）。
+- **依据**：不删行、不改撤销语义、审计可追溯性不变；**跨账号抢占守卫不减弱**——两个账号同时持有
+  同一令牌的**活跃**行仍被索引拒绝（OCH-4001）。白名单硬门禁下零新增路由 / 字段 / 事件 /
+  错误码 / `OCH_*` 变量；备份包格式零改动。`compatibility-0.1.0.md` / `upgrade-and-backup-guide.md`
+  的迁移版本同步改 34→35（文档守卫捕获的基线漂移，115e91a）。
+- **负向验证**（关键）：把 M035 回退成全量唯一索引重跑 `PushTokenTest`，新增用例立刻 FAILED；
+  恢复后 PASSED。判据强度真实，非恒真断言。
+- **影响**：`PushTokenTest` 新增用例（他人撤销后可被新账号登记 / 同账号复活仍单行 / 活跃冲突仍 409 /
+  双行可追溯）；`BackupServiceTest` 清单行版本改断言实际 `schemaVersion`，杜绝同类基线漂移。

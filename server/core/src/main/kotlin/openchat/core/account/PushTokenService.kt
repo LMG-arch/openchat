@@ -72,16 +72,18 @@ class PushTokenService(private val db: SqliteDatabase) {
     ): PushToken {
         requireValid(platform = platform, provider = provider, token = token, deviceId = deviceId)
 
-        // 跨账号抢占守卫：先看 (provider, token) 归属谁（唯一索引兜底，这里给出稳定错误语义）
+        // 跨账号抢占守卫：先看 (provider, token) 当前**活跃**归属谁（M035 部分唯一索引兜底）
         val owner = ownerOf(connection, provider, token)
         if (owner != null) {
             if (owner != accountId) throw PushTokenConflictException(
                 "该推送令牌已由其他账号登记（OCH-4001，不静默迁移归属）")
             // 本人已登记的活跃行：幂等 upsert 直接返回既有行
-            val existing = activeRowOf(connection, accountId, provider, token)
-            if (existing != null) return existing
-            // 本人登记过但已撤销：复活同一行（唯一索引下不新增行，历史由审计行与 row_version 承担）
-            val rowId = revokedRowIdOf(connection, accountId, provider, token)!!
+            return activeRowOf(connection, accountId, provider, token)!!
+        }
+        // 全局无活跃行。若本人有该令牌的**已撤销历史行**则复活它（一账号一令牌恒一行，
+        // 历史由审计行与 row_version 承担，D-A-210）；他人已撤销的历史行不影响本次登记。
+        val rowId = revokedRowIdOf(connection, accountId, provider, token)
+        if (rowId != null) {
             connection.prepareStatement(
                 "UPDATE push_token SET revoked_at = NULL, registered_at = ?, updated_at = ?, " +
                     "source = ?, credential_id = ?, row_version = row_version + 1 " +
@@ -229,9 +231,16 @@ class PushTokenService(private val db: SqliteDatabase) {
 
     // ---- 内部 ----
 
+    /**
+     * 解析 `(provider, token)` 的**当前活跃**归属账号（D-A-210）。
+     *
+     * M035 之后唯一索引是**部分唯一**（只约束 `revoked_at IS NULL`），同一令牌可以同时存在多条
+     * **已撤销**历史行（不同账号各一条）。抢占判定只认活跃行——历史行不代表当前归属，
+     * 否则「A 撤销后 B 永远无法登记同一设备令牌」的原缺陷会换个形态复发。
+     */
     private fun ownerOf(connection: java.sql.Connection, provider: String, token: String): String? =
         connection.prepareStatement(
-            "SELECT account_id, revoked_at FROM push_token WHERE provider = ? AND token = ?",
+            "SELECT account_id FROM push_token WHERE provider = ? AND token = ? AND revoked_at IS NULL",
         ).use { statement ->
             statement.setString(1, provider)
             statement.setString(2, token)
