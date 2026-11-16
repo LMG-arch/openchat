@@ -357,6 +357,26 @@ class BackupServiceTest {
             manifest.scope.flatMap { it.tables } shouldContain "push_token"
             // 推送令牌随快照保存但恢复默认撤销，必须像设备会话一样登记在排除说明里
             manifest.excluded.map { it.item }.any { it.contains("push_token") } shouldBe true
+
+            // D-A-209 封闭守卫：**库里每一张业务表都必须在某一条取证条款下**，一表都不许漏格。
+            // 判据直接读运行库的 sqlite_master，不硬编码表清单——未来新增迁移表若忘记登记，
+            // 这条断言立刻红，不再靠人肉逐表对账（D-A-207 / D-A-209 两次漏格都是这么漏的）。
+            val bookkeeping = setOf("schema_migrations", "sqlite_sequence")
+            val liveTables = mutableSetOf<String>()
+            db.connection.createStatement().use { statement ->
+                statement.executeQuery("SELECT name FROM sqlite_master WHERE type='table'").use { rs ->
+                    while (rs.next()) {
+                        val name = rs.getString(1)
+                        if (!name.startsWith("sqlite_") && name !in bookkeeping) liveTables.add(name)
+                    }
+                }
+            }
+            val covered = manifest.scope.flatMap { it.tables }.toSet()
+            liveTables.isNotEmpty() shouldBe true
+            (liveTables - covered) shouldBe emptySet()
+            // 设备会话与推送令牌都是「账号绑定的设备侧凭证」，必须在取证条款内声明已备份
+            covered shouldContain "device_session"
+            covered shouldContain "push_token"
         }
     }
 

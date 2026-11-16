@@ -2822,3 +2822,46 @@ KI-012 / KI-013。
 断点卡仍为「无下一 T 任务」。KI 开放列表：KI-001 / KI-002 / KI-009 / KI-010 / KI-011（已收窄，
 剩余项需真实厂商凭证与公网）/ KI-012（需 Docker / Linux 宿主）/ KI-013（需真实 ASR）。
 **全部为环境或外部依赖，无可机械清偿项**——不得为「有活可干」虚构 T 任务。
+
+## 当前轮：KI-011 遗留缺口第三处（device_session 不在任何取证条款 · 取证清单无封闭守卫）
+
+### 定位（D-A-209）
+
+把 44 张迁移建表与 `BackupService.scopeClauses` 六条条款机械对账（grep `CREATE TABLE` +
+逐条条款的表清单）：**唯一不在任何条款下的表是 `device_session`**。它只出现在 `exclusions`
+（「随快照保存但恢复默认撤销」）——而排除说明不等于取证声明：规格 10.11 六条条款要求
+「全部账号与资料」可取证，一张账号绑定的设备会话表不在任何条款里，与 D-A-207 修掉的
+`push_token` 是完全同型的漏格。
+
+### 设计决策（D-A-209）
+
+1. `device_session` 归入 **10.11-范围-1**（服务器身份、全部账号与资料、账号类型标识、
+   Agent 凭证绑定关系与账号状态）——设备会话是账号绑定的设备侧凭证，与 `agent_credential` /
+   `account_presence` / `push_token` 同类。**保留** `exclusions` 里的「恢复默认撤销」说明：
+   取证声明（在范围内）与恢复口径（默认撤销）是两件事，不互相替代。
+2. **补一条封闭守卫断言**（本轮真正的产物）：`BackupServiceTest` 断言
+   「迁移建表集合 − scopeClauses 表集合 = 空集，只允许 `device_session` 这类显式登记在
+   `exclusions` 的例外」——否则未来再加表会静默漏格。守卫从 `contracts`/迁移资源目录读表名，
+   不硬编码清单。
+3. 判据只加不减：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，备份包格式零改动。
+
+### 已完成步骤
+
+1. [x] 44 张表逐条对账，定位 `device_session` 唯一漏格
+2. [x] 本笔记落盘
+3. [x] `scopeClauses` 范围-1 加 `device_session`（cbf603f）
+4. [x] `BackupServiceTest` 补封闭守卫断言（读 sqlite_master，不硬编码清单）+ 负向验证实测变红
+5. [x] `server:backup:test` 全绿 + `dev check` ALL 13 STAGES GREEN / EXIT=0
+6. [ ] 合回 develop → 进度表 + known-issues
+
+### 复用坑（新增）
+
+1. **「排除说明」≠「取证声明」**：`exclusions` 里写了某表「随快照保存但恢复默认撤销」，
+   不等于它已被 10.11 某条条款声明为「已备份」。两个字段是两件事，改一个不能替另一个。
+2. **同类漏格已连续发生两次**（`push_token` D-A-207、`device_session` D-A-209），根因都是
+   「新增表时忘记登记」的人肉疏忽。**结构性解法是封闭守卫**：断言「库表集合 ⊆ 取证条款覆盖集合」，
+   判据读 `sqlite_master` 而非硬编码清单，新表漏登记立刻红。
+3. **本仓库里 `schema_migrations` 是迁移记录表**（`SqliteDatabase` 第 211 行建），
+   与 `sqlite_sequence` / `sqlite_*` 一样必须排除在业务表守卫之外。
+4. **守卫写完必须做负向验证**（删掉登记 → 断言必须 FAILED → 恢复 → PASSED），
+   否则无法区分「守卫有效」与「断言恒真」。本轮已实测：删 `device_session` 后 10 秒内 FAILED。
