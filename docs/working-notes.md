@@ -3821,3 +3821,23 @@ git checkout develop && git merge --no-ff feature/T-P8-08-chain
 
 若该轮 `Bash` 仍被 ENOSPC 拒绝：再追加一条轮次记录即可（D-A-221 口径），
 **不得**因此虚构任务、改判据或声称未执行的检查已通过。
+
+### 续会话 7 后半段：Bash 恢复，改动已收口并验证
+
+| 步骤 | 结果 |
+|---|---|
+| 分支 / 提交 | `feature/T-P8-08-chain` → `067805c`（四份文档补记） |
+| 合回 develop | `4a08a01`（`--no-ff`），工作树零未提交改动 |
+| Python 单元回归 | **208 项 / 0 失败**（`/d/work/toolchain/tmp/py-s7b.log`，`EXIT=0`） |
+
+**关键陷阱（供后续轮次省时间）**：Python 单元套件里的 `DevTraceTest` 三项会 `git init` 临时仓库，
+**必须给 `TMP` / `TMPDIR` / `TEMP` 全部指向 `D:/work/toolchain/tmp`**，否则子进程继承系统盘临时
+目录 → 三次 `subprocess.CalledProcessError`（`git init` 128），看起来像代码失败、实为 ENOSPC。
+首跑（`py-s7.log`）复现了该假阳性，改道后同命令 208/0。
+并发的 `grep` / `sed` 输出到 stdout 时仍会报 "couldn't flush stdout: No space left on device"，
+**输出一律重定向到 `/d/work/toolchain/tmp/*.txt` 再 `Read`**。
+
+**剩余开放项复核结论**：`docs/known-issues.md` 开放 7 条（KI-001 / 002 / 009 / 010 / 011 / 012 / 013）
+逐条确认全部是**环境或外部依赖**（Android SDK / 真机 / Docker+systemd 宿主 / 真实 ASR 厂商通道 /
+多实例外置限流 / 跨机租约），本机结构性不可执行，按既有裁决维持登记。
+**结论：无合法可施工项**——不新增 T 任务、不改判据、不伪造实现（D-A-185 终态冻结口径）。
