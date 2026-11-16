@@ -432,18 +432,28 @@ class EventDomainServiceTest {
             // a 的事件流：conversation.direct_created（同写事务内分配器取新序号，T-P2-10
             // 修正）+ message.created（消息写序号）——事件游标锚点见 D-A-044 及其修正
             val aRows = events.eventsAfter(a, 0L, 10)
-            aRows.map { it.eventType } shouldBe listOf("conversation.direct_created", "message.created")
-            val creationSeq = aRows[0].serverSeq
-            aRows[0].traceId shouldBeEqual "trace-c"
-            aRows[0].actorAccountId shouldBeEqual a
-            aRows[1].serverSeq shouldBeEqual message.serverSeq
-            aRows[1].traceId shouldBeEqual "trace-m"
-            aRows[1].resourceId shouldBeEqual message.messageId
+            // 建立关系的接受事件（接收面 = 发起方，KI-008 / D-A-188）先落，再是会话与消息事件
+            aRows.map { it.eventType } shouldBe listOf(
+                "relation.request_accepted", "conversation.direct_created", "message.created",
+            )
+            aRows[0].actorAccountId shouldBeEqual b
+            aRows[0].resourceId shouldBeEqual request.requestId
+            val creationSeq = aRows[1].serverSeq
+            aRows[1].traceId shouldBeEqual "trace-c"
+            aRows[1].actorAccountId shouldBeEqual a
+            aRows[2].serverSeq shouldBeEqual message.serverSeq
+            aRows[2].traceId shouldBeEqual "trace-m"
+            aRows[2].resourceId shouldBeEqual message.messageId
             // 接收账号隔离：b 的事件流与 a 完全对齐（同一写序号、同一事件类型），
             // 双方各一行且行内接收账号 ID 指向自己
             val bRows = events.eventsAfter(b, 0L, 10)
-            bRows.map { it.eventType } shouldBe listOf("conversation.direct_created", "message.created")
-            bRows.map { it.serverSeq } shouldBe listOf(creationSeq, message.serverSeq)
+            // b 侧多出的是申请创建事件（接收面 = 接收方），会话与消息事件与 a 逐字段对齐
+            bRows.map { it.eventType } shouldBe listOf(
+                "relation.request_created", "conversation.direct_created", "message.created",
+            )
+            bRows[0].actorAccountId shouldBeEqual a
+            bRows[0].resourceId shouldBeEqual request.requestId
+            bRows.drop(1).map { it.serverSeq } shouldBe listOf(creationSeq, message.serverSeq)
             bRows.forEach { it.recipientAccountId shouldBeEqual b }
         }
     }

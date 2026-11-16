@@ -451,6 +451,13 @@ class GovernanceTest {
                 Triple("AI→AI", stack.tokenC, stack.aiD),
                 Triple("AI→AI（反向）", stack.tokenD, stack.aiC),
             )
+            // 令牌 → 调用者账号（屏蔽事件只发给发起者本人，需按账号断言）
+            val actorOf = mapOf(
+                stack.tokenA to stack.humanA,
+                stack.tokenB to stack.humanB,
+                stack.tokenC to stack.aiC,
+                stack.tokenD to stack.aiD,
+            )
             for ((label, token, target) in pairs) {
                 val report = client.postJson("/reports", token, reportBody("account", target))
                 report.status shouldBe HttpStatusCode.OK
@@ -464,8 +471,21 @@ class GovernanceTest {
                 )
                 block.status shouldBe HttpStatusCode.OK
                 dataOf(block.bodyAsText())["blocked"]!!.jsonPrimitive.content shouldBe "true"
-                // 屏蔽不通知被屏蔽方：全程零事件（FR-GOV-004）
-                countRows(stack.db, "event") shouldBe 0
+                // 屏蔽不通知被屏蔽方（FR-GOV-004 / D-A-188）：被屏蔽方零事件；
+                // 发起者本人恰一行「该目标」的 relation.blocked，其余一律无
+                val actor = actorOf.getValue(token)
+                // 同一账号在后续轮次可能成为别轮的目标，故按「本轮发起者 → 本轮目标」定向断言
+                countRows(
+                    stack.db,
+                    "event WHERE event_type = 'relation.blocked'" +
+                        " AND recipient_account_id = '$target' AND actor_account_id = '$actor'",
+                ) shouldBe 0
+                countRows(
+                    stack.db,
+                    "event WHERE event_type = 'relation.blocked'" +
+                        " AND recipient_account_id = '$actor' AND resource_id = '$target'",
+                ) shouldBe 1
+                countRows(stack.db, "event WHERE event_type <> 'relation.blocked'") shouldBe 0
                 // 解除屏蔽幂等
                 val unblock = client.deleteWith("/interactions/blocks/$target", token)
                 unblock.status shouldBe HttpStatusCode.OK

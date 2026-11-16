@@ -421,7 +421,8 @@ class VersionCompatibilityTest {
                     dataOf(sent.bodyAsText()).toString(),
                 )
                 sendResult.messageId.shouldNotBeNull()
-                sendResult.serverSeq shouldBe 1L
+                // 序号从 1 起，建立关系的两个事件先行占用 1 / 2（D-A-188），首条消息取 3
+                sendResult.serverSeq shouldBe 3L
 
                 // 媒体消息（响应含 media 段）、引用消息（quoted_message_id + quote_summary）、
                 // 转发消息（forward_from_message_id）——全部后来新增的可选响应字段都在场

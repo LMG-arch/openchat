@@ -280,7 +280,9 @@ class AppRoutesTest {
             val firstData = dataOf(first)
             firstData["message_id"]!!.jsonPrimitive.content.shouldNotBeNull()
             firstData["conversation_id"]!!.jsonPrimitive.content shouldBe stack.conversationId
-            firstData["server_seq"]!!.jsonPrimitive.content.toLong() shouldBe 1
+            // 全局序号从 1 起：建立关系的申请创建 / 接受两个事件先行占用 1 / 2
+            // （KI-008 / D-A-188），首条消息写取 3
+            firstData["server_seq"]!!.jsonPrimitive.content.toLong() shouldBe 3
             firstData["source"]!!.jsonPrimitive.content shouldBe "app"
 
             // 同键同参重放：返回首次结果，不产生第二条消息（FR-MSG-005 / 006）

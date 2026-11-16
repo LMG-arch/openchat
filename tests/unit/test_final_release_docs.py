@@ -80,11 +80,21 @@ class KnownIssuesTest(unittest.TestCase):
                 )
                 self.assertIn("未解决", status, f"{issue} 状态不规范")
 
+    @property
+    def open_count(self) -> int:
+        """开放问题条数由清单表机械统计（不硬编码数字，数字与表不一致即失败）。"""
+        rows = [
+            cells
+            for cells in table_rows(self.text, "| KI-")
+            if len(cells) == 10 and re.fullmatch(r"P\d", cells[1])
+        ]
+        return sum(1 for cells in rows if any(m in cells[9] for m in OPEN_STATUS))
+
     def test_release_judgement_is_explicit(self):
         for anchor in (
             "发布判定",
             "无高严重度问题，首版不阻断",
-            "开放 11 条",
+            f"开放 {self.open_count} 条",
             "B-002 / B-004",
             "未把「未执行」写成「通过」",
         ):
