@@ -3002,41 +3002,6 @@ KI-013（需真实 ASR）。
 7. [x] known-issues KI-015 登记为已解决 + 迁移版本文档同步 35→36（b52cf13）
 8. [x] `dev check` **ALL 13 STAGES GREEN / EXIT=0** → 合回 develop `7b4d248`（哈希补记 `9a770e8` / `a7376f6`）
 
----
-
-## 下一轮起点（2026-11-17，KI-015 清偿后）
-
-### 本轮成果
-
-**KI-015 已清偿并合入 develop**：举报唯一索引改部分唯一（M036，），
-撤回后可再次举报；resolved / dismissed 仍阻止重复（判据收窄不放宽）； 同口径过滤 +
-显式排序；撤回行保留可回溯；三处迁移基线 35→36； 6 项全绿 + 负向验证实测
-（去掉过滤 → 立刻 FAILED）；KI-015 登记为已解决； 全绿。
-
-### 本轮共踩四类「迁移基线漂移」（全部已修，务必复用）
-
-1.  硬编码  → 新增迁移即红；改断言
-   （3da6c9a）。
-2.  /  迁移版本 → 文档守卫
-    红；同批改 35→36（b52cf13）。
-3.  的  是 KI 连续性断言 → 新增 KI 条目即红；
-   上界 +1 成 。
-4.  两处占位版本号（降级用例插 、回滚用例注入
-   ）与真实 M036 撞主键 / 撞连续性校验 → 占位号推到真实最新 +1（37，16f8b29）。
-
-### 下一轮起点
-
-断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。KI 开放列表：KI-001 / KI-002 / KI-009 /
-KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿主）/ KI-013（需真实 ASR）——
-**全部为环境或外部依赖，无可机械清偿项**；不得虚构 T 任务、不重复门禁复核。
-
-**下一轮第一步**：机械核对剩余 UNIQUE INDEX 与各自查询谓词是否一致（D-A-210 / D-A-211 已连续
-清除推送令牌与举报两处同型缺陷）。已知已核对：（M035）、（M036）；
-待核： 的 pending 部分唯一、 全量唯一、
- /  的 direct pair、、
- 部分唯一。有实测缺陷才施工，无则只做裁决补记。
-
-
 ### 本轮新踩的坑（务必复用）
 
 1. **`BackupServiceTest` 第 117 行硬编码 `manifest.schema_version shouldBe 35`**：D-A-210 与 D-A-211
@@ -3069,3 +3034,44 @@ KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿�
 ### 下一步
 
 先落 M036 + MANIFEST + 三处基线，再改 `existing()`，最后补测试与负向验证。
+
+---
+
+## 下一轮起点（2026-11-17，KI-015 清偿后）
+
+### 本轮成果
+
+**KI-015 已清偿并合入 develop**：举报唯一索引改部分唯一（M036，
+`WHERE status <> 'withdrawn'`），撤回后可再次举报；resolved / dismissed 仍阻止重复
+（判据收窄不放宽）；`ReportService.existing()` 同口径过滤 + 显式排序；撤回行保留可回溯；
+三处迁移基线 35→36；`GovernanceTest` 6 项全绿 + 负向验证实测（去掉过滤 → 立刻 FAILED）；
+KI-015 登记为已解决；`dev check` **ALL 13 STAGES GREEN / EXIT=0**。
+
+### 本轮共踩四类「迁移基线漂移」（全部已修，务必复用）
+
+1. `BackupServiceTest` 硬编码 `manifest.schema_version shouldBe 35` → 新增迁移即红；
+   结构性解法是把断言改成 `db.schemaVersion()`（3da6c9a）。
+2. `compatibility-0.1.0.md` / `upgrade-and-backup-guide.md` 的迁移版本 → 文档守卫
+   `test_final_release_docs` 会红；同批改 35→36（b52cf13）。
+3. `test_final_release_docs.py` 里的 `range(1, 15)` 是 KI 编号连续性断言 → 新增 KI 条目即红；
+   上界 +1 成 `range(1, 16)`。
+4. `BootstrapMigrationTest` 两处占位版本号（降级用例插 `version=36`、回滚用例注入
+   `Migration(36, ...)`）与真实 M036 撞主键 / 撞注册表连续性校验 → 占位号推到真实最新 +1
+   （改为 37，16f8b29）。
+
+### 下一轮起点
+
+断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。KI 开放列表：KI-001 / KI-002 / KI-009 /
+KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿主）/ KI-013（需真实 ASR）
+——**全部为环境或外部依赖，无可机械清偿项**；不得虚构 T 任务、不重复门禁复核。
+
+**下一轮第一步**：机械核对剩余 UNIQUE INDEX 与各自查询谓词是否一致（D-A-210 / D-A-211 已连续
+清除「推送令牌」「举报」两处同型缺陷）。
+
+- 已核对并修复：`push_token`（M035 部分唯一）、`report`（M036 部分唯一）。
+- 待核对：`relation_request` 的 pending 部分唯一、`media_asset.storage_key` 全量唯一、
+  `relation` / `conversation` 的 direct pair 唯一、`event (server_seq, recipient_account_id)`、
+  `agent_credential.previous_token_hash` 部分唯一、`message.server_seq` 唯一、
+  `password_credential.username` 唯一。
+
+有**实测缺陷**才施工；无则只做裁决补记，不为了「有活可干」造任务。
