@@ -242,7 +242,7 @@ class RelationDomainServiceTest {
      * M016 把 `idempotency_key` 写成表级全局唯一，两个互不相干的账号用同一个键（客户端按
      * 请求体摘要派生键值很常见）时，后发起的一方会被 409 拒绝（跨账号互相顶掉）。
      * 唯一性必须收窄为 `(requester_account_id, idempotency_key)`；同一发起人的同一键
-     * 仍严格幂等（重放返回原行），同键异参仍是 OCH-4009 冲突。
+     * 仍严格幂等（重放返回原行），同键异参仍是 OCH-4001 冲突。
      */
     @Test
     fun `same idempotency key from two accounts each create their own request`() {
@@ -267,7 +267,7 @@ class RelationDomainServiceTest {
                 .requestId shouldBe first.requestId
             requests.listForRequester(a).size shouldBe 1
 
-            // 同键异参冲突判据不放宽（OCH-4009）
+            // 同键异参冲突判据不放宽（OCH-4001）
             shouldThrow<RelationIdempotencyConflictException> {
                 requests.send(c, d, idempotencyKey = shared, message = "换个说法", now = t0)
             }
