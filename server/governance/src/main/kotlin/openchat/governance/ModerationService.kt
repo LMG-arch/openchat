@@ -4,6 +4,7 @@ import openchat.contracts.model.Source
 import openchat.core.account.PushTokenService
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
+import openchat.core.infra.ServerSequenceAllocator
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
@@ -121,26 +122,42 @@ class ModerationService(
             statement.executeUpdate()
         }
 
-        // remove_content 的语义：把内容置为不可见（软删除标记），**不删除作者归属**
+        // remove_content 的语义：把内容置为不可见（消息 → 撤回标记；动态 → status=deleted），
+        // **不删除作者归属**（SEC-021；消息面走独立标记不覆盖原记录，D-A-226）
         if (action == ModerationActionType.REMOVE_CONTENT) {
-            removeContent(connection, resourceType, resourceId, occurredAt)
+            removeContent(connection, resourceType, resourceId, occurredAt, credentialId)
         }
         return actionById(actionId)
     }
 
     /**
-     * 移除内容（remove_content 处置的唯一业务副作用）：消息 → 软删除标记；动态 → status=deleted。
+     * 移除内容（remove_content 处置的唯一业务副作用）：消息 → **撤回标记**；动态 → status=deleted。
      * **不改作者归属**，不产生新业务行，符合 SEC-021「处置不冒充」。
+     *
+     * 消息面为何写 `message_recall` 而不是 `message.status`（D-A-226，实测缺陷修复）：
+     * `message.status` 的口径是「服务端受理状态」，M020 / M026 的
+     * `CHECK (status IN ('sent'))` 与 M022 头注都明确「撤回经 message_recall 标记在读取时合成，
+     * 不覆盖原记录」（附录 F 1486 行同口径）。此前这里写的 `UPDATE message SET status='recalled'`
+     * 必然撞 CHECK、使整个处置事务回滚，举报永远停在 open。
+     *
+     * 撤回标记的行口径（M022 约束逐项满足）：
+     * - `recalled_by` = **原消息发送者**（不是管理员）——M022 语义与 SEC-021「处置不冒充」要求
+     *   撤回行只能归属发送者；管理员的留痕在 `moderation_action.acted_by` 与本次标记的
+     *   `source='admin'` / `credential_id` 上；
+     * - `server_seq` 由 [ServerSequenceAllocator] 在**同一事务内**分配（计划书 4.2 序号唯一事实源），
+     *   作为 /sync 与搜索排除的游标锚点；
+     * - 幂等：已有 `message_recall` 行（发送者自己撤回 / 前一次处置）时**不再插入**——
+     *   主键是 `message_id`，重复插入会把整个处置事务打回，而「已撤回」语义上已达成处置目的。
      */
-    private fun removeContent(connection: Connection, resourceType: String, resourceId: String, now: String) {
+    private fun removeContent(
+        connection: Connection,
+        resourceType: String,
+        resourceId: String,
+        now: String,
+        credentialId: String?,
+    ) {
         when (resourceType) {
-            ReportResourceType.MESSAGE.wire -> connection.prepareStatement(
-                "UPDATE message SET status = 'recalled', updated_at = ? WHERE message_id = ?",
-            ).use { statement ->
-                statement.setString(1, now)
-                statement.setString(2, resourceId)
-                statement.executeUpdate()
-            }
+            ReportResourceType.MESSAGE.wire -> recallMessage(connection, resourceId, now, credentialId)
             ReportResourceType.MOMENT.wire -> connection.prepareStatement(
                 "UPDATE moment SET status = 'deleted', updated_at = ?, row_version = row_version + 1 " +
                     "WHERE moment_id = ?",
@@ -150,6 +167,37 @@ class ModerationService(
                 statement.executeUpdate()
             }
             else -> Unit // 账号级举报不谈「移除内容」
+        }
+    }
+
+    /** 以已登记的撤回语义让消息对被举报双方不可见（详见 [removeContent] 注释）。 */
+    private fun recallMessage(connection: Connection, messageId: String, now: String, credentialId: String?) {
+        val sender = connection.prepareStatement(
+            "SELECT sender_account_id FROM message WHERE message_id = ?",
+        ).use { statement ->
+            statement.setString(1, messageId)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) rs.getString(1) else null
+            }
+        } ?: throw GovernanceNotFoundException("被举报消息不存在: $messageId")
+        // 幂等：主键 message_id 已存在即视为已不可见，不重复写标记（重复插入会打回整个事务）
+        val alreadyRecalled = connection.prepareStatement(
+            "SELECT 1 FROM message_recall WHERE message_id = ?",
+        ).use { statement ->
+            statement.setString(1, messageId)
+            statement.executeQuery().use { rs -> rs.next() }
+        }
+        if (alreadyRecalled) return
+        connection.prepareStatement(
+            "INSERT INTO message_recall (message_id, recalled_by, server_seq, source, credential_id, recalled_at) " +
+                "VALUES (?, ?, ?, 'admin', ?, ?)",
+        ).use { statement ->
+            statement.setString(1, messageId)
+            statement.setString(2, sender)
+            statement.setLong(3, ServerSequenceAllocator.next(connection, now))
+            statement.setString(4, credentialId)
+            statement.setString(5, now)
+            statement.executeUpdate()
         }
     }
 

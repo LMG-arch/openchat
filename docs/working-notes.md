@@ -3979,3 +3979,81 @@ CK-10 `135 routes / 63 cli / 0 pending`、CK-08 `634 code files`、CK-13 `686 tr
 4. 零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量新增；`contracts/` 除非发现真实漂移否则不动。
 
 **下一步**：执行第 1 步机械核对，把结果写回本节后再决定第 2 步。
+
+### 续会话 10 机械核对结果（已实测）
+
+**口径修正**：契约 enum 共 31 个、（domain 侧 `enum class X(val wire: String)` 共 17 个）。
+逐对比较契约 enum ↔ domain wire 集合，**唯一分歧是 `ActorType`**：
+
+| 面 | 取值 |
+|---|---|
+| `contracts/schemas/auth.schema.json/$defs/ActorType` | `human` / **`agent`** |
+| `server/core/.../AccountModels.kt` `ActorType` | `human` / **`ai`** |
+| `M005_account.sql` `CHECK (actor_type IN ('human','ai'))` | `human` / `ai` |
+
+`AuthRoutes.kt:417-420` 显式做映射 `DomainActorType.AI -> ContractActorType.AGENT`，
+属**已知设计取舍**（对外统一叫 agent，库里记 ai），不是漂移——不施工。**结论：枚举三面在
+ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
+
+**但机械核对时发现两个真实缺陷（均不在枚举面，属同一「写入面 vs 约束面」族）**：
+
+1. **`ModerationService.removeContent` 对消息的处置必然抛异常**：
+   `ModerationService.kt:138` 执行 `UPDATE message SET status = 'recalled'`，
+   而 `M020` / `M026` 重建后的 `message.status` 是
+   `CHECK (status IN ('sent'))`——实测（`probe6.py`，空库应用全部 37 个迁移后插一行 message 再 UPDATE）→
+   `IntegrityError: CHECK constraint failed: status IN ('sent')`。
+   即：**管理员对「消息」类举报做 remove_content 处置时，整个事务失败**，
+   举报永远无法处理（`GovernanceTest` 里**没有任何** remove_content 用例，故长期未被发现）。
+   且这与 M020 / M022 头注「status 保持受理语义 'sent'，撤回经 message_recall 标记在读取时合成
+   ——不覆盖原记录」**直接冲突**。
+2. **`message` 表的外键指向了已删除的重建中间表 `conversation_pre_m028`**：
+   实测 `PRAGMA foreign_key_list(message)` → `conversation_id` 的 target 为
+   `conversation_pre_m028`（该表在 M028 末尾已 DROP）。成因是 M026 的重建把
+   `message.conversation_id REFERENCES` 指向当时存在的旧表名，而 M028 之后 RENAME 新表，
+   `legacy_alter_table=ON` 让子表引用子句**不被改写**，于是 message 永久指向一个不存在的表名。
+   实测后果：`INSERT INTO message ...` 在 FK 打开时报
+   `OperationalError: no such table: main.conversation_pre_m028`。
+   （`SqliteDatabase.applyOne` 在迁移期 FK=OFF，故迁移能过；运行期 FK=ON → 任何消息写入失败。）
+
+**下一步（本轮施工顺序）**：逐个做「最小可运行修复 + 封闭守卫」，先做第 1 项（业务可见度最高），
+再做第 2 项（结构性），每项独立提交。
+
+### 续会话 10 · 第 1 项已落地（D-A-226，缺陷 1 修复 + 回归用例）
+
+- `ModerationService.removeContent` 的消息分支改为 `recallMessage()`：写 `message_recall`
+  标记（`recalled_by` = 原发送者、`source='admin'`、`credential_id` = 管理员令牌标识、
+  `server_seq` 同一事务内由 `ServerSequenceAllocator` 分配），幂等（已有标记则不重复写），
+  **不再触碰 `message` 行**。
+- `GovernanceTest` 新增 `remove_content on a reported message writes a recall marker without touching the row`
+  （7 项判据：处置 200 / `target_account_id` 是发送者 / 消息行四列逐字节不变 / `message_recall`
+  恰好一行且 recalled_by=发送者+source=admin+credential 非空 / 读者视角 `recalled=true`
+  且原记录仍是原文 / 重复处置 OCH-4002 且不产生第二行）。
+  **实测 `:server:jvm:test --tests openchat.server.GovernanceTest` → 7 tests, EXIT=0**
+  （`D:/work/toolchain/tmp/gov226b.log`）。
+- 首跑一例红：误用 `/conversations/{id}/messages` HTTP 读面（本测试栈只挂治理路由 → 404），
+  已改为直接走 `MessageService.history` 领域读断言 `recalled` 标记，HTTP 视图层合成本就在
+  `AppRoutes.toView` 覆盖，不重复断。
+
+### 续会话 10 · 第 2 项复测结论（原判「缺陷 2」不成立）
+
+原笔记称「`message.conversation_id` 的外键指向已删除的 `conversation_pre_m028`，运行期任何
+消息写入失败」。**复测不成立（假阳性）**，证据：
+
+1. 按生产口径（FK=OFF + 逐文件应用 M001—M037）后 `PRAGMA foreign_key_list(message)` →
+   `conversation_id → conversation`；全库扫描「目标表名含 `_pre_m`」= **0 条**。
+2. `server/jvm/build/test-data/*/db/openchat.sqlite3` 三个由 JVM 真实启动产生的运行库
+   （`ac23-*-end`）逐个读 `foreign_key_list`：`message → message`(=自引用 quoted/forward)、
+   `account`、`conversation`，全部指向存在表。`SqliteDatabase.applyOne` 迁移期 FK=OFF，
+   且 `message` 由 M026 的 `CREATE TABLE` 逐字声明 `REFERENCES conversation`，
+   名字解析到 M028 重建后的新表，不会指向中间表名。
+3. 运行期实测：GovernanceTest / MigrationWizard / SchemaConstraints 等用例持续成功写入
+   message，若 FK 目标悬空则首笔写入即 `no such table`。
+
+**但复测另发现一个真实（潜伏）缺陷**：`M037` 头 `PRAGMA legacy_alter_table=ON` 之后
+**没有恢复 OFF**（M026 / M028 都在末尾恢复了），`SqliteDatabase.applyOne` 的 finally 只恢复
+`foreign_keys=ON`。后果：迁移完成后的**长连接**上 `legacy_alter_table` 常驻为 1——该连接上任何
+后续 `ALTER TABLE ... RENAME` 都不会改写子表 `REFERENCES` 子句，若将来出现「RENAME 后不重建同名表」
+的重构，会把这一族外键改成悬空目标（正是原笔记误判的那类故障）。
+修法（不改任何已应用迁移，避免校验和变动）：在 `applyOne` 的 finally 里与 `foreign_keys=ON`
+一并恢复 `legacy_alter_table=OFF`；并补「外键目标表必须存在」的封闭守卫（下一小节）。
+

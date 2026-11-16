@@ -2328,3 +2328,46 @@
   ⑤ Python 单元 **221 项 / 0 失败**（214 → +7）。
 - **零改动面**：路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 一律未动；
   未新增任何登记码（白名单硬门禁）。只新增一个守卫文件、一处 KI 行更正、两处测试注释更正。
+
+## D-A-226（2026-11-17，续会话 10）：`remove_content` 处置对消息必然抛 CHECK 违例——修复归位到契约已登记的撤回语义
+
+- **问题（实测缺陷，不是推演）**：`server/governance/.../ModerationService.kt` 的
+  `removeContent()` 对 `resource_type='message'` 执行
+  `UPDATE message SET status = 'recalled'`，而 `M020` / `M026` 重建后的 `message` 表是
+  `status TEXT NOT NULL CHECK (status IN ('sent'))`。
+  实测（内存库按生产口径 `PRAGMA foreign_keys=OFF` 应用全部 M001—M037，插一行 message，
+  再执行该 UPDATE）→ `IntegrityError: CHECK constraint failed: status IN ('sent')`。
+  即**管理员对消息类举报做 `remove_content` 处置时整个事务回滚**（`GovernanceRoutes` 把
+  `resolve(...)` 包在 `db.transaction {}` 里），举报永远停在 `open`，无法处理。
+  `GovernanceTest` 的处置用例只覆盖 `warn` / `ban`，**没有任何 remove_content 用例**，
+  所以从 T-P6-09 起一直未被发现。
+- **同时违反两条既有口径**：① 规格 1486 行（附录 F）「消息撤回、删除标记……必须独立存储，
+  不靠覆盖原记录实现」；② `M020` / `M022` 头注「status 保持受理语义（'sent'），撤回经
+  message_recall 标记在读取时合成」。写 `message.status='recalled'` 同时踩两条。
+- **决定**（按「规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1」取最保守方案）：
+  `remove_content` 对消息**改为写已登记语义的撤回标记**，不触碰 `message` 行——
+  ① `message_recall` 是 `M022` 已登记的表，撤回语义（对双方生效、原文不再下发、
+  读取时合成「已撤回」）由 `MessageService.decorate` / `ConversationListReadModel` /
+  搜索排除**全部既有实现**承担，零新增路由 / 字段 / 事件 / 错误码；
+  ② 标记行必须满足 `message_recall` 的全部约束：`recalled_by` = **原消息发送者**
+  （管理员的处置不冒充：`recalled_by` 只能是发送者本人，否则违反 SEC-021 与
+  `M022` 的 `recalled_by` 语义），`server_seq` 由 `ServerSequenceAllocator.next()`
+  在**同一事务内**分配（计划书 4.2 序号唯一事实源），`source='admin'` +
+  `credential_id` = 管理员令牌标识（`M022` 的 `source` CHECK 已登记 `admin`），
+  `recalled_at` = 处置发生时刻；
+  ③ **幂等**：同一消息已存在 `message_recall` 行时不再插入（`message_recall` 主键是
+  `message_id`，重复插入会抛主键冲突把整个事务打回）——处置语义上「已不可见」即可满足，
+  不重复写标记、不覆盖首次撤回时间与来源；
+  ④ `remove_content` 只对 `resource_type='message'` 走该路径；`moment` 的
+  `status='deleted'` 是 `M027` 已登记取值（`CHECK (status IN ('active','deleted'))`），
+  **实测无缺陷，保持原样**；`account` 类举报不谈移除内容（原 `else -> Unit` 不变）。
+- **判据只加不减**：新增 `GovernanceTest` 用例断言「消息类举报 `remove_content` 处置成功
+  （HTTP 200）+ 消息行 `status`/`content`/`row_version` 逐字节不变（处置不冒充 / 不覆盖原记录）
+  + `message_recall` 恰好一行且 `recalled_by` 为原发送者、`source='admin'`
+  + 读者视角 `status=recalled` / `content='已撤回'` + 重复处置仍 OCH-4002」；
+  并做**负向验证**：把删掉的错误 UPDATE 语句还原回实现 → 新用例立刻以
+  `CHECK constraint failed` FAILED。
+- **依据**：CLAUDE.md 硬约束 2（契约唯一真相源 / 未登记不实现）、硬约束 5（不许桩实现）、
+  「不为通过而放宽判据」；附录 F 1486 行；SEC-021 处置不冒充；D-A-185 终态冻结
+  （只在机械核对发现实测缺陷时施工，本轮即此例外）。
+- **零改动面**：零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量 / 迁移 / `contracts/` 改动。

@@ -677,6 +677,116 @@ class GovernanceTest {
         }
     }
 
+    // ---------------- remove_content 对消息：撤回标记，不覆盖原记录（D-A-226） ----------------
+
+    /**
+     * D-A-226 回归：`remove_content` 处置消息类举报必须**成功**且落地为 `message_recall` 标记。
+     *
+     * 修复前 `ModerationService` 写 `UPDATE message SET status='recalled'`，与 M020 / M026 的
+     * `CHECK (status IN ('sent'))` 冲突 → 整个处置事务回滚、举报永远停在 open。
+     * 判据（只加不减）：处置 200；消息行 status / content / row_version 逐字节不变（处置不冒充、
+     * 不覆盖原记录）；`message_recall` 恰好一行且 recalled_by=原发送者、source=admin；
+     * 读者视角 status=recalled / content=已撤回；重复处置仍 OCH-4002。
+     */
+    @Test
+    fun `remove_content on a reported message writes a recall marker without touching the row`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val conversation = openchat.core.conversation.ConversationService(stack.db)
+                .ensureDirect(stack.humanB, stack.humanA)
+            val messageId = stack.sendInConversation(conversation.conversationId, stack.humanB, "待处置正文")
+            val before = stack.db.connection.prepareStatement(
+                "SELECT sender_account_id, content, status, row_version FROM message WHERE message_id = ?",
+            ).use { statement ->
+                statement.setString(1, messageId)
+                statement.executeQuery().use { rs ->
+                    rs.next()
+                    listOf(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))
+                }
+            }
+
+            val report = client.postJson(
+                "/reports",
+                stack.tokenA,
+                reportBody("message", messageId, conversation.conversationId),
+            )
+            report.status shouldBe HttpStatusCode.OK
+            val reportId = field(report.bodyAsText(), "report_id")!!
+
+            val adminToken = client.adminLogin()
+            val resolved = client.adminPost(
+                "/moderation/reports/$reportId/resolution",
+                adminToken,
+                """{"decision":"resolved","action":"remove_content","reason":"内容违规，移除"}""",
+            )
+            resolved.status shouldBe HttpStatusCode.OK
+            field(resolved.bodyAsText(), "action") shouldBe "remove_content"
+            field(resolved.bodyAsText(), "target_account_id") shouldBe stack.humanB
+
+            // 处置不冒充 / 不覆盖原记录：消息行逐字节不变
+            val after = stack.db.connection.prepareStatement(
+                "SELECT sender_account_id, content, status, row_version FROM message WHERE message_id = ?",
+            ).use { statement ->
+                statement.setString(1, messageId)
+                statement.executeQuery().use { rs ->
+                    rs.next()
+                    listOf(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))
+                }
+            }
+            after shouldBe before
+            after[2] shouldBe "sent"
+
+            // 撤回标记恰好一行：recalled_by=原发送者（处置不冒充），source=admin，带管理员凭证标识
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM message_recall WHERE message_id = ?",
+                messageId,
+            ) shouldBe 1
+            val recall = stack.db.connection.prepareStatement(
+                "SELECT recalled_by, source, credential_id FROM message_recall WHERE message_id = ?",
+            ).use { statement ->
+                statement.setString(1, messageId)
+                statement.executeQuery().use { rs ->
+                    rs.next()
+                    Triple(rs.getString(1), rs.getString(2), rs.getString(3))
+                }
+            }
+            recall.first shouldBe stack.humanB
+            recall.second shouldBe "admin"
+            recall.third.shouldNotBeNull()
+
+            // 读者视角合成：双方都看到 recalled + 占位文案（原文不再下发）。
+            // 本栈只挂治理路由（消息读面本体在 T-P2 覆盖），故直接走领域读能力断言 recalled 标记；
+            // 对外的 status=recalled / content=「已撤回」由 AppRoutes 的 MessageView 视图层合成。
+            val readerView = MessageService(stack.db)
+                .history(conversation.conversationId, stack.humanA, null, 10)
+                .single()
+            readerView.recalled shouldBe true
+            readerView.message.content shouldBe "待处置正文" // 原记录不被覆盖（原文只在读取时合成）
+            readerView.message.status shouldBe "sent"
+            val senderView = MessageService(stack.db)
+                .history(conversation.conversationId, stack.humanB, null, 10)
+                .single()
+            senderView.recalled shouldBe true
+            senderView.message.status shouldBe "sent"
+
+            // 重复处置：状态机单向前进，仍 OCH-4002（不出现二次标记）
+            val duplicate = client.adminPost(
+                "/moderation/reports/$reportId/resolution",
+                adminToken,
+                """{"decision":"resolved","action":"remove_content","reason":"重复处置"}""",
+            )
+            duplicate.status shouldBe HttpStatusCode.Conflict
+            errorCode(duplicate.bodyAsText()) shouldBe "OCH-4002"
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM message_recall WHERE message_id = ?",
+                messageId,
+            ) shouldBe 1
+        }
+    }
+
     // ---------------- 封禁即时生效 + 管理面隔离 ----------------
 
     @Test
