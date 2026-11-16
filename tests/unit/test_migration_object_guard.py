@@ -78,6 +78,65 @@ def _declared_objects(files: list[Path]) -> dict[str, str]:
     return declared
 
 
+_CREATE_TABLE_HEAD = re.compile(
+    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s*\(", re.I
+)
+# 列级外键：`<col> TEXT ... REFERENCES <table> (<col>)`
+_COLUMN_FK = re.compile(
+    r"(\w+)\s+TEXT[^,]*?REFERENCES\s+(\w+)\s*\(\s*(\w+)\s*\)", re.I | re.S
+)
+# 表级外键：`FOREIGN KEY (<col>) REFERENCES <table> (<col>)`
+_TABLE_FK = re.compile(
+    r"FOREIGN\s+KEY\s*\(\s*(\w+)\s*\)\s*REFERENCES\s+(\w+)\s*\(\s*(\w+)\s*\)", re.I
+)
+
+
+def _create_table_bodies(body: str) -> list[tuple[str, str]]:
+    """返回 [(表名, 括号内定义文本)]。
+
+    **必须按括号配对切分**，不能靠 `\\n\\);` 之类的行尾锚点：单行 `CREATE TABLE t (...);`
+    会让非贪婪匹配跨过表边界，把下一张表的定义吞进上一张（本轮负向用例首跑即踩到）。
+    """
+    bodies: list[tuple[str, str]] = []
+    for head in _CREATE_TABLE_HEAD.finditer(body):
+        depth = 1
+        index = head.end()
+        while index < len(body) and depth > 0:
+            char = body[index]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            index += 1
+        bodies.append((head.group(1), body[head.end():index - 1]))
+    return bodies
+
+
+def _declared_foreign_keys(files: list[Path]) -> dict[str, set[tuple[str, str, str]]]:
+    """返回 {表名: 该表**历次** CREATE TABLE 声明过的外键并集}。
+
+    口径必须是**跨重建累积**而不是「最后一次定义」：表重建迁移（RENAME → CREATE →
+    INSERT → DROP）若在新 CREATE 里漏写 REFERENCES，仅比较「最后一次定义 vs 运行库」会
+    两边一致而**完全抓不到**——这正是要防的静默缺陷。累积并集则要求运行库必须是它的超集。
+    """
+    declared: dict[str, set[tuple[str, str, str]]] = {}
+    for path in files:
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        for table, definition in _create_table_bodies(body):
+            bucket = declared.setdefault(table, set())
+            for fk in _COLUMN_FK.finditer(definition):
+                bucket.add((fk.group(1), fk.group(2), fk.group(3)))
+            for fk in _TABLE_FK.finditer(definition):
+                bucket.add((fk.group(1), fk.group(2), fk.group(3)))
+    return declared
+
+
+def _runtime_foreign_keys(connection: sqlite3.Connection, table: str) -> set[tuple[str, str, str]]:
+    rows = connection.execute(f"PRAGMA foreign_key_list({table})").fetchall()
+    # PRAGMA 列序：id, seq, table, from, to, on_update, on_delete, match
+    return {(row[3], row[2], row[4]) for row in rows}
+
+
 def _apply_all(files: list[Path]) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:")
     connection.execute("PRAGMA foreign_keys = OFF")
@@ -176,6 +235,101 @@ class MigrationObjectGuardTest(unittest.TestCase):
             phantom["idx_probe_k"] = "M001_probe.sql"
             missing = {name: origin for name, origin in phantom.items() if name not in actual}
             self.assertIn("idx_probe_k", missing, "守卫必须能点名被漏建的索引")
+
+    def test_declared_foreign_keys_survive_table_rebuilds(self):
+        """③ 表重建迁移不得丢掉 FOREIGN KEY 声明（D-A-217 的同族并列面）。
+
+        判据：每个表「历次 CREATE TABLE 声明过的外键并集」必须是运行库 `foreign_key_list`
+        的子集。累积口径保证「重建时漏写 REFERENCES」会被抓到；运行库多出的外键由下一条
+        用例（双向）负责报告。
+        """
+        files = _migration_files()
+        declared = _declared_foreign_keys(files)
+        self.assertGreaterEqual(len(declared), 40, f"解析到的表数异常：{len(declared)}")
+
+        connection = _apply_all(files)
+        try:
+            lost: dict[str, list[tuple[str, str, str]]] = {}
+            for table, declared_fks in declared.items():
+                actual = _runtime_foreign_keys(connection, table)
+                missing = declared_fks - actual
+                if missing:
+                    lost[table] = sorted(missing)
+        finally:
+            connection.close()
+
+        self.assertEqual(
+            {},
+            lost,
+            "表重建迁移丢掉了外键声明（新 CREATE TABLE 漏写 REFERENCES 是静默缺陷，"
+            f"迁移事务内的 foreign_key_check 只在有悬空数据时才报）：{lost}",
+        )
+
+    def test_runtime_foreign_keys_are_all_declared(self):
+        """④ 运行库不得存在迁移里从未声明过的外键（反向封闭）。"""
+        files = _migration_files()
+        declared = _declared_foreign_keys(files)
+
+        connection = _apply_all(files)
+        try:
+            unexpected: dict[str, list[tuple[str, str, str]]] = {}
+            for table in declared:
+                extra = _runtime_foreign_keys(connection, table) - declared[table]
+                if extra:
+                    unexpected[table] = sorted(extra)
+        finally:
+            connection.close()
+
+        self.assertEqual(
+            {},
+            unexpected,
+            f"运行库存在迁移中从未声明过的外键（手搓约束）：{unexpected}",
+        )
+
+    def test_guard_detects_foreign_key_lost_in_rebuild(self):
+        """负向自证：重建迁移漏写 REFERENCES 时必须被抓到（证明累积口径非恒真）。"""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "M001_probe.sql").write_text(
+                "CREATE TABLE parent (id TEXT PRIMARY KEY);\n"
+                "CREATE TABLE child (\n"
+                "    id TEXT PRIMARY KEY,\n"
+                "    parent_id TEXT NOT NULL REFERENCES parent (id),\n"
+                "    k TEXT NOT NULL\n"
+                ");\n",
+                encoding="utf-8",
+            )
+            # 重建 child 但**故意漏写** parent_id 的 REFERENCES（模拟漏写外键）
+            (directory / "M002_probe_rebuild.sql").write_text(
+                "ALTER TABLE child RENAME TO child_pre_m002;\n"
+                "CREATE TABLE child (\n"
+                "    id TEXT PRIMARY KEY,\n"
+                "    parent_id TEXT NOT NULL,\n"
+                "    k TEXT NOT NULL\n"
+                ");\n"
+                "DROP TABLE child_pre_m002;\n",
+                encoding="utf-8",
+            )
+
+            files = _migration_files(directory)
+            declared = _declared_foreign_keys(files)
+            connection = _apply_all(files)
+            try:
+                actual = _runtime_foreign_keys(connection, "child")
+            finally:
+                connection.close()
+
+            # 累积口径：M001 声明过 (parent_id, parent, id)，运行库已丢
+            self.assertIn(("parent_id", "parent", "id"), declared["child"])
+            self.assertEqual(set(), actual)
+            lost = declared["child"] - actual
+            self.assertEqual(
+                {("parent_id", "parent", "id")},
+                lost,
+                "守卫必须点名重建时丢掉的外键",
+            )
 
     def test_comment_text_is_not_parsed_as_object(self):
         """解析口径守卫：注释里的 `CREATE INDEX` 字句不得被当成对象（D-A-217 口径坑）。"""
