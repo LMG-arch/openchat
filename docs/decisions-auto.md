@@ -958,3 +958,44 @@
   而非同一入口的两面。
 - **代价**：`/self-registration/policy` 只在 Agent 面可读（登记事实如此），App 面客户端如
   需要政策信息须另行登记路由，不得靠镜像获得。
+
+### D-A-128 三端部署交付面 = 同一 fat jar + 部署脚本 + 集成矩阵，零新增业务路由
+
+- **问题**：T-P7-01 要求「Windows / Linux / JVM 与容器部署、健康检查、升级与迁移验证」（AC-23：
+  三端同接口与迁移版本）。仓库此前**无任何部署物**（无 Dockerfile / compose / systemd /
+  Windows 服务脚本），且服务端**无独立健康检查路由**。
+- **决定**：① 三端一致性由**同一构建产物**保证——`server/jvm:jar` 产出固定名
+  `openchat-server.jar`（fat jar，`Main-Class=openchat.server.MainKt`），容器 / systemd /
+  Windows 服务一律只消费这一份，部署端**零编译**；② 健康检查**不新造路由**，容器
+  `HEALTHCHECK`、`docker-compose` healthcheck 与 `openchatctl server health` 统一打已登记的
+  `GET /api/server/v1/metadata`；③ 部署能力以脚本 + `docs/deployment.md` + `DeploymentMatrixTest`
+  交付，新增业务路由数为 0。
+- **依据**：CK-10 / R75 白名单硬门禁（未登记接口一律不实现）+ 计划书 P7 退出条件要求
+  「自动部署与运行检查」而非新接口 + AC-23 的可机械验证核心是「同 jar 同迁移版本」，
+  不是「三份各自构建恰好一致」。
+- **代价**：健康检查只能读到 metadata 的语义（服务存活 + 契约版本 + 联邦声明），
+  不含逐依赖探活；如需逐依赖探活须先登记路由，属后续任务范围。
+
+### D-A-129 健康检查复用 metadata 路由，不为「健康」发明接口
+
+- **问题**：容器编排普遍期望 `/healthz` 一类探针端点，但白名单里没有任何 health 路由。
+- **决定**：**不发明**。`deploy/container/healthcheck.sh` 以 CFG-01 `OCH_SERVER_BASE_URL`
+  推导端口（不新增配置变量），请求 `GET /api/server/v1/metadata`，校验 HTTP 200 且响应含
+  `server_version` / `contract_version` 非空；解析失败回退 8080。三者（Dockerfile
+  `HEALTHCHECK` / compose healthcheck / openchatctl `server health`）指向同一路由同一判据。
+- **依据**：附录 I 配置字典 CFG-01—64 封闭（不得新增变量）+ 白名单硬门禁 + `metadata` 已是
+  唯一登记的服务端自描述路由（T-P1-07）。
+- **代价**：探针语义弱于专用 liveness/readiness（不区分「进程活但库不可写」），
+  已在 `docs/deployment.md` 常见启动失败节如实说明。
+
+### D-A-130 部署矩阵测试的断言必须与构建脚本字面一致，不靠记忆写期望值
+
+- **问题**：`DeploymentMatrixTest` 首轮 5 项中 1 项红——断言字符串
+  `Main-Class" to openchat.server.MainKt` 与 `build.gradle.kts` 实际写法
+  `attributes["Main-Class"] = "openchat.server.MainKt"` 不符。**是被测事实写错，不是被测物有问题**。
+- **决定**：把断言改为读实际写法（`attributes["Main-Class"] = "openchat.server.MainKt"`），
+  **判据强度不变**（仍然要求 fat jar 固定名 + 主类声明 + runtimeClasspath 打平 + 三端引用同
+  一文件名 + Dockerfile 指令行零构建命令）；不放宽、不删除该断言。
+- **依据**：CLAUDE.md「不为了让测试通过而放宽 AC / CT 判据」——此处修的是断言写错的字面量，
+  判据本身（三端同产物、部署端零编译）一字未动。
+- **复现**：`gradle :server:jvm:test --tests "openchat.server.DeploymentMatrixTest"` → 5 passed。

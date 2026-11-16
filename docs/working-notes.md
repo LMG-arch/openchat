@@ -917,3 +917,144 @@ Agent 凭证 TTL 与每账号上限取 CFG-07 / CFG-30 既有装配值（`OchRun
 开工第一件事：读计划书 7.5 第 393—400 行确认 T-P7-01 的产物与 DoD（勿凭记忆），
 然后核对 `contracts/routes.allowlist.yaml` 是否已有对应路由（白名单硬门禁），
 再落盘 working-notes 设计决策后写代码。P7 前四项中 T-P7-02 / T-P7-03 受 B-002 阻塞。
+
+---
+
+## 当前轮：T-P7-01（Windows / Linux JVM 与容器部署、健康检查、升级与迁移验证，AC-23）
+
+### 任务口径（计划书 7.8 第 398 行）
+
+`T-P7-01 | Windows / Linux JVM 与容器部署、健康检查、升级与迁移验证 | 依赖 T-P0-04 | 产物：部署脚本与文档 | 三端相同接口与迁移版本（AC-23）`
+
+AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版本，三环境核心测试通过；
+三端数据根目录默认路径可查、可自定义（10.16.2 / 10.16.6）`。
+
+### 已确认现状（勿重建）
+
+- 部署物**完全缺失**：仓库无 `Dockerfile`、无 `docker-compose*`、无 `scripts/`、无 `deploy/`、
+  无 systemd unit、无 Windows 服务脚本。
+- 迁移基线已就绪（T-P0-04）：`M001—M033`，`MigrationRegistry` 有版本与哈希核对，
+  `BackupSnapshotTest` / `BootstrapMigrationTest` 断言 schemaVersion。
+- CLI 已有 `server info` / `server health`（`tools/openchatctl/openchatctl/servercmd.py`），
+  走 `GET /api/server/v1/metadata`；**服务端没有独立的健康检查路由**（liveness / readiness）。
+- 配置示例 `config/server.example` 已有 `OCH_PASSWORD_HASH_PARAMS` / `OCH_SESSION_EXPIRES_SECONDS`
+  / `OCH_CREDENTIAL_MAX_PER_ACCOUNT` 等全量变量。
+- Android 侧受 **B-002** 阻塞（T-P7-02 / T-P7-03 缺席），AC-23 的 Android 列按既有规则缺席登记。
+
+### 设计决策（D-A-128 起）
+
+1. **产物 = 部署脚本 + 部署文档 + 集成矩阵测试，零新增业务路由**。白名单硬门禁：
+   `/api/server/v1/metadata` 已是唯一登记的服务端自描述路由；健康检查**不新造路径**——
+   `server health` 与容器 healthcheck 都复用 `GET /api/server/v1/metadata`（已登记、无认证、
+   返回 schema 版本与联邦声明），避免为「健康」发明未登记接口（D-A-129）。
+2. **三端一致性判据 = 同一 fat jar + 同一迁移版本**：Windows / Linux / 容器三端跑**同一个
+   构建产物**，断言「同一 jar 同一迁移版本」是 AC-23 可机械验证的核心；不靠三份不同构建。
+3. **数据根目录可查 / 可自定义（AC-23 后半）**：`OCH_DATA_DIR` 已存在（CFG-64），
+   `DataRoot.of` 已做解析；本任务补**默认路径可查**——`openchatctl admin storage show`
+   若已存在则核对，不存在则按附录 I 不新增变量、只补 CLI 输出（读 `OCH_DATA_DIR`）。
+4. **升级与迁移验证**：提供 `openchatctl` 侧「迁移版本查询 + 升级前置校验」路径，
+   并在集成矩阵里演示「旧库 → 新版本启动即迁移、版本单调、哈希核对」。
+5. **零新增配置变量**：部署脚本只消费附录 I 已登记变量。
+6. **缺席登记**：Android 列维持 B-002，按用户裁决「只在 T-P7-02 开工前复评一次」，
+   本任务**不重复复评**，只在门禁行写明缺席原因。
+
+### 已完成步骤
+
+1. [x] 读计划书 398 / 484 行 + 现状核对（无 Dockerfile / 无 scripts / 无健康路由 / 迁移基线就绪）
+2. [x] 本笔记 + D-A-128 / D-A-129 落盘（本提交）
+3. [ ] 部署脚本：`Dockerfile` + `.dockerignore` + `docker-compose.yml`（容器端）
+4. [ ] 部署脚本：`deploy/linux/openchat.service`（systemd）+ `deploy/windows/install-service.ps1`
+5. [ ] 部署文档：`docs/deployment.md`（三端 / 健康检查 / 升级与迁移 / 数据目录）
+6. [ ] `DeploymentMatrixTest`（同一 jar + 同一迁移版本 + 数据根目录可查可自定义 + 版本单调）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁
+
+### 下一步
+
+先落 Dockerfile + compose + systemd/Windows 脚本（可验证的最小骨架），再写文档，最后写矩阵测试。
+
+### T-P7-01 已完成的部署产物（本轮写入，已就位）
+
+- `server/jvm/build.gradle.kts` 末尾新增 `tasks.jar`：fat jar，固定名 `openchat-server.jar`，
+  `Main-Class=openchat.server.MainKt`，排除签名文件与 module-info（镜像 mock-agent 的胖包写法）。
+  **三端同产物的物理前提就是这个任务**——部署端（容器/服务）一律不编译。
+- `Dockerfile`：只 `COPY server/jvm/build/libs/openchat-server.jar`，无构建指令；非 root 用户
+  openchat(1001)；`ENV OCH_DATA_DIR=/var/lib/openchat/data`；`HEALTHCHECK` 指向脚本。
+- `.dockerignore`：白名单式（`*` + 三条 `!`）。**坑**：漏 `!server/jvm/build/libs/openchat-server.jar`
+  会让镜像构建时上下文里没有 jar，只能用「容器内 gradle 构建」补救，等于破坏三端同产物判据。
+- `deploy/container/healthcheck.sh`：只用 `GET /api/server/v1/metadata`；端口取自 CFG-01
+  `OCH_SERVER_BASE_URL`（不新增配置变量），解析失败回退 8080；校验 200 + `server_version`
+  + `contract_version` + `error` 三个子串。
+- `docker-compose.yml`：`env_file: ./openchat.env`（`*.env` 已被 .gitignore 覆盖），
+  数据卷 `/var/lib/openchat/data`，私钥只读卷 `/etc/openchat/identity-key.pem`，
+  `stop_grace_period: 30s`，重复一遍 healthcheck。
+- `deploy/linux/openchat.service`：`EnvironmentFile=/etc/openchat/openchat.env` +
+  `ExecStart=/usr/bin/java -jar /opt/openchat/openchat-server.jar` + `Restart=on-failure` +
+  `ProtectSystem=strict` 且 `ReadWritePaths=/var/lib/openchat /var/lib/openchat-backups`、
+  `ReadOnlyPaths=/etc/openchat`。
+- `deploy/windows/install-service.ps1`：读 env 文件 → 写**机器级**环境变量（Windows 服务只能读
+  机器级，平台约束）→ 校验 `OCH_DATA_DIR` 绝对路径且 ≠ 安装目录 → `New-Service` /
+  `sc config` → `sc failure` 异常重启；`-Uninstall` / `-NoStart` 两个开关。
+- `docs/deployment.md`：三端步骤 + 数据根目录（10.16.2/10.16.3 表）+ 健康检查表 +
+  升级与迁移验证（版本单调 / 降级拒绝 / 搬迁）+ AC-23 判据对照表 + 常见启动失败。
+- `server/jvm/src/test/kotlin/openchat/server/DeploymentMatrixTest.kt`：4 个用例
+  ① 同一 jar 三端不重建（含 Dockerfile **指令行**里不得出现 gradle/kotlinc）
+  ② 三端同迁移版本 + 升级单调 + 降级拒绝（用截断 MANIFEST 造「旧程序 + 新库」）
+  ③ 数据根三端默认可查 / 可自定义 / 相对路径拒绝 / 固定子目录三端同一份
+  ④ `secrets/` `backups/` 禁入根目录且备份目录在根外 / 健康检查只打已登记一条路由
+
+**本轮踩坑**：
+1. kotest 的 `List<String>.shouldContain(String)` 不适用于 `List<String>`（只有 `String?.shouldContain`），
+   必须写 `list.contains("db") shouldBe true`。
+2. 大 heredoc 写 Python 生成器仍会 `unexpected EOF`（引号嵌套）；直接改用 Write 工具逐文件落盘。
+3. `docker-compose.yml` 里我一开始写了 `compose shouldContain "openchat-server.jar".let { ... }`
+   这种残句，编译前已改为断言镜像名 `openchat/server:local`。
+
+---
+
+## T-P7-01 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- `server/jvm:jar` 固定名 `openchat-server.jar` fat jar —— **三端同一构建产物、部署端零编译**
+- 容器：`Dockerfile`（零构建指令）+ `.dockerignore` 白名单 + `docker-compose.yml` + `deploy/container/healthcheck.sh`
+- Linux：`deploy/linux/openchat.service`；Windows：`deploy/windows/install-service.ps1`
+- `docs/deployment.md`：三端步骤 / 数据根（10.16.2·3）/ 健康检查 / 升级与迁移验证 / AC-23 对照表
+- `DeploymentMatrixTest` 5 项全绿；`dev check` **ALL 13 STAGES GREEN / EXIT=0**
+- 决策 D-A-128（三端同产物零新增路由）/ D-A-129（健康检查复用 metadata）/ D-A-130（断言字面对齐）
+- P7 门禁记录已建立（进行中，T-P7-01 行已登记，Android 列缺席理由已写明）
+
+### T-P7-01 复用坑（新增）
+
+1. **`DeploymentMatrixTest` 首轮红是断言字面量写错**，不是被测物有问题：manifest 实际写法是
+   `attributes["Main-Class"] = "openchat.server.MainKt"`，不是 Groovy 风格的 `Main-Class" to ...`。
+   修的是断言字面量（判据强度不变），**不存在放宽判据**。
+2. **后台 bash 会在 dev check 跑到一半被杀**（日志停在 gradle 启动行且无 `EXIT=`）。
+   正确做法：`powershell Start-Process -FilePath <bat> -WindowStyle Hidden` 独立进程 +
+   `until grep -q "EXIT=" <log>; do sleep 15; done` 轮询。**日志被占用时 `rm` 会报
+   `Device or resource busy`** —— 说明上一轮还在写，等 `EXIT=` 出现即可，别强删。
+3. **dev check 中段的 CK-02 `/routes/routes.json` 缺失 与 CK-01 `ApiVersions.kt` 内容不一致是
+   守卫负向探针**，末尾 `ALL 13 STAGES GREEN` 才是真通过（老坑，本轮再次确认）。
+4. Windows PowerShell 服务只能读**机器级**环境变量，用户级不生效（`install-service.ps1` 已按此写）。
+5. `.dockerignore` 必须是白名单式且放行 `!server/jvm/build/libs/openchat-server.jar`，
+   否则镜像上下文里没有 jar，只能退化成容器内构建 = 破坏三端同产物判据。
+
+### Android SDK 复评（T-P7-02 开工前唯一授权复评点，已执行）
+
+`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；`D:\work\toolchain\android-sdk` 与
+`C:\Users\Admin\AppData\Local\Android\Sdk` 均不存在；`sdkmanager` / `adb` 均不可用。
+→ **维持 B-002 跳过，未自行下载安装**，结论已写入 `docs/01-progress.md` P7 门禁缺席说明。
+
+---
+
+## 下一轮起点：T-P7-02 / T-P7-03 缺席（B-002），实际可执行起点 T-P7-04
+
+**开工前必读**：计划书 7.5 第 395—400 行（勿凭记忆）。T-P7-02 / T-P7-03 受 **B-002** 阻塞，
+且**用户授权的唯一复评点已在本轮用掉**（结论：SDK 仍缺）——**不得重复复评**，按缺席登记跳过。
+
+下一轮开工步骤（按序，别重复勘察）：
+
+1. 读计划书 7.5 第 394—395 行确认 T-P7-02 / T-P7-03 口径（用于缺席说明），再读第 396 行
+   T-P7-04 的产物与 DoD（`AC-26 / 27`）。
+2. 核对 `contracts/routes.allowlist.yaml` 是否已有 T-P7-04 对应路由（白名单硬门禁，没有则 additive）。
+3. 落盘 working-notes 设计决策（D-A-131 起）并**立即 commit**，再写代码。
+4. 在 P7 门禁表把 T-P7-02 / T-P7-03 行标为「缺席（B-002）」，不写悬置措辞、不重复复评。

@@ -59,3 +59,18 @@ tasks.test {
         rootProject.layout.projectDirectory.file("tools/mock-agent/build/libs/mock-agent.jar").asFile.absolutePath,
     )
 }
+
+// T-P7-01（AC-23）：三端部署产物。Windows / Linux / 容器三端必须跑**同一个** jar——
+// 「三端相同接口与迁移版本」的前提是同一构建产物，而不是三份各自构建。
+// 该 jar 是自包含 fat jar（运行时依赖全部解包），入口 openchat.server.MainKt，
+// 固定文件名 openchat-server.jar（部署脚本、Dockerfile、systemd unit 都按此名引用）。
+tasks.jar {
+    archiveFileName.set("openchat-server.jar")
+    manifest {
+        attributes["Main-Class"] = "openchat.server.MainKt"
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/INDEX.LIST")
+    exclude("module-info.class", "META-INF/versions/**/module-info.class")
+}
