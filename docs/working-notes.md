@@ -2249,3 +2249,47 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 无下一 T 任务（70 完成 / 10 环境缺席）。合法触发仍只有两类：B-002 / B-004 解除后补做
 10 项缺席任务；或按 `docs/known-issues.md` 计划版本清偿其余开放项（现有 KI-002 / 003 /
 005 / 007 / 009 / 011 / 012 / 013，均为 0.1.1 / 0.2.0 计划版本，多数需 additive 契约登记）。
+
+---
+
+## 当前轮：KI-003 清偿（agent.offline / agent.recovered 生产者）
+
+### 为什么是这条
+
+`docs/known-issues.md` KI-003：`agent.offline` / `agent.recovered` 已在 `contracts/events.yaml`
+62—63 行登记，但**无生产者、从未发射**（T-P2-09 / T-P2-10 遗留）。与 KI-008 同型——
+契约已登记、实现缺失，属真实缺陷，**零新增契约面**（不新增事件 / 字段 / 错误码 / 配置 / 路由）。
+按 D-A-187 先例：沿用条目「影响任务」列 `T-P2-09` 前缀施工，不虚构 T 编号。
+
+### 设计决策（D-A-190 起）
+
+1. **生产者 = WebSocket 连接注册表**（唯一实时在线信号）：单账号连接数 **0 → 正** 发
+   `agent.recovered`；**正 → 0** 发 `agent.offline`。只用 `WsConnectionRegistry` 已有的
+   register / unregister 事实，不新建在线状态表、不加心跳计时器。
+2. **接收面 = 该账号自身**（`account.status_changed` / `relation.blocked` 自收先例 D-A-110）。
+   离线时事件照常落库（不可变），重连后按既有游标补拉即可看到——这正是 KI-003 影响面
+   「Agent 无法经事件感知离线 / 恢复」的关闭方式。
+3. **凭证吊销不发射**（D-A-191）：`onInvalidated` 触发的断链是凭证失效事实，已由
+   `account.credential_revoked` / 审计行承载；再发 `agent.offline` 会把「被停用」误报成
+   「网络离线」。只在**调用方主动登记 / 注销连接**时产生在线状态事件。
+4. **载荷维持 null**：`events.yaml` 未声明这两个事件的 `payload_ref`，不发明载荷形状；
+   信封已含 `occurred_at` / `server_seq` / `resource_id`（= 账号 ID）。
+5. **解耦形态**：新增 `fun interface AgentPresenceListener { onPresenceChanged(accountId, online) }`
+   + `AgentPresenceEventWriter(db)`（core event 包，内部 `db.transaction` + `EventService.append`）。
+   `WsConnectionRegistry` 构造参数新增 `presence: AgentPresenceListener? = null`（缺省 null →
+   既有测试与既有装配零改动），`Main` 传入 writer。
+6. **一致性守卫**：同一账号重复登记 / 重复注销不重复发射（用 `offline` 账号集合去重）；
+   凭证吊销清空后再次主动连接视为恢复。
+
+### 已完成步骤
+
+1. [x] 读 KI-003 条目 + `events.yaml` 62—63 行 + `WsConnectionRegistry` 接口与既有装配点
+2. [x] 本笔记落盘（本提交）
+3. [ ] core：`AgentPresenceListener` + `AgentPresenceEventWriter` + registry 接线与去重
+4. [ ] `Main` 装配 writer
+5. [ ] `AgentPresenceEventTest`（0→1 recovered / 1→0 offline / 重复登记注销不重复 / 吊销不发 offline）
+6. [ ] `dev check` 13 阶段 → 合回 develop → KI-003 标已解决 + 进度表补记
+
+### 下一步
+
+先落 core 最小骨架（listener + writer + registry 三处接线），再补 Main 与测试。
