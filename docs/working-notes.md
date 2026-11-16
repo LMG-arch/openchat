@@ -2293,3 +2293,24 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 ### 下一步
 
 先落 core 最小骨架（listener + writer + registry 三处接线），再补 Main 与测试。
+
+### KI-003 清偿完成（2026-11-16）
+
+- 提交链：`346a07c`（决策笔记）→ `d025bd8`（实现 + `AgentPresenceEventTest` 4 项）
+- 交付：`AgentPresenceListener` / `AgentPresenceEventWriter`（core event）+ `WsConnectionRegistry`
+  可选 `presence` 参数 + `Main` 装配；只按「零连接 ↔ 有连接」真实迁移发射，
+  凭证吊销断链不发 offline（D-A-191），在线账号集合去重
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**；KI-003 → 已解决（开放 10 → 9）；D-A-190 / 191
+- 进度表断点卡已补记终态维护条目，**下一任务编号仍为「无」**
+
+### 本轮复用坑（第 4 条）
+
+4. **`event` 表对接收账号有外键**：core 层测试想断言事件，必须先建真实 `account` 行
+   （`AccountService(db).create(...)`），只插 `server_identity` 会在 append 时
+   `SQLITE_CONSTRAINT_FOREIGNKEY`。
+
+### 下一轮起点
+
+无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：002 / 005 / 007 / 009 / 011 / 012 / 013。
+其中**不需要新契约**的候选：KI-005（`openchatctl` 业务命令入注册表，allowlist cli 列已登记
+命令名映射）。KI-007 / 011 需 additive 契约登记，KI-012 / 013 / 002 / 009 属环境或外部依赖。
