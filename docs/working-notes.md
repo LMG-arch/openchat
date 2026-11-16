@@ -2088,3 +2088,14 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 
 - 新增 `.gitattributes`（`* text=auto eol=lf`，二进制白名单）；`git add --renormalize .` 规范化 40 个 CRLF 存量文件。
 - 全部为纯换行变更（5516 insertions == deletions）；`contract check` 137 文件逐字节复现；Python unit 138 项全绿；D-A-183。
+
+## LF 规范化后的 CK-02 复现修复（2026-11-16，T-P8-08 收尾维护）
+
+- 现象：LF 规范化合入 `develop` 后完整 `dev check` 在 `[5/13] [CK-02]` 退出 4：
+  `content differs from regeneration: manifest.json`。
+- 根因：`contracts/generated/manifest.json` 除生成物 sha256 外还记录**契约源文件** sha256；
+  `schemas/auth.schema.json`、`schemas/relation.schema.json` 由 CRLF 变为 LF 后源哈希改变，
+  生成物本身并无语义变化。
+- 修复：不手改生成物，使用唯一合法入口按原 `generated_at`（`SOURCE_DATE_EPOCH` 固定）重跑
+  `openchatctl contract generate`；diff 仅 manifest 中两个源哈希行（+2/-2）。
+- 复核：`contract check: OK (137 generated files reproduce byte-identically)`；D-A-184。
