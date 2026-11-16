@@ -36,6 +36,7 @@ include(
     ":server:group",
     ":server:governance",
     ":server:persistence-sqlite",
+    ":server:backup",
     ":server:jvm",
     ":api:app",
     ":api:agent",
