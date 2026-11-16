@@ -35,4 +35,5 @@ openchat 是一个可自托管的通用社交平台底座：真人↔真人、�
 - 版本规则、发布物、校验和与签名：`docs/release.md`（校验和工具 `tools/release/checksums.py`）
 - 部署与升级：`docs/deployment.md`；备份与恢复：`docs/backup-restore.md`
 - 法务与运营文档：`docs/legal/README.md`（隐私政策 / 用户协议 / Agent 服务规则 / 内容治理规则 / 服务器运营者隐私模板）
+- 单实例边界与后续联邦重评范围：`docs/single-instance-boundary.md`
 - 文档目录：`docs/`（进度与断点 `docs/01-progress.md`）

@@ -1925,3 +1925,65 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 `error-codes.md` / `self-registration-guide.md` / `agent-guide.md`，本任务增量应是**单实例边界说明
 与跨服重评范围清单**，并核对既有文档是否已覆盖 DoD；先盘点再决定新增文件，避免重复造文档。
 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量预期不变。
+
+---
+
+## 当前轮：T-P8-07（开发者文档收口：单实例边界与后续联邦重评范围）
+
+### 任务口径（计划书 7.9 第 417 行，已读原文）
+
+`T-P8-07 | Agent 接入指南、事件文档、错误码、自助注册指南、推荐提示词、单实例边界说明 | T-P5-05/06 | 开发者文档 | 明确首版不支持跨服，并列出后续新增联邦需重评范围`
+
+### 已确认现状（勿重建）
+
+- 六项交付物中五项**已由 T-P5-05 / T-P5-06 交付并纳入守卫**：
+  `docs/agent-guide.md`（含附录 K 推荐提示词 + 账号生命周期）、`docs/events-guide.md`、
+  `docs/error-codes.md`、`docs/self-registration-guide.md`、`docs/api/index.md`（总索引 / 统一约定）。
+- **唯一实质缺口 = 单实例边界说明**：现有文档只有零散一句「首版无联邦」（`docs/api/index.md`
+  第 40 行）与元信息声明；规格 10.6（672—701 行）要求的「保留扩展点清单 + 后续新增联邦必须
+  重评的五类范围 + 与中继的关系」没有任何一处完整落位。
+- 权威条文：规格 10.6 全节；C24 / C27 / C46；FR-ACC-018 / FR-CON-014 / FR-GRP-008；
+  AC-38（第 1160 行）；CFG-53（`OCH_FEDERATION_DISABLED_NOTICE_ENABLED`，**只是声明开关，
+  不是联邦开关**）；`/api/federation/v1` 永不提供（规格 1410 行）。
+
+### 设计决策（D-A-175—177）
+
+1. **新增 `docs/single-instance-boundary.md` 作为唯一边界权威文档**，其余六项交付物不重写，
+   只在 `docs/api/index.md` 跨服行与 `docs/agent-guide.md` 第 6 节加交叉引用。
+2. **文档结构严格对齐规格 10.6 四段**：首版硬边界 / 保留但不实现的扩展点 / 后续新增联邦必须
+   重评的五类范围 / 与公网隧道的关系；另加「对开发者的机械判据」与「规格对应表」。
+3. **DoD 可机械校验**：`tests/unit/test_single_instance_boundary.py` 断言四段锚点、五类重评范围
+   逐条在场、`OCH-3003` / AC-38 / CFG-53 / 无 `/api/federation/v1`、跨服迁移不得静默加入、
+   交叉引用可解析、零悬置措辞与真实联系方式。
+4. 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；不改运行时代码与契约。
+
+### 已完成步骤
+
+1. [x] 读计划书 417 行 + 规格 10.6 全节 + 现有文档盘点（唯一缺口是边界说明）
+2. [x] 本笔记 + D-A-175—177 落盘（本提交）
+3. [x] `docs/single-instance-boundary.md`（五节 + 规格对应表，覆盖规格 10.6 四段）
+4. [x] `tests/unit/test_single_instance_boundary.py`（9 项守卫全绿）
+5. [x] 索引与交叉引用（`docs/api/index.md` / `docs/agent-guide.md` / README / CHANGELOG）
+6. [x] Python unit 123 项 OK + `dev check` ALL 13 STAGES GREEN / EXIT=0
+7. [x] 合回 develop + 进度表 + P8 门禁开发者文档行
+
+### 完成记录
+
+- 交付物：`docs/single-instance-boundary.md`（第 0 节结论 / 第 1 节硬边界 / 第 2 节保留扩展点与
+  禁止的半成品 / 第 3 节五类重评范围 / 第 4 节中继不是联邦 / 第 5 节机械判据表 / 第 6 节规格映射）。
+- 守卫：`tests/unit/test_single_instance_boundary.py` 9 项——文档长度与版本、硬边界 12 锚点、
+  扩展点 10 锚点、五类重评 23 锚点、中继口径 5 锚点、仓库事实（白名单与全部 OpenAPI 无
+  `/api/federation`）、交叉引用可解析、索引三处均含链接、零隐私 / 悬置措辞。
+- 顺带修正 `docs/agent-guide.md` 第 6 节：账号状态与注销路由已由 T-P6-06 / T-P6-07 登记，
+  删除过期的「尚未登记」诚实声明。
+- 质量证据：`python -m unittest discover -s tests/unit` = **123 tests OK**；
+  `devcheck-tp807.log` 末行 `dev check: ALL 13 STAGES GREEN (CK framework enforced)` / `EXIT=0`
+  （其中 CK-02 / CK-08 的 FAILED 行是负向探针，最终退出码 0）。
+- 决策：D-A-175—177（文档增量范围 / 边界文档结构 / CFG-53 与中继口径）。
+
+### 下一步
+
+T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行：
+已知问题清单、版本兼容说明、升级与备份指南、进度表最终状态；DoD：未解决问题全部标注影响与后续版本）。
+先盘点既有 `docs/deployment.md` / `docs/backup-restore.md` / `docs/release.md` / 进度表，
+本任务增量应是**已知问题清单 + 版本兼容说明 + 最终状态收口**，避免重复造文档。
