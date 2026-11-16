@@ -3368,3 +3368,69 @@ D-A-155 的原文是「**不新增错误码**（统一用既有 `OCH-7005`）」
 
 后续会话唯一合法施工触发：B-002 / B-004 解除后补做 10 项缺席任务；KI 从环境类转为可机械清偿；
 有负向验证证据的新实测缺陷。**不为「有活可干」制造新审计面。**
+
+---
+
+## 2026-11-17 终态维护（迁移声明对象 ↔ 运行库实际对象，D-A-217）
+
+### 本轮触发（终态冻结 D-A-185 触发条件③：新实测缺陷须有负向验证证据）
+
+断点卡仍为「无下一 T 任务」。已封闭的机械审计族为：① UNIQUE 约束族；② 事件登记 ↔ 发射
+（D-A-214）；③ 错误码登记 ↔ 可达（D-A-215）。本轮**不制造新审计面**，而是核对一个此前
+从未被任何判据覆盖、且有真实结构性风险的族：**迁移脚本声明的索引 / 触发器，是否真的存在于
+迁移完成后的运行库里**。
+
+风险来源是**表重建迁移**：M026（message）、M028（conversation）、M037（relation_request）都走
+官方 `RENAME → CREATE → INSERT…SELECT → DROP` 流程。该流程下**旧表的索引与触发器随旧表一起
+消失**，必须在新表上手工重建——漏建一个索引不会有任何门禁报错（`BootstrapMigrationTest` 只断言
+表名，`SchemaConstraintsTest` 只断言列 / 约束 / 部分索引谓词，`BackupServiceTest` 的封闭守卫只
+覆盖「表」集合，**索引与触发器集合零守卫**）。
+
+### 机械核对结果（实测，非推断）
+
+口径：按文件名顺序在内存库 `executescript` 全部 M001—M037，然后比对「迁移脚本 `CREATE INDEX` /
+`CREATE TRIGGER` 且未被后续 `DROP` 的集合」与「运行库 `sqlite_master` 里 type ∈ {index, trigger}
+且非 `sqlite_%` 的集合」。
+
+- 声明对象 53 个 / 运行库实际 55 个（差额为 `sqlite_autoindex_*` 之外的 2 个
+  `CREATE UNIQUE INDEX` 在 M035 / M036 里**先 DROP 后重建同名**，属正常）。
+- **缺失 0 个**：三次表重建都完整重建了索引（M026 重建 `idx_message_server_seq` /
+  `idx_message_conversation_seq` / `idx_message_sender`；M028 重建三个 conversation 索引并把
+  `idx_conversation_direct_pair` 收窄为部分索引 `WHERE type='direct'`；M037 重建
+  pending-pair / recipient / requester 三个索引 + 新增 requester-idempotency 复合唯一）。
+- 结论：**当前无实测缺陷**（不满足施工触发，不做无根据的迁移改造）。
+
+### 本轮决定（D-A-217）
+
+1. **不新增 / 不修改任何迁移**（无缺陷即不施工，D-A-185 口径）。本轮**零业务代码 / 零契约 /
+   零配置**改动。
+2. 把这次一次性核对固化为**可重跑封闭守卫** `tests/unit/test_migration_object_guard.py`：
+   - 断言「每个迁移里 `CREATE` 且未被后续 `DROP` 的索引 / 触发器，都存在于完整迁移后的运行库」；
+   - 断言运行库里不存在**无法归因到任何迁移**的索引 / 触发器（防止绕过迁移手搓对象）；
+   - **负向自证**：临时目录 + 合成迁移「只 `DROP INDEX` 不重建」→ 守卫必须 FAILED 并点名该索引。
+3. 判据只加不减：不触碰任何既有校验器，不动 `contracts/`，不动迁移哈希与 MANIFEST。
+
+### 解析口径坑（必须记住，否则守卫假阴性）
+
+正则解析 SQL **必须先剥掉 `--` 注释**。M026 里有注释原文「…官方 lang_altertable 流程即把
+**CREATE INDEX** 排在复制之后…」，未剥注释时 `CREATE\s+INDEX\s+(\w+)` 会命中该句并把中文短语
+当成一个「索引名」，产生一个永远判缺失的幽灵对象（本轮首跑即踩到，输出乱码键名）。
+正确做法：按行 `split("--", 1)[0]` 之后再匹配。
+
+### 已完成步骤
+
+1. [x] 读 known-issues / 断点卡 / 已封闭审计族清单，确认触发条件
+2. [x] 机械核对 53 声明对象 vs 55 运行库对象（缺失 0）
+3. [x] 本笔记落盘（本提交）
+4. [ ] `tests/unit/test_migration_object_guard.py`（3 项）+ 负向验证
+5. [ ] Python 单元全绿 → `dev check` 13 阶段 → 合回 develop → 进度表补记
+
+### 下一步
+
+写守卫（含剥注释解析 + 合成负向迁移），跑 Python 单元与 `dev check`。
+
+### 复用坑（新增）
+
+1. **正则扫 SQL 先剥 `--` 注释**，否则中文注释里的 `CREATE INDEX` 会变成幽灵对象。
+2. 表重建迁移（`RENAME → CREATE → INSERT → DROP`）**必须手工重建索引与触发器**；旧对象随旧表
+   消失且无任何门禁报错。新增重建迁移时先跑本守卫。
