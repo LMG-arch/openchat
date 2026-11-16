@@ -1261,3 +1261,52 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
 
 先扩展 `RelayLimits` + 落 `RelayAbuseControl.kt`（可编译最小骨架），再接线注册表，再配置解析器，
 最后测试与文档。
+
+---
+
+## T-P7-05 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- `relay/client/RelayEndpointConfig.kt`：CFG-47—52 纯函数解析（空值合法降级 / 未登记类型与
+  「明文转发」拒绝 / 地址必填且形态校验 / CFG-49 只存变量名 / `official_public` 三项额度必填且
+  禁止无限额度），`describe()` 只打印变量名不打印凭证
+- `relay/server/RelayAbuseControl.kt`：封禁清单 + 连续认证失败自动封禁（复用 `OCH-3005`）+
+  每秒速率闸（超限显式关流，不静默丢字节）+ 进程内审计流水 `RelayAbuseEvent`
+- `RelayLimits.maxBytesPerSecondPerServer`（CFG-52 语义）；`RelayRegistry` 五入口接封禁闸 +
+  `admitBytes`；`RelayTunnelServer` 上下行双向转发前过速率闸，超限 `closeStreamExplicitly`
+- `RelayMain`：四个新 `RELAY_*` 变量 + 启动日志打印生效值 / 封禁数 / 运营者联系方式
+- `RelayClientMain`：先解析配置，`Disabled` 且有直连参数时打印合法降级；否则正常退出不造假在线
+- 测试：`RelayAbuseControlTest` 7 + `RelayEndpointConfigTest` 7 + `OfficialRelayOptionalTest` 4
+- 文档：`docs/relay-deployment.md`（AC-32 对照 / 官方公共 / 自部署 / 停用降级 / 四项运营者义务 /
+  不当代理 / 排障 / 与备份关系）+ `docs/deployment.md` 5A.3 交叉引用
+- 决策 D-A-135—139；`dev check` **ALL 13 STAGES GREEN / EXIT=0**
+
+### T-P7-05 复用坑（新增）
+
+1. **`server/jvm/build.gradle.kts` 里 `implementation(project(":relay:server"))` 是既有事实**
+   （T-P0-02 就有，供 fat jar 打包）。写「主服务端零 relay 依赖」的断言时**不能断言全文件无 relay**，
+   要断言「出现 relay 的行只能是那一行」+「源码零中继装配点」。
+2. **测试自身含被禁字符串字面量**：源码反证类用例必须只扫 `src/main`，否则测试自己的
+   `"openchat.server."` 字面量会命中自己。
+3. **Kotlin 里 `Regex("(?<!Server)Socket\(")` 会 `Unsupported escape sequence`**；
+   用字符串拼接 `Regex("(?<!Server)Socket" + "\(")`（注意只有一层反斜杠进正则）。
+4. **`docs/api/index.md` 之外的文档不受 CK-07 索引守卫约束**，但新增 `docs/*.md` 会被 CK-13
+   隐私扫描覆盖：示例联系方式用 `example.net` 一类保留域名，别写真实邮箱。
+
+---
+
+## 下一轮起点：T-P7-06（全量加密备份：一致性快照、清单、分块媒体、校验值、导出）
+
+计划书 7.8 第 403 行：`T-P7-06 | 全量加密备份：一致性快照、清单、分块媒体、校验值、导出 | 依赖 T-P7-01 | 备份模块 | 覆盖账号、凭证、好友、群、消息、媒体、动态、配置、主题、审计`
+
+开工步骤（按序，别重复勘察）：
+
+1. 读计划书 403 行 + 规格 10.11「全量可移植备份与恢复」全节（786—830 行左右）+ 附录 I.12
+   CFG-54 / CFG-55 / CFG-58 全文。
+2. 核对既有资产：`server/persistence-sqlite` 已有 `BackupSnapshotTest` 与 `VACUUM INTO` 一致性快照
+   能力（T-P0-04），`docs/deployment.md` 6 节有升级与备份口径；`known-issues` 里 KI 需复核。
+3. 白名单硬门禁：备份是**运维面**，优先「CLI + 库内模块 + 文档」，**不要**为它新增 HTTP 路由
+   （除非规格明确要求导出接口；开工先 grep allowlist 有无 backup 前缀）。
+4. 落盘 working-notes 决策（D-A-140 起）并立即 commit，再写代码。
+
