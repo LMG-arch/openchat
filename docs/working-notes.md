@@ -1255,7 +1255,8 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
 5. [x] `relay/client/RelayEndpointConfig`（CFG-47/48/49 + official_public 的 CFG-50—52 约束）
 6. [x] `RelayAbuseControlTest` 7 + `RelayEndpointConfigTest` 7 + `OfficialRelayOptionalTest` 4 全绿
 7. [x] `docs/relay-deployment.md` + `docs/deployment.md` 5A.3 交叉引用
-8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-32 行
+8. [x] `dev check` **ALL 13 STAGES GREEN / EXIT=0**（日志 1385 行）→ 合入 develop `f454cf1`
+   → 进度表补记合入 `0ec2b22` → 进度表 + P7 门禁 AC-32 行
 
 ### 下一步
 
@@ -2638,7 +2639,8 @@ AC-22 的系统通知段）：真实推送厂商通道未接入（仅 `simulated
 6. [ ] `MessagePushNotifier` 令牌解析钩子 + `Main` 装配
 7. [ ] `PushTokenTest`（往返 / 跨账号抢占 OCH-4001 / 非法 platform OCH-1007 / 撤销后不收通知 /
        未配置推送零查表 / 双面一致 / Rejected 令牌自愈）
-8. [ ] `dev check` 13 阶段 → 合回 develop → KI-011 收窄（真实厂商通道仍未接入）+ 进度表
+8. [x] `dev check` **ALL 13 STAGES GREEN / EXIT=0**（日志 1385 行）→ 合入 develop `f454cf1`
+   → 进度表补记合入 `0ec2b22` → KI-011 收窄（真实厂商通道仍未接入）+ 进度表
 
 ### 下一步
 
@@ -3338,8 +3340,31 @@ D-A-155 的原文是「**不新增错误码**（统一用既有 `OCH-7005`）」
    7 项全绿（`tests=7 failures=0 errors=0`）
 6. [x] 守卫 `UNREACHABLE` 移除 `OCH-4006` → 5 项复跑全绿（双向封闭校验通过：码已可达）
 7. [x] KI-017 改已解决（开放 8 → 7）；D-A-216 落盘；进度表补记（46576a5）
-8. [ ] `dev check` 13 阶段 → 合回 develop
+8. [x] `dev check` **ALL 13 STAGES GREEN / EXIT=0**（日志 1385 行）→ 合入 develop `f454cf1`
+   → 进度表补记合入 `0ec2b22`
 
 ### 下一步
 
 先枚举抛出处（区分两类语义），再改码，再改断言。
+
+### 本轮复用坑（新增）
+
+1. **`MigrationConflictTest` 里 `failure.errorCode shouldBe OchErrorCode.OCH_7005` 出现 3 次**，
+   批量替换必须先确认「退役用例保持 7005」——否则会把 3 处全改成 4006，判据反而变窄。
+   本轮做法：只改前两处（冲突用例），第 3 处（退役）保留并已在 XML 里验证
+   `tests=7 failures=0 errors=0` 且用例名分别为 `...refused with OCH-4006()` 与
+   `a retired identity refuses to start with OCH-7005()`。
+2. **同一异常类里的 IO 失败分支不能跟着改码**：`tryLock` 的通用 `Exception` 分支是平台故障
+   （保持 7005），只有 `lock == null` 分支是运行冲突（改 4006）。逐分支读代码，别按文件替换。
+3. 守卫 `UNREACHABLE` 表移除条目后，`test_unreachable_list_has_no_stale_entries` 仍然绿——
+   因为该码已真的可达；这正是双向封闭设计要表达的状态。
+
+### 下一轮起点（2026-11-17）
+
+断点卡仍为「无下一 T 任务」（终态冻结 D-A-185）。**已封闭的机械审计族**：
+① UNIQUE 约束族（M035 / M036 / M037 + D-A-213 两处确认无缺陷）；
+② 事件登记 ↔ 发射双向门禁（D-A-214）；
+③ 错误码登记 ↔ 可达双向门禁（D-A-215），且其发现的 KI-017 已清偿（D-A-216）。
+
+后续会话唯一合法施工触发：B-002 / B-004 解除后补做 10 项缺席任务；KI 从环境类转为可机械清偿；
+有负向验证证据的新实测缺陷。**不为「有活可干」制造新审计面。**
