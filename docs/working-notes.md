@@ -2557,3 +2557,26 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
 **下一轮起点**：KI 开放列表 = KI-001 / KI-002 / KI-009 / KI-010 / KI-011 / KI-012 / KI-013。
 其中 KI-011（真实推送通道 + 设备令牌登记）需 additive 契约，可优先；KI-009 / 012 / 013
 属环境或外部依赖，与 B-002 同类需如实登记缺席。
+
+---
+
+## 续轮记录：KI-007 收尾（2026-11-16 之后续跑）
+
+### 本轮实况
+
+1. 工作树干净，`feature/T-P6-08-account-profile-routes` 上 KI-007 的代码 / 契约 / 文档均已提交
+   （e24ce4d / 39f4f5f / 6163bc0 / cb8bd75 / 70ec142），**只差「合回 develop」**。
+2. 复核上一轮 `dev check` 日志（`D:/work/toolchain/devcheck-ki007.log`）实际是 **EXIT=4**，
+   失败点唯一：`tests/unit/test_final_release_docs.py::KnownIssuesTest::
+   test_every_open_issue_has_impact_and_followup_version`（13 < 14）。
+   根因不是判据问题，而是 KI-007 行状态单元格里写了转义竖线 `GET\|PATCH`，表格解析器按 `|`
+   切分后该行变成 11 个单元格，被 `len(cells) == 10` 过滤掉 → 清单只数到 13 行。
+3. **修正方式（判据强度不变）**：改文档措辞为「`GET` 与 `PATCH` 两条动词 × App / Agent 两面
+   共 4 条」，不碰测试守卫、不放宽阈值。`test_final_release_docs` 13 项 OK，Python unit 180 OK。
+
+### 本轮坑（新增）
+
+1. **Markdown 表格单元格内不要写 `|`（含转义 `\|`）**：仓库的机械守卫按 `|` 切分，
+   转义竖线一样会被切开，导致整行被列数过滤，表现为「清单条数不足」这种看似判据问题的失败。
+2. 上一轮笔记把 `dev check` 记成「13 段全绿」但日志实为 EXIT=4 —— 收尾前必须 `tail` 日志确认
+   `EXIT=0`，不能凭印象下结论。
