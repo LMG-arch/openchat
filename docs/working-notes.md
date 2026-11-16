@@ -3272,6 +3272,10 @@ D-A-214 把「事件登记 ⇒ 有发射点」固化为守卫。错误码字典 
 1. [x] 读 working-notes / known-issues / errors.yaml + 现有 event guard 形态
 2. [x] 三形态机械核对 41 码（34 可达 / 7 不可达）
 3. [x] 本笔记落盘（本提交）
-4. [ ] `tests/unit/test_error_code_guard.py` + 负向验证
-5. [ ] KI-017 登记 + `test_final_release_docs` KI 上界
-6. [ ] Python 单元 + `dev check` 13 阶段 → 合回 develop
+4. [x] `tests/unit/test_error_code_guard.py`（5 项）+ 双负向验证（fd45398）
+   - 负向一：注入 `OCH-1999` → 点名该码 FAILED；恢复后 PASSED。
+   - 负向二：把**可达**码 `OCH-1001` 塞进 `UNREACHABLE` → 立刻 FAILED；恢复后 PASSED。
+     证明「清单双向封闭」不是恒真。
+5. [x] KI-017 登记（`OCH-4006` 字典 409 vs 实现 `OCH-7005` 503，按现网行为为准）+ KI 上界 17→18
+6. [x] Python 单元 183 → **188 项全绿**
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表补记
