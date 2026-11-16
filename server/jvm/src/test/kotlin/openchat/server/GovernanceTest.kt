@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import openchat.contracts.model.Source
 import openchat.core.account.AccountService
 import openchat.core.account.ActorType
+import openchat.core.account.PushTokenService
 import openchat.core.account.RegisterChannel
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
@@ -425,6 +426,12 @@ class GovernanceTest {
             statement.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
         }
 
+    private fun countRowsWhere(db: SqliteDatabase, sql: String, vararg params: String): Int =
+        db.connection.prepareStatement(sql).use { statement ->
+            params.forEachIndexed { index, value -> statement.setString(index + 1, value) }
+            statement.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
+        }
+
     private suspend fun HttpClient.adminLogin(): String {
         val response = adminPost(
             "/sessions",
@@ -708,6 +715,19 @@ class GovernanceTest {
             errorCode(wrongName.bodyAsText()) shouldBe "OCH-2001"
 
             // 封禁：须先有 resolved + action=ban 的举报依据
+            // 前置：被举报账号登记一条活跃推送令牌（D-A-208：封禁必须一并撤销通知通道）
+            stack.db.transaction { connection ->
+                PushTokenService(stack.db).registerInWrite(
+                    connection = connection,
+                    accountId = stack.humanB,
+                    token = "tk-banned-device",
+                    platform = "android",
+                    provider = "fcm",
+                    deviceId = "device-b",
+                    source = Source.APP,
+                    credentialId = null,
+                )
+            }
             val report = client.postJson("/reports", stack.tokenA, reportBody("account", stack.humanB))
             val reportId = field(report.bodyAsText(), "report_id")!!
             val resolved = client.adminPost(
@@ -731,6 +751,18 @@ class GovernanceTest {
             val sessionAfterBan = client.getWith("/reports", stack.tokenB)
             sessionAfterBan.status shouldBe HttpStatusCode.Unauthorized
             errorCode(sessionAfterBan.bodyAsText()) shouldBe "OCH-2003"
+
+            // 推送令牌同口径即时失效（D-A-208）：活跃 0 行、行保留可追溯（撤销不删除）
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM push_token WHERE account_id = ? AND revoked_at IS NULL",
+                stack.humanB,
+            ) shouldBe 0
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM push_token WHERE account_id = ?",
+                stack.humanB,
+            ) shouldBe 1
 
             // 其他账号不受影响（封禁是账号级而非全局）
             client.getWith("/reports", stack.tokenA).status shouldBe HttpStatusCode.OK

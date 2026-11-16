@@ -28,6 +28,7 @@ import openchat.core.account.AccountService
 import openchat.core.account.AccountStatus
 import openchat.core.account.ActorType
 import openchat.core.account.PresenceState
+import openchat.core.account.PushTokenService
 import openchat.core.account.RegisterChannel
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.DeviceSessionService
@@ -533,6 +534,20 @@ class AccountDeletionTest {
             val ownMessageId = stack.sendDirect(stack.accountA, stack.accountB, "我发的")
             val othersMessageId = stack.sendDirect(stack.accountB, stack.accountA, "对方发的")
 
+            // 推送令牌（D-A-208）：注销前登记一条活跃令牌，注销后必须一并撤销（FR-STS-004 全吊销）
+            stack.db.transaction { connection ->
+                PushTokenService(stack.db).registerInWrite(
+                    connection = connection,
+                    accountId = stack.accountA,
+                    token = "tk-deletion-device",
+                    platform = "android",
+                    provider = "fcm",
+                    deviceId = "device-a",
+                    source = Source.APP,
+                    credentialId = null,
+                )
+            }
+
             val deviceSessionsBefore = stack.rowCount(
                 "SELECT COUNT(*) FROM device_session WHERE account_id = ? AND revoked_at IS NULL",
                 stack.accountA,
@@ -568,6 +583,15 @@ class AccountDeletionTest {
                 "SELECT COUNT(*) FROM agent_credential WHERE account_id = ? AND revoked_at IS NULL",
                 stack.accountA,
             ) shouldBe 0L
+            // 推送令牌同口径全撤销（D-A-208）：活跃 0 行，行保留可追溯（撤销不删除）
+            stack.rowCount(
+                "SELECT COUNT(*) FROM push_token WHERE account_id = ? AND revoked_at IS NULL",
+                stack.accountA,
+            ) shouldBe 0L
+            stack.rowCount(
+                "SELECT COUNT(*) FROM push_token WHERE account_id = ?",
+                stack.accountA,
+            ) shouldBe 1L
 
             // 4) 数据删除规则（D-A-114）：该删的归零 —— 自有资料 / 动态 / 媒体 / 关系
             stack.rowCount("SELECT COUNT(*) FROM account_profile WHERE account_id = ?", stack.accountA) shouldBe 0L
