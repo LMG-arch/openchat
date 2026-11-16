@@ -73,6 +73,8 @@ class SourceCoverageCheckTest {
     private val writeTables = listOf(
         // 账号与资料域（FR-ACC-013：每次变更记录 source）
         "account_profile", "account_presence", "agent_credential",
+        // 推送令牌登记（KI-011 / 规格 637 行：通知目标不是业务主数据，但写入同样留痕）
+        "push_token",
         // 消息域（FR-MSG-025：每条消息携带 source 与凭证 ID）
         "message", "message_recall", "message_tombstone", "message_read_position",
         // 媒体域（FR-MED-001 / 004）
