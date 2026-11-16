@@ -2690,3 +2690,20 @@ dev check 在 KI-011 上有四个失败点，全部按「同步基线 / 改测�
 4. **发布兼容文档随迁移版本走**：`docs/compatibility-0.1.0.md` 的版本快照与旧库迁移行、
    `docs/upgrade-and-backup-guide.md` 的升级第 3 步都要从 M033 改到 M034，
    否则 `test_final_release_docs.CompatibilityTest.test_snapshot_matches_repository_versions` 红。
+
+### KI-011 收口（2026-11-16，合入 develop 6279b33）
+
+- 交付：CHG-023（push-token.schema.json 5 def + 6 条路由双面，白名单 129 → 135）+
+  M034_push_token + `PushTokenService` + `PushTokenRoutes` 双面 + `MessagePushNotifier`
+  令牌扇出与自愈 + CLI `account push-token` + 6 份路由文档 + `PushTokenTest` 7 项。
+- `dev check` ALL 13 STAGES GREEN / EXIT=0。
+- KI-011 收窄为「仅真实厂商通道待接入」，**未标已解决**（外部依赖不可本机验证）。
+- 决策 D-A-203 / 204 / 205。
+
+### 下一轮起点
+
+断点卡仍为「无下一 T 任务」。KI 开放列表：KI-001 / KI-002 / KI-009 / KI-010 / KI-011（已收窄）/
+KI-012 / KI-013。
+- **可继续清偿且不需外部依赖的：暂无**——KI-009 / 012 / 013 / 001 / 002 / 010 属环境或外部依赖登记，
+  KI-011 剩余部分需真实厂商凭证与公网出网。
+- 若仍有额度：优先复核 `docs/known-issues.md` 是否有可机械清偿的项；**禁止为「有活可干」虚构 T 任务**。
