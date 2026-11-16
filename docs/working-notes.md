@@ -2414,10 +2414,22 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
 
 1. [x] 读 KI-014 + 47 条命令的路由 / schema / 认证类别（本轮）
 2. [x] 本笔记 + 决策落盘（本提交）
-3. [ ] `bizcmd.py` 扩写：auth / agent / account / relation 四族 9 条（第一批）
-4. [ ] group 11 条（第二批）
-5. [ ] media 3 + moment 10（第三批）
-6. [ ] moderation 9 + admin 1 + relay 4（第四批）
-7. [ ] `commands.py` 注册 47 行；`ck_checks` 族清单收口
+3. [x] `bizcmd.py` 扩写：auth / agent / account / relation 四族 9 条（第一批）
+4. [x] group 11 条（第二批）
+5. [x] media 3 + moment 11（第三批；agent 面个人空间独立 cli 名 `moment space`）
+6. [x] moderation 9 + admin 1 + relay 4（第四批）
+7. [x] `commands.py` 注册 47 行；`ck_checks` 族清单收口（11 族进 DELIVERED，只剩 `credential` 无行待实现）
 8. [ ] `tests/unit/test_biz_cli_families.py`（逐族：参数校验 / 路径 / body / 认证类别）
 9. [ ] `dev check` 13 阶段 → 合回 develop → KI-014 已解决 + 进度表
+
+### 实现口径（已落地，写测试时照此断言）
+
+- 新增 `Request.raw_body` / `content_type` / `accept_binary` / `follow`；`Command.anonymous` / `extra_surfaces`；
+  `_send_raw` 返回原始字节供二进制面使用；`_emit_binary` 落 `--output` 或 stdout。
+- 无认证命令（`auth register` / `auth login` / `agent register` / `agent policy` / `admin login`）不要求
+  `--token`、不发 `Authorization`，写面仍必填 `--idempotency-key`（D-A-125）。
+- 一命令名多路由用显式开关：`account status --status`（PATCH）、`account deletion`
+  `--confirmation/--start/--cancel`、`moment draft --save/--clear`、`moment comment --comment-id`（DELETE）、
+  `media get --bytes`（内容）、`moderation list --admin`（管理面）。
+- `moment list --account` 仅 App 面可用；Agent 面个人空间用独立 cli 名 `moment space`（allowlist 逐字）。
+
