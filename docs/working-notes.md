@@ -1905,9 +1905,23 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 2. [x] 五份文档 + `docs/legal/README.md` 索引落盘
 3. [x] `tests/unit/test_legal_docs.py` 10 项全绿
 4. [x] README 文档索引 + CHANGELOG 条目 + 决策 D-A-170—174
-5. [ ] 全量 Python unit + `dev check` 13 阶段
-6. [ ] 合回 develop + 进度表 T-P8-06 已完成 + P8 门禁法务产物行
+5. [x] 全量 Python unit **114 项 OK** + `dev check` **ALL 13 STAGES GREEN / EXIT=0**
+6. [x] 合回 develop + 进度表 T-P8-06 已完成 + P8 门禁法务产物行
 
-### 下一步
+### T-P8-06 完成记录（2026-11-16）
 
-跑 `dev test --suite unit` 与 `dev check`；全绿后合回 develop，更新进度表与 P8 门禁。
+- 产物：`docs/legal/` 五份文档 + 索引（隐私政策 / 用户协议 / Agent 服务规则 / 内容治理规则 /
+  服务器运营者隐私模板）、`tests/unit/test_legal_docs.py` 10 项、README 索引、CHANGELOG 条目。
+- 判据：非端到端加密（正反双表述 + 模板检查单反向断言）、运营者可接触范围逐类列出、
+  中继可见范围单列、登录前提示逐字文本。
+- 守卫：零点真实邮箱 / 手机号 / PEM / 用户路径 / 悬置措辞；相对链接与 `docs/` 引用可解析。
+- 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量。
+
+### 下一轮起点：T-P8-07（Agent 接入指南、事件文档、错误码、自助注册指南、推荐提示词、单实例边界说明）
+
+计划书 7.9 第 417 行：`T-P8-07 | Agent 接入指南、事件文档、错误码、自助注册指南、推荐提示词、单实例边界说明 | T-P5-05/06 | 开发者文档 | 明确首版不支持跨服，并列出后续新增联邦需重评范围`
+
+**开工先读第 417 行原文**。注意 T-P5-05 / 05-06 已交付 `docs/api/index.md` / `events-guide.md` /
+`error-codes.md` / `self-registration-guide.md` / `agent-guide.md`，本任务增量应是**单实例边界说明
+与跨服重评范围清单**，并核对既有文档是否已覆盖 DoD；先盘点再决定新增文件，避免重复造文档。
+零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量预期不变。
