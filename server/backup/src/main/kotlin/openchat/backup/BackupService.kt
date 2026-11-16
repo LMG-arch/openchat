@@ -40,7 +40,7 @@ class BackupService(
             "服务器身份信息、全部账号与资料、账号类型标识、Agent 凭证绑定关系与账号状态",
             listOf(
                 "server_identity", "account", "account_profile", "password_credential",
-                "agent_credential", "account_presence", "account_remark",
+                "agent_credential", "account_presence", "account_remark", "push_token",
             ),
         ),
         Triple(
@@ -101,6 +101,11 @@ class BackupService(
         BackupExclusion(
             "活跃设备会话（device_session）",
             "随一致性快照保存以保持库完整，但恢复流程默认撤销并要求重新登录（规格 796 / 799）",
+        ),
+        BackupExclusion(
+            "活跃推送令牌（push_token）",
+            "随一致性快照保存以保持库完整，但恢复流程与设备会话同口径默认撤销——" +
+                "否则备份恢复到另一实例后，旧设备的系统通知通道仍然活跃（D-A-207）",
         ),
     )
 

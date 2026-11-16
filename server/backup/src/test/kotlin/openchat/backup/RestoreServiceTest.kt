@@ -112,6 +112,23 @@ class RestoreServiceTest {
         }
     }
 
+    /** 登记一条活跃推送令牌（D-A-207：备份前存在活跃令牌，恢复后必须被撤销）。 */
+    private fun seedActivePushToken(db: SqliteDatabase, accountId: String) {
+        val at = stamp()
+        db.connection.prepareStatement(
+            "INSERT INTO push_token (token_id, account_id, provider, platform, token, " +
+                "registered_at, source, created_at, updated_at, row_version) " +
+                "VALUES (?, ?, 'fcm', 'android', 'restore-token-1', ?, 'app', ?, ?, 1)",
+        ).use { s ->
+            s.setString(1, UuidV7.generate())
+            s.setString(2, accountId)
+            s.setString(3, at)
+            s.setString(4, at)
+            s.setString(5, at)
+            s.executeUpdate()
+        }
+    }
+
     private fun writeMedia(root: DataRoot, name: String, bytes: ByteArray) {
         val target = root.mediaDir.resolve("originals").resolve(name)
         Files.createDirectories(target.parent)
@@ -140,7 +157,10 @@ class RestoreServiceTest {
         val out = newDir("out-source")
         val db = openDb(root)
         try {
-            seedAccountWithSession(db, UuidV7.generate(), UuidV7.generate(), "device-1")
+            val seededAccount = UuidV7.generate()
+            seedAccountWithSession(db, seededAccount, UuidV7.generate(), "device-1")
+            // 活跃推送令牌（D-A-207）：恢复后必须与设备会话同口径撤销
+            seedActivePushToken(db, seededAccount)
             writeMedia(root, "m1", "restore-me-please".toByteArray())
             val options = if (encrypted) {
                 backupOptions(out)
@@ -304,6 +324,19 @@ class RestoreServiceTest {
             }
             db.connection.createStatement().use { s ->
                 s.executeQuery("SELECT COUNT(*) FROM device_session WHERE revoked_at IS NOT NULL").use { rs ->
+                    rs.next()
+                    rs.getInt(1) shouldBe 1
+                }
+            }
+            // D-A-207：推送令牌与设备会话同口径撤销——活跃 0 行、撤销 1 行且行未被删除
+            db.connection.createStatement().use { s ->
+                s.executeQuery("SELECT COUNT(*) FROM push_token WHERE revoked_at IS NULL").use { rs ->
+                    rs.next()
+                    rs.getInt(1) shouldBe 0
+                }
+            }
+            db.connection.createStatement().use { s ->
+                s.executeQuery("SELECT COUNT(*) FROM push_token").use { rs ->
                     rs.next()
                     rs.getInt(1) shouldBe 1
                 }
