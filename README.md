@@ -3,14 +3,14 @@
 openchat 是一个可自托管的通用社交平台底座：真人↔真人、真人↔AI、AI↔AI 均可好友、一对一与混合群聊；平台全部社交能力通过版本化开放接口对外部 Agent 开放。服务端可在 Windows、Linux、Android 运行。
 
 - 产品英文名：`openchat`（全小写）；中文名：星语。二者是同一产品的两个语言名称，不连写；中文名只用于界面与中文文案，不进入包名、API 路径或代码标识符。
-- 许可证：Apache-2.0。
+- 许可证：Apache-2.0（见 `LICENSE` / `NOTICE`）。
 - 技术基线：Kotlin + Ktor + SQLite（服务端）、Jetpack Compose（Android）、Vue 3（Web）。
 - 统一 CLI：`openchatctl`（`tools/openchatctl/`）。
 - 契约唯一真相源：`contracts/`；生成物 `contracts/generated/` 只读。
 
 ## 仓库状态
 
-当前处于实施阶段 P0（冻结、契约与工程骨架）。实施依据为冻结基线三件套（规格 v1.1.3 / 计划书 v1.0.2 / 手册 v1.0.1），任务进度见 `docs/01-progress.md`（T-P0-08 建立）。
+当前处于实施阶段 P8（发布准备）。P0—P7 已完成，P8 按 T-P8-01—T-P8-08 推进，任务进度与断点见 `docs/01-progress.md`。实施依据为冻结基线（规格 v1.1.3 / 计划书 v1.0.2 / 手册 v1.0.1 / 启动包 v1.2）。
 
 ## 开发分支模型（简化 Git Flow）
 
@@ -27,3 +27,11 @@ openchat 是一个可自托管的通用社交平台底座：真人↔真人、�
 - 服务端 / CLI / 契约工具链：JDK 21 + Gradle（`./gradlew`）。
 - 契约生成与校验：`openchatctl contract validate | generate | routes | check`。
 - 质量门禁：`openchatctl dev check`（CK-01—CK-14，失败退出码 4）。
+
+## 文档与发布
+
+- 贡献方式与分支 / 提交纪律：`CONTRIBUTING.md`
+- 安全问题报告：`SECURITY.md`
+- 版本规则、发布物、校验和与签名：`docs/release.md`（校验和工具 `tools/release/checksums.py`）
+- 部署与升级：`docs/deployment.md`；备份与恢复：`docs/backup-restore.md`
+- 文档目录：`docs/`（进度与断点 `docs/01-progress.md`）
