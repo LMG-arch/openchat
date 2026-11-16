@@ -2099,3 +2099,4 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 修复：不手改生成物，使用唯一合法入口按原 `generated_at`（`SOURCE_DATE_EPOCH` 固定）重跑
   `openchatctl contract generate`；diff 仅 manifest 中两个源哈希行（+2/-2）。
 - 复核：`contract check: OK (137 generated files reproduce byte-identically)`；D-A-184。
+- 合并后复核（`develop` `9f29ae2`）：完整 `dev check` **ALL 13 STAGES GREEN / EXIT=0**；Python unit 138 项、集成/契约/E2E 23 项全过；`contract check` 137 文件逐字节复现。
