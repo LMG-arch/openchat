@@ -1333,3 +1333,35 @@
  （`FreshEnvironmentDrillTest` 第 7 步）；(b) 旧库 + 新程序版本单调前进、降级运行被拒绝由
  `DeploymentMatrixTest` 承担。演练记录如实写明「未执行旧二进制实机升级」，不写成已执行。
 - **依据**：计划书 414 行；T-P7-01 `DeploymentMatrixTest` 既有判据；用户裁决「不得把未执行写成通过」。
+
+### D-A-166 T-P8-05 发布物与签名形态
+- **问题**：任务要求「签名包」，但本机无 Android SDK（B-002）、无发布密钥，仓库也不得存放真实密钥；
+  若新增无法构建验证的 Android 签名脚本，等于交付不可运行的代码。
+- **决定**：发布物 = 源码 + `openchat-server.jar`（fat jar）+ `SHA256SUMS`；新增
+  `tools/release/checksums.py`（仅标准库、可独立运行）生成校验和。APK 签名流程只写入
+  `docs/release.md`（密钥只存在于构建机环境变量），不修改本机无法编译验证的 Android 构建脚本。
+- **依据**：计划书 415 行 DoD「无真实密钥入库；示例只含变量名」；CLAUDE.md 禁止桩实现；
+  B-002 裁决「不自行下载安装、不伪造」。
+
+### D-A-167 T-P8-05 版本号一致性
+- **问题**：版本号散落四处（`ServerVersions.kt` / AsyncAPI `info.version` / `compat.baseline.json` /
+  Android `versionName`），无单一事实源，发布时容易漂移。
+- **决定**：不引入新的构建 plumbing（避免无发布触发时改构建风险）；以
+  `tests/unit/test_release_metadata.py` 机械断言四处版本号相等、CHANGELOG 有 `[Unreleased]` 段、
+  tag 规则继续由 CK-14 守卫。当前版本维持 `0.1.0`，不在本任务擅自升版。
+- **依据**：计划书 415 行「版本号」；CLAUDE.md「语义化 tag 与契约版本、CHANGELOG、兼容性基线对齐」。
+
+### D-A-168 T-P8-05 许可证与 NOTICE
+- **问题**：`LICENSE` 已存在（完整 Apache-2.0），是否重写、是否加版权人信息。
+- **决定**：**不改 `LICENSE`**（避免破坏既有冻结产物）；新增 `NOTICE`，版权人写
+  「openchat contributors」（不写个人姓名 / 邮箱，避免隐私扫描与个人信息入库）。
+- **依据**：Apache-2.0 第 4(d) 条 NOTICE 义务；计划书 415 行「Apache-2.0 许可证」；
+  CK-13 脱敏纪律。
+
+### D-A-169 T-P8-05 安全披露政策的内容边界
+- **问题**：安全披露政策需要联系方式，但真实邮箱 / 电话属于隐私内容，入库会被 CK-13 拦截，
+  也违反「无真实密钥 / 隐私入库」。
+- **决定**：`SECURITY.md` 只定义流程与**环境变量名** `SECURITY_CONTACT`（由发布运营者在发布环境填写），
+  明确禁止在公开 issue 中粘贴利用细节 / 凭据 / 用户数据；守卫断言发布文档不含 PEM 私钥块、
+  真实密钥形赋值、邮箱或电话号码。
+- **依据**：计划书 415 行 DoD；CK-13；规格隐私章节。

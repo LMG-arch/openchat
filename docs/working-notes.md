@@ -1813,3 +1813,45 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 预计作业面：`LICENSE`（Apache-2.0 全文）、`CONTRIBUTING.md`、`SECURITY.md`（安全披露政策）、
 版本号一致性（`gradle.properties` / `docs` / 包信息）与签名包说明；先核对仓库现有文件再决定增量，
 不重复造已有文档。
+
+---
+
+## 当前轮：T-P8-05（签名包、版本号、Apache-2.0 许可证、贡献指南、安全披露政策）
+
+### 任务口径（计划书 7.9 第 415 行，已读原文）
+
+`T-P8-05 | 签名包、版本号、Apache-2.0 许可证、贡献指南、安全披露政策 | T-P8-03 | 发布物 | 无真实密钥入库；示例只含变量名`
+
+### 已确认现状（勿重复造）
+
+- `LICENSE` **已存在且为完整 Apache-2.0 全文**（201 行）；`README.md` 已声明 Apache-2.0。
+- 仓库**零** `*.jks` / `*.keystore` / `*.p12` / `*.pem` 跟踪文件；`.gitignore` 已覆盖
+  `*.keystore` / `*.jks` / `*.pem` / `*.p12` / `secrets/` / `*.env`。
+- 版本号当前 **0.1.0**，散落四处：`server/jvm/.../ServerVersions.kt`（`SERVER_VERSION`）/
+  `contracts/asyncapi/openchat.events.v1.yaml`（`info.version`）/
+  `contracts/compat.baseline.json`（`contract_version`）/ `client/android/build.gradle.kts`（`versionName`）。
+  仓库无 `gradle.properties`；不改版本号（没有发布触发）。
+- 缺：`NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / 发布与签名流程文档 / 校验和工具 / 机械化守卫。
+- Android 包签名受 **B-002** 阻塞（无 SDK、无 APK 产物）：只写流程与变量名，不伪造签名包。
+
+### 设计决策（D-A-166 起）
+
+1. **D-A-166 发布物形态**：源码 + `openchat-server.jar`（fat jar）。新增 `tools/release/checksums.py`
+   （仅标准库）生成 `SHA256SUMS`，供发布页公布；不新增 `openchatctl` 命令（命令注册表封闭 14 条）。
+   APK 签名流程写入 `docs/release.md`，**不修改无法在本机构建 / 验证的 Android 构建脚本**。
+2. **D-A-167 版本号单一事实源与一致性守卫**：维持 0.1.0，`tests/unit/test_release_metadata.py`
+   断言四处版本一致、`CHANGELOG.md` 有 `[Unreleased]` 段、语义化 tag 规则复用 CK-14。
+3. **D-A-168 许可证**：不改 `LICENSE`（已完整）；新增 `NOTICE`（产品名 / 许可证指向 /
+   无第三方再分发声明）。版权行只写「openchat contributors」，不写个人隐私信息。
+4. **D-A-169 安全披露政策**：`SECURITY.md` 只写流程与**变量名**（`SECURITY_CONTACT` 由运营者
+   在发布环境提供），**不写真实邮箱 / 电话 / 密钥**；贡献指南复述分支模型 / 提交纪律 /
+   CK-13 脱敏 / 禁止密钥入库。守卫扫描发布文档：不得含 PEM 私钥块、真实密钥形赋值或联系方式。
+
+### 已完成步骤
+
+1. [x] 读计划书 415 行 + 核对 LICENSE / .gitignore / 版本号四处 / 既有测试风格
+2. [x] 本笔记 + D-A-166—169 落盘（本提交）
+3. [ ] `NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / `docs/release.md`
+4. [ ] `tools/release/checksums.py` + `tests/unit/test_release_metadata.py`
+5. [ ] README 仓库状态与发布文档索引更新
+6. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P8 门禁
