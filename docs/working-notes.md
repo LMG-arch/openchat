@@ -2921,3 +2921,32 @@ CREATE UNIQUE INDEX ux_push_token_provider_token ON push_token (provider, token)
 - D-A-210 已写入 `docs/decisions-auto.md`；`docs/known-issues.md` 的 KI-011 描述单元格已补记。
 - 口径说明：本项属 `docs/known-issues.md` 开放缺陷清偿（D-A-207 / 208 / 209 同口径），
   **不新增 T 编号**；`feature/T-P6-08-*` 只是沿用的工作分支名，不代表重新打开 T-P6-08。
+---
+
+## 下一轮起点（2026-11-17）
+
+### 本轮成果
+
+**KI-011 遗留缺口第四处（D-A-210）已清偿并合入 develop `41f7dbf`（记录提交 `ee6a6fa` / `1f389dc`）**
+
+- M035 迁移：`DROP INDEX ux_push_token_provider_token` → 重建为**部分唯一** `WHERE revoked_at IS NULL`；
+  MANIFEST + 三处迁移基线 34→35（`MigrationRegistryTest` / `BootstrapMigrationTest` /
+  `BackupSnapshotTest`）；`compatibility-0.1.0.md` / `upgrade-and-backup-guide.md` 同步（115e91a）。
+- 领域层：`ownerOf` 只认活跃行；`registerInWrite` 复活分支改为「全局无活跃行 + 本账号有撤销历史行」。
+- 测试：`PushTokenTest` 4 类新用例（他人撤销后可登记 / 同账号复活单行 / 活跃冲突仍 409 /
+  双行可追溯）+ 负向验证实测；`BackupServiceTest` 清单行改断言实际 `schemaVersion`。
+- 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**。
+- 文档：D-A-210 落盘；`01-progress.md` 断点卡补记；KI-011 描述单元格补记。
+
+### 下一轮起点
+
+断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。KI 开放列表：KI-001 / KI-002 / KI-009 /
+KI-010 / KI-011（已收窄，仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿主）/
+KI-013（需真实 ASR）。
+
+- 全部为**环境或外部依赖**，无可机械清偿项。**禁止**为「有活可干」虚构 T 任务、
+  禁止重复门禁复核与审计记录（D-A-185 / D-A-186）。
+- 本轮之所以仍可施工：D-A-210 是**实测缺陷**（表注释与索引结构自相矛盾），属
+  `docs/known-issues.md` 开放缺陷清偿口径，不是「凑活干」。
+- 下一轮如仍无合法触发，唯一允许的写盘是补记实测证据与裁决。
+
