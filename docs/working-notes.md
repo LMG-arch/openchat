@@ -2849,6 +2849,19 @@ KI-012 / KI-013。
 
 1. [x] 44 张表逐条对账，定位 `device_session` 唯一漏格
 2. [x] 本笔记落盘
-3. [ ] `scopeClauses` 范围-1 加 `device_session`
-4. [ ] `BackupServiceTest` 补封闭守卫断言（迁移表集合全部可追溯）
-5. [ ] 门禁复核 → 合回 develop → 进度表 + known-issues
+3. [x] `scopeClauses` 范围-1 加 `device_session`（cbf603f）
+4. [x] `BackupServiceTest` 补封闭守卫断言（读 sqlite_master，不硬编码清单）+ 负向验证实测变红
+5. [x] `server:backup:test` 全绿 + `dev check` ALL 13 STAGES GREEN / EXIT=0
+6. [ ] 合回 develop → 进度表 + known-issues
+
+### 复用坑（新增）
+
+1. **「排除说明」≠「取证声明」**：`exclusions` 里写了某表「随快照保存但恢复默认撤销」，
+   不等于它已被 10.11 某条条款声明为「已备份」。两个字段是两件事，改一个不能替另一个。
+2. **同类漏格已连续发生两次**（`push_token` D-A-207、`device_session` D-A-209），根因都是
+   「新增表时忘记登记」的人肉疏忽。**结构性解法是封闭守卫**：断言「库表集合 ⊆ 取证条款覆盖集合」，
+   判据读 `sqlite_master` 而非硬编码清单，新表漏登记立刻红。
+3. **本仓库里 `schema_migrations` 是迁移记录表**（`SqliteDatabase` 第 211 行建），
+   与 `sqlite_sequence` / `sqlite_*` 一样必须排除在业务表守卫之外。
+4. **守卫写完必须做负向验证**（删掉登记 → 断言必须 FAILED → 恢复 → PASSED），
+   否则无法区分「守卫有效」与「断言恒真」。本轮已实测：删 `device_session` 后 10 秒内 FAILED。
