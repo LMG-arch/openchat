@@ -2443,3 +2443,23 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
   `media get --bytes`（内容）、`moderation list --admin`（管理面）。
 - `moment list --account` 仅 App 面可用；Agent 面个人空间用独立 cli 名 `moment space`（allowlist 逐字）。
 
+
+### KI-014 清偿收口（2026-11-16，最终）
+
+- 提交链：`392bfbb`（设计落盘）→ `a859ef8`（47 条业务命令入注册表 + CK-10 族清单收口）
+  → `c4f1e70`（测试收口：47 命令线上形态 / 认证类别 / 幂等头 / 媒体二进制两步上传）
+  → `7fe50bc`（工作笔记）→ `09617ea`（决策 D-A-196—199 + KI-014 标已解决）。
+- `bizcmd.py` 60 条 `Command`，`commands.py` 78 条注册行；CK-10 报 `61 cli names / 0 pending`。
+- 测试：`tests/unit/test_biz_cli_families.py` 14 项 + `test_biz_cli.py` 28 项，合跑 42 项全绿。
+- 关键守卫 `test_spec_options_are_parseable` 抓到两处真缺陷（`relation accept` 选项键写成
+  `request`；`moment space` 复用 `moment list` 的 agent 面拦截导致永不掉用）——已修，判据不变。
+- `docs/known-issues.md`：KI-014 → 已解决，开放 9 → 8，已解决 5；第 2 节对应表收窄为 KI-007—013。
+
+### 下一轮起点
+
+无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：001 / 002 / 007 / 009 / 010 / 011 / 012 / 013。
+- 不需新契约、可继续清偿的候选：**暂无**——KI-007（资料 / 头像 / 签名 HTTP 面）需 additive 契约登记，
+  KI-011（真实推送厂商通道 + 设备令牌登记面）需 additive，KI-009 / 012 / 013 属环境或外部依赖，
+  KI-001 / 002 / 010 是环境阻塞登记。若下一轮启动，优先 **KI-007**（additive 补资料路由，
+  可解除 AC-01 / 01A / 02 的「资料 HTTP 面缺口」），开工前先读 `docs/known-issues.md` KI-007 行
+  与 `contracts/routes.allowlist.yaml` 的 `/accounts/*` 现状，再落盘设计决策。
