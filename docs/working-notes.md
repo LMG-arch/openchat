@@ -3117,22 +3117,38 @@ KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿�
 `= requester_account_id` 导致占位符只剩 1 个而 `setString(2, …)` → 抛
 `ArrayIndexOutOfBoundsException`，那不是有效负向证据（不是业务缺陷复现），必须重做。
 
-### 剩余步骤
+### 已完成（2026-11-17 收尾）
 
-1. [ ] `dev check` → 期待 ALL 13 STAGES GREEN / EXIT=0（日志 `D:/work/toolchain/devcheck-final.log`）
-2. [ ] 合回 develop，记合并 hash 到 `docs/01-progress.md`
-3. [ ] 已解决项与「下一轮起点」写回本文件 + `docs/01-progress.md`
+1. [x] `dev check` → **ALL 13 STAGES GREEN / EXIT=0**（日志 `D:/work/toolchain/devcheck-ki016.log`，
+   456 行 `dev check: ALL 13 STAGES GREEN (CK framework enforced)`、457 行 `EXIT=0`）
+2. [x] 合回 develop（合并 hash 见 `docs/01-progress.md` 断点卡「KI-016 清偿」行）
+3. [x] 已解决项与「下一轮起点」写回本文件 + `docs/01-progress.md`
 
-### 下一轮起点（预填）
+### KI-016 本轮新踩的坑（务必复用）
 
-断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。UNIQUE 约束机械核对已覆盖：
-`push_token`（M035）、`report`（M036）、`relation_request.idempotency_key`（M037）三处同族缺陷
-全部清偿；其余 7 类（`server_identity.server_id`、`agent_credential.*`、
-`password_credential.username`、`registration_invite.code_digest`、`message.server_seq` /
-`event (server_seq, recipient)`、`media_asset.storage_key`、`relation` / `conversation` direct pair、
-`relation_request` pending 部分唯一）已逐条核对为**语义一致，无缺陷**。
+1. **`openchatctl dev check` 的 stdout 有强缓冲**：日志长时间停在 `[4/13]` 且只出现 gradle 段，
+   但 `EXIT=` 未出现就不能判定完成/失败——文件 mtime 仍在推进即说明进程活着。
+   **判据只认 `grep "EXIT="`**，别按「没有新阶段标题」误判卡死而重跑（会两个进程抢 gradle 锁）。
+2. **进程核验用 `Get-CimInstance Win32_Process | ForEach-Object { $_.ProcessId + ' ' + $_.CommandLine }`**；
+   直接写 `Where-Object { $_.CommandLine -like ... }` 在 bash 里 `$_` 会被展开成 `unsetenv` 导致
+   PowerShell 报「无法将 unsetenv.CommandLine 识别为 cmdlet」。
+3. **负向验证补丁必须保持 SQL 占位符个数与绑参个数一致**（前一轮踩过）：把 `= ?` 改写成
+   `= requester_account_id` 会让占位符剩 1 个而 `setString(2, …)` 抛
+   `ArrayIndexOutOfBoundsException`——那是脚手架错，不是有效负向证据。
 
-**下一轮第一步**：核对 `INSERT` 侧的对偶面——即「部分唯一索引的 WHERE 谓词」与「业务上是否
-真有对应的复活路径」是否还有未覆盖项（例如 `agent_credential.previous_token_hash` 的轮换窗口、
-`conversation` direct pair 在 dissolve 后的重建）；有实测缺陷才施工，无则只做裁决补记，
-**不为了有活可干造任务**。KI 开放列表仍全为环境/外部依赖（B-002 / B-004 / Docker / 真实厂商）。
+## 下一轮起点（2026-11-17，KI-016 清偿后）
+
+断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。UNIQUE 约束机械核对已清偿三处同族缺陷：
+`push_token`（M035 部分唯一）、`report`（M036 部分唯一）、`relation_request.idempotency_key`
+（M037 复合唯一）。KI 开放列表全为环境 / 外部依赖（B-002 / B-004 / Docker / 真实厂商通道 /
+真实 ASR）——**无可机械清偿项，不得虚构 T 任务、不重复门禁复核**。
+
+**下一轮第一步**（若仍有额度）：核对 `INSERT` 侧对偶面——「部分唯一索引的 WHERE 谓词」与
+「业务上是否真有对应复活路径」是否一致，重点两处：
+① `agent_credential.previous_token_hash` 的**轮换窗口**（轮换后旧值写入 previous、再轮换一次是否
+与新 previous 冲突，是否会把第三把钥匙挤掉）；
+② `conversation` direct pair 在**解散（dissolved）后重建**时，同一对账号是否能重新建会话
+（部分唯一索引是否覆盖 dissolved 行）。
+
+有**实测缺陷**才施工；无则只做裁决补记（`docs/decisions-auto.md`），不为了「有活可干」造任务。
+
