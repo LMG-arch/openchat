@@ -10,7 +10,7 @@ openchat 是一个可自托管的通用社交平台底座：真人↔真人、�
 
 ## 仓库状态
 
-当前处于实施阶段 P8（发布准备）。P0—P7 已完成，P8 按 T-P8-01—T-P8-08 推进，任务进度与断点见 `docs/01-progress.md`。实施依据为冻结基线（规格 v1.1.3 / 计划书 v1.0.2 / 手册 v1.0.1 / 启动包 v1.2）。
+P0—P8 已按计划书收口：80 个 T 任务中 70 项完成，10 项因环境缺失缺席（9 项 Android 客户端任务受 B-002，T-P8-02 真机兼容受 B-004），不伪造实现或报告，待环境具备后补做。任务进度、最终状态与断点见 `docs/01-progress.md`；已知问题与后续版本见 `docs/known-issues.md`。实施依据为冻结基线（规格 v1.1.3 / 计划书 v1.0.2 / 手册 v1.0.1 / 启动包 v1.2）。
 
 ## 开发分支模型（简化 Git Flow）
 
@@ -36,4 +36,7 @@ openchat 是一个可自托管的通用社交平台底座：真人↔真人、�
 - 部署与升级：`docs/deployment.md`；备份与恢复：`docs/backup-restore.md`
 - 法务与运营文档：`docs/legal/README.md`（隐私政策 / 用户协议 / Agent 服务规则 / 内容治理规则 / 服务器运营者隐私模板）
 - 单实例边界与后续联邦重评范围：`docs/single-instance-boundary.md`
+- 版本兼容说明（v0.1.0 发布定稿）：`docs/compatibility-0.1.0.md`
+- 升级与备份一页式运维指南：`docs/upgrade-and-backup-guide.md`
+- 已知问题清单（含影响面与后续版本）：`docs/known-issues.md`
 - 文档目录：`docs/`（进度与断点 `docs/01-progress.md`）
