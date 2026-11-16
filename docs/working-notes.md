@@ -3075,3 +3075,67 @@ KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿�
   `password_credential.username` 唯一。
 
 有**实测缺陷**才施工；无则只做裁决补记，不为了「有活可干」造任务。
+
+---
+
+## 当前轮：KI-016（好友申请幂等键全局唯一 → 跨账号互相顶掉，D-A-210/211 同族）
+
+### 定位（D-A-212，机械核对得出的实测缺陷）
+
+按上一轮「下一轮第一步」清单，把剩余 UNIQUE 约束与各自查询谓词逐条机械核对：
+
+| 约束 | 位置 | 结论 |
+|---|---|---|
+| `server_identity.server_id` | M001 | 单行全局身份，无终态，**一致** |
+| `agent_credential.token_hash` | M009 | 服务端随机签发、永不复用旧值，**一致** |
+| `agent_credential.previous_token_hash` | M012 部分唯一 | 只约束非空前值，**一致** |
+| `password_credential.username` | M011 | 注销时整行删除（AccountDeletionService 385 行）→ 用户名释放，**一致** |
+| `registration_invite.code_digest` | M013 | 随机码，**一致** |
+| `message.server_seq` / `event (server_seq, recipient)` | M020 / M023 | 单调序号，**一致** |
+| `media_asset.storage_key` | M024 | `originals/<media_id>`，media_id 是 UUID v7 主键派生，**一致** |
+| `relation (a,b)` / `conversation direct pair` | M015 / M028 部分唯一 | 状态在本行原地更新（dissolved 也是同一行），**一致** |
+| `relation_request` pending 部分唯一 | M016 | 只约束 pending，**一致** |
+| **`relation_request.idempotency_key`** | M016 第 21 行**内联 UNIQUE** | **缺陷** |
+
+**缺陷机理**：
+
+- `relation_request.idempotency_key TEXT NOT NULL UNIQUE` 是**表级全局唯一**，不区分发起人；
+- `RelationRequestService.send`（60 行）用 `byIdempotencyKey(key)` **全局查**，查到后比较
+  `requesterAccountId` 是否相同，不同即抛 `RelationIdempotencyConflictException`（409）；
+- 后果：**A 用一个幂等键发起申请后，B 用同一个键发起申请会被 409 拒绝**，而 B 从未发起过
+  任何申请。幂等键是**客户端自选**的 `X-Openchat-Idempotency-Key`，客户端按请求体摘要派生
+  键值是常见做法 → 两个不同账号对同一目标发同样的文字，**第二个人的申请永久失败**；
+  恶意账号更可以预先占用一批常见键值，**阻断他人的加好友路径**（跨账号互相顶掉）。
+- 这与 D-A-210（push_token）、D-A-211（report）是**同一族缺陷**：唯一约束的作用域比业务语义宽。
+  幂等的正确作用域是「**同一调用者的同一操作**」，与 `write_idempotency` 按账号隔离同口径。
+
+### 设计决策（D-A-212）
+
+1. **索引作用域收窄到 `(requester_account_id, idempotency_key)`**——同一发起人的同一键仍然
+   严格幂等（重放返回原行），不同发起人的同键互不干扰。
+2. **必须走官方表重建**：M016 的 `UNIQUE` 是**内联列约束**，SQLite 会建 `sqlite_autoindex`
+   隐式索引，**无法 DROP**；只能按官方 12 步重建流程（M026 / M028 先例：
+   `PRAGMA legacy_alter_table=ON` + RENAME → CREATE → 复制 → DROP），否则改不掉。
+3. `RelationRequestService.byIdempotencyKey(key)` 增加**必填发起人参数**，查询同时过滤
+   `requester_account_id`；`send` 内改为按发起人查。**不改任何对外契约面**（幂等键是请求头
+   语义，不是响应字段）。
+4. **零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量**；`relation_request` 的其余列、状态机、
+   部分唯一 pending 索引一律不动。
+5. **判据只加不减**：`RelationEventEmissionTest` 或 `RelationDomainTest` 补用例——
+   ① 两个账号用**同一个幂等键**各自发起申请，**都成功**且产生两行；
+   ② 同一账号同一键重放 → 返回原行、不新增；
+   ③ 同一账号同一键不同参数 → 仍 `OCH-4001` 冲突（判据不放宽）。
+6. **负向验证**（必做）：把索引导回全局唯一（或去掉发起人过滤）→ 新用例必须立刻 FAILED。
+
+### 已完成步骤
+
+1. [x] 机械核对 10 类 UNIQUE 约束与查询谓词（见上表），定位 `relation_request.idempotency_key`
+2. [x] 本笔记 + D-A-212 落盘
+3. [ ] M037 迁移：relation_request 官方表重建，内联 UNIQUE → 复合唯一索引
+4. [ ] `RelationRequestService.byIdempotencyKey(requesterAccountId, key)` 收窄
+5. [ ] 测试补用例 + 负向验证
+6. [ ] 迁移基线 36→37（六处字面量，含两处占位号）+ `dev check` → 合回 develop
+
+### 下一步
+
+先落 M037（含 MANIFEST 与全部基线字面量），再改服务层查询，最后补测试。
