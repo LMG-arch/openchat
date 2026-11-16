@@ -1674,8 +1674,9 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
    `POST /api/app/v1/messages` + 真实 `GET /api/app/v1/sync`，断言消息落库、同步补拉能看到
    message_id，且三态计数分别为 0/0、1/0、0/1）+ `docs/push-three-state.md`（6ad916a）
 4. [x] `:server:jvm:test --tests openchat.server.PushDegradationTest` **6 例全过 / EXIT=0**（本轮实测 22s）
-5. [ ] `dev check` 13 阶段（进行中）→ 合回 develop → 进度表 T-P8-01 + P8 门禁 AC-22 行
-   → 下一任务 T-P8-02 写回断点卡
+5. [x] `dev check` 13 阶段 **ALL 13 STAGES GREEN / EXIT=0** → 进度表 T-P8-01 已完成 +
+   P8 门禁 AC-22 行 → 合回 develop → 断点卡切 T-P8-02（需真机，B-002 缺席，若不可用按
+   计划书顺序跳到 T-P8-03 并在门禁记录写明缺席理由）
 
 ### T-P8-01 复用坑（新增）
 
