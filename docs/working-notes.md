@@ -1847,11 +1847,28 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
    在发布环境提供），**不写真实邮箱 / 电话 / 密钥**；贡献指南复述分支模型 / 提交纪律 /
    CK-13 脱敏 / 禁止密钥入库。守卫扫描发布文档：不得含 PEM 私钥块、真实密钥形赋值或联系方式。
 
-### 已完成步骤
+### T-P8-05 完成记录（2026-11-16）
 
-1. [x] 读计划书 415 行 + 核对 LICENSE / .gitignore / 版本号四处 / 既有测试风格
-2. [x] 本笔记 + D-A-166—169 落盘（本提交）
-3. [ ] `NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / `docs/release.md`
-4. [ ] `tools/release/checksums.py` + `tests/unit/test_release_metadata.py`
-5. [ ] README 仓库状态与发布文档索引更新
-6. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P8 门禁
+- 产物：`NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / `docs/release.md` /
+  `tools/release/checksums.py` / `tests/unit/test_release_metadata.py`（20 项）/ README 更新 /
+  CHANGELOG `[Unreleased]` 条目。实现提交 f7feb2d，已合回 develop。
+- 校验：Python 全套 **104 项 OK**（含既有 84 项 + 新 20 项）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**。
+- 签名口径：无组织签名密钥，**未生成伪签名包**；`docs/release.md` 定义 jar 分离签名与
+  Android 四个 `OPENCHAT_KEYSTORE_*` / `OPENCHAT_KEY_*` 变量名，发布时由维护者执行。
+
+### 坑与修正
+
+1. `git ls-files` 只认已跟踪文件：新文件先 `git add` 再跑「NOTICE 被跟踪」类断言，
+   否则本地跑测试会假失败。
+2. 私钥扫描守卫会命中**自身源码与负例夹具**：把正则拆成字符串拼接避免自指；
+   夹具只有裸 header 没有 base64 body，判据要求 header 后跟 ≥16 字符 base64 行，
+   避免把 `test_privacy_release.py` 的负例当成真实私钥。
+3. 本机裸 `python` 缺 PyYAML：全套 Python 测试用
+   `D:/work/toolchain/venv-contract/Scripts/python.exe`（或有 PyYAML 的解释器）运行。
+4. 编辑 CHANGELOG 时曾把 `- T-P5-03:` 前缀吞掉：长行首尾锚点要复核，已恢复。
+
+### 下一步
+
+- **T-P8-06**（法务 / 运营文档）：隐私政策、用户协议、Agent 服务规则、内容治理规则、
+  服务器运营者隐私模板；必须明确声明非端到端加密与服务器运营者可接触范围。
+  开工先读计划书 7.9 第 416 行，新建 `feature/T-P8-06-*`。
