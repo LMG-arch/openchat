@@ -1782,3 +1782,34 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 3. [ ] `FreshEnvironmentDrillTest` 修正并跑绿（登录响应扁平字段 / 隐私安全断言 / 清理）
 4. [ ] `docs/drill-2026-11-16.md` 演练记录（步骤 / 证据 / 环境边界 / 复跑命令）
 5. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P8 门禁
+
+---
+
+## T-P8-04 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- `server/jvm/src/test/kotlin/openchat/server/FreshEnvironmentDrillTest.kt`：单用例七步真实链路
+  （空根启动自动迁移 → 注册建号 → 加密备份 → 改库制造误操作 → 七步恢复 → 数据回到备份时刻 →
+  同根再部署重新登录），附加隐私 / 安全断言（`BackupVerifier` 八类校验含 `privacy.no_secrets` /
+  数据根与包内零 PEM 私钥明文 / 无 `secrets/` 目录 / 未认证读面 401）。
+- `docs/drill-2026-11-16.md`：链路与判据表 / 升级口径与边界 / 隐私安全表 / 环境边界 / 复跑命令。
+- 决策 D-A-162—165；`dev check` **ALL 13 STAGES GREEN / EXIT=0**；P8 门禁已登记演练行。
+
+### T-P8-04 复用坑（新增）
+
+1. **Kotlin 换行后接 `["key"]` 会被解析成集合字面量**（`Collection literals outside of annotations
+   are unsupported`）——`jsonObject["data"]!!.jsonObject` 后必须同一行索引，或改用 `.get("key")`。
+2. **`HumanLoginView` 是扁平字段**：`account_id` / `session_id` / `access_token` / `refresh_token` /
+   `expires_at`，**没有** `device_session` 嵌套（注册响应才有 `device_session`）。
+3. **Windows 上清理临时数据根前必须关闭所有连接**：测试里把连接记到字段并在 `@AfterEach`
+   统一 `close()`，否则 `Files.walk(...).delete` 抛 `FileSystemException`，且失败点看起来在
+   cleanup 而不是用例本身。`RestoreService` 会关闭传入的 `current`，重复 close 用 `runCatching` 吞掉即可。
+4. **资料 HTTP 面未登记**（白名单硬门禁）：演练中的资料核对走数据根直读，不发明 `/profile` 路由。
+
+### 下一轮起点：T-P8-05（签名包、版本号、Apache-2.0 许可证、贡献指南、安全披露政策）
+
+计划书 7.9 第 415 行，开工前先读该行原文。注意 DoD：**无真实密钥入库；示例只含变量名**。
+预计作业面：`LICENSE`（Apache-2.0 全文）、`CONTRIBUTING.md`、`SECURITY.md`（安全披露政策）、
+版本号一致性（`gradle.properties` / `docs` / 包信息）与签名包说明；先核对仓库现有文件再决定增量，
+不重复造已有文档。
