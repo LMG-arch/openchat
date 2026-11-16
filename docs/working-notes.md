@@ -2580,3 +2580,66 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
    转义竖线一样会被切开，导致整行被列数过滤，表现为「清单条数不足」这种看似判据问题的失败。
 2. 上一轮笔记把 `dev check` 记成「13 段全绿」但日志实为 EXIT=4 —— 收尾前必须 `tail` 日志确认
    `EXIT=0`，不能凭印象下结论。
+
+---
+
+## 当前轮：KI-011 清偿（真实推送通道 + 设备令牌登记面）
+
+### 定位
+
+断点卡仍为「无下一 T 任务」（D-A-185 终态）。`docs/known-issues.md` KI-011（P5 / T-P5-08 / T-P8-01，
+AC-22 的系统通知段）：真实推送厂商通道未接入（仅 `simulated` 适配器登记）、**设备令牌登记面无契约路由**
+（D-A-088）。沿用条目「影响任务」前缀施工，**不虚构 T 编号**（D-A-187 口径）。
+
+### 已确认现状（勿重建）
+
+- `adapters/push`：`PushAdapter` SPI + `PushDeliveryRequest` / `PushDeliveryResult`（Delivered /
+  Retryable / Rejected）+ `SimulatedPushAdapter` + `PushAdapterRegistry`（标识白名单，
+  未登记标识启动失败）+ `PushNotificationDispatcher`（三态：NotConfigured / Delivered / Failed，
+  故障隔离绝不外抛）。
+- `server/jvm` `MessagePushNotifier`：写事务提交后 `notifyNewMessage(recipient, conversationId, messageId)`，
+  单守护线程 + 有界队列 1024 + AbortPolicy，队列饱和丢弃计数不反压写路径；`pushable` 钩子已在
+  T-P6-06 接上（离线 / 隐身抑制通知）。
+- **诚实边界（D-A-088(e)）**：适配器按接收账号自行解决投递目标；`routes.allowlist.yaml`
+  内**零** push / device-token 路径（已 grep 核实）。
+- CFG 字典 CFG-01—64 **封闭**：`OCH_PUSH_ADAPTER` / `OCH_PUSH_CREDENTIAL_ENV`（CFG-45 / 46）是
+  唯一推送相关变量，**没有任何设备令牌相关变量**，不得发明。
+
+### 设计决策（D-A-203 起）
+
+1. **本任务只交付可机械验证的那一半**：设备令牌登记面（契约 additive + 表 + 服务 + 路由 +
+   推送目标解析）。**真实 FCM / 厂商通道不写桩**——它需要外部厂商凭证与公网出网，本机不可验证，
+   写出来只能是桩实现（CLAUDE.md 硬约束 5 禁止）→ 本任务结束把 KI-011 收窄为「仅真实厂商通道
+   待接入」，附外部依赖说明，**不冒充已解决**。
+2. **契约 additive（CHG-023）**：`POST` / `GET` / `DELETE /api/{app,agent}/v1/accounts/me/push_tokens`
+   （路径不带 account_id，SEC-012 先例；App / Agent 同一实现 R06 / CT-21）。
+   请求体封闭四字段：`token`（厂商令牌字符串）/ `platform`（android / ios / web，封闭枚举）/
+   `provider`（fcm / vendor，封闭枚举）/ `device_id`（可选，关联既有设备会话概念，不新增会话语义）。
+3. **零新增 CFG / 零新增错误码 / 零新增事件**：令牌登记不写业务事件（通知不是业务事实，
+   规格 637 行）；错误码复用既有字典——非法 platform / provider / token 形状 `OCH-1007`，
+   同令牌被他人登记 `OCH-4001`（冲突），未登记令牌删除幂等成功（不报 404，同既有幂等口径先例）。
+4. **表 M034_push_token**：一行一令牌，主键 `token_id`（UUID v7），唯一索引
+   `(provider, token)`（同一令牌不许跨账号抢占），`account_id` FK，`revoked_at` 可空
+   （撤销保留行可追溯，不删除），`source` / `credential_id` 审计列（CK-09 封闭守卫要求）。
+5. **推送目标解析单点**：`MessagePushNotifier` 增可选 `tokensFor(accountId): List<PushTarget>` 钩子
+   （null = 既有行为零变化，测试直跑注入）；装配后一条通知对该账号的**每个活跃令牌**各投递一次，
+   通知 ID 为 `messageId + ":" + tokenId`（同一条通知重发同 ID，接收端可去重）。
+   **未配置推送时仍不查表**（`enabled == false` 立即返回，D-A-088(c) 语义不变）。
+6. **令牌失效自愈**：适配器 `Rejected`（不可重试）的令牌在投递后标记 `revoked_at`
+   （失效令牌不重试、不清库、可追溯）；`Retryable` 不动令牌。
+
+### 已完成步骤
+
+1. [x] 读 KI-011 + `adapters/push` SPI 现状 + `MessagePushNotifier` + allowlist / CFG 字典核对
+2. [x] 本笔记 + D-A-203 落盘（本提交）
+3. [ ] 迁移 M034_push_token + MANIFEST + 三处迁移基线同步（T-P6-09 坑：Registry / Bootstrap / BackupSnapshot）
+4. [ ] 契约 additive CHG-023：schema def + 3 条路径双面 + 白名单 + openapi + 文档 + baseline
+5. [ ] `server/core` `PushTokenService`（登记 / 列表 / 撤销 / 活跃令牌查询）+ `server/jvm` `PushTokenRoutes` 双面
+6. [ ] `MessagePushNotifier` 令牌解析钩子 + `Main` 装配
+7. [ ] `PushTokenTest`（往返 / 跨账号抢占 OCH-4001 / 非法 platform OCH-1007 / 撤销后不收通知 /
+       未配置推送零查表 / 双面一致 / Rejected 令牌自愈）
+8. [ ] `dev check` 13 阶段 → 合回 develop → KI-011 收窄（真实厂商通道仍未接入）+ 进度表
+
+### 下一步
+
+先落 M034 迁移与三处基线（否则 `dev test unit` 必红），再契约 additive，再服务 / 路由 / 测试。
