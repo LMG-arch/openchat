@@ -2102,3 +2102,14 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 合并后复核（`develop` `9f29ae2`）：完整 `dev check` **ALL 13 STAGES GREEN / EXIT=0**；Python unit 138 项、集成/契约/E2E 23 项全过；`contract check` 137 文件逐字节复现。
 - 文档一致性复查：P6 门禁表头仍写「进行中」，与其下方「门禁通过，进入 P7」及 P7/P8 已收口事实矛盾；改为「2026-11-16」。仅表头时间，判据与结论未改。
 - 最终 HEAD 复核（`cd703b9`）：完整 `dev check` **ALL 13 STAGES GREEN / EXIT=0**；Python unit 138 项、集成 / 契约 / E2E 23 项全过，`contract check` 137 文件逐字节复现。中段 `CK-02` / `CK-08` 的 FAILED 行均为守卫负向探针，最终判定以末尾 `ALL 13 STAGES GREEN` 为准。
+
+## 最终发布门禁复核（2026-11-16，develop HEAD `711ec4d`）
+
+- 触发：续跑指令要求继续串行实施；进度表断点卡确认**无下一 T 任务**（80 项 = 70 完成 + 10 环境缺席），
+  本轮不虚构任务、不补做已完成任务，对当前 HEAD 做一次发布门禁复核。
+- 执行：`D:\work\toolchain\run-devcheck-final.bat`（`openchatctl dev check`，JDK 21.0.13 / Gradle 8.14.2），
+  日志 `D:\work\toolchain\devcheck-final.log`；复核前工作树干净（0 项未提交改动）。
+- 结果：**ALL 13 STAGES GREEN / EXIT=0**（中段 CK-02 / CK-08 FAILED 仍为守卫负向探针）。
+- 结论：HEAD `711ec4d` 与 T-P8-08 交付时的门禁结论一致，无回归。剩余合法开工条件仍只有两类——
+  B-002 / B-004 解除后按原顺序补做 10 项缺席任务，或按 `docs/known-issues.md` 计划解决版本
+  发起 additive 任务（须先契约登记）。除此之外不得新造任务；无代码 / 契约 / 配置改动。
