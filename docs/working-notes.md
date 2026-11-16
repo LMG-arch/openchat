@@ -3002,6 +3002,20 @@ KI-013（需真实 ASR）。
 7. [x] known-issues KI-015 登记为已解决 + 迁移版本文档同步 35→36（b52cf13）
 8. [ ] `dev check` 13 阶段 → 合回 develop
 
+### 本轮新踩的坑（务必复用）
+
+1. **`BackupServiceTest` 第 117 行硬编码 `manifest.schema_version shouldBe 35`**：D-A-210 与 D-A-211
+   连续两轮新增迁移都被这一处绊到（T-P6-07 的 31→32、T-P6-09 的 32→33 也都改过同类字面量）。
+   **结构性解法**：断言改成 `shouldBe db.schemaVersion()`——校验的仍是「清单版本 = 实际运行库
+   版本」这一真实判据，不再需要每次新增迁移手工同步字面量（3da6c9a）。
+2. **迁移版本字面量共 6 处**，新增迁移时必须同批检查：
+   `MigrationRegistryTest`（shouldHaveSize / latestVersion）、`BootstrapMigrationTest`
+   （schemaVersion 三处 + 迁移清单 + 注入的坏迁移编号）、`BackupSnapshotTest`（两处）、
+   `BackupServiceTest`（一处，现已改为动态断言）、`compatibility-0.1.0.md`（两处，文档守卫
+   `test_final_release_docs` 会捕获）、`upgrade-and-backup-guide.md`（一处）。
+3. **`test_final_release_docs.py` 有 KI 连续性断言**（`range(1, 15)`）：新增 KI 条目必须同批
+   把上界 +1，否则 Python 单元测试红。这是「新增条目」而非放宽判据。
+
 ### 本轮实况（2026-11-17）
 
 - 上一轮末尾的 `GovernanceTest` 后台进程被会话结束中断（日志为空、无 `EXIT=`），
