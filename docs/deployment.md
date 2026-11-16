@@ -191,6 +191,59 @@ docker compose logs --tail 50 server
 失败排查顺序：进程是否在跑 → 日志首行 `data=` 路径 → `OCH_*` 是否缺失（日志会点名变量）
 → 迁移版本是否被降级（`禁止降级运行` 报错即此处）→ 反向代理 / 防火墙。
 
+## 5A. 公网中继（可选，规格 10.10 / AC-26 / AC-27）
+
+中继是**独立可替换组件**，不是业务服务端的一部分：核心功能（同机、局域网、全部消息与动态）
+不依赖它。中继只转发**端到端 TLS 密文**，不终止 TLS、不持有服务器私钥，因此读不到业务明文。
+
+### 5A.1 两个进程
+
+| 进程 | 模块 | 部署位置 | 作用 |
+|---|---|---|---|
+| 中继服务端 | `relay/server`（`relay.jar`） | 有公网 IP 的机器 | 控制面 `/api/relay/v1` + 数据面 TCP 透传口 |
+| 隧道客户端 | `relay/client`（`client.jar`） | 与 openchat 服务端同机 | 把中继公网口接回本机 `127.0.0.1:8080` |
+
+两个进程配置**不复用** `OCH_*` 字典（中继是独立组件，C37；D-A-132）：
+
+| 变量 | 进程 | 必填 | 说明 |
+|---|---|---|---|
+| `RELAY_CREDENTIAL` | relay/server | 是 | 中继票据；空值拒绝启动 |
+| `RELAY_MAX_CONNECTIONS_PER_SERVER` | relay/server | 否（4） | 单身份并发隧道上限（CFG-51 语义） |
+| `RELAY_MAX_BYTES_PER_SERVER` | relay/server | 否（64 MiB） | 单身份累计字节上限（CFG-50 语义） |
+| `RELAY_LEASE_SECONDS` | relay/server | 否（90） | 注册租约；超期明确判 `expired` |
+| `RELAY_CONTROL_PORT` / `RELAY_TUNNEL_PORT` / `RELAY_PUBLIC_PORT` | relay/server | 否 | 三个监听口 |
+| `RELAY_SERVER_ID` | relay/client | 是 | 稳定服务器 ID（UUID v7），**不随地址变化** |
+| `RELAY_TUNNEL_TOKEN` | relay/client | 是 | 注册响应里的 `tunnel_token` |
+| `RELAY_DATA_HOST` / `RELAY_DATA_PORT` | relay/client | 是 | 注册响应的 `data_endpoint` |
+| `LOCAL_HOST` / `LOCAL_PORT` | relay/client | 否（127.0.0.1:8080） | 本机服务端 |
+
+### 5A.2 接入步骤
+
+1. 中继侧：`RELAY_CREDENTIAL=<票据> java -jar relay-server.jar`
+   （启动日志打印三个端口与限额生效值，**不打印票据**）。
+2. 服务器侧向中继注册（控制面，`relay_credential` 认证）：
+   `POST /api/relay/v1/registrations`，body 含 `server_id` / `identity_public_key` /
+   `certificate_fingerprint` / `relay_type`（`official_public` / `self_hosted` /
+   `third_party_compatible`）。响应给出 `tunnel_token` 与 `data_endpoint`。
+3. 启动隧道客户端：
+   `RELAY_SERVER_ID=... RELAY_TUNNEL_TOKEN=... RELAY_DATA_HOST=... RELAY_DATA_PORT=... java -jar relay-client.jar`
+4. 心跳：间隔取注册响应的 `heartbeat_interval_seconds`（租约的 1/3），续租失败即进入
+   `retrying` 并打印尝试次数与退避毫秒数。
+
+### 5A.3 判据与故障语义
+
+| 判据 | 落地方式 |
+|---|---|
+| 中继不可读明文（AC-26） | 中继无 `SSLContext` / 私钥加载路径（`RelayTunnelTest` 源码级反证）；数据帧承载的是端到端密文，中继只按字节搬运与计数 |
+| 地址变化不改身份（AC-27） | `server_id` 是注册表唯一键，`endpoint_hint` 只是别名；换地址 = 更新同一行，不产生新身份 |
+| 中继不可用局域网仍可用（AC-27） | 主服务端进程根本不引用中继模块，中继挂掉只影响远程可达性 |
+| 心跳超时 | 明确回 `state=expired`，**不静默假装在线**；客户端打印 `retrying` 原因 |
+| 限流 | 连接数 / 流量超限拒新连接（OCH-5003），**不踢既有隧道**（同 WS 先例 D-A-026） |
+| 中继不可达 | OCH-6002（503，可重试，退避 CFG-35）；本地功能不受影响 |
+
+排障：`GET /api/relay/v1/endpoints/current` 看 `state` 与 `bytes_in` / `bytes_out`；
+`unregistered` = 从未注册或已注销（与 `expired` 区分开）。
+
 ## 6. 升级与迁移验证
 
 升级 = **换 jar**，不换数据目录。迁移随启动自动执行（`SqliteDatabase.open` →

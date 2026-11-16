@@ -593,6 +593,16 @@
     "/ws/agent/v1"
   ],
   "routes": {
+    "DELETE /api/admin/v1/moderation/accounts/{account_id}/ban": [
+      "CT-17",
+      "FG-17",
+      "moderation unban"
+    ],
+    "DELETE /api/agent/v1/accounts/deletion": [
+      "CT-21",
+      "FG-05",
+      "account deletion"
+    ],
     "DELETE /api/agent/v1/groups/{conversation_id}": [
       "CT-10",
       "FG-10",
@@ -602,6 +612,11 @@
       "CT-10",
       "FG-10",
       "group remove"
+    ],
+    "DELETE /api/agent/v1/interactions/blocks/{account_id}": [
+      "CT-14",
+      "FG-14",
+      "moderation unblock"
     ],
     "DELETE /api/agent/v1/interactions/comments/{comment_id}": [
       "CT-14",
@@ -638,6 +653,16 @@
       "FG-13",
       "moment delete"
     ],
+    "DELETE /api/agent/v1/reports/{report_id}": [
+      "CT-17",
+      "FG-17",
+      "moderation withdraw"
+    ],
+    "DELETE /api/app/v1/accounts/deletion": [
+      "CT-05",
+      "FG-05",
+      "account deletion"
+    ],
     "DELETE /api/app/v1/groups/{conversation_id}": [
       "CT-10",
       "FG-10",
@@ -647,6 +672,11 @@
       "CT-10",
       "FG-10",
       "group remove"
+    ],
+    "DELETE /api/app/v1/interactions/blocks/{account_id}": [
+      "CT-14",
+      "FG-14",
+      "moderation unblock"
     ],
     "DELETE /api/app/v1/interactions/comments/{comment_id}": [
       "CT-14",
@@ -683,6 +713,26 @@
       "FG-13",
       "moment delete"
     ],
+    "DELETE /api/app/v1/reports/{report_id}": [
+      "CT-17",
+      "FG-17",
+      "moderation withdraw"
+    ],
+    "DELETE /api/relay/v1/registrations/current": [
+      "CT-19",
+      "FG-19",
+      "relay deregister"
+    ],
+    "GET /api/admin/v1/moderation/reports": [
+      "CT-17",
+      "FG-17",
+      "moderation list"
+    ],
+    "GET /api/agent/v1/accounts/deletion": [
+      "CT-21",
+      "FG-05",
+      "account deletion"
+    ],
     "GET /api/agent/v1/accounts/status": [
       "CT-21",
       "FG-05",
@@ -718,6 +768,11 @@
       "FG-10",
       "group members"
     ],
+    "GET /api/agent/v1/interactions/blocks": [
+      "CT-14",
+      "FG-14",
+      "moderation blocks"
+    ],
     "GET /api/agent/v1/media/{media_id}": [
       "CT-11",
       "FG-11",
@@ -748,6 +803,21 @@
       "FG-13",
       "moment get"
     ],
+    "GET /api/agent/v1/relations": [
+      "CT-07",
+      "FG-07",
+      "relation list"
+    ],
+    "GET /api/agent/v1/reports": [
+      "CT-17",
+      "FG-17",
+      "moderation list"
+    ],
+    "GET /api/agent/v1/self-registration/policy": [
+      "CT-03",
+      "FG-03",
+      "agent policy"
+    ],
     "GET /api/agent/v1/sync": [
       "CT-08",
       "FG-08",
@@ -767,6 +837,11 @@
       "CT-15",
       "FG-15",
       "event subscribe"
+    ],
+    "GET /api/app/v1/accounts/deletion": [
+      "CT-05",
+      "FG-05",
+      "account deletion"
     ],
     "GET /api/app/v1/accounts/status": [
       "CT-05",
@@ -803,6 +878,11 @@
       "FG-10",
       "group members"
     ],
+    "GET /api/app/v1/interactions/blocks": [
+      "CT-14",
+      "FG-14",
+      "moderation blocks"
+    ],
     "GET /api/app/v1/media/{media_id}": [
       "CT-11",
       "FG-11",
@@ -833,10 +913,25 @@
       "FG-13",
       "moment get"
     ],
+    "GET /api/app/v1/relations": [
+      "CT-07",
+      "FG-07",
+      "relation list"
+    ],
+    "GET /api/app/v1/reports": [
+      "CT-17",
+      "FG-17",
+      "moderation list"
+    ],
     "GET /api/app/v1/sync": [
       "CT-08",
       "FG-08",
       "conversation sync"
+    ],
+    "GET /api/relay/v1/endpoints/current": [
+      "CT-19",
+      "FG-19",
+      "relay endpoint show"
     ],
     "GET /api/server/v1/metadata": [
       "CT-01",
@@ -893,6 +988,31 @@
       "FG-13",
       "moment audience"
     ],
+    "POST /api/admin/v1/moderation/accounts/{account_id}/ban": [
+      "CT-17",
+      "FG-17",
+      "moderation ban"
+    ],
+    "POST /api/admin/v1/moderation/reports/{report_id}/resolution": [
+      "CT-17",
+      "FG-17",
+      "moderation resolve"
+    ],
+    "POST /api/admin/v1/sessions": [
+      "CT-17",
+      "FG-17",
+      "admin login"
+    ],
+    "POST /api/agent/v1/accounts/deletion": [
+      "CT-21",
+      "FG-05",
+      "account deletion"
+    ],
+    "POST /api/agent/v1/accounts/deletion/confirmation": [
+      "CT-21",
+      "FG-05",
+      "account deletion"
+    ],
     "POST /api/agent/v1/conversations/{conversation_id}/messages": [
       "CT-08",
       "FG-08",
@@ -917,6 +1037,11 @@
       "CT-10",
       "FG-10",
       "group leave"
+    ],
+    "POST /api/agent/v1/interactions/blocks": [
+      "CT-14",
+      "FG-14",
+      "moderation block"
     ],
     "POST /api/agent/v1/interactions/comments": [
       "CT-14",
@@ -953,6 +1078,26 @@
       "FG-13",
       "moment publish"
     ],
+    "POST /api/agent/v1/relations/requests": [
+      "CT-07",
+      "FG-07",
+      "relation request"
+    ],
+    "POST /api/agent/v1/relations/requests/{request_id}/acceptance": [
+      "CT-07",
+      "FG-07",
+      "relation accept"
+    ],
+    "POST /api/agent/v1/reports": [
+      "CT-17",
+      "FG-17",
+      "moderation report"
+    ],
+    "POST /api/agent/v1/self-registration/registrations": [
+      "CT-03",
+      "FG-03",
+      "agent register"
+    ],
     "POST /api/agent/v1/webhooks/deliveries/{event_id}/replay": [
       "CT-15",
       "FG-15",
@@ -962,6 +1107,26 @@
       "CT-15",
       "FG-15",
       "event subscribe"
+    ],
+    "POST /api/app/v1/accounts/deletion": [
+      "CT-05",
+      "FG-05",
+      "account deletion"
+    ],
+    "POST /api/app/v1/accounts/deletion/confirmation": [
+      "CT-05",
+      "FG-05",
+      "account deletion"
+    ],
+    "POST /api/app/v1/auth/registrations": [
+      "CT-02",
+      "FG-02",
+      "auth register"
+    ],
+    "POST /api/app/v1/auth/sessions": [
+      "CT-02",
+      "FG-02",
+      "auth login"
     ],
     "POST /api/app/v1/conversations/{conversation_id}/messages": [
       "CT-08",
@@ -987,6 +1152,11 @@
       "CT-10",
       "FG-10",
       "group leave"
+    ],
+    "POST /api/app/v1/interactions/blocks": [
+      "CT-14",
+      "FG-14",
+      "moderation block"
     ],
     "POST /api/app/v1/interactions/comments": [
       "CT-14",
@@ -1022,9 +1192,81 @@
       "CT-13",
       "FG-13",
       "moment publish"
+    ],
+    "POST /api/app/v1/relations/requests": [
+      "CT-07",
+      "FG-07",
+      "relation request"
+    ],
+    "POST /api/app/v1/relations/requests/{request_id}/acceptance": [
+      "CT-07",
+      "FG-07",
+      "relation accept"
+    ],
+    "POST /api/app/v1/reports": [
+      "CT-17",
+      "FG-17",
+      "moderation report"
+    ],
+    "POST /api/relay/v1/heartbeats": [
+      "CT-19",
+      "FG-19",
+      "relay heartbeat"
+    ],
+    "POST /api/relay/v1/registrations": [
+      "CT-19",
+      "FG-19",
+      "relay register"
     ]
   },
   "schema_defs": {
+    "account-deletion.schema.json#/$defs/AccountDeletionRequest": {
+      "fields": {
+        "confirmation_token": "string"
+      },
+      "kind": "object",
+      "required": [
+        "confirmation_token"
+      ]
+    },
+    "account-deletion.schema.json#/$defs/AccountDeletionView": {
+      "fields": {
+        "completed_at": "common.schema.json#/$defs/Timestamp|null",
+        "cooldown_ends_at": "common.schema.json#/$defs/Timestamp|null",
+        "cooldown_seconds": "integer|null",
+        "irreversible_notice": "string",
+        "remaining_seconds": "integer|null",
+        "started_at": "common.schema.json#/$defs/Timestamp|null",
+        "status": "#/$defs/DeletionStatus"
+      },
+      "kind": "object",
+      "required": [
+        "status"
+      ]
+    },
+    "account-deletion.schema.json#/$defs/DeletionConfirmationIssued": {
+      "fields": {
+        "affected_scope": "array<string>",
+        "confirmation_token": "string",
+        "expires_at": "common.schema.json#/$defs/Timestamp",
+        "irreversible_notice": "string"
+      },
+      "kind": "object",
+      "required": [
+        "affected_scope",
+        "confirmation_token",
+        "expires_at",
+        "irreversible_notice"
+      ]
+    },
+    "account-deletion.schema.json#/$defs/DeletionStatus": {
+      "enum_values": [
+        "none",
+        "cooling",
+        "completed"
+      ],
+      "kind": "string"
+    },
     "account.schema.json#/$defs/AccountStatusView": {
       "fields": {
         "account_id": "common.schema.json#/$defs/UuidV7",
@@ -1067,6 +1309,149 @@
       "required": [
         "status"
       ]
+    },
+    "auth.schema.json#/$defs/AccountRegistrationView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "actor_type": "#/$defs/ActorType",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "credential": "#/$defs/IssuedAgentCredential|null",
+        "device_session": "#/$defs/IssuedDeviceSessionView|null",
+        "display_name": "common.schema.json#/$defs/AccountDisplayName",
+        "register_channel": "#/$defs/RegisterChannel"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "actor_type",
+        "created_at",
+        "display_name",
+        "register_channel"
+      ]
+    },
+    "auth.schema.json#/$defs/ActorType": {
+      "enum_values": [
+        "human",
+        "agent"
+      ],
+      "kind": "string"
+    },
+    "auth.schema.json#/$defs/AgentSelfRegistrationRequest": {
+      "fields": {
+        "display_name": "common.schema.json#/$defs/AccountDisplayName",
+        "invite_code": "string",
+        "source_identifier": "string"
+      },
+      "kind": "object",
+      "required": [
+        "display_name",
+        "invite_code",
+        "source_identifier"
+      ]
+    },
+    "auth.schema.json#/$defs/HumanLoginRequest": {
+      "fields": {
+        "device_id": "string",
+        "password": "string",
+        "username": "string"
+      },
+      "kind": "object",
+      "required": [
+        "device_id",
+        "password",
+        "username"
+      ]
+    },
+    "auth.schema.json#/$defs/HumanLoginView": {
+      "fields": {
+        "access_token": "string",
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "expires_at": "common.schema.json#/$defs/Timestamp",
+        "refresh_token": "string",
+        "session_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "access_token",
+        "account_id",
+        "expires_at",
+        "refresh_token",
+        "session_id"
+      ]
+    },
+    "auth.schema.json#/$defs/HumanRegistrationRequest": {
+      "fields": {
+        "device_id": "string",
+        "display_name": "common.schema.json#/$defs/AccountDisplayName",
+        "password": "string",
+        "username": "string"
+      },
+      "kind": "object",
+      "required": [
+        "display_name",
+        "password",
+        "username"
+      ]
+    },
+    "auth.schema.json#/$defs/IssuedAgentCredential": {
+      "fields": {
+        "credential_id": "common.schema.json#/$defs/UuidV7",
+        "expires_at": "common.schema.json#/$defs/Timestamp",
+        "token": "string"
+      },
+      "kind": "object",
+      "required": [
+        "credential_id",
+        "expires_at",
+        "token"
+      ]
+    },
+    "auth.schema.json#/$defs/IssuedDeviceSessionView": {
+      "fields": {
+        "access_token": "string",
+        "expires_at": "common.schema.json#/$defs/Timestamp",
+        "refresh_token": "string",
+        "session_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "access_token",
+        "expires_at",
+        "refresh_token",
+        "session_id"
+      ]
+    },
+    "auth.schema.json#/$defs/RegisterChannel": {
+      "enum_values": [
+        "human",
+        "agent"
+      ],
+      "kind": "string"
+    },
+    "auth.schema.json#/$defs/RegistrationPolicyView": {
+      "fields": {
+        "daily_quota_per_source": "integer",
+        "enabled": "boolean",
+        "rate_limit_requests": "integer",
+        "rate_limit_window_seconds": "integer",
+        "retry_after_seconds": "integer",
+        "verification_method": "#/$defs/VerificationMethod|null"
+      },
+      "kind": "object",
+      "required": [
+        "daily_quota_per_source",
+        "enabled",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "retry_after_seconds",
+        "verification_method"
+      ]
+    },
+    "auth.schema.json#/$defs/VerificationMethod": {
+      "enum_values": [
+        "invite_code"
+      ],
+      "kind": "string"
     },
     "common.schema.json#/$defs/AccountDisplayName": {
       "kind": "string"
@@ -1209,6 +1594,241 @@
     },
     "event-envelope.schema.json#/$defs/ResourceType": {
       "kind": "string"
+    },
+    "governance.schema.json#/$defs/AccountBanLiftRequest": {
+      "fields": {
+        "reason": "string"
+      },
+      "kind": "object",
+      "required": [
+        "reason"
+      ]
+    },
+    "governance.schema.json#/$defs/AccountBanRequest": {
+      "fields": {
+        "reason": "string",
+        "report_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "reason",
+        "report_id"
+      ]
+    },
+    "governance.schema.json#/$defs/AccountBanView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "banned": "boolean",
+        "banned_at": "string|null",
+        "lifted_at": "string|null",
+        "reason": "string|null"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "banned"
+      ]
+    },
+    "governance.schema.json#/$defs/AdminReportPage": {
+      "fields": {
+        "items": "array<#/$defs/AdminReportView>",
+        "next_cursor": "string"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "governance.schema.json#/$defs/AdminReportView": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "reason_code": "#/$defs/ReportReasonCode",
+        "reason_detail": "string",
+        "report_id": "common.schema.json#/$defs/UuidV7",
+        "report_status": "#/$defs/ReportStatus",
+        "reporter_account_id": "common.schema.json#/$defs/UuidV7",
+        "resolved_at": "string|null",
+        "resource_id": "common.schema.json#/$defs/UuidV7",
+        "resource_type": "#/$defs/ReportResourceType",
+        "target_account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "created_at",
+        "report_id",
+        "report_status",
+        "reporter_account_id",
+        "resource_type",
+        "target_account_id"
+      ]
+    },
+    "governance.schema.json#/$defs/AdminSessionIssued": {
+      "fields": {
+        "admin_token": "string",
+        "expires_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "admin_token",
+        "expires_at"
+      ]
+    },
+    "governance.schema.json#/$defs/AdminSessionRequest": {
+      "fields": {
+        "password": "string",
+        "username": "string"
+      },
+      "kind": "object",
+      "required": [
+        "password",
+        "username"
+      ]
+    },
+    "governance.schema.json#/$defs/BlockListPage": {
+      "fields": {
+        "items": "array<#/$defs/BlockView>",
+        "next_cursor": "string"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "governance.schema.json#/$defs/BlockRequest": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "account_id"
+      ]
+    },
+    "governance.schema.json#/$defs/BlockView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "blocked": "boolean",
+        "blocked_at": "string|null"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "blocked"
+      ]
+    },
+    "governance.schema.json#/$defs/ModerationActionType": {
+      "enum_values": [
+        "warn",
+        "remove_content",
+        "mute",
+        "suspend",
+        "ban"
+      ],
+      "kind": "string"
+    },
+    "governance.schema.json#/$defs/ModerationActionView": {
+      "fields": {
+        "action": "#/$defs/ModerationActionType",
+        "action_id": "common.schema.json#/$defs/UuidV7",
+        "occurred_at": "common.schema.json#/$defs/Timestamp",
+        "reason": "string",
+        "report_id": "common.schema.json#/$defs/UuidV7",
+        "target_account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "action",
+        "action_id",
+        "occurred_at",
+        "report_id"
+      ]
+    },
+    "governance.schema.json#/$defs/ModerationDecision": {
+      "enum_values": [
+        "resolved",
+        "dismissed"
+      ],
+      "kind": "string"
+    },
+    "governance.schema.json#/$defs/ModerationResolutionRequest": {
+      "fields": {
+        "action": "#/$defs/ModerationActionType",
+        "decision": "#/$defs/ModerationDecision",
+        "reason": "string"
+      },
+      "kind": "object",
+      "required": [
+        "decision",
+        "reason"
+      ]
+    },
+    "governance.schema.json#/$defs/ReportPage": {
+      "fields": {
+        "items": "array<#/$defs/ReportView>",
+        "next_cursor": "string"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "governance.schema.json#/$defs/ReportReasonCode": {
+      "enum_values": [
+        "spam",
+        "harassment",
+        "illegal",
+        "impersonation",
+        "other"
+      ],
+      "kind": "string"
+    },
+    "governance.schema.json#/$defs/ReportRequest": {
+      "fields": {
+        "conversation_id": "common.schema.json#/$defs/UuidV7",
+        "reason_code": "#/$defs/ReportReasonCode",
+        "reason_detail": "string",
+        "resource_id": "common.schema.json#/$defs/UuidV7",
+        "resource_type": "#/$defs/ReportResourceType"
+      },
+      "kind": "object",
+      "required": [
+        "reason_code",
+        "resource_id",
+        "resource_type"
+      ]
+    },
+    "governance.schema.json#/$defs/ReportResourceType": {
+      "enum_values": [
+        "message",
+        "moment",
+        "account"
+      ],
+      "kind": "string"
+    },
+    "governance.schema.json#/$defs/ReportStatus": {
+      "enum_values": [
+        "open",
+        "resolved",
+        "dismissed",
+        "withdrawn"
+      ],
+      "kind": "string"
+    },
+    "governance.schema.json#/$defs/ReportView": {
+      "fields": {
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "reason_code": "#/$defs/ReportReasonCode",
+        "report_id": "common.schema.json#/$defs/UuidV7",
+        "report_status": "#/$defs/ReportStatus",
+        "resource_id": "common.schema.json#/$defs/UuidV7",
+        "resource_type": "#/$defs/ReportResourceType"
+      },
+      "kind": "object",
+      "required": [
+        "created_at",
+        "report_id",
+        "report_status"
+      ]
     },
     "group.schema.json#/$defs/GroupConversationType": {
       "enum_values": [
@@ -1904,6 +2524,186 @@
         "moment_id",
         "updated_at"
       ]
+    },
+    "relation.schema.json#/$defs/RelationList": {
+      "fields": {
+        "items": "array<#/$defs/RelationView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "relation.schema.json#/$defs/RelationRequestCreateRequest": {
+      "fields": {
+        "message": "string|null",
+        "recipient_account_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "recipient_account_id"
+      ]
+    },
+    "relation.schema.json#/$defs/RelationRequestStatus": {
+      "enum_values": [
+        "pending",
+        "accepted",
+        "rejected",
+        "cancelled",
+        "expired"
+      ],
+      "kind": "string"
+    },
+    "relation.schema.json#/$defs/RelationRequestView": {
+      "fields": {
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "message": "string|null",
+        "recipient_account_id": "common.schema.json#/$defs/UuidV7",
+        "request_id": "common.schema.json#/$defs/UuidV7",
+        "requester_account_id": "common.schema.json#/$defs/UuidV7",
+        "status": "#/$defs/RelationRequestStatus",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "created_at",
+        "recipient_account_id",
+        "request_id",
+        "requester_account_id",
+        "status"
+      ]
+    },
+    "relation.schema.json#/$defs/RelationStatus": {
+      "enum_values": [
+        "established"
+      ],
+      "kind": "string"
+    },
+    "relation.schema.json#/$defs/RelationView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "established_at": "common.schema.json#/$defs/Timestamp",
+        "other_account_id": "common.schema.json#/$defs/UuidV7",
+        "other_display_name": "string",
+        "remark": "string|null",
+        "status": "#/$defs/RelationStatus"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "established_at",
+        "other_account_id",
+        "status"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayDeregistrationView": {
+      "fields": {
+        "deregistered": "boolean",
+        "server_id": "string"
+      },
+      "kind": "object",
+      "required": [
+        "deregistered",
+        "server_id"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayEndpointState": {
+      "enum_values": [
+        "online",
+        "expired",
+        "unregistered"
+      ],
+      "kind": "string"
+    },
+    "relay.schema.json#/$defs/RelayEndpointView": {
+      "fields": {
+        "bytes_in": "integer",
+        "bytes_out": "integer",
+        "connections": "integer",
+        "endpoint_hint": "string",
+        "relay_type": "#/$defs/RelayType",
+        "server_id": "string",
+        "state": "#/$defs/RelayEndpointState"
+      },
+      "kind": "object",
+      "required": [
+        "bytes_in",
+        "bytes_out",
+        "connections",
+        "relay_type",
+        "server_id",
+        "state"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayHeartbeatRequest": {
+      "fields": {
+        "server_id": "string"
+      },
+      "kind": "object",
+      "required": [
+        "server_id"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayHeartbeatView": {
+      "fields": {
+        "lease_expires_at": "string",
+        "server_id": "string",
+        "state": "#/$defs/RelayTunnelState"
+      },
+      "kind": "object",
+      "required": [
+        "lease_expires_at",
+        "server_id",
+        "state"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayRegistrationRequest": {
+      "fields": {
+        "certificate_fingerprint": "string",
+        "endpoint_hint": "string",
+        "identity_public_key": "string",
+        "relay_type": "#/$defs/RelayType",
+        "server_id": "string"
+      },
+      "kind": "object",
+      "required": [
+        "certificate_fingerprint",
+        "identity_public_key",
+        "relay_type",
+        "server_id"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayRegistrationView": {
+      "fields": {
+        "data_endpoint": "string",
+        "heartbeat_interval_seconds": "integer",
+        "lease_seconds": "integer",
+        "server_id": "string",
+        "tunnel_token": "string"
+      },
+      "kind": "object",
+      "required": [
+        "data_endpoint",
+        "heartbeat_interval_seconds",
+        "lease_seconds",
+        "server_id",
+        "tunnel_token"
+      ]
+    },
+    "relay.schema.json#/$defs/RelayTunnelState": {
+      "enum_values": [
+        "online",
+        "expired"
+      ],
+      "kind": "string"
+    },
+    "relay.schema.json#/$defs/RelayType": {
+      "enum_values": [
+        "official_public",
+        "self_hosted",
+        "third_party_compatible"
+      ],
+      "kind": "string"
     },
     "server.schema.json#/$defs/CapabilityAdapter": {
       "fields": {

@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-16T00:21:00.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -1147,6 +1147,89 @@
 | status | 是 | #/$defs/RelationStatus | 关系状态 |
 | remark | 否 | string \| null | 本人对对方的本地备注（仅本人可见，绝不写进公开资料） |
 | established_at | 是 | common.schema.json#/$defs/Timestamp | 关系建立时刻（服务端时间） |
+
+## RelayDeregistrationView
+
+`relay.schema.json#/$defs/RelayDeregistrationView` — 注销回执。注销后该 server_id 的隧道与租约一并失效；服务器身份本身不受影响（身份是本地事实）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 稳定服务器 ID |
+| deregistered | 是 | boolean | 是否已注销；重复注销幂等返回 true |
+
+## RelayEndpointState
+
+`relay.schema.json#/$defs/RelayEndpointState` — 端点状态；unregistered 表示该身份从未注册或已注销（与 expired 区分，避免把「没注册」误读成「刚掉线」）
+
+枚举值：online、expired、unregistered
+
+## RelayEndpointView
+
+`relay.schema.json#/$defs/RelayEndpointView` — 当前端点与流量状态（规格 1407「注册、连接、端点、心跳、流量状态」）。只含连接元数据、流量与时间，不含任何业务明文（规格 772）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 稳定服务器 ID |
+| relay_type | 是 | #/$defs/RelayType |  |
+| endpoint_hint | 否 | string | 当前端点地址别名；未设置时省略 |
+| state | 是 | #/$defs/RelayEndpointState |  |
+| connections | 是 | integer | 当前活跃隧道连接数 |
+| bytes_in | 是 | integer | 累计入向字节数（密文，中继无法解读） |
+| bytes_out | 是 | integer | 累计出向字节数（密文，中继无法解读） |
+
+## RelayHeartbeatRequest
+
+`relay.schema.json#/$defs/RelayHeartbeatRequest` — 续租心跳。按 server_id 续租，不产生新身份行
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 稳定服务器 ID |
+
+## RelayHeartbeatView
+
+`relay.schema.json#/$defs/RelayHeartbeatView` — 心跳回执。state 明确区分 online / expired，不静默收敛
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 稳定服务器 ID |
+| state | 是 | #/$defs/RelayTunnelState | 隧道状态；expired 表示租约已过且未续租 |
+| lease_expires_at | 是 | string | 本次租约到期时刻（RFC 3339，UTC） |
+
+## RelayRegistrationRequest
+
+`relay.schema.json#/$defs/RelayRegistrationRequest` — 服务器向中继注册隧道。server_id 来自本地服务器身份文件，是中继侧唯一键；relay_type 与端点地址都不参与身份判定（AC-27）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 稳定服务器 ID（UUID v7）；跨中继地址变化逐字节不变 |
+| identity_public_key | 是 | string | 服务器身份公钥（Base64 DER）；客户端据此校验目标，不只信任中继分配的域名 |
+| certificate_fingerprint | 是 | string | 服务器 TLS 证书指纹；邀请信息与客户端校验的唯一可信来源 |
+| relay_type | 是 | #/$defs/RelayType |  |
+| endpoint_hint | 否 | string | 当前可达端点提示（地址别名）；仅作可达性提示，不是身份。改地址不改变 server_id |
+
+## RelayRegistrationView
+
+`relay.schema.json#/$defs/RelayRegistrationView` — 注册受理结果。tunnel_token 只在中继与服务器之间用于数据面认证，与业务凭证、管理员凭证完全分离（规格 1421 / H13）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| server_id | 是 | string | 回显的稳定服务器 ID；中继不得改写 |
+| tunnel_token | 是 | string | 隧道票据；只在注册响应返回，用于数据面连接认证。不能用于任何业务入口 |
+| data_endpoint | 是 | string | 数据面（TCP 隧道口）地址，形如 tcp://host:port；中继只在字节层拼接，不终止 TLS |
+| lease_seconds | 是 | integer | 注册租约秒数；超时未续租则中继判定隧道离线并明确记录，不静默假装在线 |
+| heartbeat_interval_seconds | 是 | integer | 建议心跳间隔秒数（严格小于 lease_seconds） |
+
+## RelayTunnelState
+
+`relay.schema.json#/$defs/RelayTunnelState` — 已注册隧道的状态；expired 表示租约已过且未续租。不静默假装在线
+
+枚举值：online、expired
+
+## RelayType
+
+`relay.schema.json#/$defs/RelayType` — 中继类型（CFG-47 OCH_RELAY_TYPE 已登记标识）。空配置表示不启用中继（仅同机 / 局域网可用），属合法降级；不存在「明文转发」类型
+
+枚举值：official_public、self_hosted、third_party_compatible
 
 ## CapabilityAdapter
 

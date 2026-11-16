@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-15T22:55:47.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-16T00:21:00.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 121,
-    "schema_defs": 134
+    "routes": 125,
+    "schema_defs": 143
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -23,6 +23,50 @@
     "/ws/agent/v1"
   ],
   "routes": [
+    {
+      "auth": "relay_credential",
+      "cli": "relay register",
+      "ct": "CT-19",
+      "fg": "FG-19",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "服务器向中继注册隧道；server_id 为唯一键，端点地址只是可达别名（AC-27）；数据面端到端 TLS 透传，中继不读明文（AC-26 / H13）",
+      "path": "/api/relay/v1/registrations",
+      "surface": "relay"
+    },
+    {
+      "auth": "relay_credential",
+      "cli": "relay heartbeat",
+      "ct": "CT-19",
+      "fg": "FG-19",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "隧道心跳续租；超时未续租明确回 expired，不静默假装在线（规格 10.10 可靠性段）",
+      "path": "/api/relay/v1/heartbeats",
+      "surface": "relay"
+    },
+    {
+      "auth": "relay_credential",
+      "cli": "relay endpoint show",
+      "ct": "CT-19",
+      "fg": "FG-19",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "当前端点、隧道状态与流量计数；只含连接元数据与流量，不含业务明文（规格 772 / 1407）",
+      "path": "/api/relay/v1/endpoints/current",
+      "surface": "relay"
+    },
+    {
+      "auth": "relay_credential",
+      "cli": "relay deregister",
+      "ct": "CT-19",
+      "fg": "FG-19",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "注销隧道与租约；只影响可达性，不改变本地服务器身份与数据，重复注销幂等（AC-27）",
+      "path": "/api/relay/v1/registrations/current",
+      "surface": "relay"
+    },
     {
       "auth": "none",
       "cli": "server info",

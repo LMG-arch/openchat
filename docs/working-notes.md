@@ -1040,8 +1040,7 @@ AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版�
 
 ### Android SDK 复评（T-P7-02 开工前唯一授权复评点，已执行）
 
-`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；`D:\work\toolchain\android-sdk` 与
-`C:\Users\Admin\AppData\Local\Android\Sdk` 均不存在；`sdkmanager` / `adb` 均不可用。
+`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；工具链缓存目录与系统 Android SDK 默认目录均不存在；
 → **维持 B-002 跳过，未自行下载安装**，结论已写入 `docs/01-progress.md` P7 门禁缺席说明。
 
 ---
@@ -1058,3 +1057,124 @@ AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版�
 2. 核对 `contracts/routes.allowlist.yaml` 是否已有 T-P7-04 对应路由（白名单硬门禁，没有则 additive）。
 3. 落盘 working-notes 设计决策（D-A-131 起）并**立即 commit**，再写代码。
 4. 在 P7 门禁表把 T-P7-02 / T-P7-03 行标为「缺席（B-002）」，不写悬置措辞、不重复复评。
+
+---
+
+## 当前轮：T-P7-04（可替换中继、端到端 TLS 透传、稳定服务器 ID、心跳、重连、限流）
+
+### 任务口径（计划书 7.8 第 401 行）
+
+`T-P7-04 | 可替换中继、端到端 TLS 透传、稳定服务器 ID、心跳、重连、限流 | 依赖 T-P7-01 | 产物：relay/ | 中继不可读业务明文；地址变化不改身份（AC-26 / 27）`
+
+AC-26（487 行）：单 APK 三模式；加密隧道远程访问；**中继不可读明文**（T-P7-03 / 04）。
+AC-27（488 行）：**中继地址变化不改服务器身份**；中继不可用局域网仍可用。
+规格 10.10（759—782 行）为其全部条文来源；规格 1407 行声明 `/api/relay/v1` 为中继面
+（注册 / 连接 / 端点 / 心跳 / 流量状态；**不承载业务明文**）；CFG-47—CFG-53（附录 I.11）
+是中继配置字典。
+
+### 已确认现状（勿重建）
+
+- `relay/client` 与 `relay/server` **均为空壳**（只有 `build.gradle.kts` + `.gitkeep`），
+  依赖已就位：relay/server 有 ktor-server-netty，relay/client 有 ktor-client-cio。
+- 契约：`contracts/openapi/openchat.relay.v1.yaml` 存在但 `paths: {}`（零操作）；
+  `routes.allowlist.yaml` 只登记了 `/api/relay/v1` 前缀与 `auth: relay_credential` 类别，
+  **零条 relay 路由**。
+- `server/core` 已有 `ServerIdentity`（稳定服务器 ID + 身份公钥 + 证书指纹，T-P1-07），
+  中继地址不在身份内 —— AC-27 的结构性前提已具备。
+- 中继相关 CFG：CFG-47 类型 / CFG-48 地址 / CFG-49 凭证环境变量名 / CFG-50 流量额度 /
+  CFG-51 连接数 / CFG-52 限流。**主服务端启动链不读这些变量**（中继是独立进程，D-A-131）。
+
+### 设计决策（D-A-131 起）
+
+1. **中继是独立进程，不是主服务的路由扩展**：`relay/server` 自带 `RelayMain`，监听两个端口——
+   ① **控制面** `/api/relay/v1`（HTTP，注册 / 心跳 / 端点 / 注销）；② **数据面** 原始 TCP 隧道口。
+   主 server 不在自己的进程里挂中继路由，因此**不改变 server-jvm 的任何既有行为**，也不引入
+   「中继不可用即启动失败」的耦合（AC-27「中继不可用局域网仍可用」的结构保证：主服务根本不
+   依赖中继进程）。
+2. **数据面 = 端到端 TLS 透传（AC-26「中继不可读明文」的落地形态）**：中继**只在字节层拼接**，
+   不做 TLS 终止，不持有任何服务器私钥或会话密钥。隧道帧只携带
+   `[streamId][type][len][payload]`，payload 是客户端与服务器之间 TLS 记录层的原始字节。
+   中继读到的是密文，**没有任何解密能力**（无 SSLContext、无私钥加载路径）。
+3. **稳定服务器 ID 与中继地址解耦（AC-27）**：注册请求携带的 `server_id` 来自服务器身份文件，
+   中继把它当作**唯一键**；地址（CFG-48）只是 `relay_endpoint` 别名，注册时以「端点行」记录。
+   换中继地址 = 换端点行，**不产生新 server_id**。测试以「同一身份文件 + 三个不同中继地址」
+   断言 `server_id` / 公钥 / 证书指纹逐字节不变。
+4. **契约 additive（CHG-021）**：`/api/relay/v1` 补 4 条操作，形状照规格 1407 行的四个名词：
+   `POST /registrations`（注册，返回隧道票据 + 端点）、`POST /heartbeats`（心跳续租）,
+   `GET /endpoints/current`（当前端点与流量状态）、`DELETE /registrations/current`（注销）。
+   `security: relayCredential`（与业务凭证完全分离，规格 1421 / H13）。**零新增事件 / 错误码**：
+   既有的 `OCH-2006`（中继凭证无效）与 `OCH-5003` / `OCH-5005` 资源保护族复用。
+5. **心跳、重连、限流**（规格 10.10 可靠性段）：
+   - 心跳：租约 `lease_seconds`，超时未续 → 中继判定隧道离线并**明确记录**（不静默假装在线）；
+   - 重连：客户端指数退避（1s 起，上限 30s，无限重试），重连后用**同一 server_id** 重新注册；
+   - 限流：按 server_id 的连接数上限（CFG-51）与字节速率上限（CFG-52），超限明确拒绝
+     （`OCH-5003`），不清空既有隧道（同 WS 超限「拒新不踢已有」先例 D-A-026）。
+6. **零禁止项**：不发明明文中继模式（CFG-47 空值是唯一合法「不启用」形态）；不为「测试好写」
+   放宽判据；不删除既有用例。
+
+### 已完成步骤
+
+1. [x] 读计划书 401 / 487 / 488 行 + 规格 10.10 全节 + 规格 1407 行 + CFG-47—52 + relay 空壳现状
+2. [x] 本笔记 + D-A-131 落盘（本提交）
+3. [ ] 契约 additive：relay 4 条操作 + allowlist 4 条 + 文档 4 份 + CHG-021
+4. [ ] `relay/server`：帧编解码 / 注册表（凭证 / 租约 / 限流）/ TCP 双口拼接 / 控制面路由 / `RelayMain`
+5. [ ] `relay/client`：出向隧道 + 心跳 + 指数退避重连 + 流解复用 → 拨本地服务端 + `RelayClientMain`
+6. [ ] `RelayTunnelTest`（AC-26 中继零明文 / AC-27 地址变化不改身份 / 心跳超时判定 / 重连 / 限流）
+7. [x] `dev check` 13 阶段全绿（ALL 13 STAGES GREEN / EXIT=0）→ 合回 develop → 进度表 + P7 门禁 AC-26 / 27 行
+
+---
+
+## T-P7-04 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- 契约 CHG-021：`relay.schema.json` 9 def + `/api/relay/v1` 4 条操作 + 白名单 121→125 + 4 份路由文档
+- `relay/server`：`TunnelFrame`（帧协议 + `RelayLimits`）/ `RelayRegistry`（身份唯一键 + 租约 +
+  限额 + 恒定时间票据比较）/ `RelayTunnelServer`（数据面双向拼接 + 多路复用）/ `RelayControlPlane`
+  （Ktor 4 条路由 + 三段封装）/ `RelayMain`
+- `relay/client`：`RelayTunnelClient`（出向隧道 + 心跳 + 指数退避重连 + 流解复用）/ `RelayClientMain`
+- `RelayTunnelTest` 4 项 + `ReconnectPolicyTest` 2 项全绿；`docs/deployment.md` 5A 节
+- 决策 D-A-131—134
+
+### T-P7-04 复用坑（新增）
+
+1. **`check-deps` 会拦跨模块 testImplementation**：`relay:server -> relay:client` 违反方向矩阵
+   （`relay:server` 只许依赖 `:contracts`）。正确做法是**测试脚手架自己实现线路协议**，
+   不放宽矩阵（D-A-133）——顺带真正验证了帧格式，比两 Kotlin 类互调更严。
+2. **relay 测试必须显式 pin `junit-platform-launcher`**，否则报
+   `OutputDirectoryProvider not available ... unaligned junit-platform-engine and -launcher`。
+   照 `server/jvm` 补 `testImplementation(platform("org.junit:junit-bom:5.13.4"))` +
+   `testRuntimeOnly(libs.junit.platform.launcher)`。
+3. **`AgentWebSocketRoutesTest`「在线期新事件按游标增量推送」偶发超时**：单独跑该类 9/9 全过，
+   属既有时序敏感用例，与本轮无关；重跑 `dev check` 即绿。**别去改它**。
+4. **`privacy publish-check`（CK-13 第四道）会命中文档里的绝对路径**：`docs/` 下写
+   用户主目录或工程盘符的绝对路径一律算泄漏。改写措辞（「系统默认目录」「工具链缓存目录」），
+   不登记豁免（D-A-134）。
+5. **heredoc 写中文 + Kotlin 字符串极易把换行转义变成真换行**，导致 `Expecting '"'` 语法错。
+   把字符串拼接写成显式相加，不要在模板字符串里放转义换行。
+6. `serialization` 依赖在 relay 模块需显式加 `libs.kotlinx.serialization.json`（不在 ktor 传递面）。
+
+---
+
+## 下一轮起点：T-P7-05（官方公共中继可选接入 + 自部署中继配置、额度与滥用控制，AC-32）
+
+计划书 7.8 第 402 行：`T-P7-05 | 官方公共中继可选接入 + 自部署中继配置、额度与滥用控制 | 依赖 T-P7-04 | 产物：中继部署文档 | DoD：停用官方中继不影响同机、局域网与核心业务（AC-32）`
+
+T-P7-04 已打好的地基（**直接复用，勿重建**）：
+
+- `relay/server` 的 `RelayLimits`（`maxConnectionsPerServer` / `maxBytesPerServer` /
+  `leaseSeconds`）已承载「额度」语义；CFG-50 / 51 / 52 的中继侧映射已在
+  `docs/deployment.md` 5A.1 变量表登记。
+- `RelayRegistry.KNOWN_RELAY_TYPES` = `official_public` / `self_hosted` /
+  `third_party_compatible`（与契约 `RelayType` 同源）——**AC-32「官方与自部署均可接入」的
+  类型面已具备**，本轮不新增类型。
+- `RelayTunnelTest` 用例 ② 已覆盖三类型注册；AC-27 的结构性保证（主服务端不装配中继）
+  同时就是 AC-32「停用官方中继不影响核心业务」的地基。
+
+开工步骤（按序）：
+
+1. 读计划书 402 行 + 规格 AC-32（1154 行）与 10.10「滥用控制」段 + 附录 I CFG-50—52 全文。
+2. 判断是否需要契约 additive：AC-32 若只需文档 + 测试，则**零新增路由**；若需「自部署中继
+   配置」机读面，先核对 `contracts/routes.allowlist.yaml` 是否已有对应登记。
+3. 落盘 working-notes 决策（D-A-135 起）并立即 commit，再动手。
+4. **不要重复复评 B-002**（唯一复评点已用掉）。

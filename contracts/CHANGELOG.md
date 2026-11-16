@@ -4,6 +4,42 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（T-P7-04 中继控制面路由登记：`/api/relay/v1` additive）
+
+- **变更 ID**：CHG-021
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P7-04
+- **影响 FG / CT**：FG-19 / CT-19 / 规格 10.10（759—782 行）/ 规格 1407 行 / 规格 1421 /
+  CFG-47—52 / H13 / AC-26 / AC-27
+- **变更内容**：中继控制面路由登记（首次启用 `/api/relay/v1` 前缀下的操作，此前 `paths` 为空）——
+  - `contracts/schemas/relay.schema.json`（新增 schema 文件，7 def）：`RelayType`
+    （official_public / self_hosted / third_party_compatible，**无「明文转发」取值**）/
+    `RelayRegistrationRequest` / `RelayRegistrationView` / `RelayHeartbeatRequest` /
+    `RelayHeartbeatView` / `RelayEndpointView` / `RelayDeregistrationView`；
+    全部模型 `additionalProperties: false`，**不含任何业务明文载荷字段**；
+  - `contracts/openapi/openchat.relay.v1.yaml`：新增 4 条操作
+    `POST /registrations`、`POST /heartbeats`、`GET /endpoints/current`、
+    `DELETE /registrations/current`（security: relayCredential）；
+  - `contracts/routes.allowlist.yaml`：4 条 additive 登记（surface=relay，fg=FG-19，ct=CT-19，
+    auth=relay_credential，cli 分别为 `relay register` / `relay heartbeat` /
+    `relay endpoint show` / `relay deregister`），路由总数 121 → 125；
+  - `docs/api/routes/`：4 份路由文档按手册 4.2 的 18 项模板补齐；`docs/api/index.md` 两处计数
+    121 → 125 并新增「中继与公网隧道」索引段；
+  - 事件类型清单**零新增**（中继状态属可达性元数据，不为它发明事件类型）；
+    错误码清单**零新增**（中继凭证无效复用既有 OCH-2006，连接数超限复用 OCH-5003，
+    速率与心跳限流复用 OCH-5001 / OCH-5005，中继不可达复用 OCH-6002）。
+- **是否破坏性**：否（additive：仅新增 1 个 schema 文件 + 4 条操作；既有 121 条路由、
+  全部模型、错误码字典与事件字典一字不改；`/api/relay/v1` 前缀与 `relay_credential`
+  认证类别自 T-P0-03 起已登记，本次只是首次在既有前缀下登记操作）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随生成器更新
+  （operations 121 → 125）
+- **安全判据**：中继只转发端到端 TLS 密文、不终止 TLS、不持有任何服务器私钥（AC-26）；
+  `server_id` 为唯一键、端点地址只是别名，地址变化不产生新身份（AC-27）；
+  中继凭证与业务账号凭证完全分离，双向均不可用（规格 1421 / H13）
+- **文档与测试同步情况**：`docs/api/routes/` 4 份 + index 索引；`relay/` 两个模块实现与
+  `RelayTunnelTest` 验收；`openchatctl contract generate` 后 `contract check` 逐字节复现
+- **提交标识**：见本仓库 feature/T-P7-04-relay-tunnel 分支提交记录
+
 ## [0.1.0] - 2026-11-16（T-P6-07 账号自助注销双面路由登记：App / Agent additive）
 
 - **变更 ID**：CHG-018

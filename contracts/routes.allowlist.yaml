@@ -39,6 +39,42 @@ prefixes:
 
 # 已登记路由；按 T 任务推进逐条登记，禁止一次登记未实现的路由。
 routes:
+  - method: POST
+    path: /api/relay/v1/registrations
+    surface: relay
+    fg: FG-19
+    ct: CT-19
+    cli: relay register
+    idempotent: true
+    auth: relay_credential
+    notes: 服务器向中继注册隧道；server_id 为唯一键，端点地址只是可达别名（AC-27）；数据面端到端 TLS 透传，中继不读明文（AC-26 / H13）
+  - method: POST
+    path: /api/relay/v1/heartbeats
+    surface: relay
+    fg: FG-19
+    ct: CT-19
+    cli: relay heartbeat
+    idempotent: true
+    auth: relay_credential
+    notes: 隧道心跳续租；超时未续租明确回 expired，不静默假装在线（规格 10.10 可靠性段）
+  - method: GET
+    path: /api/relay/v1/endpoints/current
+    surface: relay
+    fg: FG-19
+    ct: CT-19
+    cli: relay endpoint show
+    idempotent: false
+    auth: relay_credential
+    notes: 当前端点、隧道状态与流量计数；只含连接元数据与流量，不含业务明文（规格 772 / 1407）
+  - method: DELETE
+    path: /api/relay/v1/registrations/current
+    surface: relay
+    fg: FG-19
+    ct: CT-19
+    cli: relay deregister
+    idempotent: true
+    auth: relay_credential
+    notes: 注销隧道与租约；只影响可达性，不改变本地服务器身份与数据，重复注销幂等（AC-27）
   - method: GET
     path: /api/server/v1/metadata
     surface: server
