@@ -1380,3 +1380,47 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
 
 先落模块骨架（可编译空实现不允许 → 直接落 `BackupModels` + `BackupCrypto` 两个可用类），
 再 `BackupService`，再验证器与测试。
+
+---
+
+## T-P7-06 已完成（2026-11-16，提交 006ec19 / d1ae3e6 / 9a4c3b2 / 9553340）
+
+### 交付
+
+- `server/backup`（包 `openchat.backup`）：`BackupModels`（清单 / 加密 / 文件 / 媒体 /
+  范围取证 / 选项 / 结果 / `BackupException`）/ `BackupCrypto`（PBKDF2 + AES-256-GCM + 自描述
+  `IV||ciphertext+tag`）/ `BackupService`（一致性快照 → 分块媒体 → 配置快照 → 未加密风险 →
+  清单 → `backup_manifest` 落行）/ `BackupVerifier`（八类检查一次列全）
+- `BackupServiceTest` 12 项全绿；`docs/backup-restore.md`（9 节：范围映射 / 包结构 / 一致性 /
+  加密与风险 / 三端导出 / 验证 / 与恢复关系 / 排障 / DoD 对照）
+- 决策 D-A-140—146；`dev check` 13 阶段全绿
+
+### 本轮踩坑（重要，别重踩）
+
+1. **续传必须沿用原盐**：`createBackup` 每次 `BackupCrypto.newSalt()` 会让旧密文块全部解不开，
+   断点续传退化成整包重写。修正为：续传时读回中断包清单，沿用其 `salt_base64` 与 `backup_id`；
+   只有清单缺失（真正「写到一半」）才按新包处理。测试「分块与断点续传」就是这条的守卫。
+2. **包内媒体根必须是 `media/` 而不是 `media/originals`**：`mediaSources()` 返回的相对路径已含
+   `originals/` 前缀，根指向 `media/originals` 会让清单路径与实际落盘错位（验证器读块
+   `NoSuchFile`）。落盘目录仍需 `Files.createDirectories(.../media/originals)`，取 `.parent` 作根。
+3. **测试里别假设「一个媒体只切一块」**：`options()` 的 `chunkBytes = 8`，任何 >8 字节的媒体
+   都会切多块。断言一律 `chunks.forEach {}`，不要 `chunks.single()`。
+4. **`createConsistentSnapshot` 的快照文件名含时间戳**，续传不会撞「拒绝覆盖」守卫，但会一份份
+   堆积——续传前显式清掉本包 `data/` 下的 `openchat-snapshot-*`。
+5. **后台跑 gradle 的正确姿势**：`powershell Start-Process -FilePath <bat> -WindowStyle Hidden`
+   + `until grep -q "EXIT=" <log>; do sleep N; done`。Bash 工具自带的 background 会在 10 分钟
+   被杀，且 `sleep` 链会被拦截——必须用 `until` 循环轮询日志文件，脚本末尾写 `EXIT=%ERRORLEVEL%`。
+   bat 放 `D:\work\toolchain\`（本工程唯一允许的工具链缓存目录）。
+
+### 下一轮起点：T-P7-07（恢复：备份验证、恢复前保护、覆盖保护、双实例冲突，AC-28）
+
+计划书 7.8 第 404 行，开工前先读该行确认产物与 DoD（勿凭记忆）。已知地基（本任务已备齐，
+**勿重建**）：
+
+- 清单是恢复侧唯一入口：`BackupService.readManifestOf(packageDir)` 静态方法；
+- 校验：`BackupVerifier().verify(packageDir, passphrase)` → `passed` + `failures`，八类检查；
+- 规格 796 / 799 / 807 / 808 的冻结口径已写入 `docs/backup-restore.md` 第 7 节
+  （恢复前自动建保护副本 / CFG-55 最少份数禁止 0 / 失败不覆盖 / 设备会话默认撤销 /
+  Agent 凭证三选由向导决定 / 同一 server_id 双实例冲突检查 / 首版只支持保身份搬迁）；
+- 恢复的**领域落点**：把解密后的快照换回 `OCH_DATA_DIR`（`PersistenceException` 与迁移版本
+  单调性由 `SqliteDatabase` 既有守卫承担），媒体块按清单顺序拼回 `media/originals/`。
