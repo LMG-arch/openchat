@@ -25,9 +25,10 @@ import java.time.format.DateTimeFormatter
  * T-P7-08（AC-29 / 规格 10.6 单实例边界 / 规格 807 原实例永久停用）。
  *
  * 三个机械判据各自的负向用例：
- * 1. `InstanceLease`：同一数据根的第二个实例被独占文件锁挡住（OCH-7005）；
- * 2. `IdentityClaimRegistry`：同一机器上同一 `server_id` 被另一数据根认领时挡住（OCH-7005）；
- * 3. `ServerIdentityBootstrap`：身份已退役时拒绝启动（OCH-7005），使「原实例继续服务」不可能。
+ * 1. `InstanceLease`：同一数据根的第二个实例被独占文件锁挡住（OCH-4006 / 409，D-A-216）；
+ * 2. `IdentityClaimRegistry`：同一机器上同一 `server_id` 被另一数据根认领时挡住（OCH-4006 / 409，D-A-216）；
+ * 3. `ServerIdentityBootstrap`：身份已退役时拒绝启动（OCH-7005：平台状态异常，**不是**冲突语义），
+ *    使「原实例继续服务」不可能。冲突（4006）与身份异常（7005）两类各自断言，覆盖变宽。
  *
  * 另加 AC-29 后半的回归断言：跨服标识解析明确返回不支持（OCH-3003），不降级为本地匹配。
  */
@@ -84,12 +85,12 @@ class MigrationConflictTest {
     // ---------- ① 同一数据根 ----------
 
     @Test
-    fun `a second instance on the same data root is refused with OCH-7005`() {
+    fun `a second instance on the same data root is refused with OCH-4006`() {
         val root = newDataRoot("lease")
         InstanceLease.acquire(root).use { first ->
             first.lockFile shouldBe InstanceLease.lockFileOf(root)
             val failure = shouldThrow<PersistenceException> { InstanceLease.acquire(root) }
-            failure.errorCode shouldBe OchErrorCode.OCH_7005
+            failure.errorCode shouldBe OchErrorCode.OCH_4006
             failure.message shouldContain "数据根已被另一个服务器实例占用"
         }
         // 释放后可再次取得（正常重启不误伤）
@@ -108,7 +109,7 @@ class MigrationConflictTest {
     // ---------- ② 同一 server_id（同机不同数据根） ----------
 
     @Test
-    fun `a second claim of the same server id on this machine is refused with OCH-7005`() {
+    fun `a second claim of the same server id on this machine is refused with OCH-4006`() {
         val claimsDir = newDir("claims")
         val registry = IdentityClaimRegistry(claimsDir)
         val serverId = UuidV7.generate()
@@ -119,7 +120,7 @@ class MigrationConflictTest {
             first.serverId shouldBe serverId
             first.claimFile shouldBe registry.claimFileOf(serverId)
             val failure = shouldThrow<PersistenceException> { registry.claim(serverId, rootB) }
-            failure.errorCode shouldBe OchErrorCode.OCH_7005
+            failure.errorCode shouldBe OchErrorCode.OCH_4006
             failure.message shouldContain "AC-29"
             failure.message shouldContain rootA.path.toString()
         }

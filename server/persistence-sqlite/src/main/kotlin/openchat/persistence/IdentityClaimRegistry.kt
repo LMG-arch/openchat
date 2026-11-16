@@ -54,7 +54,7 @@ class IdentityClaimRegistry(private val claimsDir: Path) {
     /**
      * 认领 `serverId`。
      *
-     * @throws PersistenceException `OCH-7005`：该 `server_id` 已被本机上另一个数据根 / 进程占用
+     * @throws PersistenceException `OCH-4006`：该 `server_id` 已被本机上另一个数据根 / 进程占用（冲突 / 409）
      */
     fun claim(serverId: String, dataRoot: DataRoot, now: String = UtcClock.now()): Claim {
         Files.createDirectories(claimsDir)
@@ -82,8 +82,10 @@ class IdentityClaimRegistry(private val claimsDir: Path) {
         if (lock == null) {
             val holder = readQuietly(infoFile)
             runCatching { channel.close() }
+            // 同一 server_id 已被另一实例认领 = 冲突语义，用 OCH-4006（409，D-A-216）；
+            // 「身份缺失 / 已退役」才是平台码 OCH-7005（503）。
             throw PersistenceException(
-                OchErrorCode.OCH_7005,
+                OchErrorCode.OCH_4006,
                 "服务器 ID 已被本机上另一个实例占用（AC-29：同一服务器 ID 不得双实例同时对外服务）" +
                     "：server_id=$serverId 认领文件=$infoFile" +
                     (holder?.let { " 占用者=$it" } ?: ""),

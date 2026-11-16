@@ -12,7 +12,7 @@ import java.nio.file.StandardOpenOption
  * 单实例占用锁（规格 10.6 单实例边界 / AC-29「同一服务器 ID 双实例冲突必须被阻止」/ D-A-156）。
  *
  * 一个服务器实例 = 一个数据根目录 = 一份独占占用。同一数据根被两个进程同时打开时，
- * 后到者**必须**在启动阶段被拒绝（`OCH-7005` 服务器身份不可用 / 不可重试），
+ * 后到者**必须**在启动阶段被拒绝（`OCH-4006` 服务器 ID 冲突 / 409，D-A-216），
  * 不得出现「两个进程写同一个 SQLite 库 + 同一份媒体目录」的分裂状态（规格 10.16.4）。
  *
  * 实现选择：`FileChannel.tryLock` 的**操作系统级独占锁**，而不是「写一个 pid 文件再读」
@@ -43,7 +43,7 @@ class InstanceLease private constructor(
         /**
          * 取得数据根独占占用。
          *
-         * @throws PersistenceException `OCH-7005`：数据根已被另一个实例占用
+         * @throws PersistenceException `OCH-4006`：数据根已被另一个实例占用（冲突 / 409）
          */
         fun acquire(dataRoot: DataRoot): InstanceLease {
             Files.createDirectories(dataRoot.path)
@@ -69,8 +69,11 @@ class InstanceLease private constructor(
             }
             if (lock == null) {
                 runCatching { channel.close() }
+                // 冲突语义用 OCH-4006（conflict / 409，字典规则「恢复或迁移时检测到同一稳定服务器 ID
+                // 的另一实例在运行」），与「身份未初始化 / 已退役」的平台码 OCH-7005（503）区分开：
+                // 前者是运行冲突（停掉原实例即可），后者是平台状态异常（需运维介入）。D-A-216
                 throw PersistenceException(
-                    OchErrorCode.OCH_7005,
+                    OchErrorCode.OCH_4006,
                     "数据根已被另一个服务器实例占用（同一实例只能有一个进程对外服务，" +
                         "规格 10.6 / AC-29）：${dataRoot.path}",
                 )
