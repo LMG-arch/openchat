@@ -2379,3 +2379,45 @@ T-P2-09 作为分支名，不新造 T 编号（同 KI-008 / KI-003 口径，D-A-
 其中不需要新契约、可继续清偿的候选：**KI-014**（其余 11 族 47 个命令名，命令族清单已在
 `ck_checks.PENDING_CLI_FAMILIES`，按族推进：auth / account / credential → relation → group →
 media → moment → moderation / admin → relay）。
+
+---
+
+## 当前轮：KI-014 清偿（其余 11 族 47 个 CLI 命令名）
+
+### 定位
+
+断点卡仍为「无下一 T 任务」。`docs/known-issues.md` KI-014：allowlist `cli:` 列已登记
+relay 4 / media 3 / moment 10 / group 11 / account 2 / moderation 9 / admin 1 / auth 2 /
+agent 2 / relation 3 = **47 个命令名**无 CLI 实现（KI-005 已交付 conversation / message /
+event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 / CLI 验收面` 施工，
+**不虚构 T 编号、零新增契约面**（命令名与路由全部已登记）。
+
+### 设计决策（D-A-196 起，详见 decisions-auto）
+
+1. **同一 `Command` 表继续扩写**（`bizcmd.py`），新增三类能力而不改既有 13 条的对外行为：
+   ① `surface` 从枚举扩为 `app|agent|both|admin|relay|none`；② `token_required` 区分
+   「无认证路由」（注册 / 登录 / 政策：`auth: none`，不需要 `--token`）；
+   ③ `follow` 钩子支持两段式写（媒体上传：先声明、再传内容）。
+2. **一个命令名对应多条路由时用显式开关区分**（不猜）：`account deletion` 用
+   `--confirmation` / `--start` / `--cancel`；`account status` 有 `--status` 即 PATCH 否则 GET；
+   `moment draft` 用 `--save` / `--clear` 否则 GET；`moment comment` 有 `--comment` 即删除；
+   `media get` 用 `--content` 取字节流；`moderation list` 用 `--admin` 走管理面。
+3. **管理面 / 中继面独立 token**：`--surface admin` 用管理员令牌（`admin login` 签发），
+   `--surface relay` 用隧道票据；两类令牌都不进 app / agent 面，反之亦然（D-A-119 / D-A-131）。
+4. **不改 CK-10 判据**：`DELIVERED_CLI_FAMILIES` 扩到全部 11 族的前提是**命令真实现**；
+   待实现族清单清空后 `PENDING_CLI_FAMILIES` 允许为空集，但检查逻辑保留（未来新增族仍须登记）。
+5. **二进制面（media）**：读内容命令把字节写入 `--output <path>`（缺省 stdout 二进制），
+   写内容命令从 `--file <path>` 读；字节不进 JSON，避免编码破坏（手册 6.10「接口有命令」）。
+6. **零新增错误码 / 事件 / 配置**：CLI 侧只做参数校验（exit 2）与服务端错误透传（exit 1）。
+
+### 已完成步骤
+
+1. [x] 读 KI-014 + 47 条命令的路由 / schema / 认证类别（本轮）
+2. [x] 本笔记 + 决策落盘（本提交）
+3. [ ] `bizcmd.py` 扩写：auth / agent / account / relation 四族 9 条（第一批）
+4. [ ] group 11 条（第二批）
+5. [ ] media 3 + moment 10（第三批）
+6. [ ] moderation 9 + admin 1 + relay 4（第四批）
+7. [ ] `commands.py` 注册 47 行；`ck_checks` 族清单收口
+8. [ ] `tests/unit/test_biz_cli_families.py`（逐族：参数校验 / 路径 / body / 认证类别）
+9. [ ] `dev check` 13 阶段 → 合回 develop → KI-014 已解决 + 进度表
