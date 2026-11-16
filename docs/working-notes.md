@@ -1489,14 +1489,19 @@ AC-28（计划书 489）：`全量备份跨平台恢复完整，失败不覆盖�
 ### 已完成步骤
 
 1. [x] 读计划书 404 / 489 行 + 规格 10.11 恢复与迁移 + 10.16.4 / 10.16.5 + CFG-55
-2. [ ] 本笔记 + D-A-147—153 落盘（本提交）
-3. [ ] `RestoreModels`（`RestoreOptions` / `RestorePlan` / `RestoreResult` / `RestoreReport`）
-4. [ ] `RestoreService`（七步流程 + 回滚）
-5. [ ] `RestoreServiceTest`（预检五项 / 失败不覆盖 / 计数核对 / 设备会话撤销 / 回滚）
-6. [ ] `docs/backup-restore.md` 第 7 节改写为「已实现」并补恢复操作步骤
-7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-28 行
+2. [x] 本笔记 + D-A-147—153 落盘（161c0ce）
+3. [x] `RestoreModels`（`RestoreOptions` / `RestoreResult` / `RestoreCheck` / `RestoreReport`，78 行）
+4. [x] `RestoreService`（七步流程 + 回滚，501 行，4556ecd）
+5. [x] `RestoreServiceTest` **9 项全绿**（`EXIT=0`，见 `server/backup/build/test-results`）：
+   全量还原账号 / 媒体 / 计数、版本双向、篡改包预检拒绝且现有数据零改动、
+   CFG-55 副本不足拒绝、`preRestoreCopies=0` 构造即拒、设备会话全撤销、
+   跨平台相对路径、保护备份先行加密、无口令不得产出弱副本（D-A-154）
+6. [x] `docs/backup-restore.md` 第 7 节改写为「已实现」七步表 + 版本判定 + 空间预检 +
+   CFG-55 口径 + 跨平台可移植（8506980）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 T-P7-07 已完成 + P7 门禁 AC-28 行
 
-### 下一步
+### 下一步（本轮续跑起点）
 
-先落 `RestoreModels` + `RestoreService` 可编译骨架（预检 → 保护备份 → 暂存 → 切换 → 撤销会话 →
-核对 → 提交/回滚），再写测试。
+`dev check` 已在后台启动（`D:\work\toolchain\devcheck.bat` → `devcheck.log`，等 `EXIT=`）。
+全绿后直接：① 合回 develop；② 进度表 T-P7-07 行 + 断点卡切 T-P7-08；③ P7 门禁补 AC-28 行。
+**不要重读规格、不要重建 RestoreService**——实现与测试都已就位。
