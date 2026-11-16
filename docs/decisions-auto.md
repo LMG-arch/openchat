@@ -1738,3 +1738,46 @@
   两者当前同步递增，但语义分工不同——`profile_version` 是面向业务的「第几次改」，未来可能因
   非资料字段变更或迁移而不与 `row_version` 同步。
 - **影响**：`AccountProfileView` 同时暴露两者；PATCH 请求字段名 `expected_row_version`。
+
+### D-A-203 KI-011 推送令牌登记面：路径 `accounts/me/push_tokens`，令牌只写不读
+- **问题**：设备令牌登记面此前无契约路由（D-A-088(e)），适配器按接收账号自行解决投递目标。
+  补登记时路径与响应形状如何取？
+- **决定**：(a) 路径取 `POST` / `GET /api/{app,agent}/v1/accounts/me/push_tokens` +
+  `DELETE /api/{app,agent}/v1/accounts/me/push_tokens/{token_id}`，**不带 account_id 入参**，
+  账号恒取 `caller.accountId`（与 D-A-200 同形，水平越权在形状层不可能）；
+  (b) 所有响应一律 `PushTokenView`（token_id / account_id / platform / provider / device_id /
+  registered_at / revoked_at / row_version），**令牌本体只写不读**，列表响应里连字符串片段都不出现；
+  (c) 登记 / 撤销**不发射任何事件**——令牌是通知渠道的目标而非业务事实（规格 637 行）。
+- **依据**：SEC-010 / SEC-018（令牌属敏感凭证不可回读）；SEC-012 / SEC-015（自身资源形状）；
+  白名单硬门禁（未登记不实现）；D-A-088(c) 未配置推送时代价为零。
+- **影响**：`PushTokenTest` 断言列表响应文本**不含**已登记令牌字符串、撤销后行仍在且
+  `revoked_at` 非空、`activeTargets` 为空。
+
+### D-A-204 同一 (provider, token) 唯一归属：跨账号 OCH-4001，本人重复登记幂等复活
+- **问题**：同一厂商令牌可能被两个账号提交（换手机未登出、恶意抢占）。如何处理？
+- **决定**：M034 唯一索引 `(provider, token)` 兜底，语义三分：
+  ① 同账号重复登记**活跃**同一令牌 → 返回既有行，不新增行（天然幂等）；
+  ② 同账号重新登记自己**已撤销**的同一令牌（登出再登入的真实场景）→ 复活该行
+  （`revoked_at` 清空、`registered_at` 刷新、`row_version` 自增），不新增行也不报错；
+  ③ 令牌已被**他人**登记 → `PushTokenConflictException` → OCH-4001（409），
+  **绝不静默迁移归属**——否则等于把他人设备变成自己的通知出口。
+- **依据**：SEC-012（归属唯一）；「不发明语义」原则下复活比「报错要求先撤销」更贴近真实客户端行为，
+  且不新增错误码与状态位。
+- **影响**：`PushTokenTest` 断言同账号重放返回同一 token_id 且 `push_token` 行数恒为 1、
+  跨账号抢用 409 且原归属不变、失败方零行。
+
+### D-A-205 通知目标解析与令牌失效自愈：扇出到每个活跃令牌，未配置零查表
+- **问题**：`MessagePushNotifier` 原先按接收账号整条投递一次（适配器自行解决目标），
+  登记面就位后如何解析目标？令牌失效时怎么处理？
+- **决定**：(a) 新增可选钩子 `tokensFor(accountId): List<String>`，为 null 时既有行为零变化；
+  装配后一条通知对**每个活跃令牌各投递一次**，通知 ID = `messageId + ":" + tokenId`
+  （同一通知重发同 ID，接收端可按 ID 去重）；无活跃令牌 = 无通知目标，**合法降级不是失败**；
+  (b) 适配器报**不可重试**失败（`PushDispatchOutcome.Failed.retryable == false`）→ 经
+  `onTokenRejected` 标记该令牌 `revoked_at`（保留行可追溯，不删除、不清库）；可重试失败不动令牌；
+  (c) `notifyNewMessage` 首行仍按 `dispatcher.configured` 直接返回，**未配置时钩子根本不调用**
+  （零查表，D-A-088(c) 语义不变）；(d) `tokensFor` / `onTokenRejected` 的任何异常一律吞掉，
+  只影响通知渠道，绝不向消息写路径抛。
+- **依据**：规格 1937 行（推送失败不阻塞消息入库与事件投递）；FR-STS-002（推送行为是通知渠道语义）；
+  CFG-35 退避口径（可重试 ≠ 令牌失效）。
+- **影响**：`PushTokenTest` 断言两令牌各投递一次（attempted 两条 / 成功一条）、被拒令牌
+  `revoked_at` 非空且活跃目标只剩另一条、行数不变、未配置构造下 `queried == 0`。

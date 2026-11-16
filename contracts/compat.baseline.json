@@ -603,6 +603,11 @@
       "FG-05",
       "account deletion"
     ],
+    "DELETE /api/agent/v1/accounts/me/push_tokens/{token_id}": [
+      "CT-21",
+      "FG-04",
+      "account push-token"
+    ],
     "DELETE /api/agent/v1/groups/{conversation_id}": [
       "CT-10",
       "FG-10",
@@ -662,6 +667,11 @@
       "CT-05",
       "FG-05",
       "account deletion"
+    ],
+    "DELETE /api/app/v1/accounts/me/push_tokens/{token_id}": [
+      "CT-04",
+      "FG-04",
+      "account push-token"
     ],
     "DELETE /api/app/v1/groups/{conversation_id}": [
       "CT-10",
@@ -732,6 +742,16 @@
       "CT-21",
       "FG-05",
       "account deletion"
+    ],
+    "GET /api/agent/v1/accounts/me/profile": [
+      "CT-21",
+      "FG-04",
+      "account profile"
+    ],
+    "GET /api/agent/v1/accounts/me/push_tokens": [
+      "CT-21",
+      "FG-04",
+      "account push-token"
     ],
     "GET /api/agent/v1/accounts/status": [
       "CT-21",
@@ -843,6 +863,16 @@
       "FG-05",
       "account deletion"
     ],
+    "GET /api/app/v1/accounts/me/profile": [
+      "CT-04",
+      "FG-04",
+      "account profile"
+    ],
+    "GET /api/app/v1/accounts/me/push_tokens": [
+      "CT-04",
+      "FG-04",
+      "account push-token"
+    ],
     "GET /api/app/v1/accounts/status": [
       "CT-05",
       "FG-05",
@@ -938,6 +968,11 @@
       "FG-01",
       "server info"
     ],
+    "PATCH /api/agent/v1/accounts/me/profile": [
+      "CT-21",
+      "FG-04",
+      "account profile"
+    ],
     "PATCH /api/agent/v1/accounts/status": [
       "CT-21",
       "FG-05",
@@ -962,6 +997,11 @@
       "CT-13",
       "FG-13",
       "moment audience"
+    ],
+    "PATCH /api/app/v1/accounts/me/profile": [
+      "CT-04",
+      "FG-04",
+      "account profile"
     ],
     "PATCH /api/app/v1/accounts/status": [
       "CT-05",
@@ -1012,6 +1052,11 @@
       "CT-21",
       "FG-05",
       "account deletion"
+    ],
+    "POST /api/agent/v1/accounts/me/push_tokens": [
+      "CT-21",
+      "FG-04",
+      "account push-token"
     ],
     "POST /api/agent/v1/conversations/{conversation_id}/messages": [
       "CT-08",
@@ -1117,6 +1162,11 @@
       "CT-05",
       "FG-05",
       "account deletion"
+    ],
+    "POST /api/app/v1/accounts/me/push_tokens": [
+      "CT-04",
+      "FG-04",
+      "account push-token"
     ],
     "POST /api/app/v1/auth/registrations": [
       "CT-02",
@@ -1267,6 +1317,30 @@
       ],
       "kind": "string"
     },
+    "account.schema.json#/$defs/AccountProfileView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "avatar_media_id": "common.schema.json#/$defs/UuidV7|null",
+        "bio": "string|null",
+        "created_at": "common.schema.json#/$defs/Timestamp",
+        "display_name": "string",
+        "profile_version": "integer",
+        "row_version": "integer",
+        "signature": "string|null",
+        "source": "common.schema.json#/$defs/Source",
+        "updated_at": "common.schema.json#/$defs/Timestamp"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "created_at",
+        "display_name",
+        "profile_version",
+        "row_version",
+        "source",
+        "updated_at"
+      ]
+    },
     "account.schema.json#/$defs/AccountStatusView": {
       "fields": {
         "account_id": "common.schema.json#/$defs/UuidV7",
@@ -1300,6 +1374,17 @@
         "invisible"
       ],
       "kind": "string"
+    },
+    "account.schema.json#/$defs/UpdateAccountProfileRequest": {
+      "fields": {
+        "avatar_media_id": "common.schema.json#/$defs/UuidV7|null",
+        "bio": "string|null",
+        "display_name": "string",
+        "expected_row_version": "integer",
+        "signature": "string|null"
+      },
+      "kind": "object",
+      "required": []
     },
     "account.schema.json#/$defs/UpdateAccountStatusRequest": {
       "fields": {
@@ -2523,6 +2608,65 @@
         "created_at",
         "moment_id",
         "updated_at"
+      ]
+    },
+    "push-token.schema.json#/$defs/PushTokenList": {
+      "fields": {
+        "items": "array<#/$defs/PushTokenView>"
+      },
+      "kind": "object",
+      "required": [
+        "items"
+      ]
+    },
+    "push-token.schema.json#/$defs/PushTokenPlatform": {
+      "enum_values": [
+        "android",
+        "ios",
+        "web"
+      ],
+      "kind": "string"
+    },
+    "push-token.schema.json#/$defs/PushTokenProvider": {
+      "enum_values": [
+        "fcm",
+        "vendor"
+      ],
+      "kind": "string"
+    },
+    "push-token.schema.json#/$defs/PushTokenView": {
+      "fields": {
+        "account_id": "common.schema.json#/$defs/UuidV7",
+        "device_id": "string|null",
+        "platform": "#/$defs/PushTokenPlatform",
+        "provider": "#/$defs/PushTokenProvider",
+        "registered_at": "common.schema.json#/$defs/Timestamp",
+        "revoked_at": "common.schema.json#/$defs/Timestamp|null",
+        "row_version": "integer",
+        "token_id": "common.schema.json#/$defs/UuidV7"
+      },
+      "kind": "object",
+      "required": [
+        "account_id",
+        "platform",
+        "provider",
+        "registered_at",
+        "row_version",
+        "token_id"
+      ]
+    },
+    "push-token.schema.json#/$defs/RegisterPushTokenRequest": {
+      "fields": {
+        "device_id": "string",
+        "platform": "#/$defs/PushTokenPlatform",
+        "provider": "#/$defs/PushTokenProvider",
+        "token": "string"
+      },
+      "kind": "object",
+      "required": [
+        "platform",
+        "provider",
+        "token"
       ]
     },
     "relation.schema.json#/$defs/RelationList": {

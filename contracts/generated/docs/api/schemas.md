@@ -2,7 +2,7 @@
 <!-- Source: contracts/ (generated reference docs) (contract 0.1.0)
 <!-- contracts/generated/ is read-only (manual 3.4); hand edits are
 <!-- detected by `openchatctl contract check` and reported as CK-02 failures.
-<!-- Generated at: 2026-11-16T11:02:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+<!-- Generated at: 2026-11-16T12:29:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 <!--
 # 共享数据模型（生成物）
 
@@ -1120,6 +1120,52 @@
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## PushTokenList
+
+`push-token.schema.json#/$defs/PushTokenList` — 调用者自身账号的令牌列表（不含令牌本体）；跨账号永远不可见（SEC-012）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 令牌视图列表（活跃优先，按登记时间倒序） |
+
+## PushTokenPlatform
+
+`push-token.schema.json#/$defs/PushTokenPlatform` — 令牌所属平台（封闭三态；web 仅代表浏览器推送端点，不引入新通道）
+
+枚举值：android、ios、web
+
+## PushTokenProvider
+
+`push-token.schema.json#/$defs/PushTokenProvider` — 推送厂商通道标识（封闭两态，规格 C26 / 1338 行「FCM 或国内厂商通道」）；与 CFG-45（OCH_PUSH_ADAPTER）的适配器标识是两个正交概念——本字段描述**令牌来自哪个厂商**，CFG-45 决定**用哪个适配器投递**
+
+枚举值：fcm、vendor
+
+## PushTokenView
+
+`push-token.schema.json#/$defs/PushTokenView` — 已登记令牌的对外视图。**不含令牌本体**（只写不读，SEC-010 / SEC-018）：调用方以 token_id 引用该令牌做撤销
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| token_id | 是 | common.schema.json#/$defs/UuidV7 | 令牌登记行 ID（撤销时作为路径参数引用；不是厂商令牌本体） |
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| platform | 是 | #/$defs/PushTokenPlatform |  |
+| provider | 是 | #/$defs/PushTokenProvider |  |
+| device_id | 否 | string \| null | 登记时提供的设备标识（可为空） |
+| registered_at | 是 | common.schema.json#/$defs/Timestamp | 登记时刻（服务端时间） |
+| revoked_at | 否 | common.schema.json#/$defs/Timestamp \| null | 撤销时刻；null 表示活跃可用。撤销保留行可追溯，不删除（与 M030 / M031 / M033 同口径） |
+| row_version | 是 | integer | 行版本（撤销时自增，供调用方判断是否已被撤销） |
+
+## RegisterPushTokenRequest
+
+`push-token.schema.json#/$defs/RegisterPushTokenRequest` — 登记一个设备推送令牌（KI-011）。同一账号重复登记同一 (provider, token) 为幂等 upsert：返回既有活跃令牌行，不产生新行
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| token | 是 | string | 厂商令牌本体（不透明字符串）。只写不读：任何响应与日志都不回显该值（SEC-010 / SEC-018） |
+| platform | 是 | #/$defs/PushTokenPlatform | 令牌所属平台（未登记取值 OCH-1007 明确拒绝，不静默回落） |
+| provider | 是 | #/$defs/PushTokenProvider | 令牌来自哪个厂商通道（未登记取值 OCH-1007） |
+| device_id | 否 | string | 关联设备标识（可选，与设备会话同一概念但不引用 device_session 表：撤销会话不等于撤销通知目标） |
 
 ## RelationList
 

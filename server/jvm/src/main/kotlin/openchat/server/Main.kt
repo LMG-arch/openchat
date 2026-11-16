@@ -138,9 +138,17 @@ fun buildOpenchatServer(
         db = db,
         cooldownSeconds = config.accountDeletionCooldownSeconds,
     )
+    // 设备推送令牌登记面（KI-011 / 规格 C26、637、1117、1937 行）：令牌是通知渠道的目标，
+    // 不是业务主数据——登记 / 撤销不写业务事件、不改任何业务事实。
+    val pushTokens = openchat.core.account.PushTokenService(db)
     val pushNotifier = MessagePushNotifier(
         dispatcher = pushDispatcher,
         pushable = presenceService::isPushable,
+        // 通知目标解析（KI-011）：未配置推送时本钩子根本不会被调用（零查表，D-A-088(c)）；
+        // 已配置时一条通知对接收账号的每个活跃令牌各投递一次。
+        tokensFor = { accountId -> pushTokens.activeTargets(accountId).map { it.tokenId } },
+        // 令牌失效自愈：适配器报不可重试失败 → 撤销该令牌（保留行可追溯），可重试失败不动。
+        onTokenRejected = { tokenId, _ -> pushTokens.markRejected(tokenId) },
     )
     val metadataService = ServerMetadataService(
         db,
@@ -584,6 +592,21 @@ fun buildOpenchatServer(
                 authResolver = agentAuthResolver,
                 profiles = accountProfileService,
                 media = media,
+            )
+            // 设备推送令牌登记双面接口（KI-011 / FG-04 / CT-04 / CT-21）：App 面与 Agent 面
+            // 共用同一实现（pushTokenV1），路径 accounts/me/push_tokens 不带 account_id——
+            // 只能操作自身令牌（SEC-012 / SEC-015）；令牌本体只写不读（SEC-010 / SEC-018）。
+            pushTokenAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                tokens = pushTokens,
+            )
+            pushTokenAgentV1(
+                pipeline = agentPipeline,
+                rateLimiter = rateLimiter,
+                authResolver = agentAuthResolver,
+                tokens = pushTokens,
             )
             // 账号自助注销双面接口（T-P6-07 / FR-STS-003 / FR-STS-004 / H15 / CT-21）：
             // 4 条能力 × App / Agent 同一实现（accountDeletionV1），路径不带 account_id（SEC-012）。

@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-16T11:02:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-16T12:29:36.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 129,
-    "schema_defs": 145
+    "routes": 135,
+    "schema_defs": 150
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1440,6 +1440,72 @@
       "method": "PATCH",
       "notes": "更新自身资料（Agent 入口，与 App 入口同一实现）：作者归属恒取凭证绑定账号（AC-09 口径），账号类型不改变任何字段约束或阈值（SEC-023）；发射同一 account.profile_updated",
       "path": "/api/agent/v1/accounts/me/profile",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "account push-token",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "登记设备推送令牌（KI-011）：同一账号重复登记同一 (provider, token) 为幂等 upsert；platform / provider 封闭枚举，未登记取值 OCH-1007；同一厂商令牌已被他人登记 OCH-4001（不静默迁移归属）；令牌本体只写不读",
+      "path": "/api/app/v1/accounts/me/push_tokens",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account push-token",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "列出自身账号已登记的推送令牌（KI-011）：不含令牌本体（SEC-010 / SEC-018），只以 token_id 引用",
+      "path": "/api/app/v1/accounts/me/push_tokens",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account push-token",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤销自身账号的一个推送令牌（KI-011）：撤销保留行可追溯（revoked_at 非空），重复撤销幂等成功；他人令牌与不存在同形 OCH-3001",
+      "path": "/api/app/v1/accounts/me/push_tokens/{token_id}",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account push-token",
+      "ct": "CT-21",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "登记设备推送令牌（Agent 入口，与 App 入口同一实现 R06 / CT-21）：账号归属恒取凭证绑定账号，账号类型不改变字段约束或阈值（SEC-023）",
+      "path": "/api/agent/v1/accounts/me/push_tokens",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account push-token",
+      "ct": "CT-21",
+      "fg": "FG-04",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "列出自身账号已登记的推送令牌（Agent 入口，与 App 入口同一实现）",
+      "path": "/api/agent/v1/accounts/me/push_tokens",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account push-token",
+      "ct": "CT-21",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "撤销自身账号的一个推送令牌（Agent 入口，与 App 入口同一实现）",
+      "path": "/api/agent/v1/accounts/me/push_tokens/{token_id}",
       "surface": "agent"
     }
   ],

@@ -4,6 +4,53 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-16（KI-011 设备推送令牌登记面：`/accounts/me/push_tokens` additive）
+
+- **变更 ID**：CHG-023
+- **日期**：2026-11-16
+- **关联任务 ID**：T-P6-08 / T-P5-08 / KI-011（终态期按 `docs/known-issues.md` 计划版本清偿，
+  不新增 T 编号，D-A-187）
+- **影响 FG / CT**：FG-04 / CT-04 / CT-21 / FR-STS-002 / AC-22 的系统通知段 / SEC-010 / SEC-012 /
+  SEC-015 / SEC-018 / H05 / H06
+- **变更内容**：设备推送令牌登记面（此前适配器按接收账号自行解决目标，**零令牌路由**，D-A-088(e)）——
+  - `contracts/schemas/push-token.schema.json`（新文件，5 def）：`PushTokenPlatform`
+    （android / ios / web 封闭枚举）、`PushTokenProvider`（fcm / vendor 封闭枚举）、
+    `RegisterPushTokenRequest`（token / platform / provider / device_id，
+    `additionalProperties: false` 封闭四字段）、`PushTokenView`（token_id / account_id /
+    platform / provider / device_id / registered_at / revoked_at / row_version，
+    **不含令牌本体**）、`PushTokenList`（items）；
+  - `contracts/openapi/openchat.app.v1.yaml` / `openchat.agent.v1.yaml`：各新增 3 条操作
+    `POST` / `GET /accounts/me/push_tokens` 与 `DELETE /accounts/me/push_tokens/{token_id}`
+    （App 面 `deviceSession`、Agent 面 `agentCredential`）；
+  - `contracts/routes.allowlist.yaml`：6 条 additive 登记（App 3 + Agent 3，同 cli 名
+    `account push-token`，fg=FG-04，ct=CT-04 / CT-21，auth=session / agent_credential），
+    路由总数 129 → 135；
+  - `docs/api/routes/`：6 份路由文档按手册 4.2 的 18 项模板补齐；`docs/api/index.md` 两处计数
+    129 → 135；
+  - 事件类型清单**零新增**：令牌是通知渠道的目标，不是业务事实（规格 637 行），登记与撤销
+    **不发射任何事件**（与 `account.profile_updated` 那类业务事实相反）；
+  - 错误码清单**零新增**：platform / provider 未登记取值与非法 token_id 形状复用 OCH-1007（422），
+    他人令牌与不存在同形 OCH-3001（403），跨账号抢用同一厂商令牌复用 OCH-4001（409）。
+- **是否破坏性**：否（additive：仅新增 1 个 schema 文件 + 6 条操作；既有 129 条路由、全部模型、
+  错误码字典与事件字典一字不改；`/api/app/v1/accounts`、`/api/agent/v1/accounts` 前缀与
+  `session` / `agent_credential` 认证类别早已登记）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；compat.baseline.json 快照随生成器更新
+  （routes 129 → 135，schema_defs 145 → 150）
+- **安全判据**：**路径不带 account_id**——令牌只能登记 / 列表 / 撤销调用者自身，水平越权在路由
+  形状层不可能（SEC-012 / SEC-015）；**令牌本体只写不读**（SEC-010 / SEC-018），读面一律以
+  token_id 引用；同一 `(provider, token)` 唯一归属一个账号，跨账号抢用 OCH-4001 且**绝不静默迁移
+  归属**（否则等于把他人设备变成自己的通知出口）；登记面的 `device_id` 只是设备会话的关联线索，
+  不新增任何会话语义或授权含义
+- **诚实边界**：本批次只交付**可机械验证的令牌登记面**；真实 FCM / 厂商通道仍需外部厂商凭证与
+  公网出网，本机不可验证，按 CLAUDE.md 硬约束 5 不写桩实现——KI-011 收窄为「仅真实厂商通道
+  待接入」，不冒充已解决
+- **文档与测试同步情况**：`docs/api/routes/` 6 份 + index 索引；`PushTokenTest` 覆盖登记 / 列表 /
+  撤销往返（响应零令牌本体）、同账号重复登记幂等、跨账号抢占 OCH-4001 且归属不变、他人与不存在
+  同形 OCH-3001、非法 platform / provider / token_id OCH-1007、CT-21 双面 `data` 逐字段一致、
+  零业务事件但审计留痕、通知按活跃令牌扇出且不可重试失败自愈撤销、未配置推送零查表；
+  CLI `account push-token` 与 CK-10 双向核对同步登记
+- **提交标识**：见 feature/T-P6-08-ki011-push-tokens 提交记录
+
 ## [0.1.0] - 2026-11-16（KI-007 资料读写路由登记：`/accounts/me/profile` additive）
 
 - **变更 ID**：CHG-022
