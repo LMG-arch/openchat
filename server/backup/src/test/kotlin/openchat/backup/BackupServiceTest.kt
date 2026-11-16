@@ -114,7 +114,7 @@ class BackupServiceTest {
 
             manifest.format_version shouldBe BackupManifest.FORMAT_VERSION
             manifest.app_version shouldBe "0.1.0"
-            manifest.schema_version shouldBe 33
+            manifest.schema_version shouldBe 34
             manifest.server_id.isNotEmpty() shouldBe true
             UuidV7.isValid(manifest.backup_id) shouldBe true
             manifest.created_at.matches(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z""")) shouldBe true
@@ -379,7 +379,7 @@ class BackupServiceTest {
             row[0] shouldBe result.manifest.backup_id
             row[1] shouldBe BackupManifest.FORMAT_VERSION.toString()
             row[2] shouldBe result.manifest.server_id
-            row[3] shouldBe "33"
+            row[3] shouldBe "34"
             row[4] shouldBe "admin"
         }
     }
