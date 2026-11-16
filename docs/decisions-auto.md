@@ -2371,3 +2371,36 @@
   「不为通过而放宽判据」；附录 F 1486 行；SEC-021 处置不冒充；D-A-185 终态冻结
   （只在机械核对发现实测缺陷时施工，本轮即此例外）。
 - **零改动面**：零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量 / 迁移 / `contracts/` 改动。
+
+## D-A-227（2026-11-17，续会话 10）：迁移后连接 PRAGMA 状态未归位（`legacy_alter_table` 常驻 ON）
+
+- **问题（实测）**：`M037` 表重建头写 `PRAGMA legacy_alter_table=ON`，**末尾没有恢复 OFF**
+  （M026 / M028 都在末尾 `PRAGMA legacy_alter_table=OFF`）。PRAGMA 是**连接级**状态，
+  而 `SqliteDatabase.applyOne` 的 finally 只恢复 `foreign_keys=ON`。
+  实测（内存库按生产口径应用 M001—M037 后读同一连接）→ `PRAGMA legacy_alter_table` = **1**；
+  端到端实证：新增判据 `migration leaves the connection with foreign keys on and legacy alter off`
+  在**注掉修复**时实测 FAILED（`D:/work/toolchain/tmp/neg227.log`，12 项中 1 红），
+  还原后 PASSED——即 `SqliteDatabase.open()` 返回的运行期连接确实带着 `legacy_alter_table=1`。
+  （用另开的新连接读同一个库文件会读成 0，那只是「新连接默认值」，不代表运行期连接状态。）
+- **后果**：迁移完成后同一条连接上任何 `ALTER TABLE ... RENAME` 都沿用旧语义——**不改写**
+  子表 `REFERENCES` 子句。若将来出现「RENAME 后不重建同名表」或「重建时表名不同」的重构，
+  子表外键会静默指向不存在或错误的表名；该故障只在运行期以 `no such table` 爆发，
+  现有门禁（`foreign_key_check` 只在迁移提交前查一次、且只检查有数据的悬空引用）抓不到。
+- **决定**（规格 > 计划书 > 手册，取最保守方案）：
+  ① **不改任何已应用迁移**（改 SQL 会改变 checksum，使既有库无法启动、破坏「版本可追溯」）；
+  ② 在 `SqliteDatabase.applyOne` 的 finally 里，与 `foreign_keys=ON` 一并执行
+     `PRAGMA legacy_alter_table=OFF`——每个迁移之后都归位，不依赖单个迁移脚本自恢复，
+     对新迁移漏写也自动兜底；
+  ③ 新增两条封闭判据（`BootstrapMigrationTest`）：
+     - `migration leaves the connection with foreign keys on and legacy alter off`：
+       迁移完成后 `foreign_keys=1` 且 `legacy_alter_table=0`；
+     - `every foreign key target table exists after all migrations`：遍历运行库每张表的
+       `PRAGMA foreign_key_list`，目标表必须存在于 `sqlite_master`；并配负向自证
+       `guard reports foreign keys that point at a missing table`（建一张指向 `ghost_parent`
+       的探针表 → 判据必须点名该悬空）。
+- **零改动面**：零路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量 / 迁移文件 / `contracts/` 改动；
+  不新增取值、不放宽任何 AC / CT。
+- **另**：续会话 10 笔记原记的「缺陷 2（`message.conversation_id` 外键指向
+  `conversation_pre_m028`）」经复测**不成立**——全库扫描目标表名含 `_pre_m` 的外键为 0 条，
+  三个 JVM 运行库均指向 `conversation`，且治理 / 迁移 / 约束用例持续成功写入 message。
+  该条按假阳性更正，不施工；真实缺陷以上述 PRAGMA 未归位为准。

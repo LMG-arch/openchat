@@ -238,6 +238,71 @@ class BootstrapMigrationTest {
         }
     }
 
+    // ---------------- D-A-227：迁移后连接状态与外键目标表（封闭守卫） ----------------
+
+    /**
+     * 迁移完成后 PRAGMA 状态必须归位：`foreign_keys=ON`（运行期全程常开）且
+     * `legacy_alter_table=OFF`。
+     *
+     * 后者是实测缺陷：M037 表重建时 `PRAGMA legacy_alter_table=ON` 后**未自恢复**，
+     * 而 PRAGMA 是连接级状态——迁移完成后的长连接会一直沿用「RENAME 不改写子表
+     * REFERENCES」的旧语义，未来任何 RENAME 重构都会把子表外键指向不存在的表名
+     * （静默缺陷，运行期才以 `no such table` 爆发）。修复点在 `SqliteDatabase.applyOne`
+     * 的 finally 里统一复位（不改任何已应用迁移，不触发校验和变动）。
+     */
+    @Test
+    fun `migration leaves the connection with foreign keys on and legacy alter off`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            queryStrings(db, "PRAGMA foreign_keys").single() shouldBeEqual "1"
+            queryStrings(db, "PRAGMA legacy_alter_table").single() shouldBeEqual "0"
+        }
+    }
+
+    /**
+     * 运行库的**每个**外键目标表都必须真实存在（双向封闭的另一半：只查
+     * `foreign_key_check` 不够——它只检查有数据的悬空引用，空库 / 空表时不报）。
+     *
+     * 该判据直接覆盖「表重建迁移后子表仍指向 `*_pre_mNNN` 中间表名」这一族缺陷：
+     * 中间表在重建末尾被 DROP，`foreign_key_list` 若仍指向它，则此处必红；
+     * 同时来源取 `sqlite_master.sql`（迁移实际落库的 DDL 原文），不依赖 PRAGMA 的
+     * 名称改写行为，故无论 `legacy_alter_table` 取值如何都成立。
+     */
+    @Test
+    fun `every foreign key target table exists after all migrations`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            danglingForeignKeyTargets(db) shouldBeEqual emptyList()
+        }
+    }
+
+    /** 负向自证：指向不存在表的外键必须被点名（证明上一条判据非恒真）。 */
+    @Test
+    fun `guard reports foreign keys that point at a missing table`() {
+        val root = newRoot()
+        SqliteDatabase.open(root).use { db ->
+            db.connection.createStatement().use { statement ->
+                statement.execute(
+                    "CREATE TABLE probe_child (id TEXT PRIMARY KEY, parent_id TEXT REFERENCES ghost_parent (id))",
+                )
+            }
+            danglingForeignKeyTargets(db) shouldBeEqual listOf("probe_child" to "ghost_parent")
+        }
+    }
+
+    /** 返回 [(子表, 外键目标表)]：目标表不在运行库中的全部外键。 */
+    private fun danglingForeignKeyTargets(db: SqliteDatabase): List<Pair<String, String>> {
+        val tables = queryStrings(db, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
+        return tables.sorted().flatMap { table ->
+            db.connection.createStatement().use { statement ->
+                statement.executeQuery("PRAGMA foreign_key_list($table)").use { rs ->
+                    val out = mutableListOf<Pair<String, String>>()
+                    while (rs.next()) out.add(table to rs.getString("table"))
+                    out
+                }
+            }
+        }.filter { (_, target) -> target !in tables }
+    }
     private fun queryStrings(db: SqliteDatabase, sql: String): List<String> =
         db.connection.createStatement().use { statement ->
             statement.executeQuery(sql).use { rs ->

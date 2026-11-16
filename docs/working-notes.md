@@ -4057,3 +4057,17 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 修法（不改任何已应用迁移，避免校验和变动）：在 `applyOne` 的 finally 里与 `foreign_keys=ON`
 一并恢复 `legacy_alter_table=OFF`；并补「外键目标表必须存在」的封闭守卫（下一小节）。
 
+
+### 续会话 10 · 第 2 项已落地（D-A-227）
+
+- `SqliteDatabase.applyOne` 的 finally 现在与 `foreign_keys=ON` 一并执行
+  `PRAGMA legacy_alter_table=OFF`（每个迁移后归位，对将来新迁移漏写自恢复也兜底）。
+  **不改任何迁移文件**（avoid checksum 变动）。
+- `BootstrapMigrationTest` 新增 3 条：`migration leaves the connection with foreign keys on
+  and legacy alter off` / `every foreign key target table exists after all migrations` /
+  负向自证 `guard reports foreign keys that point at a missing table`。
+  **实测 `:server:persistence-sqlite:test --tests openchat.persistence.BootstrapMigrationTest`
+  → 全部 PASSED, EXIT=0**（`D:/work/toolchain/tmp/persist227.log`，9 项）。
+- 负向验证：把新增的 `PRAGMA legacy_alter_table=OFF` 注掉重跑 →
+  `migration leaves the connection ...` 必须红；还原后绿（`neg227.log`）。
+- 下一步：`dev check` 全门禁复跑 → 更新 01-progress.md 断点卡 → 合回 develop。

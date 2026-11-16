@@ -370,6 +370,12 @@ class SqliteDatabase private constructor(
             runCatching {
                 connection.createStatement().use { statement ->
                     statement.execute("PRAGMA foreign_keys=ON")
+                    // D-A-227：`legacy_alter_table` 也必须在**每个**迁移之后归位。
+                    // 迁移脚本里为表重建临时置 ON（不改写子表 REFERENCES 子句），
+                    // 但 M037 末尾未自恢复，PRAGMA 是**连接级**状态——若不在此统一复位，
+                    // 迁移完成后这条长连接上任何后续 ALTER TABLE ... RENAME 都会沿用旧语义，
+                    // 把子表外键指向已改名 / 已删除的表（静默缺陷，仅在未来重构时爆发）。
+                    statement.execute("PRAGMA legacy_alter_table=OFF")
                 }
             }
         }
