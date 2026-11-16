@@ -114,7 +114,9 @@ class BackupServiceTest {
 
             manifest.format_version shouldBe BackupManifest.FORMAT_VERSION
             manifest.app_version shouldBe "0.1.0"
-            manifest.schema_version shouldBe 35
+            // 迁移版本随每次新增迁移前进，断言「与实际运行库一致」而不是硬编码字面量，
+            // 杜绝同类基线漂移（D-A-210 / D-A-211 连续两轮都被同一处硬编码绊到）
+            manifest.schema_version shouldBe db.schemaVersion()
             manifest.server_id.isNotEmpty() shouldBe true
             UuidV7.isValid(manifest.backup_id) shouldBe true
             manifest.created_at.matches(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z""")) shouldBe true

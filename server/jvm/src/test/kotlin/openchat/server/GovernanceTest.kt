@@ -857,4 +857,93 @@ class GovernanceTest {
             errorCode(adminResolve.bodyAsText()) shouldBe "OCH-4002"
         }
     }
+
+    // ---------------- KI-015 / D-A-211：撤回后可再次举报（部分唯一索引） ----------------
+
+    /**
+     * 撤回是举报人自己撤销，不构成对再次举报的裁决（D-A-211）。
+     *
+     * M030 的全量唯一索引 + `existing()` 不过滤 status 曾使「撤回后再次举报」被**静默吞掉**：
+     * 第二次提交返回的是那条 withdrawn 行的回执（created=false），举报队列不会出现新行，
+     * 也没有任何错误提示。M036 改为部分唯一（`WHERE status <> 'withdrawn'`）后修复。
+     *
+     * 四段判据：
+     * ① 撤回后再次提交产生**新** report_id 且状态 open；
+     * ② 撤回行仍在（总数 3 行，历史可回溯，不物理删除）；
+     * ③ open 状态重复提交仍幂等返回原行（不新增行）；
+     * ④ resolved（管理员已裁决）的举报重复提交**仍返回原行且不新增**——判据收窄不放宽，
+     *    管理员裁决不可由举报人重复提交绕过。
+     */
+    @Test
+    fun `withdrawn report can be filed again while resolved still blocks duplicates`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+
+            // ① 首次提交
+            val first = client.postJson(
+                "/reports",
+                stack.tokenA,
+                reportBody("account", stack.humanB),
+                idempotencyKey = "ki015-first",
+            )
+            first.status shouldBe HttpStatusCode.OK
+            val firstId = field(first.bodyAsText(), "report_id")!!
+            countRows(stack.db, "report") shouldBe 1
+
+            // ② open 状态重复提交 → 幂等返回原行，不新增
+            val dup = client.postJson(
+                "/reports",
+                stack.tokenA,
+                reportBody("account", stack.humanB),
+                idempotencyKey = "ki015-dup",
+            )
+            dup.status shouldBe HttpStatusCode.OK
+            field(dup.bodyAsText(), "report_id") shouldBe firstId
+            countRows(stack.db, "report") shouldBe 1
+
+            // ③ 撤回（open → withdrawn，行保留）
+            val withdrawn = client.deleteWith("/reports/$firstId", stack.tokenA)
+            withdrawn.status shouldBe HttpStatusCode.OK
+            field(withdrawn.bodyAsText(), "report_status") shouldBe "withdrawn"
+
+            // ④ 撤回后再次举报 → 新行、新 ID、状态 open（D-A-211 的核心判据）
+            val second = client.postJson(
+                "/reports",
+                stack.tokenA,
+                reportBody("account", stack.humanB),
+                idempotencyKey = "ki015-second",
+            )
+            second.status shouldBe HttpStatusCode.OK
+            val secondId = field(second.bodyAsText(), "report_id")!!
+            (secondId != firstId) shouldBe true
+            field(second.bodyAsText(), "report_status") shouldBe "open"
+            countRows(stack.db, "report") shouldBe 2
+            // 撤回行仍在（可回溯，不物理删除）
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM report WHERE report_id = ? AND status = 'withdrawn'",
+                firstId,
+            ) shouldBe 1
+
+            // ⑤ 管理员处置（resolved）后，同一举报人重复提交仍被阻止——判据收窄不放宽
+            val adminToken = client.adminLogin()
+            val resolve = client.adminPost(
+                "/moderation/reports/$secondId/resolution",
+                adminToken,
+                """{"decision":"resolved","action":"warn","reason":"KI-015 处置后不可绕过"}""",
+            )
+            resolve.status shouldBe HttpStatusCode.OK
+            val blocked = client.postJson(
+                "/reports",
+                stack.tokenA,
+                reportBody("account", stack.humanB),
+                idempotencyKey = "ki015-resolved-block",
+            )
+            blocked.status shouldBe HttpStatusCode.OK
+            field(blocked.bodyAsText(), "report_id") shouldBe secondId
+            field(blocked.bodyAsText(), "report_status") shouldBe "resolved"
+            countRows(stack.db, "report") shouldBe 2
+        }
+    }
 }

@@ -1875,3 +1875,28 @@
   恢复后 PASSED。判据强度真实，非恒真断言。
 - **影响**：`PushTokenTest` 新增用例（他人撤销后可被新账号登记 / 同账号复活仍单行 / 活跃冲突仍 409 /
   双行可追溯）；`BackupServiceTest` 清单行版本改断言实际 `schemaVersion`，杜绝同类基线漂移。
+
+### D-A-211 举报唯一索引改部分唯一：撤回后可再次举报（KI-015，D-A-210 同族）
+- **问题**（实测缺陷）：`M030_report.sql` 的 `idx_report_reporter_resource` 是**全量唯一**
+  （`ON report (reporter_account_id, resource_type, resource_id)`，无 WHERE），而
+  `ReportService.existing()` **不过滤 `status`**，命中即返回 `created=false`。组合后果：
+  **举报人撤回举报（open → withdrawn）后，对同一资源再次举报永远不可能成功**——第二次提交
+  拿到的是那条 withdrawn 行的回执，举报队列不会出现新行，也没有任何错误提示，用户以为
+  举报成功而实际**静默丢失**。账号类举报（`resource_type='account'`）尤甚：撤回后想换
+  `reason_code` 重新举报在结构上不可能。次生缺陷：`existing()` 的 `WHERE` 无排序，
+  同资源多行时返回不确定（与 D-A-210 同型的非确定行为）。
+- **决定**：① 唯一约束的真实语义是「**同一举报人对同一资源的当前有效举报唯一**」，不是
+  「历史行唯一」——索引改为**部分唯一** `WHERE status <> 'withdrawn'`；② `existing()` 同口径
+  过滤 `status <> 'withdrawn'`，撤回行不参与去重判定但**行保留**（审计可回溯）；③ 新增迁移
+  **M036**（DROP + CREATE 部分唯一索引），同步 MANIFEST 与三处迁移基线 35→36。
+- **为什么不把 withdrawn 之外的终态也放开**：`resolved` / `dismissed` 是**管理员已作出裁决**
+  的终态，同一举报人重复举报同一资源等于对处置结论的绕过。只有**举报人自己撤销**（withdrawn）
+  不构成任何裁决，才允许重新举报。这是「保守」方向的收窄，不是放宽。
+- **依据**：AC-11「重复业务结果不产生第二行」的判据是「**同一业务结果**」，撤回后再举报是
+  **两次不同的业务意图**（首次已被本人撤销），不属于重复。规格 SEC-009 / SEC-021 要求举报
+  双向可用、任何人可举报；结构上阻止撤回后重报与该要求相悖。
+- **负向验证**（关键）：回退成全量唯一索引 / 去掉 `existing()` 过滤，`GovernanceTest` 新增
+  用例立刻 FAILED；恢复后 PASSED。
+- **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；举报契约面与备份包格式零改动；
+  `GovernanceTest` 补四类用例（撤回后可重报 / 撤回行保留 / resolved·dismissed 仍阻止 /
+  open 幂等）。

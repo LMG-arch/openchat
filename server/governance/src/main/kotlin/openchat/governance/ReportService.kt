@@ -186,9 +186,22 @@ class ReportService(
             statement.executeQuery().use { rs -> if (rs.next()) mapReport(rs) else null }
         }
 
+    /**
+     * 同一举报人对同一资源的**当前有效**举报（D-A-211 / KI-015）。
+     *
+     * M036 之后唯一索引是**部分唯一**（只约束 `status <> 'withdrawn'`），撤回行不参与唯一性：
+     * 举报人自己撤销（withdrawn）不构成对再次举报的裁决，撤回后可重新举报并产生新行，
+     * 旧行保留可回溯。`resolved` / `dismissed` 是**管理员已作出裁决**的终态，仍在 `<> 'withdrawn'`
+     * 范围内 → 继续阻止重复举报（否则等于绕过处置结论）。
+     *
+     * 查询与索引同口径，并显式 `ORDER BY created_at DESC, report_id DESC`：万一历史数据存在
+     * 多行，取最新一条，杜绝非确定返回（D-A-210 同型的次生缺陷）。
+     */
     private fun existing(reporter: String, type: ReportResourceType, resourceId: String): Report? =
         db.connection.prepareStatement(
-            "SELECT $COLUMNS FROM report WHERE reporter_account_id = ? AND resource_type = ? AND resource_id = ?",
+            "SELECT $COLUMNS FROM report WHERE reporter_account_id = ? AND resource_type = ? " +
+                "AND resource_id = ? AND status <> 'withdrawn' " +
+                "ORDER BY created_at DESC, report_id DESC LIMIT 1",
         ).use { statement ->
             statement.setString(1, reporter)
             statement.setString(2, type.wire)

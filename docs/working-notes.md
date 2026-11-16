@@ -2950,3 +2950,87 @@ KI-013（需真实 ASR）。
   `docs/known-issues.md` 开放缺陷清偿口径，不是「凑活干」。
 - 下一轮如仍无合法触发，唯一允许的写盘是补记实测证据与裁决。
 
+---
+
+## 当前轮：KI-015（举报撤回后再举报被静默吞掉 —— 全量唯一索引 + 终态不参与判定）
+
+### 定位（D-A-211，实测缺陷，与 D-A-210 同族）
+
+断点卡仍为「无下一 T 任务」。按 D-A-207 — D-A-210 口径继续清偿 `docs/known-issues.md`
+开放缺陷（**不新增 T 编号**）。本轮沿 D-A-210 的判据继续扫「全量唯一索引 + 查询不过滤终态」
+这一族，命中 `report`：
+
+1. `M030_report.sql` 第 60 行：
+   `CREATE UNIQUE INDEX idx_report_reporter_resource ON report (reporter_account_id, resource_type, resource_id);`
+   —— **全量唯一**。
+2. `ReportService.existing()`（189—197 行）**不过滤 `status`**，命中即返回
+   `ReportSubmission(it, created = false)`。
+3. 组合后果：**举报人撤回举报（open → withdrawn）后，对同一资源再次举报永远不可能成功**——
+   第二次提交拿到的是那条 withdrawn 行的回执（`created=false`），举报队列不会出现新行，
+   也没有任何错误提示。用户以为举报成功，实际**静默丢失**。
+   - 账号类举报（`resource_type='account'`）尤其明显：撤回后想换 `reason_code` 重新举报
+     （例如由 spam 改判 impersonation）在结构上不可能发生。
+   - 次生缺陷：`existing()` 的 `WHERE` 无排序，若同资源存在多行即非确定行为（与 D-A-210 同型）。
+
+### 设计决策（D-A-211）
+
+1. **唯一约束的真实语义 = 「同一举报人对同一资源的当前有效举报唯一」**，不是「历史行唯一」。
+   撤回（withdrawn）是**举报人自己撤销**的终态，不构成对再次举报的裁决；resolved / dismissed
+   是**管理员已作出裁决**的终态，必须继续阻止重复举报（否则同一资源被同一人反复举报，
+   等于绕过处置结论）。
+   → 索引改为**部分唯一**：`WHERE status <> 'withdrawn'`。
+2. **`existing()` 同口径过滤 `status <> 'withdrawn'`**：撤回行不参与去重判定，但**行保留**
+   （审计可回溯，与 D-A-210「撤销保留行、不删除」同口径）。
+3. **新增迁移 M036**（DROP 旧索引 + CREATE 部分唯一索引），同步 `MANIFEST.txt` 与三处迁移基线
+   （`MigrationRegistryTest` / `BootstrapMigrationTest` / `BackupSnapshotTest` 35→36）；
+   `compatibility-0.1.0.md` / `upgrade-and-backup-guide.md` 迁移版本同步。
+4. **判据只加不减**：`GovernanceTest` 新增用例——① 提交 → 撤回 → 再次提交产生**新** report_id
+   且状态 open；② 撤回行仍在（总数 2 行，可回溯）；③ 已处置（resolved / dismissed）重复提交
+   **仍返回原行且不新增**；④ open 状态重复提交仍幂等返回原行。
+5. **负向验证**（必做）：把 M036 回退成全量唯一索引（或去掉 `existing()` 的过滤），
+   新用例必须立刻 FAILED；恢复后 PASSED。
+6. 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；举报契约面与备份包格式零改动。
+
+### 已完成步骤
+
+1. [x] 复核 `M030` 索引结构 + `ReportService.existing()` / `withdraw()` 语义
+2. [x] 本笔记 + D-A-211 落盘
+3. [x] M036 迁移（部分唯一索引）+ MANIFEST + 三处基线 35→36（d7b90d3）
+4. [x] `ReportService.existing()` 过滤 `status <> 'withdrawn'` + 显式 `ORDER BY`（d7b90d3）
+5. [x] `GovernanceTest` 补用例（撤回后重报新行 / 撤回行保留 / open 幂等 / resolved 仍阻止）（d7b90d3）
+6. [x] 负向验证实测（去掉 existing() 的 status 过滤 → 新用例立刻 FAILED；恢复后 PASSED）
+7. [x] known-issues KI-015 登记为已解决 + 迁移版本文档同步 35→36（b52cf13）
+8. [ ] `dev check` 13 阶段 → 合回 develop
+
+### 本轮新踩的坑（务必复用）
+
+1. **`BackupServiceTest` 第 117 行硬编码 `manifest.schema_version shouldBe 35`**：D-A-210 与 D-A-211
+   连续两轮新增迁移都被这一处绊到（T-P6-07 的 31→32、T-P6-09 的 32→33 也都改过同类字面量）。
+   **结构性解法**：断言改成 `shouldBe db.schemaVersion()`——校验的仍是「清单版本 = 实际运行库
+   版本」这一真实判据，不再需要每次新增迁移手工同步字面量（3da6c9a）。
+2. **迁移版本字面量共 6 处**，新增迁移时必须同批检查：
+   `MigrationRegistryTest`（shouldHaveSize / latestVersion）、`BootstrapMigrationTest`
+   （schemaVersion 三处 + 迁移清单 + 注入的坏迁移编号）、`BackupSnapshotTest`（两处）、
+   `BackupServiceTest`（一处，现已改为动态断言）、`compatibility-0.1.0.md`（两处，文档守卫
+   `test_final_release_docs` 会捕获）、`upgrade-and-backup-guide.md`（一处）。
+4. **`OpenInterfaceContractTest` 的「Webhook + WS 同事件信封」用例偶发 `TimeoutCancellationException`**
+   （dev check 整轮并发跑时超时，单独跑 6/6 全过）。属**既有时序敏感用例**，与
+   `AgentWebSocketRoutesTest` 同型（T-P7-04 已登记同一坑）。**别去改它**，`dev check` 重跑即绿。
+6. **迁移版本占位号也会撞车**：`BootstrapMigrationTest` 有两处「模拟未来版本 / 注入坏迁移」
+   的占位号（降级用例插 `version=36`、回滚用例注入 `Migration(36, ...)`）。M036 一旦成为真实
+   迁移，这两处就分别撞「主键重复」与「注册表连续性校验」。**新增迁移必须同时把占位号推到
+   最新真实版本 +1**（本轮 36→37）。这是与「基线字面量同步」不同的第二类漂移。
+5. **后台 gradle 任务常被会话结束打断**（日志文件 0 字节 / 无 `EXIT=`）：这不是用例失败。
+   用 `run_in_background: true` + `until grep -q "EXIT="` 轮询，避免前台 600s 上限截断。
+3. **`test_final_release_docs.py` 有 KI 连续性断言**（`range(1, 15)`）：新增 KI 条目必须同批
+   把上界 +1，否则 Python 单元测试红。这是「新增条目」而非放宽判据。
+
+### 本轮实况（2026-11-17）
+
+- 上一轮末尾的 `GovernanceTest` 后台进程被会话结束中断（日志为空、无 `EXIT=`），
+  **不是用例失败**。本轮重启测试，先提交已落盘实现再跑（未留半完成未提交改动）。
+- 上下文纪律提醒：本轮仍需完成「负向验证 + dev check + 合回 develop + 进度表」。
+
+### 下一步
+
+先落 M036 + MANIFEST + 三处基线，再改 `existing()`，最后补测试与负向验证。
