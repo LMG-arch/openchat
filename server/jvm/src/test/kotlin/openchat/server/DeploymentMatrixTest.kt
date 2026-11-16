@@ -42,7 +42,7 @@ class DeploymentMatrixTest {
     fun `three deployment ends run one jar and never rebuild it`() {
         val serverBuild = readRepo("server/jvm/build.gradle.kts")
         serverBuild shouldContain "archiveFileName.set(\"openchat-server.jar\")"
-        serverBuild shouldContain "Main-Class\" to openchat.server.MainKt"
+        serverBuild shouldContain "attributes[\"Main-Class\"] = \"openchat.server.MainKt\""
         serverBuild shouldContain "runtimeClasspath.get()"
 
         // 三端部署物都按同一个固定文件名引用这份产物
