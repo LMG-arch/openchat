@@ -1813,3 +1813,62 @@ AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配
 预计作业面：`LICENSE`（Apache-2.0 全文）、`CONTRIBUTING.md`、`SECURITY.md`（安全披露政策）、
 版本号一致性（`gradle.properties` / `docs` / 包信息）与签名包说明；先核对仓库现有文件再决定增量，
 不重复造已有文档。
+
+---
+
+## 当前轮：T-P8-05（签名包、版本号、Apache-2.0 许可证、贡献指南、安全披露政策）
+
+### 任务口径（计划书 7.9 第 415 行，已读原文）
+
+`T-P8-05 | 签名包、版本号、Apache-2.0 许可证、贡献指南、安全披露政策 | T-P8-03 | 发布物 | 无真实密钥入库；示例只含变量名`
+
+### 已确认现状（勿重复造）
+
+- `LICENSE` **已存在且为完整 Apache-2.0 全文**（201 行）；`README.md` 已声明 Apache-2.0。
+- 仓库**零** `*.jks` / `*.keystore` / `*.p12` / `*.pem` 跟踪文件；`.gitignore` 已覆盖
+  `*.keystore` / `*.jks` / `*.pem` / `*.p12` / `secrets/` / `*.env`。
+- 版本号当前 **0.1.0**，散落四处：`server/jvm/.../ServerVersions.kt`（`SERVER_VERSION`）/
+  `contracts/asyncapi/openchat.events.v1.yaml`（`info.version`）/
+  `contracts/compat.baseline.json`（`contract_version`）/ `client/android/build.gradle.kts`（`versionName`）。
+  仓库无 `gradle.properties`；不改版本号（没有发布触发）。
+- 缺：`NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / 发布与签名流程文档 / 校验和工具 / 机械化守卫。
+- Android 包签名受 **B-002** 阻塞（无 SDK、无 APK 产物）：只写流程与变量名，不伪造签名包。
+
+### 设计决策（D-A-166 起）
+
+1. **D-A-166 发布物形态**：源码 + `openchat-server.jar`（fat jar）。新增 `tools/release/checksums.py`
+   （仅标准库）生成 `SHA256SUMS`，供发布页公布；不新增 `openchatctl` 命令（命令注册表封闭 14 条）。
+   APK 签名流程写入 `docs/release.md`，**不修改无法在本机构建 / 验证的 Android 构建脚本**。
+2. **D-A-167 版本号单一事实源与一致性守卫**：维持 0.1.0，`tests/unit/test_release_metadata.py`
+   断言四处版本一致、`CHANGELOG.md` 有 `[Unreleased]` 段、语义化 tag 规则复用 CK-14。
+3. **D-A-168 许可证**：不改 `LICENSE`（已完整）；新增 `NOTICE`（产品名 / 许可证指向 /
+   无第三方再分发声明）。版权行只写「openchat contributors」，不写个人隐私信息。
+4. **D-A-169 安全披露政策**：`SECURITY.md` 只写流程与**变量名**（`SECURITY_CONTACT` 由运营者
+   在发布环境提供），**不写真实邮箱 / 电话 / 密钥**；贡献指南复述分支模型 / 提交纪律 /
+   CK-13 脱敏 / 禁止密钥入库。守卫扫描发布文档：不得含 PEM 私钥块、真实密钥形赋值或联系方式。
+
+### T-P8-05 完成记录（2026-11-16）
+
+- 产物：`NOTICE` / `CONTRIBUTING.md` / `SECURITY.md` / `docs/release.md` /
+  `tools/release/checksums.py` / `tests/unit/test_release_metadata.py`（20 项）/ README 更新 /
+  CHANGELOG `[Unreleased]` 条目。实现提交 f7feb2d，已合回 develop。
+- 校验：Python 全套 **104 项 OK**（含既有 84 项 + 新 20 项）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**。
+- 签名口径：无组织签名密钥，**未生成伪签名包**；`docs/release.md` 定义 jar 分离签名与
+  Android 四个 `OPENCHAT_KEYSTORE_*` / `OPENCHAT_KEY_*` 变量名，发布时由维护者执行。
+
+### 坑与修正
+
+1. `git ls-files` 只认已跟踪文件：新文件先 `git add` 再跑「NOTICE 被跟踪」类断言，
+   否则本地跑测试会假失败。
+2. 私钥扫描守卫会命中**自身源码与负例夹具**：把正则拆成字符串拼接避免自指；
+   夹具只有裸 header 没有 base64 body，判据要求 header 后跟 ≥16 字符 base64 行，
+   避免把 `test_privacy_release.py` 的负例当成真实私钥。
+3. 本机裸 `python` 缺 PyYAML：全套 Python 测试用
+   `D:/work/toolchain/venv-contract/Scripts/python.exe`（或有 PyYAML 的解释器）运行。
+4. 编辑 CHANGELOG 时曾把 `- T-P5-03:` 前缀吞掉：长行首尾锚点要复核，已恢复。
+
+### 下一步
+
+- **T-P8-06**（法务 / 运营文档）：隐私政策、用户协议、Agent 服务规则、内容治理规则、
+  服务器运营者隐私模板；必须明确声明非端到端加密与服务器运营者可接触范围。
+  开工先读计划书 7.9 第 416 行，新建 `feature/T-P8-06-*`。
