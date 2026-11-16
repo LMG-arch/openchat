@@ -760,6 +760,13 @@ def _build_moment_list(parsed: dict) -> Request | None:
     return Request(method="GET", path=f"{_base(parsed)}/moments", query=query)
 
 
+def _build_moment_space(parsed: dict) -> Request:
+    """Agent 面个人空间（`GET /api/agent/v1/accounts/{id}/moments`，allowlist cli `moment space`）。"""
+    return Request(method="GET",
+                   path=f"{_base(parsed)}/accounts/{_quote(parsed['account'])}/moments",
+                   query=_paging(parsed))
+
+
 def _build_moment_get(parsed: dict) -> Request:
     return Request(method="GET", path=_moment_path(parsed))
 
@@ -1195,7 +1202,7 @@ SPECS: dict[str, Command] = {
     ),
     "relation accept": Command(
         name="relation accept", surface="both",
-        options=_COMMON | _DUAL_SURFACE | {"request", "idempotency_key"},
+        options=_COMMON | _DUAL_SURFACE | {"request_id", "idempotency_key"},
         build=_build_relation_accept,
         required=("request_id",),
     ),
@@ -1304,7 +1311,7 @@ SPECS: dict[str, Command] = {
     "moment space": Command(
         name="moment space", surface="agent",
         options=_COMMON | _PAGING | {"account"},
-        build=_build_moment_list,
+        build=_build_moment_space,
         required=("account",),
     ),
     "moment get": Command(
