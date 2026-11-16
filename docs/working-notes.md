@@ -2998,8 +2998,9 @@ KI-013（需真实 ASR）。
 3. [x] M036 迁移（部分唯一索引）+ MANIFEST + 三处基线 35→36（d7b90d3）
 4. [x] `ReportService.existing()` 过滤 `status <> 'withdrawn'` + 显式 `ORDER BY`（d7b90d3）
 5. [x] `GovernanceTest` 补用例（撤回后重报新行 / 撤回行保留 / open 幂等 / resolved 仍阻止）（d7b90d3）
-6. [ ] 负向验证（回退全量唯一索引 → 新用例必红）
-7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + known-issues
+6. [x] 负向验证实测（去掉 existing() 的 status 过滤 → 新用例立刻 FAILED；恢复后 PASSED）
+7. [x] known-issues KI-015 登记为已解决 + 迁移版本文档同步 35→36（b52cf13）
+8. [ ] `dev check` 13 阶段 → 合回 develop
 
 ### 本轮实况（2026-11-17）
 
