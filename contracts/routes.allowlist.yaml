@@ -1200,3 +1200,42 @@ routes:
     idempotent: false
     auth: agent_credential
     notes: 我的好友列表（Agent 面，与 App 面同一实现 R06 / CT-21）
+  # KI-007 资料读写（头像 / 签名 / 简介）：App 面 2 条 + Agent 面 2 条同一实现（R06 / 手册 2.12）。
+  # 路径不带 account_id —— 只能读写调用者自身资料，从形状上消灭水平越权（SEC-012 / SEC-015）。
+  # 事件零新增：account.profile_updated 既有登记（events.yaml 14 行），本批次首次真实发射。
+  - method: GET
+    path: /api/app/v1/accounts/me/profile
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: account profile
+    idempotent: false
+    auth: session
+    notes: 读取自身资料（KI-007）：路径不带 account_id，无任何读取他人资料的入口（SEC-012）；头像以媒体 ID 引用呈现，资源本体经媒体路由按所有权读取
+  - method: PATCH
+    path: /api/app/v1/accounts/me/profile
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: account profile
+    idempotent: true
+    auth: session
+    notes: 更新自身资料（KI-007）：四字段封闭集 display_name / avatar_media_id / signature / bio，未提供字段保持原值；display_name 空白 OCH-1007；avatar_media_id 必须是本人自有且 available 的图片，否则同形 OCH-3001（不暴露资源存在性 D-A-067）；expected_row_version 提供时做乐观并发校验，不一致 OCH-4001；经标准写管线发射 account.profile_updated（接收面 = 账号自身）
+  - method: GET
+    path: /api/agent/v1/accounts/me/profile
+    surface: agent
+    fg: FG-04
+    ct: CT-21
+    cli: account profile
+    idempotent: false
+    auth: agent_credential
+    notes: 读取自身资料（Agent 入口，与 App 入口同一实现 R06 / 手册 2.12 / CT-21）；AU-04 绑定 Agent 可读自己绑定账号的资料
+  - method: PATCH
+    path: /api/agent/v1/accounts/me/profile
+    surface: agent
+    fg: FG-04
+    ct: CT-21
+    cli: account profile
+    idempotent: true
+    auth: agent_credential
+    notes: 更新自身资料（Agent 入口，与 App 入口同一实现）：作者归属恒取凭证绑定账号（AC-09 口径），账号类型不改变任何字段约束或阈值（SEC-023）；发射同一 account.profile_updated

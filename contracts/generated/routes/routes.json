@@ -2,15 +2,15 @@
 // Source: contracts/routes.allowlist.yaml (contract 0.1.0)
 // contracts/generated/ is read-only (manual 3.4); hand edits are
 // detected by `openchatctl contract check` and reported as CK-02 failures.
-// Generated at: 2026-11-16T00:21:00.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
+// Generated at: 2026-11-16T11:02:37.000Z (SOURCE_DATE_EPOCH-pinned, byte-reproducible)
 //
 {
   "contract_version": "0.1.0",
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 125,
-    "schema_defs": 143
+    "routes": 129,
+    "schema_defs": 145
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1396,6 +1396,50 @@
       "method": "GET",
       "notes": "我的好友列表（Agent 面，与 App 面同一实现 R06 / CT-21）",
       "path": "/api/agent/v1/relations",
+      "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "account profile",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身资料（KI-007）：路径不带 account_id，无任何读取他人资料的入口（SEC-012）；头像以媒体 ID 引用呈现，资源本体经媒体路由按所有权读取",
+      "path": "/api/app/v1/accounts/me/profile",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "account profile",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "更新自身资料（KI-007）：四字段封闭集 display_name / avatar_media_id / signature / bio，未提供字段保持原值；display_name 空白 OCH-1007；avatar_media_id 必须是本人自有且 available 的图片，否则同形 OCH-3001（不暴露资源存在性 D-A-067）；expected_row_version 提供时做乐观并发校验，不一致 OCH-4001；经标准写管线发射 account.profile_updated（接收面 = 账号自身）",
+      "path": "/api/app/v1/accounts/me/profile",
+      "surface": "app"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account profile",
+      "ct": "CT-21",
+      "fg": "FG-04",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取自身资料（Agent 入口，与 App 入口同一实现 R06 / 手册 2.12 / CT-21）；AU-04 绑定 Agent 可读自己绑定账号的资料",
+      "path": "/api/agent/v1/accounts/me/profile",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "account profile",
+      "ct": "CT-21",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "更新自身资料（Agent 入口，与 App 入口同一实现）：作者归属恒取凭证绑定账号（AC-09 口径），账号类型不改变任何字段约束或阈值（SEC-023）；发射同一 account.profile_updated",
+      "path": "/api/agent/v1/accounts/me/profile",
       "surface": "agent"
     }
   ],

@@ -1944,6 +1944,80 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+  /api/agent/v1/accounts/me/profile:
+    get:
+      operationId: getAccountProfileAgent
+      tags: [account]
+      summary: 读取自身资料（KI-007 / FG-04 / CT-21 / R06）
+      description: >-
+        只返回调用者凭证绑定账号的资料，路径不带 account_id——不存在任何读取他人资料的入口（SEC-012 防越权枚举）。
+        与 App 入口同一实现（R06 / 手册 2.12 / CT-21），差异只在认证适配层。
+        头像以媒体 ID 引用呈现，资源本体经媒体路由按所有权读取（D-A-067）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountProfileView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AccountProfileView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    patch:
+      operationId: updateAccountProfileAgent
+      tags: [account]
+      summary: 更新自身资料（KI-007 / FG-04 / CT-21 / R06）
+      description: >-
+        四字段封闭集 display_name / avatar_media_id / signature / bio，未提供字段保持原值。
+        作者归属恒取凭证绑定账号（不存在改他人资料的入口，SEC-012 / SEC-015）。写操作走标准写管线
+        （幂等 / 限流 / 审计 / 序号），发射 account.profile_updated（接收面 = 账号自身）。
+        display_name 空白 OCH-1007；avatar_media_id 非本人自有或不可用同形 OCH-3001（不暴露资源存在性）；
+        expected_row_version 不一致 OCH-4001。账号类型不改变任何字段约束或阈值（SEC-023）。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/account.schema.json#/$defs/UpdateAccountProfileRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AccountProfileView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AccountProfileView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
   /api/agent/v1/accounts/deletion/confirmation:
     post:
       operationId: issueDeletionConfirmationAgent

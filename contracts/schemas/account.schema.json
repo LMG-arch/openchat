@@ -6,22 +6,41 @@
   "$defs": {
     "PresenceState": {
       "type": "string",
-      "enum": ["online", "offline", "invisible", "deactivating"],
+      "enum": [
+        "online",
+        "offline",
+        "invisible",
+        "deactivating"
+      ],
       "description": "在线状态（M005 登记枚举，FR-STS-001）：online=在线；offline=离线；invisible=隐身（对外与离线同形，不暴露「隐身中」这一事实）；deactivating=注销中（仅当账号进入注销流程时可用，不得由本接口直接设置）"
     },
     "PresenceUpdateState": {
       "type": "string",
-      "enum": ["online", "offline", "invisible"],
+      "enum": [
+        "online",
+        "offline",
+        "invisible"
+      ],
       "description": "可经本接口设置的目标状态（FR-STS-001）。注销中（deactivating）由注销状态机驱动（T-P6-07），不在此列"
     },
     "AccountStatusView": {
       "type": "object",
       "description": "账号状态视图（FR-STS-001：状态变更必须生成事件并记录来源）",
-      "required": ["account_id", "status", "visible", "source", "changed_at"],
+      "required": [
+        "account_id",
+        "status",
+        "visible",
+        "source",
+        "changed_at"
+      ],
       "additionalProperties": false,
       "properties": {
-        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
-        "status": { "$ref": "#/$defs/PresenceState" },
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "status": {
+          "$ref": "#/$defs/PresenceState"
+        },
         "visible": {
           "type": "boolean",
           "description": "对外是否显示为在线（FR-STS-002 在线可见性派生：只有 online 为 true；offline 与 invisible 对外均为 false 且不可区分）"
@@ -39,12 +58,141 @@
     "UpdateAccountStatusRequest": {
       "type": "object",
       "description": "变更自身在线状态请求（FR-STS-001 / FG-05）。只允许 online / offline / invisible：注销中由注销状态机驱动（T-P6-07），不经本接口设置",
-      "required": ["status"],
+      "required": [
+        "status"
+      ],
       "additionalProperties": false,
       "properties": {
         "status": {
           "$ref": "#/$defs/PresenceUpdateState",
           "description": "目标状态（未登记取值 OCH-1007 明确拒绝，不静默回落）"
+        }
+      }
+    },
+    "AccountProfileView": {
+      "type": "object",
+      "description": "资料视图（KI-007：资料读写的对外模型）。只描述调用者自身资料，不提供任何他人资料的读取入口（SEC-012 防越权枚举）；头像只以媒体 ID 引用呈现，资源本体经媒体路由按所有权读取（D-A-067）",
+      "required": [
+        "account_id",
+        "display_name",
+        "profile_version",
+        "source",
+        "created_at",
+        "updated_at",
+        "row_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "$ref": "common.schema.json#/$defs/UuidV7"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "展示名（非空白，空白即 OCH-1007）"
+        },
+        "avatar_media_id": {
+          "description": "头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067）",
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signature": {
+          "description": "个性签名",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bio": {
+          "description": "简介",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "profile_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "资料版本号，每次成功修改自增（用于可追溯与乐观并发参考）"
+        },
+        "source": {
+          "$ref": "common.schema.json#/$defs/Source",
+          "description": "最近一次资料写入的真实调用来源（CFG-34 关闭时字段可空，审计仍写）"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "row_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "乐观并发版本（可作为 PATCH 的 expected_row_version）"
+        }
+      }
+    },
+    "UpdateAccountProfileRequest": {
+      "type": "object",
+      "description": "更新自身资料请求（KI-007）。全字段可选，未提供的字段保持原值；显式传 null 的字段清空。字段集封闭为四字段，未登记字段按手册 2.9 前向兼容忽略",
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "展示名（空白即 OCH-1007，不静默接受）"
+        },
+        "avatar_media_id": {
+          "description": "头像媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001（不暴露资源是否存在）",
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signature": {
+          "description": "个性签名",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bio": {
+          "description": "简介",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_row_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "可选乐观并发校验：与当前 row_version 不一致即 OCH-4001（并发状态冲突），不覆盖他人写入"
         }
       }
     }

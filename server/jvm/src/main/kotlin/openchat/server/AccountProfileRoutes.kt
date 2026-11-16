@@ -1,0 +1,159 @@
+package openchat.server
+
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
+import io.ktor.server.routing.route
+import openchat.contracts.ApiVersions
+import openchat.contracts.error.OchErrorCode
+import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.Source as ContractSource
+import openchat.contracts.model.UpdateAccountProfileRequest
+import openchat.core.account.AccountProfile
+import openchat.core.account.AccountProfileService
+import openchat.core.infra.CallerAuthResolver
+import openchat.core.infra.RateLimiter
+import openchat.core.infra.WritePipeline
+import openchat.core.media.MediaAccessDeniedException
+import openchat.core.media.MediaService
+
+/**
+ * `/api/app/v1` + `/api/agent/v1` 资料读写 HTTP 层（KI-007 / FG-04 / CT-04 / CT-21）。
+ *
+ * 判据锚点：
+ * - **只能读写调用者自身资料**：路径是 `accounts/me/profile`，不带 account_id——账号恒取自
+ *   认证后的 `caller.accountId`，不存在任何读写他人资料的入口，水平越权从形状上不可能
+ *   （SEC-012 / SEC-015 / H05）；
+ * - **能力对等**（R06 / 手册 2.12 / CT-21）：App 面与 Agent 面同一实现 [accountProfileV1]，
+ *   差异只在认证适配层；账号类型不改变任何字段约束（SEC-023）；
+ * - **事件**：写面走 [executeStandardWrite] 八步管线（幂等 / 限流 / 审计 / 序号），
+ *   领域层 `updateInWrite` 与 `account.profile_updated`（既有登记）同事务，
+ *   接收面 = 账号自身（D-A-110）；
+ * - **头像只引用媒体 ID**：本层只校验「本人自有且 available 的图片」，越权 / 不存在 / 不可用
+ *   一律同形 OCH-3001（[MediaAccessDeniedException]，不暴露资源存在性，D-A-067）；
+ * - **零新增错误码**：display_name 空白 OCH-1007（领域既有），头像越权 OCH-3001（领域既有），
+ *   乐观并发冲突 OCH-4001（[RouteInputException] 显式携带）。
+ */
+private const val PROFILE_API_VERSION = "v1"
+
+/** App 面入口（设备会话 + Agent 凭证完整解析）。 */
+fun Route.accountProfileAppV1(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    profiles: AccountProfileService,
+    media: MediaService,
+) = accountProfileV1(ApiVersions.APP_V1, pipeline, rateLimiter, authResolver, profiles, media)
+
+/** Agent 面入口：与 App 面同一实现（R06 / 手册 2.12），仅 Agent 凭证。 */
+fun Route.accountProfileAgentV1(
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    profiles: AccountProfileService,
+    media: MediaService,
+) = accountProfileV1(ApiVersions.AGENT_V1, pipeline, rateLimiter, authResolver, profiles, media)
+
+private fun Route.accountProfileV1(
+    apiPath: String,
+    pipeline: WritePipeline,
+    rateLimiter: RateLimiter,
+    authResolver: CallerAuthResolver,
+    profiles: AccountProfileService,
+    media: MediaService,
+) {
+    route(apiPath) {
+
+        // ---- GET /accounts/me/profile：读取自身资料 ----
+        get("/accounts/me/profile") {
+            call.executeStandardRead(
+                authResolver = authResolver,
+                allowedQueryParams = emptySet(),
+                limitDefault = 1,
+                limitMax = 1,
+                cursorCodec = OpaqueCursorCodec("account-profile".toByteArray()),
+                resultSerializer = AccountProfileView.serializer(),
+            ) { caller, _ ->
+                profiles.byId(caller.accountId).toView() to { this }
+            }
+        }
+
+        // ---- PATCH /accounts/me/profile：更新自身资料 ----
+        patch("/accounts/me/profile") {
+            try {
+                val body = parseJsonBody(call, UpdateAccountProfileRequest.serializer())
+                call.executeStandardWrite(
+                    pipeline = pipeline,
+                    rateLimiter = rateLimiter,
+                    endpoint = "PATCH $apiPath/accounts/me/profile",
+                    pathVersion = PROFILE_API_VERSION,
+                    paramFields = buildList {
+                        add("display_name")
+                        add("avatar_media_id")
+                        add("signature")
+                        add("bio")
+                        add("expected_row_version")
+                    },
+                    paramsDigestSeed = "profile:" + listOf(
+                        body.displayName ?: "\u0000",
+                        body.avatarMediaId ?: "\u0000",
+                        body.signature ?: "\u0000",
+                        body.bio ?: "\u0000",
+                        body.expectedRowVersion?.toString() ?: "\u0000",
+                    ).joinToString("|"),
+                    resultSerializer = AccountProfileView.serializer(),
+                ) { context ->
+                    // 头像引用守卫（同形拒绝不暴露存在性）：必须本人自有 + 已受理 + 图片
+                    body.avatarMediaId?.let { mediaId ->
+                        requireOwnedAvailableImage(media, mediaId, context.caller.accountId)
+                    }
+                    val updated = profiles.updateInWrite(
+                        connection = context.connection,
+                        accountId = context.caller.accountId,
+                        displayName = body.displayName,
+                        avatarMediaId = body.avatarMediaId,
+                        signature = body.signature,
+                        bio = body.bio,
+                        source = context.caller.source,
+                        credentialId = context.caller.credentialRef,
+                        expectedRowVersion = body.expectedRowVersion,
+                        writeServerSeq = context.serverSeq,
+                        traceId = context.requestId,
+                        now = context.now,
+                    )
+                    updated.toView()
+                }
+            } catch (exc: Throwable) {
+                call.respondMappedError(exc)
+            }
+        }
+    }
+}
+
+/**
+ * 头像媒体守卫：只接受**本人自有且 available 的图片**。
+ * 不存在 / 非本人 / 非图片 / 未完成上传一律同形 OCH-3001（复用领域既有的
+ * [MediaAccessDeniedException]，不新增错误码，也不暴露资源是否存在）。
+ */
+private fun requireOwnedAvailableImage(media: MediaService, mediaId: String, accountId: String) {
+    val asset = media.byIdOrNull(mediaId)
+        ?: throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
+    if (asset.ownerAccountId != accountId || asset.status != "available" || asset.mediaType != "image") {
+        throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
+    }
+}
+
+/** 领域资料 → 契约视图。 */
+private fun AccountProfile.toView(): AccountProfileView = AccountProfileView(
+    accountId = accountId,
+    displayName = displayName,
+    avatarMediaId = avatarMediaId,
+    signature = signature,
+    bio = bio,
+    profileVersion = profileVersion,
+    source = ContractSource.entries.firstOrNull { it.name.lowercase() == source }
+        ?: throw RouteInputException("source 取值非法（契约登记枚举）: $source", OchErrorCode.OCH_1007),
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    rowVersion = rowVersion,
+)
