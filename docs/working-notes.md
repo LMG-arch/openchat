@@ -3884,3 +3884,10 @@ B-005 已解除且 `dc11.log` 在当前 HEAD 全绿；`docs/known-issues.md` 开
 **下一轮第一件事**：本笔改动提交并 `--no-ff` 合回 `develop`；随后运行一次 `dev check`
 取当前 HEAD 的 13 阶段证据（本轮改了 Python 测试文件与文档，按 D-A-220 只认日志末尾判据）。
 之后仍无待开工 T 任务（断点卡「下一任务 = 无」），第八族候选封闭面见本轮结论。
+
+**本轮门禁结论（已取得）**：`dc12.log` 首跑在阶段 7 以 exit 4 停下，报
+`OPENCHATCTL_GRADLE_HOME 指向的目录中没有 bin/gradle(.bat)` —— **环境变量传错，不是代码回归**：
+`GRADLE_USER_HOME` 是依赖缓存目录（`D:/work/toolchain/gradle-home`），
+`OPENCHATCTL_GRADLE_HOME` 是 **Gradle 安装目录**（`D:/tools/gradle-8.14.2`），二者不可混用。
+改回后 `dc13.log`：**ALL 13 STAGES GREEN / `EXIT=0`**，Python 单元 214 项 0 失败。
+后续轮次照抄 `.dc8.sh`（已被 `.gitignore` 的 `/.dc*.sh` 覆盖，不入历史）。
