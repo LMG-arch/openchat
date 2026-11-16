@@ -1424,3 +1424,79 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
   Agent 凭证三选由向导决定 / 同一 server_id 双实例冲突检查 / 首版只支持保身份搬迁）；
 - 恢复的**领域落点**：把解密后的快照换回 `OCH_DATA_DIR`（`PersistenceException` 与迁移版本
   单调性由 `SqliteDatabase` 既有守卫承担），媒体块按清单顺序拼回 `media/originals/`。
+
+---
+
+## 当前轮：T-P7-07（跨平台恢复：恢复前保护备份、版本/空间/校验预检、失败不覆盖、实体计数核对，AC-28）
+
+### 任务口径（计划书 7.8 第 404 行）
+
+`T-P7-07 | 跨平台恢复：恢复前保护备份、版本 / 空间 / 校验预检、失败不覆盖、实体计数核对 | 依赖 T-P7-06 | 恢复模块 | AC-28 通过；恢复后默认撤销活跃设备会话`
+
+AC-28（计划书 489）：`全量备份跨平台恢复完整，失败不覆盖原实例；数据来自单一根目录；加密默认开启、可显式关闭但须风险警告与强审计；未加密备份不得含隐私文件（10.16.5 / 10.16.6）`
+
+规格条文来源：10.11「恢复与迁移」（808—815 行）+ 10.16.4「自定义目录与整体搬迁」+ 10.16.5「日常备份与全体搬家」+ CFG-55（恢复前保护副本最少份数）。
+
+### 已确认现状（T-P7-06 已备齐，勿重建）
+
+- `BackupService.readManifestOf(packageDir)`：清单是恢复侧唯一入口。
+- `BackupVerifier().verify(packageDir, passphrase)` → `BackupVerification{passed, failures}`，八类检查。
+- `BackupManifest` 已含 `schema_version` / `server_id` / `database` / `media[]{chunks}` / `tables[]`
+  / `encryption` / `warnings` —— 恢复所需的一切判据都在清单里。
+- `SqliteDatabase.open` + `MigrationRegistry` 已做迁移版本单调性与降级拒绝；
+  `DataRoot` 有 `isInsideRoot` / `ensureStructure` / 固定子目录清单。
+- `docs/backup-restore.md` 第 7 节已把规格 796/799/807/808 的冻结口径写清。
+
+### 设计决策（D-A-147 起）
+
+1. **D-A-147 产物 = `server/backup` 内新增 `RestoreService` + `RestoreModels`，零新增路由 / 表**。
+   恢复是运维面操作（与备份对称），规格 10.11 无任何机读接口条文；`server/backup` 已登记
+   `:server:backup -> { :contracts, :server:persistence-sqlite }`，恢复所需的库操作全在
+   `persistence-sqlite` 的公开面上，无需碰 core。
+2. **D-A-148 恢复流程七步（每步失败都不进入破坏阶段）**：
+   1. **预检**（只读）：清单存在且可解析 → `BackupVerifier.verify(packageDir, passphrase).passed`
+       → 清单 `schema_version` ≤ 当前程序支持的最新迁移版本（更高 = 拒绝，报「请升级程序」）
+       → 目标数据根可写、可用空间 ≥ 包内全部 `bytes` 之和 × 安全系数
+       → `CFG-55` 保护副本份数（`preRestoreCopies`，禁止 0）；
+   2. **恢复前保护备份**：用备份模块对**当前实例**立即做一次备份，写入 `CFG-10` 备份目录；
+      份数不足时**拒绝恢复**（规格 807「失败不得覆盖现有数据」的前置保障）；
+   3. **暂存解包**：把数据库快照与媒体块解到数据根之外的**临时目录**（`Files.createTempDirectory`），
+      解包过程中逐块复核 sha256，任何不符立即中止（此时现有数据零改动）；
+   4. **切换**：旧库与旧媒体先改名到 `<dataRoot>/tmp/restore-rollback-<戳>/`（不删除），
+      再把暂存内容移入正式位置；
+   5. **撤销活跃设备会话**（规格 799：恢复后默认撤销，AC-28 明列）：`device_session.revoked_at`
+      全量置为恢复时刻；**Agent 凭证不自动处理**（由 T-P7-08 迁移向导选择保留 / 轮换 / 冻结）；
+   6. **完整性核对**（规格 808）：`PRAGMA integrity_check` + 迁移版本 + 逐表行数与清单 `tables[]`
+      比对 + 媒体文件数 / 总字节与清单比对；
+   7. **提交 / 回滚**：第 6 步全过才删除回滚目录；任一步失败 → 把回滚目录移回原位，
+      现有数据复原，返回失败原因清单（**不得留下「一半旧一半新」**，规格 10.16.4）。
+3. **D-A-149 空间预检口径**：所需空间 = 包内 `database.bytes` + 全部 `media chunks bytes` 之和
+   × 2（解包 + 切换时的临时副本）+ 保护备份估算（当前库 + 媒体体积）。
+   空间不足时拒绝并给出「需要 X 字节 / 可用 Y 字节」，不尝试部分恢复。
+4. **D-A-150 版本预检双向**：
+   - 包 `schema_version` **低于**当前程序支持版本 → 允许（恢复后由 `SqliteDatabase.open` 自动前进迁移）；
+   - 包 `schema_version` **高于**当前程序 → **拒绝**，错误信息要求先升级程序（避免旧程序写坏新库）；
+   - 包 `format_version` 不等于 `BackupManifest.FORMAT_VERSION` → 拒绝（清单结构不兼容）。
+5. **D-A-151 跨平台恢复由「包内路径一律 `/` 分隔 + 相对路径」结构性保证**：清单里所有
+   `path` 都是 `media/originals/<id>.chunkNNNN` 形式，恢复侧只做 `packageDir.resolve(path)`
+   与 `mediaDir.resolve(relative)`，不使用任何平台绝对路径；测试以「Windows 上写出的包 →
+   在临时根上恢复 → 逐字节相等」承担（Linux 侧同一代码路径，因无绝对路径而不可能不同）。
+6. **D-A-152 零新增错误码**：恢复失败统一 `OCH-7001`（与备份同码，运维面），消息点明具体环节；
+   空间不足 / 版本过高 / 保护副本不足 / 校验失败各有独立可读消息，不靠错误码区分。
+7. **D-A-153 CFG-55 在模块内以必填构造参数接收**（`RestoreOptions.preRestoreCopies`），
+   变量名解析留在装配层（D-A-096 / D-A-145 同口径）；`< 1` 构造即失败，禁止设 0。
+
+### 已完成步骤
+
+1. [x] 读计划书 404 / 489 行 + 规格 10.11 恢复与迁移 + 10.16.4 / 10.16.5 + CFG-55
+2. [ ] 本笔记 + D-A-147—153 落盘（本提交）
+3. [ ] `RestoreModels`（`RestoreOptions` / `RestorePlan` / `RestoreResult` / `RestoreReport`）
+4. [ ] `RestoreService`（七步流程 + 回滚）
+5. [ ] `RestoreServiceTest`（预检五项 / 失败不覆盖 / 计数核对 / 设备会话撤销 / 回滚）
+6. [ ] `docs/backup-restore.md` 第 7 节改写为「已实现」并补恢复操作步骤
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-28 行
+
+### 下一步
+
+先落 `RestoreModels` + `RestoreService` 可编译骨架（预检 → 保护备份 → 暂存 → 切换 → 撤销会话 →
+核对 → 提交/回滚），再写测试。
