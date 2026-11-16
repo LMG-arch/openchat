@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..ck_checks import check_cli_wiring
 from .model import load_contract_model
 from .validate import validate_contract_sources
 
@@ -31,6 +32,15 @@ def run_routes(root: Path | None = None) -> int:
     for route in routes:
         print(f"    - {route['method'].upper():6} {route['path']:50} "
               f"{route['fg']} / {route['ct']} / cli: {route['cli']} / auth: {route['auth']}")
+    cli_names = {route["cli"] for route in routes if route.get("cli")}
+    pending, cli_problems = check_cli_wiring(cli_names)
+    if cli_problems:
+        print("contract routes: CK-10 CLI wiring failed, exit 4")
+        for problem in cli_problems:
+            print(f"  - {problem}")
+        return 4
+    print(f"  cli names           : {len(cli_names)} "
+          f"(registered {len(cli_names) - len(pending)} / pending KI-014 {len(pending)})")
     print(f"  openapi operations  : {len(model.openapi_operations())}")
     print(f"  error codes         : {len(model.error_codes())} (contracts/errors.yaml)")
     print(f"  event types         : {len(model.event_types())} (contracts/events.yaml)")

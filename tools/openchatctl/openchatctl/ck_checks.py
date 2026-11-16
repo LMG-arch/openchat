@@ -109,10 +109,56 @@ def run_route_completeness(root: Path | None = None) -> int:
             problems.append(f"CK-10 接口缺 CLI 命令登记: {route['method'].upper()} {route['path']}")
         if not route.get("ct"):
             problems.append(f"CK-10 接口缺 CT 编号: {route['method'].upper()} {route['path']}")
+    cli_names = {route["cli"] for route in routes if route.get("cli")}
+    pending, cli_problems = check_cli_wiring(cli_names)
+    problems.extend(cli_problems)
     if problems:
         print("route completeness (CK-10): FAILED, exit 4")
         for p in problems:
             print(f"  - {p}")
         return EXIT_CHECK_FAILED
-    print(f"route completeness (CK-10): OK ({len(routes)} allowlisted route(s) all documented / CLI-mapped / CT-tagged)")
+    print(f"route completeness (CK-10): OK ({len(routes)} allowlisted route(s) all documented / "
+          f"CT-tagged; {len(cli_names) - len(pending)} cli name(s) mapped to registered commands; "
+          f"{len(pending)} pending KI-014)")
     return 0
+
+
+# 手册 6.10 / 6.11「接口有命令、命令有接口、无孤儿命令」：`cli` 列的命令名必须真在
+# openchatctl 注册表里。KI-005（2026-11-16）已清偿 conversation / message / event / usage
+# 四族；其余命令族仍待实现（KI-014），按待办计而不是失败——出现「四族缺实现」或清单外
+# 新命令族（凭空发明命令）即失败。
+DELIVERED_CLI_FAMILIES = frozenset({"conversation", "message", "event", "usage", "server"})
+PENDING_CLI_FAMILIES = frozenset({
+    "account", "admin", "agent", "auth", "credential", "group", "media",
+    "moderation", "moment", "relation", "relay",
+})
+
+# 派生命令：命令是既有登记路由的本地组合，不单独占 allowlist 行（手册 6.11 列出
+# `server health`，其读取面就是 `server info` 的元信息路由，健康判定在 CLI 侧完成）。
+DERIVED_CLI_COMMANDS = frozenset({"server health"})
+
+
+def check_cli_wiring(cli_names: set[str]) -> tuple[set[str], list[str]]:
+    """把 allowlist 的 cli 命令名与命令行注册表双向核对；返回（待实现名，问题清单）。"""
+    from . import commands  # 延迟导入：commands 顶层 import 本模块的 run_docs_sync
+
+    registered = set(commands.COMMAND_NAMES)
+    problems: list[str] = []
+    pending: set[str] = set()
+    for entry in sorted(cli_names - registered):
+        family = entry.split(" ")[0]
+        if family in DELIVERED_CLI_FAMILIES:
+            problems.append(f"CK-10 接口有命令但命令未实现: {entry}")
+        elif family in PENDING_CLI_FAMILIES:
+            pending.add(entry)
+        else:
+            problems.append(f"CK-10 未登记的命令族: {entry}（既未实现也未登记为待办）")
+    for name in sorted(registered):
+        if name in DERIVED_CLI_COMMANDS:
+            continue
+        family = name.split(" ")[0]
+        if family in DELIVERED_CLI_FAMILIES or family in PENDING_CLI_FAMILIES:
+            if name not in cli_names:
+                problems.append(f"CK-10 孤儿命令（无对应接口）: {name}")
+    return pending, problems
+

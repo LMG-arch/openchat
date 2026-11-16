@@ -1603,3 +1603,49 @@
   审计行承载；规格 13.5 凭证生命周期；避免同一客观事实被记成两件不同的事。
 - **影响**：`AgentPresenceEventTest`「credential invalidation disconnect does not report the
   agent as offline」以真实 `CredentialInvalidationBus.publish` 断言该边界。
+
+### D-A-192 `openchatctl` 业务命令一律走真实 HTTP，不直连数据库（KI-005）
+- **问题**：`openchatctl` 已有 `server info` / `server health` 两个只读命令，但
+  conversation / message / event / usage 四族 13 个命令名早已登记在 `routes.allowlist.yaml`
+  的 `cli:` 列却没有实现（KI-005）；实现方式有两条路——CLI 直接打开 SQLite 改业务数据，
+  或按契约走 HTTP。
+- **决定**：全部业务命令实现为**契约 HTTP 客户端**（`tools/openchatctl/openchatctl/bizcmd.py`）：
+  请求带 `Authorization: Bearer <token>`、`X-Openchat-Api-Version: v1`，写命令带
+  `X-Openchat-Idempotency-Key`，响应按契约统一三段封装解析。
+- **依据**：手册 6.10「CLI 内部调用与接口层同一领域服务或同一 HTTP 契约，禁止绕过接口直连
+  数据库改业务数据」；R18「所有管理 / 运维 / 接入动作只允许通过 openchatctl，禁止直连数据库
+  改业务数据」；直连库还会绕过标准写管线（认证 / 版本门 / 幂等 / 限流 / 审计 / 序号 / 事件）。
+- **影响**：命令的可用性取决于服务端可达（不可达退出码 5，与 `server` 族一致）；
+  不改动任何 Kotlin 侧代码、不新增路由、不新增配置变量。
+
+### D-A-193 KI-005 的清偿范围严格限定为四族 13 个命令名，其余命令族登记 KI-014
+- **问题**：allowlist `cli:` 列共 61 个命令名，其中 47 个属于 account / admin / agent /
+  auth / credential / group / media / moderation / moment / relation / relay 各族。
+  一次性补齐会变成大范围新实现（且多数命令族缺少 CLI 侧的验收判据来源）。
+- **决定**：本轮只实现 KI-005 明确点名的 13 个命令名；其余 47 个以新条目 **KI-014** 登记
+  （开放问题必须写明影响面与后续版本，T-P8-08 DoD），CK-10 把「待实现」与「失败」区分开：
+  已交付族命令缺实现 → 失败；清单内待实现族 → 计为 pending；清单外新命令族 → 失败。
+- **依据**：CLAUDE.md 白名单硬门禁与 R75「禁止空接口 / 桩实现」——要么真实现，要么明确
+  登记为未实现待办，不得注册假命令；规格 12.2 / 手册 6.11 只为已交付业务面要求 CLI 承接。
+- **影响**：`openchatctl contract routes` 现在报告 `registered 14 / pending KI-014 47`；
+  Ki-005 由「未解决」改为「已解决」，KI-014 记为未解决（0.2.0）。
+
+### D-A-194 写命令的幂等键由调用方提供，CLI 不自造随机键
+- **问题**：便利性上 CLI 可以自动生成幂等键，但那样「同一次业务意图被重复执行」就永远
+  无法被服务端识别为重复提交（每次都是新键），幂等语义被 CLI 悄悄废掉。
+- **决定**：全部写命令（conversation send / read、message send / recall / delete、
+  event subscribe 的创建分支、event replay）**必填** `--idempotency-key`；缺失即退出码 2，
+  请求根本不发出。命令内的「三选一」与「缺必填」同样在客户端先行拦截（不产生网络请求）。
+- **依据**：手册 2.7「幂等键由调用方给出，全部写接口必填」；OCH-1002「幂等键缺失」；
+  D-A-044（事件与业务写共用序号，重放必须可判定）。
+- **影响**：`tests/unit/test_biz_cli.py` 断言缺键时 `server.requests == []`（零网络请求）。
+
+### D-A-195 `event` / `usage` 只允许 Agent 凭证入口；`--surface` 缺省 agent
+- **问题**：conversation / message 双面（`/api/app/v1` 与 `/api/agent/v1`）可选，
+  而 event / usage 路由的 allowlist `auth:` 是 `agent_credential`，只有 Agent 面。
+- **决定**：`--surface` 只接受 `app` / `agent`（缺省 `agent`），取值非法或对只支持 Agent
+  凭证的命令传 `app` 一律退出码 2（不发请求）；双面命令只是切换路径前缀，判据由服务端统一。
+- **依据**：allowlist `auth: agent_credential`；OCH-2001「凭证类别与入口不匹配」；
+  R06「App / Agent 双入口复用同一领域服务」——差异只在认证适配层，CLI 不重复判据。
+- **影响**：`event subscribe` 用「是否给 `--url`」区分「列出订阅（GET）」与「创建订阅
+  （POST + 幂等键）」——两个方向共用 allowlist 同一 `cli:` 名，语义由是否有 `--url` 决定。

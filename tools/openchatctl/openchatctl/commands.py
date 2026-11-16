@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from . import bizcmd
 from . import check_deps
 from . import configcmd
 from . import devcmd
@@ -90,6 +91,72 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
     ("server health", "server health --server <url> [--json] [--timeout <seconds>]",
      "健康检查与依赖状态：可达性、稳定身份、版本对、联邦未启用声明（AC-38）",
      "FG-01 / CT-01 / 手册 6.7", servercmd.run_health),
+    # ---- T-P2-09 / KI-005：业务命令族，命令名与 routes.allowlist.yaml 的 cli 列逐字对应 ----
+    ("conversation list",
+     "conversation list --server <url> --token <bearer> [--surface app|agent] "
+     "[--cursor <token>] [--limit <n>] [--json] [--timeout <seconds>]",
+     "会话列表（GET /api/{app,agent}/v1/conversations，FR-MSG-010，keyset 游标分页）",
+     "FG-08 / CT-08 / 手册 6.7 / 6.10", bizcmd.runner("conversation list")),
+    ("conversation history",
+     "conversation history --server <url> --token <bearer> --conversation <id> "
+     "[--surface app|agent] [--cursor <token>] [--limit <n>] [--json]",
+     "会话历史游标分页与已读位置（GET /conversations/{id}/messages，FR-MSG-001 / 019）",
+     "FG-08 / CT-08 / 手册 6.7", bizcmd.runner("conversation history")),
+    ("conversation send",
+     "conversation send --server <url> --token <bearer> --conversation <id> "
+     "(--text <text> | --media <media_id> | --forward-from <message_id>) [--quoted <message_id>] "
+     "--idempotency-key <key> [--surface app|agent] [--json]",
+     "会话内发送消息（POST /conversations/{id}/messages，正文 / 媒体 / 转发三选一）",
+     "FG-08 / FG-09 / CT-08 / 手册 2.7 / 6.7", bizcmd.runner("conversation send")),
+    ("conversation read",
+     "conversation read --server <url> --token <bearer> --conversation <id> --seq <n> "
+     "--idempotency-key <key> [--surface app|agent] [--json]",
+     "推进已读位置（PATCH /conversations/{id}/read_position，单调不回退，FR-MSG-019）",
+     "FG-08 / CT-08 / 手册 2.7 / 6.7", bizcmd.runner("conversation read")),
+    ("conversation sync",
+     "conversation sync --server <url> --token <bearer> [--surface app|agent] "
+     "[--cursor <token>] [--limit <n>] [--json]",
+     "多设备同步补拉（GET /sync，全局序号游标后的新消息 / 已读 / 撤回 / 删除标记）",
+     "FG-08 / CT-08 / 手册 6.7", bizcmd.runner("conversation sync")),
+    ("message send",
+     "message send --server <url> --token <bearer> --to <account_id> "
+     "(--text <text> | --media <media_id> | --forward-from <message_id>) [--quoted <message_id>] "
+     "--idempotency-key <key> [--surface app|agent] [--json]",
+     "发送消息（POST /messages，与真人入口同一实现 R06，幂等重放返回首次结果）",
+     "FG-09 / CT-09 / 手册 2.7 / 6.7", bizcmd.runner("message send")),
+    ("message recall",
+     "message recall --server <url> --token <bearer> --message <id> --idempotency-key <key> "
+     "[--surface app|agent] [--json]",
+     "撤回消息（DELETE /messages/{id}，发送者本人在 CFG-38 窗口内，超窗 OCH-4007）",
+     "FG-09 / CT-09 / 手册 2.7 / 6.7", bizcmd.runner("message recall")),
+    ("message delete",
+     "message delete --server <url> --token <bearer> --message <id> --idempotency-key <key> "
+     "[--surface app|agent] [--json]",
+     "仅自己视图删除（DELETE /messages/{id}/self_view，与撤回语义分离 H19）",
+     "FG-09 / CT-09 / 手册 2.7 / 6.7", bizcmd.runner("message delete")),
+    ("message search",
+     "message search --server <url> --token <bearer> --q <关键词> [--surface app|agent] "
+     "[--cursor <token>] [--limit <n>] [--json]",
+     "消息搜索（GET /messages/search，结果按会话隔离，排除已撤回与自己删除的消息）",
+     "FG-09 / CT-09 / 手册 6.7", bizcmd.runner("message search")),
+    ("event subscribe",
+     "event subscribe --server <url> --token <bearer> [--url <https-url> [--event-type <type> ...] "
+     "--idempotency-key <key>] [--json]",
+     "Webhook 订阅：不带 --url 列出本人订阅（GET），带 --url 创建订阅（POST，https 强制）",
+     "FG-15 / CT-15 / 规格 7.8 / 手册 2.7 / 6.7", bizcmd.runner("event subscribe")),
+    ("event deliveries",
+     "event deliveries --server <url> --token <bearer> [--cursor <token>] [--limit <n>] [--json]",
+     "本人投递记录查询（GET /webhooks/deliveries，按事件 server_seq 升序分页）",
+     "FG-15 / CT-15 / 手册 6.7", bizcmd.runner("event deliveries")),
+    ("event replay",
+     "event replay --server <url> --token <bearer> --event <event_id> --idempotency-key <key> "
+     "[--json]",
+     "手工补投死信（POST /webhooks/deliveries/{event_id}/replay，只对 dead 重置预算）",
+     "FG-15 / CT-15 / 手册 2.7 / 6.7", bizcmd.runner("event replay")),
+    ("usage query",
+     "usage query --server <url> --token <bearer> [--cursor <token>] [--limit <n>] [--json]",
+     "自身接口调用 / 错误 / 审计查询（GET /usage，只返回调用方有权查看的范围）",
+     "FG-15 / CT-21 / 手册 2.13 / 6.7", bizcmd.runner("usage query")),
 ]
 
 COMMAND_NAMES = [c[0] for c in COMMANDS]

@@ -59,7 +59,7 @@ class KnownIssuesTest(unittest.TestCase):
     def test_issue_ids_are_unique_and_complete(self):
         ids = re.findall(r"^\| (KI-\d{3}) \| P\d \|", self.text, re.MULTILINE)
         self.assertEqual(len(ids), len(set(ids)), "KI 编号重复")
-        self.assertEqual(ids, [f"KI-{i:03d}" for i in range(1, 14)], "KI 编号不连续")
+        self.assertEqual(ids, [f"KI-{i:03d}" for i in range(1, 15)], "KI 编号不连续")
 
     def test_every_open_issue_has_impact_and_followup_version(self):
         rows = [
@@ -67,7 +67,7 @@ class KnownIssuesTest(unittest.TestCase):
             for cells in table_rows(self.text, "| KI-")
             if len(cells) == 10 and re.fullmatch(r"P\d", cells[1])
         ]
-        self.assertGreaterEqual(len(rows), 13)
+        self.assertGreaterEqual(len(rows), 14)
         for cells in rows:
             self.assertEqual(len(cells), 10, f"{cells[0]} 列数不是 10")
             issue, status, impact, planned = cells[0], cells[9], cells[6], cells[8]

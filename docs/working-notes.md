@@ -2348,3 +2348,34 @@ T-P2-09 作为分支名，不新造 T 编号（同 KI-008 / KI-003 口径，D-A-
 - 写 `tools/openchatctl/openchatctl/bizcmd.py`（HTTP 客户端 + 参数校验 + 输出）。
 - 在 `commands.py` 注册 13 行；`tests/unit/test_biz_cli.py` 环回 HTTP 测试。
 - `dev check` 到 ALL 13 STAGES GREEN → 更新 known-issues / decisions / progress → 合回 develop。
+
+### 完成（2026-11-16，KI-005 已解决）
+- 提交链：`9c3605d`（设计与步骤）→ `feature/T-P2-09-openchatctl-business-commands` 上实现与门禁。
+- 代码：`tools/openchatctl/openchatctl/bizcmd.py`（13 命令 / 单 Command 表 / 统一 `Request`）、
+  `commands.py` +13 行、`servercmd.py` 打印助手改公开名（`print_envelope` / `print_business_error`）、
+  `ck_checks.py` 新增 `check_cli_wiring` 与 `DELIVERED_CLI_FAMILIES` / `PENDING_CLI_FAMILIES` /
+  `DERIVED_CLI_COMMANDS`、`contractgen/routes.py` 报告 registered / pending。
+- 测试：`tests/unit/test_biz_cli.py` 28 项；Python unit 166 项全绿。
+- 文档：`known-issues.md`（KI-005 已解决 + 新增 KI-014，共 14 条：开放 9 / 已解决 4 / 纪律关闭 1）、
+  `decisions-auto.md`（D-A-192—195）、`01-progress.md`（断点卡新增本轮条目 + T-P8-08 行口径更新）、
+  `worklog.md`、本文件；`test_final_release_docs.py` 的 KI 编号上界 13 → 14。
+- 门禁：`dev check` ALL 13 STAGES GREEN（本轮最后一次运行见提交信息摘要）。
+
+### 复用坑（写给下一轮）
+1. `commands.COMMANDS` 是**单表**且被 `ck_checks` 延迟导入；在 `ck_checks` 顶层 `import commands`
+   会形成循环导入——用函数内 `from . import commands`。
+2. `server health` 没有独立 allowlist 行（读的是 `server info` 的元信息路由），已登记为
+   `DERIVED_CLI_COMMANDS`；新增此类「本地组合命令」必须同时登记该集合，否则 CK-10 报孤儿命令。
+3. 新增命令族时同步改 `DELIVERED_CLI_FAMILIES`（族内命令必须真实现）与 `PENDING_CLI_FAMILIES`
+   （族内命令允许待实现），两处都不在 → CK-10 判「未登记的命令族」失败。
+4. 本机跑 Python 必须带 `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl`
+   并使用 `D:/tools/python313/python.exe`（系统 python3.15 无 PyYAML）；`dev check` 还需
+   `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `JAVA_HOME`。
+5. 环回测试里 `_Loopback(status, body)` 的位置参数顺序是 (status, body)，只传 body 要写
+   `_Loopback(body=...)`，否则 `send_response(dict)` 抛 `unhashable type: 'dict'`。
+
+### 下一轮起点
+无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：001/002/007/009/010/011/012/013/014。
+其中不需要新契约、可继续清偿的候选：**KI-014**（其余 11 族 47 个命令名，命令族清单已在
+`ck_checks.PENDING_CLI_FAMILIES`，按族推进：auth / account / credential → relation → group →
+media → moment → moderation / admin → relay）。
