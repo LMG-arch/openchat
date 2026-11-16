@@ -63,10 +63,11 @@ data class ReconnectPolicy(
         require(maxMillis >= initialMillis) { "maxMillis 不得小于 initialMillis" }
     }
 
+    /** 第 1 次重试等 [initialMillis]，之后每次乘 [multiplier]，封顶 [maxMillis]。 */
     fun delayFor(attempt: Int): Long {
-        if (attempt <= 0) return initialMillis
+        if (attempt <= 1) return initialMillis
         var delay = initialMillis
-        repeat(attempt) { if (delay < maxMillis) delay = (delay * multiplier).coerceAtMost(maxMillis) }
+        repeat(attempt - 1) { if (delay < maxMillis) delay = (delay * multiplier).coerceAtMost(maxMillis) }
         return delay
     }
 }
