@@ -1833,3 +1833,21 @@
 - **影响**：`AccountDeletionTest` 的注销完成用例补断言「活跃令牌 0 行 / 总行数 1（撤销不删除）」；
   `GovernanceTest` 的封禁用例补同形断言。**判据只加不减**：零新增路由 / 字段 / 事件 / 错误码 /
   `OCH_*` 变量，契约面与备份包格式零改动，M034 表结构零改动。
+
+### D-A-209 设备会话纳入备份取证条款 + 取证清单补封闭守卫（KI-011 遗留缺口第三处）
+- **问题**：D-A-207 修掉了 `push_token` 的取证漏格，但同类漏格是否还有别处？把 44 张迁移建表与
+  `BackupService.scopeClauses` 六条条款逐条机械对账，`device_session` 是**唯一不在任何条款里**
+  的表——它只出现在 `exclusions`（「随快照保存但恢复默认撤销」）。排除说明不等于取证声明。
+- **决定**：**不算新功能，是既有判据的缺陷补齐**（同 D-A-187 / 207 / 208 口径，不新增 T 编号）。
+  ① `device_session` 归入 10.11-范围-1（账号绑定 / 状态类），与 `agent_credential` /
+  `account_presence` / `push_token` 同类；② **保留** `exclusions` 里的「恢复默认撤销」说明——
+  取证声明与恢复口径是两件事，不互相替代；③ **新增封闭守卫断言**（本轮真正的产物）：
+  `BackupServiceTest` 读运行库 `sqlite_master` 的全部业务表（排除 `schema_migrations` /
+  `sqlite_sequence` / `sqlite_*`），断言「库表集合 − 取证条款覆盖集合 = 空集」。
+- **依据**：规格 10.11 六条条款要求「全部账号与资料」可取证；`device_session` 是账号绑定的
+  设备侧凭证，不在任何条款下即取证不完整。前两次漏格（`push_token`、`device_session`）都是
+  「新增表时忘记登记」的人肉疏忽，加封闭守卫才能从结构上终止同类复发。
+- **负向验证**（关键）：把 `device_session` 从条款里删掉重跑，`scope evidence` 用例**立刻 FAILED**；
+  恢复后 PASSED。证明守卫不是恒真断言，判据强度真实。
+- **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量，备份包格式零改动，
+  `server:backup:test` 全绿（含 11 项 BackupServiceTest + 9 项 RestoreServiceTest）。
