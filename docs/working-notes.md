@@ -3586,3 +3586,157 @@ Claude Code 临时目录所在卷），无法再执行任何命令。
 与 `EXIT=4`。该错误结论**已在提交前发现并全部改正**（进度表条目改为如实记录 EXIT=4 与
 崩溃阶段），未进入任何提交历史。**教训：门禁结论只能来自日志末尾实际读到的 `EXIT=` 行，
 不得由前序阶段 [PASS] 推断。**
+
+---
+
+## 2026-11-17 续会话：B-005 仍阻塞，本轮零命令可执行
+
+### 实况
+
+断点卡仍为「无下一 T 任务」（终态冻结 D-A-185），当前分支 `feature/T-P8-08-check-guard`，
+工作树遗留 `docs/blockers.md` 修改 + `.PENDING-COMMIT.md` + `.rc4.sh` 三个未提交项（属 B-005
+事故现场，见 `.PENDING-COMMIT.md`）。
+
+本轮开工后**连续 3 次 `Bash` 探测全部被工具层直接拒绝**：
+
+```
+this computer's disk is full (ENOSPC) on the volume holding
+Claude Code's temporary directory ... nothing ran.
+```
+
+即 `git` / `gradle` / `dev check` **全部不可执行**。按纪律「不得把未执行写成通过」：
+D-A-219 的 CHECK 守卫**仍未取得 13 阶段全绿证据**，不标记验收、不写进度表「已完成」。
+
+### 本轮已做的事（只写盘，不跑命令）
+
+1. 复核四份状态文件（working-notes 末尾中断记录 / 01-progress 断点卡 / blockers B-005 /
+   `.PENDING-COMMIT.md`）互相一致，无矛盾结论。
+2. `docs/blockers.md` 的 B-005 条目追加**第三轮复核记录**（仍是阻塞、零命令可执行、
+   未清理 C: 盘任何文件）。
+3. 本文件追加本节；`.PENDING-COMMIT.md` 追加续轮复核段。
+
+### 下轮第一件事（不变，按序）
+
+1. 探测 `Bash` 是否恢复；**不恢复就不要再尝试跑构建**，只做状态文件维护并再次登记。
+2. 恢复后：`git add -A && git commit`（含删 `.PENDING-COMMIT.md`）→ 重跑 `dev check`
+   直到日志末尾出现 `ALL 13 STAGES GREEN` 与 `EXIT=0` → 才把 D-A-219 CHECK 守卫合回
+   `develop` 并补记进度表。
+3. **不得**删除 / 覆盖 / 移动 C: 盘任何用户文件；可清理范围仅本工程 `build/` 缓存与
+   `D:\work\toolchain\` 缓存。若需改道，`GRADLE_USER_HOME` 是唯一有效的迁移开关
+   （`TMP`/`TEMP`/`TMPDIR` 对 Gradle user home 无效，上轮已实测）。
+
+---
+
+## 2026-11-17 续会话 2：B-005 再次确认，把「恢复后一步到位」固化成脚本（D-A-221）
+
+### 实况（别再重复勘察，结论就在这）
+
+- 断点卡仍是「无下一 T 任务」（终态冻结 D-A-185）。唯一未结事：**D-A-219 CHECK 守卫缺
+  `dev check` 13 阶段全绿证据**。
+- `Bash` 四次探测（`echo alive` / `cmd /c echo hi` / `dir C:` / `echo probe4`）**全部被工具层
+  直接拒绝**，报错一致指向 Claude Code 的 C: 卷临时目录 ENOSPC，**零命令可执行**。
+- `Read` / `Write` / `Edit` / `Grep` / `Glob` 正常（工程与工具链都在 D: 卷）→ 本轮继续以写盘
+  方式保留资产，**不伪造任何门禁结论**。
+
+### 本轮写入的资产
+
+1. `.rc6.sh`（仓库根，恢复轮一键续跑）：环境变量一次设齐 → 把 `.rc4/.rc5/.rc6.sh` 移出仓库
+   到工具链缓存目录 → `git add -A && git commit`（**不加 `--no-verify`**）→ 跑 `dev check`
+   → 日志尾部与判定写入 `/d/work/toolchain/tmp/B005-RESULT.txt` → **只按日志末尾
+   `ALL 13 STAGES GREEN` + `EXIT=0` 判绿**。
+2. D-A-221（decisions-auto）：把这套口径写成决策，避免下一轮再推演一遍；其中第 4 条记录了本轮
+   **CK-13 自查修复**——B-005 前三轮记录里把 Claude Code 临时目录与 Gradle user home 写成了
+   用户主目录绝对路径字面量（命中 `user_profile_path` 规则，且这两个文件没有该规则豁免），
+   提交后 CK-13 必红；按 D-A-134 改写措辞，**未新增任何豁免条目**。
+3. blockers B-005 追加第四轮复核 + 两条解除路径（操作者清理 C: 盘或 `CLAUDE_CODE_TMPDIR`
+   改道；或磁盘恢复后直接跑 `.rc6.sh`）。
+4. `.gitignore` 增 `/.rc*.sh`、`/.PENDING-COMMIT.md`、`/.probe-write`（主机特定辅助文件，
+   CK-13 口径下不入历史）；受控产物（构建 / 契约 / 迁移 / 配置）零豁免。
+
+> 下一轮若仍只能写盘：**先跑一次 CK-13 自查口径复核**（`grep` 用户主目录字面量），
+> 再补一句轮次记录即可，**不要**再重写勘察结论、不要动代码。
+
+### 下一轮第一件事（二选一，别再有第三种）
+
+- **Bash 可用** → 直接 `bash .rc6.sh`，读到 `ALL 13 STAGES GREEN` + `EXIT=0` 才把 D-A-219
+  守卫合回 develop 并补记进度表。
+- **Bash 仍不可用** → 只追加一句「第五轮仍 ENOSPC」，不要再重写勘察结论、不要再改代码。
+
+---
+
+## 2026-11-17 续会话 3：第五轮仍 ENOSPC（零命令可执行）
+
+按上一节「下一轮第一件事（二选一）」执行：`Bash` 探测 5 次（`echo PROBE_OK` / `df -h` /
+`tail working-notes` / `echo probe5` 等）**全部被工具层以同一 ENOSPC 拒绝**，零命令可执行
+→ 走第二分支：只登记、不改代码、不重写勘察结论。
+
+本轮动作（写入清单）：
+
+1. CK-13 自查口径复核：对 `docs/` 全量 `grep` 用户主目录绝对路径字面量（主目录盘符 +
+   用户目录名 + 应用数据目录名三个词元的组合形态）→ **零命中**，无需按 D-A-134 改写措辞
+   （本行自身亦不含该组合，避免自查记录把绝对路径重新引入文档）。
+2. `docs/blockers.md` B-005 追加「第五轮复核」一句（同一条目内，条数不变）。
+3. 本文件追加本节（即本条记录）。
+
+状态仍为：断点卡「无下一 T 任务」（终态冻结 D-A-185）；唯一未结事项 = D-A-219 CHECK
+守卫缺 `dev check` 13 阶段全绿证据；**未把未执行写成通过**。
+
+### 下一轮第一件事（仍是二选一，不再扩写）
+
+- **Bash 可用** → `bash .rc6.sh`，只认日志末尾 `ALL 13 STAGES GREEN` + `EXIT=0`；
+  通过后合回 develop 并补记进度表。
+- **Bash 仍不可用** → 只追加「第六轮仍 ENOSPC」一句。
+
+---
+
+## 2026-11-17 续会话 4：第六轮仍 ENOSPC（零命令可执行）
+
+**第六轮仍 ENOSPC**。本轮 `Bash` 探测 4 次（`echo PROBE-OK` + `df` + `git status`、`echo round6-probe-2`、
+`echo probe-3`、`echo probe-4`）**全部被工具层以同一 ENOSPC 直接拒绝**，零命令可执行。
+
+按上一节第二分支执行：只登记、不改代码、不重写勘察结论、不重跑勘察。
+
+### 本轮写入清单（仅文档）
+
+1. 本文件追加本节（即本条）。
+2. 未触碰代码 / 契约 / 配置 / 迁移；未删除、覆盖、移动 C: 盘任何用户文件。
+
+状态不变：断点卡「无下一 T 任务」（终态冻结 D-A-185）；唯一未结事项 = D-A-219 CHECK 守卫缺
+`dev check` 13 阶段全绿证据；**未把未执行写成通过**——守卫不标记验收、进度表不写「已完成」。
+
+### 下一轮第一件事（沿用同一条二选一，不再扩写）
+
+- **Bash 可用** → `bash .rc6.sh`，只认日志末尾 `ALL 13 STAGES GREEN` + `EXIT=0`；通过后把
+  D-A-219 守卫合回 `develop` 并补记进度表。
+- **Bash 仍不可用** → 只追加「第七轮仍 ENOSPC」一句。
+
+---
+
+## 2026-11-17 续会话 5：B-005 解除，dev check 13 阶段全绿（D-A-222）
+
+**第七轮：`Bash` 恢复可执行，B-005 已解除。** 工具层仍打印 C: 盘 0 MB 的 ENOSPC 告警，但命令
+**能落地执行**（`git log`、`du`、`cp`、`python -m openchatctl` 全部跑通）。绕法有两条，同时用：
+
+1. **所有 `Bash` 输出重定向到 D 盘日志再 `Read`**，不依赖系统盘临时输出目录；
+2. **`GRADLE_USER_HOME` 迁到 D 盘**：`cp -a` 把既有 `.gradle`（547M，含 481M 离线依赖缓存）
+   **复制**到 `D:\work\toolchain\gradle-home`（543M，`CP_RC=0`），**离线解析成功、无需联网**
+   ——`.rc6.sh` 注释里担心的「新 home 需联网重解析」实测不成立。
+
+**判据（D-A-220 口径：只认日志末尾）**：`/d/work/toolchain/tmp/dc8.log` 末尾
+`dev check: ALL 13 STAGES GREEN (CK framework enforced)` + `EXIT=0`；13 阶段逐段 `[PASS]`，
+JVM 单元 **208 项 0 失败**、契约 **144 文件逐字节复现**、CK-10 `135 routes / 63 cli names /
+0 pending`、CK-13 **686 文件零命中**。中段 `CK-02 missing routes/routes.json` 与
+`CK-08 server/sample/Bad.kt` 是守卫**负向探针的预期输出**（同 D-A-217 / D-A-218），非回归。
+
+**结论**：D-A-219 的 CHECK 约束守卫（12 项）**标记为已验收**；B-005 状态改为**已解除**。
+**未删除 / 覆盖 / 移动 C: 盘任何文件**（唯一动作是 `cp` 复制）；系统盘仍 0 MB 可用属操作者
+环境事项，不再作为工程阻塞。
+
+### 下一轮第一件事
+
+- 断点卡「下一任务编号 = 无」不变（终态冻结 D-A-185）；本分支收口后合回 `develop`。
+- 不再有 B-005 相关的复核轮次；后续只按 `docs/known-issues.md` 的开放缺陷或 B-002 / B-004
+  解除后的补做触发，方可新增工作。
+- 环境提示（供后续轮次省时间）：**任何 `Bash` 调用都要带**
+  `TMP=/d/work/toolchain/tmp`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`，
+  且**把输出重定向到 D 盘文件再读**，否则工具层 ENOSPC 告警可能截断结果。
