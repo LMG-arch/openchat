@@ -179,13 +179,20 @@ class RelayTunnelServer(
                         registry.accountBytes(serverId, 0, frame.frameBytes.toLong())
                     }
                     FrameType.DATA -> {
-                        streams[frame.streamId]?.let { remote ->
-                            runCatching {
-                                remote.getOutputStream().write(frame.payload)
-                                remote.getOutputStream().flush()
+                        // 速率闸在转发**之前**判定；超限显式关闭该逻辑流（不静默丢字节）
+                        if (registry.admitBytes(serverId, frame.payload.size.toLong())
+                            is RelayRateDecision.Throttled
+                        ) {
+                            closeStreamExplicitly(frame.streamId)
+                        } else {
+                            streams[frame.streamId]?.let { remote ->
+                                runCatching {
+                                    remote.getOutputStream().write(frame.payload)
+                                    remote.getOutputStream().flush()
+                                }
                             }
+                            registry.accountBytes(serverId, frame.frameBytes.toLong(), 0)
                         }
-                        registry.accountBytes(serverId, frame.frameBytes.toLong(), 0)
                     }
                 }
             }
@@ -215,7 +222,23 @@ class RelayTunnelServer(
         }
 
         private fun sendData(streamId: Long, payload: ByteArray) {
+            // 上行同样过速率闸：超限显式关闭该流（对端可感知 EOF），不静默丢弃
+            if (registry.admitBytes(serverId, payload.size.toLong()) is RelayRateDecision.Throttled) {
+                closeStreamExplicitly(streamId)
+                return
+            }
             send(TunnelFrame(streamId, FrameType.DATA, payload))
+        }
+
+        /**
+         * 显式关闭一条逻辑流：通知远端 + 关闭本地 socket。
+         *
+         * 这是「资源保护触发必须返回可重试错误、不得静默丢弃」的落地形态——对端会看到 TCP FIN，
+         * 而不是以为连接健在却收不到数据。既有**其他**流不受影响（限流不误伤，D-A-026 同型）。
+         */
+        private fun closeStreamExplicitly(streamId: Long) {
+            streams.remove(streamId)?.let { runCatching { it.close() } }
+            sendClose(streamId)
         }
 
         private fun sendClose(streamId: Long) {
