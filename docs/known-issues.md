@@ -6,7 +6,7 @@
 
 ## 0. 发布判定（v0.1.0）
 
-- 共 13 条：开放 10 条、已解决 2 条（KI-004 / KI-008）、已关闭纪律登记 1 条（KI-006）。
+- 共 13 条：开放 9 条、已解决 3 条（KI-004 / KI-008 / KI-003）、已关闭纪律登记 1 条（KI-006）。
 - **无高严重度问题，首版不阻断**：唯一「中」severity 的 KI-001 是环境缺失（Android SDK），
   不影响服务端 / 契约 / Web / Agent 链路；10 项 Android 相关 T 任务按 B-002 / B-004 缺席登记，
   验收报告如实标注「部分通过 / 缺席」，未把「未执行」写成「通过」。
@@ -19,7 +19,7 @@
 |---|---|---|---|---|---|---|---|---|---|
 | KI-001 | P0 | T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03 | 附录 G 客户端判据；AC-01 / 01A / 02 / 04 / 05 / 06 / 08 / 12 / 14 / 22 / 23 / 24 / 25 / 26 的客户端段 | 中 | Android SDK 缺失（B-002），Android 模块无法构建；`settings.gradle.kts` 已条件包含 Android 模块，JVM 管线不受影响 | 用户：无 Android 客户端可用，只能经 Web 控制台 / Agent 接入；开发者：9 个 Android 任务与 T-P8-02 缺席；运维：服务端部署与升级不受影响 | 环境具备 SDK 后按原任务顺序补做，不自行下载系统级组件 | 0.2.0（Android 客户端交付） | 未解决（B-002） |
 | KI-002 | P1 | T-P5-03 / 多实例部署 | H11 / CFG-31 | 低 | `RateLimiter` 固定窗口计数保存在进程内存（`ConcurrentHashMap`），多进程 / 多实例部署时各持一份计数 | 用户：单实例无影响；开发者：多实例限流口径失真；运维：部署前须外置计数 | 首版按单实例部署（规格首版范围无横向扩展要求） | 0.2.0（出现多实例需求时随 T-P5-03 评估） | 未解决 |
-| KI-003 | P2 | T-P2-09 / T-P2-10 | AC-03 / CT-15 | 低 | `agent.webhook_status_changed` 已接线；`agent.offline` / `agent.recovered` 尚无生产者，未发射 | 开发者：Agent 无法经事件感知离线 / 恢复，需以超时或轮询推断；用户：消息同步不受影响 | 投递状态可经 `event_delivery` 查询路由获取 | 0.2.0（在线状态生产者任务） | 未解决 |
+| KI-003 | P2 | T-P2-09 / T-P2-10 | AC-03 / CT-15 | 低 | `agent.webhook_status_changed` 已接线；`agent.offline` / `agent.recovered` 尚无生产者，未发射 | 开发者：Agent 无法经事件感知离线 / 恢复，需以超时或轮询推断；用户：消息同步不受影响 | 投递状态可经 `event_delivery` 查询路由获取 | — | **已解决（2026-11-16，T-P2-09）**：`WsConnectionRegistry` 按「零连接 ↔ 有连接」真实迁移发射 `agent.recovered` / `agent.offline`（接收面 = 账号自身，D-A-190），凭证吊销断链不误报离线（D-A-191）；`AgentPresenceEventTest` 4 项（含缺省监听器零事件回归） |
 | KI-004 | P2 | T-P2-10 | AC-03 | 低 | Webhook 投递目标强制 https（D-A-050）：mock-agent 需提供 HTTPS 回调端点 | 开发者：HTTP 回调目标直接死信；用户 / 运维：无影响 | mock-agent 以 JDK 内置 HttpsServer + 注入 PEM 提供本地 HTTPS | — | **已解决（2026-11-14，T-P2-10）**：真实 HTTPS POST 全链路 `MockAgentLoopE2ETest` 确认 confirmed；未启用任何豁免（D-A-058 / 059） |
 | KI-005 | P2 | T-P2-09 | CT-15 | 低 | `openchatctl` 业务命令（conversation / message / event / usage）尚未进入命令注册表；按 T-P0-06 纪律不注册桩命令 | 开发者：业务操作须走 HTTP，无法脚本化 CLI；用户 / 运维：无影响 | 域层与 HTTP 路由判据齐备；allowlist 的 cli 列已登记命令名映射 | 0.2.0（首个需要 CLI 验收面的任务批次） | 未解决 |
 | KI-006 | P2 | T-P2-10 | AC-03 | 低 | `UuidV7.generate()` 同一毫秒内不保证字典序单调；依赖该假设的测试断言不稳定 | 开发者：仅测试纪律，生产分页 / 排序不受影响；用户 / 运维：无影响 | 新测试不得假设同毫秒 UUID 字典序单调；需要有序 ID 时用确定性合法 UUID v7 字面量 | 无（纪律登记） | 已关闭（纪律） |

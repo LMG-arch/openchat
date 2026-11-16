@@ -388,7 +388,12 @@ fun buildOpenchatServer(
     // 心跳 CFG-16（RFC 6455 ping/pong，超时 = 2 倍心跳）；连接数 CFG-33 在连接登记时检查
     // （超限 OCH-5003 不踢已有连接）；补拉上限 CFG-19（OCH-5005）；吊销 / 停用 / 轮换立即
     // 断开（H07，失效总线 → 连接登记表）。签名与 Webhook 同一密钥同一口径（D-A-047）。
-    val wsRegistry = WsConnectionRegistry(config.wsConnectionsPerAccount, invalidationBus)
+    // KI-003 / D-A-190：连接状态迁移写入已登记事件 agent.recovered / agent.offline
+    val wsRegistry = WsConnectionRegistry(
+        config.wsConnectionsPerAccount,
+        invalidationBus,
+        openchat.core.event.AgentPresenceEventWriter(db),
+    )
     val wsPull = AgentEventPullService(EventService(db), config.eventPullMaxCount)
     val wsSigner = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private)
 

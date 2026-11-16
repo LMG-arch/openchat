@@ -1575,3 +1575,31 @@
 - **依据**：白名单硬门禁与职责边界；`ReportService` 头注既有口径；KI-008 描述范围。
 - **影响**：KI-008 条目标为已解决并注明「6 类已发射；`relation.reported` 归治理面，
   如需事件化另立 additive 任务」——不留下悬置状态。
+
+### D-A-190 KI-003 以已登记事件补齐方式清偿：生产者 = WebSocket 连接注册表（2026-11-16）
+- **问题**：`contracts/events.yaml` 62—63 行登记了 `agent.offline` / `agent.recovered`，
+  但全仓零生产者（`docs/known-issues.md` KI-003，T-P2-09 / T-P2-10 遗留）。与 KI-008 同型：
+  契约已登记、实现缺失，属真实缺陷，且**不需要任何 additive 契约登记**。
+- **决定**：按 KI-003 的「影响任务」列沿用 `T-P2-09` 前缀施工，不虚构新 T 编号；生产者取
+  `WsConnectionRegistry` 的既有事实——
+  ① 账号连接数 **0 → 正** → `agent.recovered`；② **正 → 0** → `agent.offline`。
+  接收面 = **该账号自身**（自收先例 D-A-110）。不新增在线状态表、不引入心跳计时器、
+  不新增配置变量。
+- **依据**：规格 7.8 Agent 通道语义；附录 D 事件信封；`WsConnectionRegistry` 已是单账号连接
+  唯一事实源（CFG-33 / H07 均以它为判据）；CLAUDE.md「不为有活可干虚构任务」。
+- **影响**：连接注册表新增可选构造参数 `presence: AgentPresenceListener? = null`，缺省 null
+  使既有装配与全部既有测试零行为变化（`AgentPresenceEventTest` 有专项回归）。载荷留 `null`
+  ——契约未声明 `payload_ref`，不发明载荷形状。事件在离线期间照常落库（不可变），
+  Agent 重连后按既有游标补拉即可获知「自己曾经离线 / 已恢复」，这正是 KI-003 影响面的关闭点。
+
+### D-A-191 凭证吊销导致的断链不发射 agent.offline（KI-003 边界）
+- **问题**：`WsConnectionRegistry.onInvalidated` 在凭证吊销 / 停用 / 轮换时也会移除连接。
+  若在那里同样发射 `agent.offline`，会把「账号被处置 / 凭证被停用」误报成「网络离线」，
+  与 `account.credential_revoked` / `account.credential_deactivated` 的事实重叠且语义错误。
+- **决定**：只有**调用方主动注销连接**（`unregister`）才产生 `agent.offline`；
+  凭证失效路径只移除连接、不发射在线状态事件。同时用「在线账号集合」去重：
+  只有被判定为在线过的账号才报离线，且重复登记 / 重复注销不产生第二行。
+- **依据**：H07「吊销即断 WebSocket」是凭证事实，已由 accounts 组事件与 `api_request`
+  审计行承载；规格 13.5 凭证生命周期；避免同一客观事实被记成两件不同的事。
+- **影响**：`AgentPresenceEventTest`「credential invalidation disconnect does not report the
+  agent as offline」以真实 `CredentialInvalidationBus.publish` 断言该边界。
