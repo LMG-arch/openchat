@@ -3016,6 +3016,10 @@ KI-013（需真实 ASR）。
 4. **`OpenInterfaceContractTest` 的「Webhook + WS 同事件信封」用例偶发 `TimeoutCancellationException`**
    （dev check 整轮并发跑时超时，单独跑 6/6 全过）。属**既有时序敏感用例**，与
    `AgentWebSocketRoutesTest` 同型（T-P7-04 已登记同一坑）。**别去改它**，`dev check` 重跑即绿。
+6. **迁移版本占位号也会撞车**：`BootstrapMigrationTest` 有两处「模拟未来版本 / 注入坏迁移」
+   的占位号（降级用例插 `version=36`、回滚用例注入 `Migration(36, ...)`）。M036 一旦成为真实
+   迁移，这两处就分别撞「主键重复」与「注册表连续性校验」。**新增迁移必须同时把占位号推到
+   最新真实版本 +1**（本轮 36→37）。这是与「基线字面量同步」不同的第二类漂移。
 5. **后台 gradle 任务常被会话结束打断**（日志文件 0 字节 / 无 `EXIT=`）：这不是用例失败。
    用 `run_in_background: true` + `until grep -q "EXIT="` 轮询，避免前台 600s 上限截断。
 3. **`test_final_release_docs.py` 有 KI 连续性断言**（`range(1, 15)`）：新增 KI 条目必须同批
