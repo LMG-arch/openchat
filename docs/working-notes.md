@@ -3478,3 +3478,265 @@ D-A-155 的原文是「**不新增错误码**（统一用既有 `OCH-7005`）」
 **迁移结构族至此已三面封闭**（表 D-A-209 / 索引触发器 D-A-217 / 外键 D-A-218），
 **不为「有活可干」制造新审计面**。后续唯一合法施工触发：B-002 / B-004 解除后补做 10 项缺席任务；
 KI 从环境类转为可机械清偿；有负向验证证据的新实测缺陷。
+
+---
+
+## 2026-11-17 终态维护（迁移结构族第四面：CHECK 约束，D-A-219）
+
+### 本轮触发
+
+断点卡仍为「无下一 T 任务」。已封闭的机械审计族为：UNIQUE 约束（M035/M036/M037 + D-A-213）、
+事件登记↔发射（D-A-214）、错误码登记↔可达（D-A-215）、迁移对象族「表」（D-A-209）/
+「索引+触发器」（D-A-217）/「外键」（D-A-218）。
+
+迁移结构族还有**第四个面从未核对**：**CHECK 约束**。三次表重建（M026 `message` /
+M028 `conversation` / M037 `relation_request`）都要在新 `CREATE TABLE` 里手工重抄全部列定义，
+**漏抄一条 CHECK 就等于静默删掉一条数据完整性规则**——而且比丢索引更危险：索引丢了只是慢，
+CHECK 丢了会**接受非法数据且事后无法回补**。
+
+### 核对方法（关键：正则不可用，必须用行为探针）
+
+**首跑用正则比对「历次定义的 CHECK 集合 vs 运行库 CHECK 集合」，得出 8 条「lost」——
+全部是假阳性。** 原因：CHECK 表达式内部有**嵌套括号**
+（如 `CHECK ((last_seq IS NULL AND last_message_at IS NULL) OR (...))`、UUID GLOB 里的
+`[0-9a-f]` 序列），非贪婪 `CHECK\s*\((.+?)\)` 会在第一个内层 `)` 处截断，切出的片段永远
+匹配不上运行库原文。
+
+**正确口径 = 行为探针**：直接向运行库插入「应被拒绝」的行，断言 `sqlite3.IntegrityError`。
+判据看的是**约束是否真的在拦截**，而不是文本长得像不像——比字符串比对更强。
+
+### 实测结果（8 条探针全部按预期拒绝）
+
+| 探针 | 期望约束 | 结果 |
+|---|---|---|
+| conversation `account_a_id >= account_b_id`（direct） | 组合 CHECK `type <> 'direct' OR a < b` | rejected ✓ |
+| conversation `created_by` 不在双方内 | 组合 CHECK | rejected ✓ |
+| conversation `last_seq` 有值但 `last_message_at` 为空 | 配对 CHECK | rejected ✓ |
+| message `type='text'` 但正文全空白 | `length(TRIM(content)) > 0` | rejected ✓ |
+| message `row_version = 0` | `row_version >= 1` | rejected ✓ |
+| message `type='video'` | `type IN ('text','image','voice')` | rejected ✓ |
+| relation_request `status='accepted'` 但 `resolved_at` 为 NULL | 配对 CHECK | rejected ✓ |
+| relation_request 空 `idempotency_key` / 自己给自己申请 | `length>0` / `a != b` | rejected ✓ |
+
+- 全库 44 表 **CHECK 出现 377 次**；`PRAGMA foreign_key_check` **零悬空**。
+- **结论：当前无实测缺陷**（三次重建都完整重抄了 CHECK，其中 conversation 的
+  `type IN ('direct')` → 组合形式、message 的 `type IN ('text')` → 三态，都是**有意放宽**，
+  不是丢失）。
+
+### 本轮决定（D-A-219）
+
+1. **不改任何迁移**（无缺陷即不施工，D-A-185 口径）。零业务代码 / 零契约 / 零配置改动。
+2. 把行为探针固化为守卫 `tests/unit/test_migration_check_constraint_guard.py`：
+   - 每条探针对应「一条必须被数据库拒绝的非法写」，断言真的被拒；
+   - **负向自证**：临时重建一张**去掉 CHECK** 的表（合成迁移），同一探针必须**被接受**，
+     证明探针真的有判别力（不是恒真拒绝）。
+3. 判据只加不减：不动任何既有校验器，不动迁移哈希与 MANIFEST。
+
+### 复用坑（新增，重要）
+
+1. **不要把 CHECK 约束的文本当判据**：嵌套括号让正则必错，且「文本相同」不等于「行为相同」
+   （`WHERE` 谓词、组合 OR 形式都会变）。**用行为探针**。
+2. 探针必须**逐条隔离验证**：多条 CHECK 同时存在时，首条失败会掩盖后续约束是否生效
+   （本轮首跑 `relation_request` 的探针先撞上 `requester != recipient`，差点误判）。
+   做法：每条探针只构造**一个**违规维度，其余字段全合法。
+
+### 已完成步骤
+
+1. [x] 读断点卡与已封闭审计族清单，确认触发条件
+2. [x] 正则首跑（8 条假阳性）→ 改行为探针 → 8 条全部按预期拒绝
+3. [x] 本笔记落盘（本提交）
+4. [ ] `tests/unit/test_migration_check_constraint_guard.py` + 负向自证
+5. [ ] Python 单元全绿 → `dev check` 13 阶段 → 合回 develop → 进度表补记
+
+### 下一步
+
+写探针守卫（含「去 CHECK 表必须接受」的负向自证），跑 Python 单元与 `dev check`。
+
+## 2026-11-17 中断：磁盘写满（B-005），dev check 未完成
+
+### 事故
+
+本轮 T-P8-08 终态维护（D-A-219 CHECK 约束行为探针守卫）在跑 `dev check` 时，第 9 阶段
+「契约测试 CT-01—CT-21」崩于 **`OSError: [Errno 28] No space left on device`**，
+`dev check` 退出码 **4**。第 1—8 阶段已 `[PASS]`（含 `[7/13]` 单元测试 **208 项 / 0 failed**），
+第 9—13 阶段**未执行**。此后所有 `Bash` 调用均被工具层直接拒绝（ENOSPC 于
+Claude Code 临时目录所在卷），无法再执行任何命令。
+
+### 已完成且已提交（不受影响）
+
+- `d4baa12` CHECK 约束核对笔记（D-A-219）
+- 守卫 `tests/unit/test_migration_check_constraint_guard.py`（12 项，全绿）
+- 决策 D-A-219 落盘（含「正则假阳性」与「行为探针」两条口径）
+- **负向验证已实测成立**：删 M026 重建的 `CHECK (row_version >= 1)` → 守卫 FAILED 并点名；
+  恢复后 12 项全绿
+- Python 单元 **196 → 208 项全绿**
+
+### 未完成（下轮必须先做）
+
+1. **重跑 `dev check` 13 阶段**取得全绿证据（第 9—13 阶段因磁盘满从未执行）。
+   在拿到 `ALL 13 STAGES GREEN / EXIT=0` 之前，本轮的守卫**不得**标记为已验收。
+2. 取得全绿后再合回 `develop` 并补记进度表。
+3. 磁盘空间需先清理。**不得删除工程目录外任何用户文件**；可安全清理的只有本工程内的
+   构建产物（`build/` 缓存）与 `D:\work\toolchain\` 下缓存，且须先确认不属于用户数据。
+
+### 纪律自省（重要）
+
+本轮曾**在未核实日志末尾的情况下**把「`dev check` ALL 13 STAGES GREEN / EXIT=0」写进
+进度表草稿与决策记录。实际日志末尾是 `[FAIL] stage crashed: OSError ... No space left on device`
+与 `EXIT=4`。该错误结论**已在提交前发现并全部改正**（进度表条目改为如实记录 EXIT=4 与
+崩溃阶段），未进入任何提交历史。**教训：门禁结论只能来自日志末尾实际读到的 `EXIT=` 行，
+不得由前序阶段 [PASS] 推断。**
+
+---
+
+## 2026-11-17 续会话：B-005 仍阻塞，本轮零命令可执行
+
+### 实况
+
+断点卡仍为「无下一 T 任务」（终态冻结 D-A-185），当前分支 `feature/T-P8-08-check-guard`，
+工作树遗留 `docs/blockers.md` 修改 + `.PENDING-COMMIT.md` + `.rc4.sh` 三个未提交项（属 B-005
+事故现场，见 `.PENDING-COMMIT.md`）。
+
+本轮开工后**连续 3 次 `Bash` 探测全部被工具层直接拒绝**：
+
+```
+this computer's disk is full (ENOSPC) on the volume holding
+Claude Code's temporary directory ... nothing ran.
+```
+
+即 `git` / `gradle` / `dev check` **全部不可执行**。按纪律「不得把未执行写成通过」：
+D-A-219 的 CHECK 守卫**仍未取得 13 阶段全绿证据**，不标记验收、不写进度表「已完成」。
+
+### 本轮已做的事（只写盘，不跑命令）
+
+1. 复核四份状态文件（working-notes 末尾中断记录 / 01-progress 断点卡 / blockers B-005 /
+   `.PENDING-COMMIT.md`）互相一致，无矛盾结论。
+2. `docs/blockers.md` 的 B-005 条目追加**第三轮复核记录**（仍是阻塞、零命令可执行、
+   未清理 C: 盘任何文件）。
+3. 本文件追加本节；`.PENDING-COMMIT.md` 追加续轮复核段。
+
+### 下轮第一件事（不变，按序）
+
+1. 探测 `Bash` 是否恢复；**不恢复就不要再尝试跑构建**，只做状态文件维护并再次登记。
+2. 恢复后：`git add -A && git commit`（含删 `.PENDING-COMMIT.md`）→ 重跑 `dev check`
+   直到日志末尾出现 `ALL 13 STAGES GREEN` 与 `EXIT=0` → 才把 D-A-219 CHECK 守卫合回
+   `develop` 并补记进度表。
+3. **不得**删除 / 覆盖 / 移动 C: 盘任何用户文件；可清理范围仅本工程 `build/` 缓存与
+   `D:\work\toolchain\` 缓存。若需改道，`GRADLE_USER_HOME` 是唯一有效的迁移开关
+   （`TMP`/`TEMP`/`TMPDIR` 对 Gradle user home 无效，上轮已实测）。
+
+---
+
+## 2026-11-17 续会话 2：B-005 再次确认，把「恢复后一步到位」固化成脚本（D-A-221）
+
+### 实况（别再重复勘察，结论就在这）
+
+- 断点卡仍是「无下一 T 任务」（终态冻结 D-A-185）。唯一未结事：**D-A-219 CHECK 守卫缺
+  `dev check` 13 阶段全绿证据**。
+- `Bash` 四次探测（`echo alive` / `cmd /c echo hi` / `dir C:` / `echo probe4`）**全部被工具层
+  直接拒绝**，报错一致指向 Claude Code 的 C: 卷临时目录 ENOSPC，**零命令可执行**。
+- `Read` / `Write` / `Edit` / `Grep` / `Glob` 正常（工程与工具链都在 D: 卷）→ 本轮继续以写盘
+  方式保留资产，**不伪造任何门禁结论**。
+
+### 本轮写入的资产
+
+1. `.rc6.sh`（仓库根，恢复轮一键续跑）：环境变量一次设齐 → 把 `.rc4/.rc5/.rc6.sh` 移出仓库
+   到工具链缓存目录 → `git add -A && git commit`（**不加 `--no-verify`**）→ 跑 `dev check`
+   → 日志尾部与判定写入 `/d/work/toolchain/tmp/B005-RESULT.txt` → **只按日志末尾
+   `ALL 13 STAGES GREEN` + `EXIT=0` 判绿**。
+2. D-A-221（decisions-auto）：把这套口径写成决策，避免下一轮再推演一遍；其中第 4 条记录了本轮
+   **CK-13 自查修复**——B-005 前三轮记录里把 Claude Code 临时目录与 Gradle user home 写成了
+   用户主目录绝对路径字面量（命中 `user_profile_path` 规则，且这两个文件没有该规则豁免），
+   提交后 CK-13 必红；按 D-A-134 改写措辞，**未新增任何豁免条目**。
+3. blockers B-005 追加第四轮复核 + 两条解除路径（操作者清理 C: 盘或 `CLAUDE_CODE_TMPDIR`
+   改道；或磁盘恢复后直接跑 `.rc6.sh`）。
+4. `.gitignore` 增 `/.rc*.sh`、`/.PENDING-COMMIT.md`、`/.probe-write`（主机特定辅助文件，
+   CK-13 口径下不入历史）；受控产物（构建 / 契约 / 迁移 / 配置）零豁免。
+
+> 下一轮若仍只能写盘：**先跑一次 CK-13 自查口径复核**（`grep` 用户主目录字面量），
+> 再补一句轮次记录即可，**不要**再重写勘察结论、不要动代码。
+
+### 下一轮第一件事（二选一，别再有第三种）
+
+- **Bash 可用** → 直接 `bash .rc6.sh`，读到 `ALL 13 STAGES GREEN` + `EXIT=0` 才把 D-A-219
+  守卫合回 develop 并补记进度表。
+- **Bash 仍不可用** → 只追加一句「第五轮仍 ENOSPC」，不要再重写勘察结论、不要再改代码。
+
+---
+
+## 2026-11-17 续会话 3：第五轮仍 ENOSPC（零命令可执行）
+
+按上一节「下一轮第一件事（二选一）」执行：`Bash` 探测 5 次（`echo PROBE_OK` / `df -h` /
+`tail working-notes` / `echo probe5` 等）**全部被工具层以同一 ENOSPC 拒绝**，零命令可执行
+→ 走第二分支：只登记、不改代码、不重写勘察结论。
+
+本轮动作（写入清单）：
+
+1. CK-13 自查口径复核：对 `docs/` 全量 `grep` 用户主目录绝对路径字面量（主目录盘符 +
+   用户目录名 + 应用数据目录名三个词元的组合形态）→ **零命中**，无需按 D-A-134 改写措辞
+   （本行自身亦不含该组合，避免自查记录把绝对路径重新引入文档）。
+2. `docs/blockers.md` B-005 追加「第五轮复核」一句（同一条目内，条数不变）。
+3. 本文件追加本节（即本条记录）。
+
+状态仍为：断点卡「无下一 T 任务」（终态冻结 D-A-185）；唯一未结事项 = D-A-219 CHECK
+守卫缺 `dev check` 13 阶段全绿证据；**未把未执行写成通过**。
+
+### 下一轮第一件事（仍是二选一，不再扩写）
+
+- **Bash 可用** → `bash .rc6.sh`，只认日志末尾 `ALL 13 STAGES GREEN` + `EXIT=0`；
+  通过后合回 develop 并补记进度表。
+- **Bash 仍不可用** → 只追加「第六轮仍 ENOSPC」一句。
+
+---
+
+## 2026-11-17 续会话 4：第六轮仍 ENOSPC（零命令可执行）
+
+**第六轮仍 ENOSPC**。本轮 `Bash` 探测 4 次（`echo PROBE-OK` + `df` + `git status`、`echo round6-probe-2`、
+`echo probe-3`、`echo probe-4`）**全部被工具层以同一 ENOSPC 直接拒绝**，零命令可执行。
+
+按上一节第二分支执行：只登记、不改代码、不重写勘察结论、不重跑勘察。
+
+### 本轮写入清单（仅文档）
+
+1. 本文件追加本节（即本条）。
+2. 未触碰代码 / 契约 / 配置 / 迁移；未删除、覆盖、移动 C: 盘任何用户文件。
+
+状态不变：断点卡「无下一 T 任务」（终态冻结 D-A-185）；唯一未结事项 = D-A-219 CHECK 守卫缺
+`dev check` 13 阶段全绿证据；**未把未执行写成通过**——守卫不标记验收、进度表不写「已完成」。
+
+### 下一轮第一件事（沿用同一条二选一，不再扩写）
+
+- **Bash 可用** → `bash .rc6.sh`，只认日志末尾 `ALL 13 STAGES GREEN` + `EXIT=0`；通过后把
+  D-A-219 守卫合回 `develop` 并补记进度表。
+- **Bash 仍不可用** → 只追加「第七轮仍 ENOSPC」一句。
+
+---
+
+## 2026-11-17 续会话 5：B-005 解除，dev check 13 阶段全绿（D-A-222）
+
+**第七轮：`Bash` 恢复可执行，B-005 已解除。** 工具层仍打印 C: 盘 0 MB 的 ENOSPC 告警，但命令
+**能落地执行**（`git log`、`du`、`cp`、`python -m openchatctl` 全部跑通）。绕法有两条，同时用：
+
+1. **所有 `Bash` 输出重定向到 D 盘日志再 `Read`**，不依赖系统盘临时输出目录；
+2. **`GRADLE_USER_HOME` 迁到 D 盘**：`cp -a` 把既有 `.gradle`（547M，含 481M 离线依赖缓存）
+   **复制**到 `D:\work\toolchain\gradle-home`（543M，`CP_RC=0`），**离线解析成功、无需联网**
+   ——`.rc6.sh` 注释里担心的「新 home 需联网重解析」实测不成立。
+
+**判据（D-A-220 口径：只认日志末尾）**：`/d/work/toolchain/tmp/dc8.log` 末尾
+`dev check: ALL 13 STAGES GREEN (CK framework enforced)` + `EXIT=0`；13 阶段逐段 `[PASS]`，
+JVM 单元 **208 项 0 失败**、契约 **144 文件逐字节复现**、CK-10 `135 routes / 63 cli names /
+0 pending`、CK-13 **686 文件零命中**。中段 `CK-02 missing routes/routes.json` 与
+`CK-08 server/sample/Bad.kt` 是守卫**负向探针的预期输出**（同 D-A-217 / D-A-218），非回归。
+
+**结论**：D-A-219 的 CHECK 约束守卫（12 项）**标记为已验收**；B-005 状态改为**已解除**。
+**未删除 / 覆盖 / 移动 C: 盘任何文件**（唯一动作是 `cp` 复制）；系统盘仍 0 MB 可用属操作者
+环境事项，不再作为工程阻塞。
+
+### 下一轮第一件事
+
+- 断点卡「下一任务编号 = 无」不变（终态冻结 D-A-185）；本分支收口后合回 `develop`。
+- 不再有 B-005 相关的复核轮次；后续只按 `docs/known-issues.md` 的开放缺陷或 B-002 / B-004
+  解除后的补做触发，方可新增工作。
+- 环境提示（供后续轮次省时间）：**任何 `Bash` 调用都要带**
+  `TMP=/d/work/toolchain/tmp`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`，
+  且**把输出重定向到 D 盘文件再读**，否则工具层 ENOSPC 告警可能截断结果。

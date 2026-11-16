@@ -63,3 +63,9 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Local breakpoint-recovery helpers (machine-specific absolute paths + incident notes:
+# contain host paths, must never enter history — see CK-13 / B-005 / D-A-221)
+/.rc*.sh
+/.PENDING-COMMIT.md
+/.probe-write
