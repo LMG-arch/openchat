@@ -1488,3 +1488,16 @@
   （insertions == deletions），无任何语义改动；不触碰契约生成物（生成物仍逐字节复现）。
 - **依据**：CLAUDE.md 代码质量与版本可追溯纪律；`docs/working-notes.md` 记录的 CRLF 噪声坑；
   验证：`contract check` 137 文件逐字节复现、Python unit 138 项全绿。
+
+### D-A-184 LF 规范化触发 CK-02，须重生成 manifest（T-P8-08 收尾维护）
+- **问题**：D-A-183 的换行规范化只改了 `contracts/schemas/auth.schema.json` 与
+  `contracts/schemas/relation.schema.json` 的字节表示，未改契约语义；但 `manifest.json`
+  的 `sources` 段记录契约源文件 sha256，因此 CK-02 在合并后报
+  `content differs from regeneration: manifest.json`，`dev check` 退出 4。
+  D-A-183 中「不触碰契约生成物」的表述因此需要限定：生成物内容不变，但 manifest 必须随源字节更新。
+- **决定**：不得手改 `contracts/generated/`；用唯一合法入口
+  `openchatctl contract generate` 重生成，并以原 manifest 的 `generated_at` 经
+  `SOURCE_DATE_EPOCH` 固定，保证除两个源哈希外零差异。不新增契约 CHANGELOG 条目，
+  因为这是存储层换行变更、契约版本与接口语义均未变化。
+- **依据**：手册 3.4「生成物只读、由生成器产出」；CK-02 可复现性判据；规格版本可追溯要求。
+  验证：diff 仅 `manifest.json` 两行源哈希；`contract check` 通过；完整 `dev check` 13 阶段全绿。
