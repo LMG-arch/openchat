@@ -2907,7 +2907,17 @@ CREATE UNIQUE INDEX ux_push_token_provider_token ON push_token (provider, token)
 
 1. [x] 读 M034 全文 + `PushTokenService.ownerOf` / `revokedRowIdOf` / `registerInWrite` 三分支
 2. [x] 本笔记落盘
-3. [ ] M035 迁移（部分唯一索引）+ MANIFEST + 三处基线
-4. [ ] `ownerOf` 活跃优先排序
-5. [ ] `PushTokenTest` 补用例：他人撤销后可被新账号登记 / 同账号复活仍单行 / 活跃冲突仍 409
-6. [ ] 门禁复核 → 合回 develop → 进度表 + known-issues
+3. [x] M035 迁移（部分唯一索引）+ MANIFEST + 三处基线（5175243）
+4. [x] `ownerOf` 只认活跃行（`revoked_at IS NULL`，消除多行非确定返回）+ `registerInWrite` 复活分支
+   改为「全局无活跃行 + 本账号有撤销历史行」才复活（5175243）
+5. [x] `PushTokenTest` 补用例：他人撤销后可被新账号登记 / 同账号复活仍单行 / 活跃冲突仍 409 /
+   双行可追溯（5175243）；负向验证（回退为全量唯一索引 → 新用例立刻红）已实测
+6. [x] 文档基线同步 34→35（`compatibility-0.1.0.md` / `upgrade-and-backup-guide.md`，115e91a）
+7. [ ] `dev check` 13 阶段复核 → 合回 develop → 进度表 + known-issues + D-A-210 落盘
+
+### D-A-210 已完成（2026-11-17）
+
+- `PushTokenTest` 全绿；`BackupServiceTest` 清单行改断言实际 `schemaVersion`，杜绝同类基线漂移。
+- D-A-210 已写入 `docs/decisions-auto.md`；`docs/known-issues.md` 的 KI-011 描述单元格已补记。
+- 口径说明：本项属 `docs/known-issues.md` 开放缺陷清偿（D-A-207 / 208 / 209 同口径），
+  **不新增 T 编号**；`feature/T-P6-08-*` 只是沿用的工作分支名，不代表重新打开 T-P6-08。
