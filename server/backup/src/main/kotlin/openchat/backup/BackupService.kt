@@ -41,6 +41,9 @@ class BackupService(
             listOf(
                 "server_identity", "account", "account_profile", "password_credential",
                 "agent_credential", "account_presence", "account_remark", "push_token",
+                // 设备会话是账号绑定的「设备侧持有凭证」，与 agent_credential / push_token 同类：
+                // 必须在取证条款内声明已备份（恢复默认撤销是另一件事，见 exclusions，D-A-209）
+                "device_session",
             ),
         ),
         Triple(
