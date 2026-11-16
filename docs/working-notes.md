@@ -1526,3 +1526,116 @@ T-P7-06 / T-P7-07 已备好的地基（**直接复用，勿重建**）：
    按 D-A-140 先例做成模块 + CLI，不加 HTTP 路由）。
 3. 落盘 working-notes 决策（D-A-155 起）并立即 commit，再写代码。
 4. **不要重复复评 B-002**（唯一复评点已用掉）。
+
+---
+
+## 当前轮：T-P7-08（保留身份迁移 / 原实例永久停用 / 同一服务器 ID 双实例冲突检测，AC-29）
+
+### 任务口径（计划书 7.8 第 405 行，已读原文）
+
+`T-P7-08 | 保留身份迁移、原实例永久停用、同一服务器 ID 双实例冲突检测 | 依赖 T-P7-07 | 迁移向导 | AC-29 通过；跨服标识解析返回不支持`
+
+AC-29（计划书 490 行 / 规格 1151 行）：`使用保留服务器身份的备份同时启动两个实例时，
+系统必须检测并阻止同一服务器 ID 冲突；跨服标识解析明确返回不支持。`
+
+规格条文来源：10.11「恢复与迁移」（796 / 799 / 807 / 808—815）、10.6 单实例边界、
+10.16.4 / 10.16.5、CFG-55。
+
+### 已确认现状（勿重建）
+
+- `RestoreService` 七步已就位（T-P7-07），第 5 步**只撤销设备会话**，Agent 凭证刻意未处理
+  → 本任务补「保留 / 轮换 / 全部冻结」三选（规格 799）。
+- `ServerIdentityBootstrap.ensure` 只读 `server_id` / `cert_fingerprint`，**不读 `status`**；
+  M001 已有 `status ∈ {active, retired}` 但与「退役」相关的代码路径**全仓为零**。
+- 跨服标识解析**已实现**（`DiscoveryCrossServerNotSupportedException` /
+  `CrossServerNotSupportedException`，均 `OCH-3003`，规格 10.6「不得静默忽略」）。
+- `contracts/routes.allowlist.yaml` **零迁移 / 向导路由**；`openchatctl` 命令注册表是封闭
+  14 条（`test_cli_registry.py` 守卫）。
+
+### 设计决策（D-A-155 起）
+
+1. **D-A-155 产物 = `server/backup/MigrationWizard` + `persistence-sqlite/InstanceLease`，
+   零新增路由 / 表 / 事件 / 错误码 / `OCH_*` 变量**。迁移是运维面操作（与备份 / 恢复同构），
+   规格 10.11 无任何机读接口条文。
+2. **D-A-156 双实例冲突三层机械判据**（AC-29 前半）：跨机器无法本地感知，故按「能本地机械
+   证明的三层 + 规格自带停用约束」实现，不假装能检测跨机：
+   - ① **同一数据根**：`InstanceLease` 对 `<数据根>/openchat.instance.lock` 取**独占文件锁**，
+     进程存活期间持有；第二个进程 `OCH-7005` 拒绝（「数据根已被另一个实例占用」）；
+   - ② **同一 server_id、不同数据根、同一机器**：`IdentityClaimRegistry` 在共享认领目录
+     （默认系统临时目录下的 `openchat-identity-claims/`，可由调用方注入）为每个
+     `server_id` 建独占锁文件并写 `{pid, data_root, claimed_at}`；锁被占用 → `OCH-7005` 拒绝；
+     锁空闲（进程已死）→ 接管并在旧认领内容中标注 stale（保留取证，不静默覆盖语义）；
+   - ③ **原实例永久停用（规格 807 / 1337）**：向导 `retireOriginal()` 把原实例
+     `server_identity.status` 置为 `retired` + 写 `<原根>/manifests/identity-retired.json` 墓碑；
+     `ServerIdentityBootstrap.ensure` **新增退役守卫** —— 读到 `retired` 即 `OCH-7005` 拒绝启动
+     （这就是「保留身份的备份不能再被原实例服务」的机械保证）。
+   **错误码零新增**：三类冲突统一 `OCH-7005`（服务器身份不可用，http 503 / 不可重试），
+   消息点明具体冲突类型；`OCH-7005` 的契约 rule 本就含「身份已退役」，无需 additive。
+3. **D-A-157 迁移向导只支持「保留原身份」**（规格 808「首版只支持保身份的跨平台搬迁，
+   不支持生成新身份克隆」）：预检阶段
+   - 目标根**已有身份且 server_id ≠ 包内 server_id** → 拒绝（不换身份、不合并）；
+   - 目标根身份相同但原实例仍活跃（认领锁被占）→ 拒绝（原实例必须先停用）；
+   - 包/目标同身份且原实例已 retired → 允许。
+4. **D-A-158 Agent 凭证三选（规格 799）**：`AgentCredentialPolicy`
+   - `RETAIN`：完全不动（默认值由调用方显式指定，不设隐式默认以免误留）；
+   - `ROTATE`：逐条 `token_hash` 换新（SHA-256，与 `AgentCredentialService` 同算法）、
+     旧值落 `previous_token_hash`（旧值立即失效，`OCH-2004` 语义），新明文只在本次返回值里出现一次；
+   - `FREEZE`：全部未吊销凭证 `disabled_at = 恢复时刻`（「冻结」，可再启用，语义同停用 `OCH-2004`），
+     **不写 `revoked_at`**（吊销不可逆，规格给的是「冻结」）。
+   三者都在单个事务内完成，逐条 `row_version + 1`；返回计数供向导展示。
+5. **跨服解析不新增实现**（AC-29 后半）：既有 `OCH-3003` 已满足规格 10.6，本任务只补
+   **回归断言**（发现域 + 关系域 + 元信息 `federation: disabled`），不重写不重复造。
+6. **零禁止项**：不为「测试好写」放宽 AC / CT；不删除既有用例；不发明「换身份克隆」。
+
+### 已完成步骤
+
+1. [x] 读计划书 405 / 490 行 + 规格 10.11 恢复与迁移 / 10.6 单实例边界 / AC-29 原文
+2. [x] 核对 allowlist 零迁移路由 / 认证领与退役代码路径为零 / 跨服 OCH-3003 已实现
+3. [x] 本笔记 + D-A-155—158 落盘（本提交）
+4. [x] `persistence-sqlite/InstanceLease`（数据根独占锁）+ `IdentityClaimRegistry`（server_id 认领）
+5. [x] `ServerIdentityBootstrap` 退役守卫 + `Main` 启动持锁与认领
+6. [x] `server/backup/MigrationModels` + `MigrationWizard`（预检 / 三选 / 退役 / 结果）
+7. [x] `MigrationWizardTest`（server/backup，9 例）+ `MigrationConflictTest`（server/jvm，7 例）
+8. [x] 依赖矩阵加 `:server:jvm -> :server:backup`（D-A-156 附带的合法依赖）
+9. [x] `docs/backup-restore.md` 第 8 节（迁移向导 / 双实例 / 三选 / 跨服不支持）+ 失败表 3 行
+10. [x] `dev check` 13 阶段 **ALL 13 STAGES GREEN / EXIT=0** → 合回 develop → 进度表 + P7 门禁 AC-29 行
+
+### 复用坑（本轮新增）
+
+- **Windows 文件锁是 mandatory lock**：持有 `FileLock` 时用 `Files.readString` 读同一文件，
+  本进程的第二个句柄也会被拒；认领内容与锁文件必须分开（`.claim` 存 JSON / `.claim.lock` 只加锁，D-A-159）。
+- `IdentityClaimRegistry` 的陈旧认领接管是本进程内 `OverlappingFileLockException` 路径，
+  与跨进程 `tryLock() == null` 路径同码 `OCH-7005`，测试两路都覆盖（同机第二实例 / 陈旧接管）。
+
+### 下一步
+
+先落 `InstanceLease`（可编译最小骨架，含 `acquire` / `release` / `claim`），立刻跑
+`:server:persistence-sqlite:test`；再落 `MigrationWizard`；最后两套测试 + 文档 + dev check。
+
+**T-P7-08 已完成（2026-11-16）**。实现 `ceeac50` + 收尾提交；`dev check` 13 阶段全绿；
+`MigrationWizardTest` 9 例 / `MigrationConflictTest` 7 例全绿；P7 门禁 AC-29 已登记，T-P7-01—08 收口
+（T-P7-02 / T-P7-03 维持 B-002 缺席）。决策 D-A-155—159 已落盘 `docs/decisions-auto.md`。
+
+---
+
+## 下一轮起点：T-P8-01（可插拔推送接入「已配置 / 未配置 / 失败」三态）
+
+计划书 7.9 第 411 行原文：`T-P8-01 | 可插拔推送接入（已配置 / 未配置 / 失败三态） | T-P5-08 |
+推送插件 | 三态均不影响核心消息同步`。**开工第一件事读该行原文确认产物与 DoD（勿凭记忆）**。
+
+已备好的地基（重读现状，勿重建）：
+- `adapters/push` 已由 **T-P5-08** 落地（完成状态见进度表）；`docs/events-push.md` 有推送事件说明；
+  备份 / 部署文档已把 `adapters/push` 列为三端子包。先确认现实现的接口面与失败语义，再补三态判据。
+- 推送契约 / 事件必须已在白名单内；**不得新增路由 / 字段 / 错误码 / 事件 / `OCH_*` 变量**
+  （若三态需要可观测入口，优先复用既有健康检查 / 启动日志 / 测试断言，D-A-129 先例）。
+- 首版无内嵌大模型、无联邦；推送是可选组件，未配置时必须**明确降级**且核心消息同步照常。
+
+开工步骤（按序，别重复勘察）：
+1. 读计划书 411 行 + 规格推送 / 消息同步相关条文（第 15 节指标里与推送有关的项）+ AC 映射表里推送条款。
+2. 读 `adapters/push` 全部源码与测试、`docs/events-push.md`，列出现有三态覆盖面与缺口（只读一轮，别反复翻）。
+3. 先写 working-notes 决策（D-A-160 起）并 commit，再落可编译骨架；每个可验证小步立即 commit。
+4. 三态判据至少包括：① 未配置（变量缺失 / 为空）→ 明确「未启用」而非启动失败，核心消息同步照常；
+   ② 已配置 → 推送插件按契约投递（可用真实本地 HTTP sink / 测试桩，禁止假装外部服务）；
+   ③ 投递失败（超时 / 非 2xx / 网络错）→ 记录并降级，**不阻塞消息写入与同步**，不无限重试。
+5. `dev check` 13 阶段全绿后合回 develop，更新进度表与 P8 门禁行，并把下一任务 T-P8-02 写回断点卡。
+

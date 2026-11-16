@@ -12,6 +12,7 @@ dependencies {
     implementation(project(":relay:server"))
     implementation(project(":adapters:push"))
     implementation(project(":adapters:media-asr"))
+    implementation(project(":server:backup"))
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)
