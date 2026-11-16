@@ -2419,8 +2419,18 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
 5. [x] media 3 + moment 11（第三批；agent 面个人空间独立 cli 名 `moment space`）
 6. [x] moderation 9 + admin 1 + relay 4（第四批）
 7. [x] `commands.py` 注册 47 行；`ck_checks` 族清单收口（11 族进 DELIVERED，只剩 `credential` 无行待实现）
-8. [ ] `tests/unit/test_biz_cli_families.py`（逐族：参数校验 / 路径 / body / 认证类别）
+8. [x] `tests/unit/test_biz_cli_families.py`（逐族：参数校验 / 路径 / body / 认证类别）
 9. [ ] `dev check` 13 阶段 → 合回 develop → KI-014 已解决 + 进度表
+
+### 测试收口结果（第 8 步，c4f1e70）
+
+- `tests/unit/test_biz_cli_families.py` 14 个测试 41.9s 全绿；与 `test_biz_cli.py` 合跑 42 测试 OK。
+- 关键守卫：`test_spec_options_are_parseable` 抓出并修掉两处真缺陷——
+  `relation accept` 选项键写成 `request`（解析键是 `request_id`）导致该命令此前静默 exit 2；
+  `moment space` 复用 `moment list` 的 agent 面拦截，导致该命令永远不可执行（改为独立 builder）。
+- 环回服务器 + allowlist 正则匹配：每个用例的实际 `method+path` 必须命中该 cli 名的登记行，
+  这是白名单硬门禁在 CLI 层的机械判据（不是靠人读代码）。
+
 
 ### 实现口径（已落地，写测试时照此断言）
 
