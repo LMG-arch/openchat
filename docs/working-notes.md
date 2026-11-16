@@ -1040,8 +1040,7 @@ AC-23（计划书 484 行）：`Windows / Linux / Android 同接口与迁移版�
 
 ### Android SDK 复评（T-P7-02 开工前唯一授权复评点，已执行）
 
-`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；`D:\work\toolchain\android-sdk` 与
-`C:\Users\Admin\AppData\Local\Android\Sdk` 均不存在；`sdkmanager` / `adb` 均不可用。
+`ANDROID_HOME` / `ANDROID_SDK_ROOT` 均为空；工具链缓存目录与系统 Android SDK 默认目录均不存在；
 → **维持 B-002 跳过，未自行下载安装**，结论已写入 `docs/01-progress.md` P7 门禁缺席说明。
 
 ---
@@ -1121,8 +1120,61 @@ AC-27（488 行）：**中继地址变化不改服务器身份**；中继不可�
 4. [ ] `relay/server`：帧编解码 / 注册表（凭证 / 租约 / 限流）/ TCP 双口拼接 / 控制面路由 / `RelayMain`
 5. [ ] `relay/client`：出向隧道 + 心跳 + 指数退避重连 + 流解复用 → 拨本地服务端 + `RelayClientMain`
 6. [ ] `RelayTunnelTest`（AC-26 中继零明文 / AC-27 地址变化不改身份 / 心跳超时判定 / 重连 / 限流）
-7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-26 / 27 行
+7. [x] `dev check` 13 阶段全绿（ALL 13 STAGES GREEN / EXIT=0）→ 合回 develop → 进度表 + P7 门禁 AC-26 / 27 行
 
-### 下一步
+---
 
-先契约 additive（决定实现形状），再 `relay/server` 骨架（帧 + 注册表 + 拼接），再 client，最后测试。
+## T-P7-04 已完成（2026-11-16，合入 develop）
+
+### 交付
+
+- 契约 CHG-021：`relay.schema.json` 9 def + `/api/relay/v1` 4 条操作 + 白名单 121→125 + 4 份路由文档
+- `relay/server`：`TunnelFrame`（帧协议 + `RelayLimits`）/ `RelayRegistry`（身份唯一键 + 租约 +
+  限额 + 恒定时间票据比较）/ `RelayTunnelServer`（数据面双向拼接 + 多路复用）/ `RelayControlPlane`
+  （Ktor 4 条路由 + 三段封装）/ `RelayMain`
+- `relay/client`：`RelayTunnelClient`（出向隧道 + 心跳 + 指数退避重连 + 流解复用）/ `RelayClientMain`
+- `RelayTunnelTest` 4 项 + `ReconnectPolicyTest` 2 项全绿；`docs/deployment.md` 5A 节
+- 决策 D-A-131—134
+
+### T-P7-04 复用坑（新增）
+
+1. **`check-deps` 会拦跨模块 testImplementation**：`relay:server -> relay:client` 违反方向矩阵
+   （`relay:server` 只许依赖 `:contracts`）。正确做法是**测试脚手架自己实现线路协议**，
+   不放宽矩阵（D-A-133）——顺带真正验证了帧格式，比两 Kotlin 类互调更严。
+2. **relay 测试必须显式 pin `junit-platform-launcher`**，否则报
+   `OutputDirectoryProvider not available ... unaligned junit-platform-engine and -launcher`。
+   照 `server/jvm` 补 `testImplementation(platform("org.junit:junit-bom:5.13.4"))` +
+   `testRuntimeOnly(libs.junit.platform.launcher)`。
+3. **`AgentWebSocketRoutesTest`「在线期新事件按游标增量推送」偶发超时**：单独跑该类 9/9 全过，
+   属既有时序敏感用例，与本轮无关；重跑 `dev check` 即绿。**别去改它**。
+4. **`privacy publish-check`（CK-13 第四道）会命中文档里的绝对路径**：`docs/` 下写
+   用户主目录或工程盘符的绝对路径一律算泄漏。改写措辞（「系统默认目录」「工具链缓存目录」），
+   不登记豁免（D-A-134）。
+5. **heredoc 写中文 + Kotlin 字符串极易把换行转义变成真换行**，导致 `Expecting '"'` 语法错。
+   把字符串拼接写成显式相加，不要在模板字符串里放转义换行。
+6. `serialization` 依赖在 relay 模块需显式加 `libs.kotlinx.serialization.json`（不在 ktor 传递面）。
+
+---
+
+## 下一轮起点：T-P7-05（官方公共中继可选接入 + 自部署中继配置、额度与滥用控制，AC-32）
+
+计划书 7.8 第 402 行：`T-P7-05 | 官方公共中继可选接入 + 自部署中继配置、额度与滥用控制 | 依赖 T-P7-04 | 产物：中继部署文档 | DoD：停用官方中继不影响同机、局域网与核心业务（AC-32）`
+
+T-P7-04 已打好的地基（**直接复用，勿重建**）：
+
+- `relay/server` 的 `RelayLimits`（`maxConnectionsPerServer` / `maxBytesPerServer` /
+  `leaseSeconds`）已承载「额度」语义；CFG-50 / 51 / 52 的中继侧映射已在
+  `docs/deployment.md` 5A.1 变量表登记。
+- `RelayRegistry.KNOWN_RELAY_TYPES` = `official_public` / `self_hosted` /
+  `third_party_compatible`（与契约 `RelayType` 同源）——**AC-32「官方与自部署均可接入」的
+  类型面已具备**，本轮不新增类型。
+- `RelayTunnelTest` 用例 ② 已覆盖三类型注册；AC-27 的结构性保证（主服务端不装配中继）
+  同时就是 AC-32「停用官方中继不影响核心业务」的地基。
+
+开工步骤（按序）：
+
+1. 读计划书 402 行 + 规格 AC-32（1154 行）与 10.10「滥用控制」段 + 附录 I CFG-50—52 全文。
+2. 判断是否需要契约 additive：AC-32 若只需文档 + 测试，则**零新增路由**；若需「自部署中继
+   配置」机读面，先核对 `contracts/routes.allowlist.yaml` 是否已有对应登记。
+3. 落盘 working-notes 决策（D-A-135 起）并立即 commit，再动手。
+4. **不要重复复评 B-002**（唯一复评点已用掉）。
