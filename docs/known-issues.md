@@ -6,7 +6,7 @@
 
 ## 0. 发布判定（v0.1.0）
 
-- 共 14 条：开放 9 条、已解决 4 条（KI-004 / KI-008 / KI-003 / KI-005）、已关闭纪律登记 1 条（KI-006）。
+- 共 14 条：开放 8 条、已解决 5 条（KI-003 / KI-004 / KI-005 / KI-008 / KI-014）、已关闭纪律登记 1 条（KI-006）。
 - **无高严重度问题，首版不阻断**：唯一「中」severity 的 KI-001 是环境缺失（Android SDK），
   不影响服务端 / 契约 / Web / Agent 链路；10 项 Android 相关 T 任务按 B-002 / B-004 缺席登记，
   验收报告如实标注「部分通过 / 缺席」，未把「未执行」写成「通过」。
@@ -30,7 +30,7 @@
 | KI-011 | P5 | T-P5-08 / T-P8-01 | AC-22 的系统通知段 | 低 | 真实推送厂商通道未接入：仅 `simulated` 适配器登记；设备令牌登记面无契约路由（D-A-088） | 用户：无系统级推送，仅应用内提醒；开发者：接入真实厂商需新增登记与凭证变量；运维：三态降级不影响核心同步 | 未配置推送是合法降级；核心消息入库 / 同步 / 事件不受影响 | 0.2.0（真实厂商通道与令牌登记契约） | 未解决 |
 | KI-012 | P8 | T-P8-04 | 部署 / 升级演练的实机证据 | 低 | 三端（容器 / systemd / Windows 服务）未实机拉起；旧二进制跨版本升级未实机执行（D-A-165）；由 `DeploymentMatrixTest` 机械判据承担 | 运维：部署矩阵有测试证据但缺实机演练记录；用户 / 开发者：无影响 | 首个补丁版发布前在具备 Docker / Linux 宿主的环境补演练 | 0.1.1（首个补丁版发布前） | 未解决 |
 | KI-013 | P3 | T-P3-04 | AC-05 的转写服务段 | 低 | 真实 ASR 服务未接入：`TranscriptionRegistry` 仅登记 `simulated`（确定性模拟），真实适配器是注册表扩展点 | 用户：转写为模拟结果，非真实识别；开发者：接入真实 ASR 需实现 SPI 并登记；运维：无影响 | 转写五态与失败不破坏原媒体的判据已由模拟适配器覆盖 | 0.2.0（真实 ASR 适配器） | 未解决 |
-| KI-014 | P8 | T-P8-08 / CLI 验收面 | 手册 6.11「禁止只能靠直接调接口完成的管理动作」 | 低 | allowlist `cli:` 列登记的命令族中，`account` / `admin` / `agent` / `auth` / `credential` / `group` / `media` / `moderation` / `moment` / `relation` / `relay` 共 47 个命令名尚无 CLI 实现（KI-005 只清偿 conversation / message / event / usage 四族，D-A-193） | 开发者：这些族的操作仍须直接调 HTTP，无法脚本书面化；用户：无影响（客户端与 SDK 面不受影响）；运维：部署 / 备份类命令族另由 CMD-F 覆盖范围承接 | CK-10 把这些命令名计为「待实现」而非失败，出现清单外新命令族仍失败；实现时按族补齐并同步更新待办清单 | 0.2.0（CLI 全量验收面） | 未解决 |
+| KI-014 | P8 | T-P8-08 / CLI 验收面 | 手册 6.11「禁止只能靠直接调接口完成的管理动作」 | 低 | allowlist `cli:` 列登记的命令族中，`account` / `admin` / `agent` / `auth` / `credential` / `group` / `media` / `moderation` / `moment` / `relation` / `relay` 共 47 个命令名尚无 CLI 实现（KI-005 只清偿 conversation / message / event / usage 四族，D-A-193） | 开发者：这些族的操作仍须直接调 HTTP，无法脚本书面化；用户：无影响（客户端与 SDK 面不受影响）；运维：部署 / 备份类命令族另由 CMD-F 覆盖范围承接 | CK-10 把这些命令名计为「待实现」而非失败，出现清单外新命令族仍失败；实现时按族补齐并同步更新待办清单 | — | **已解决（2026-11-16，T-P8-08 / CLI 验收面）**：47 个命令名全部实现为契约 HTTP 客户端并注册（`bizcmd.py` 60 条 `Command` / `commands.py` 78 条注册行），零新增路由、零新增错误码或配置；多路由命令名用显式开关区分（`--status` / `--confirmation` / `--start` / `--cancel` / `--save` / `--clear` / `--comment-id` / `--bytes` / `--admin` / `--file`，D-A-196）；`auth: none` 命令不发 `Authorization`（D-A-197），管理面 / 中继面独立令牌入口（D-A-198），媒体字节不进 JSON（D-A-199）。CK-10 现报 `61 cli names / 0 pending KI-014`，`DELIVERED_CLI_FAMILIES` 覆盖 11 族，仅 `credential` 族无 allowlist 行待未来登记。证据：`tests/unit/test_biz_cli_families.py` 14 项（环回服务器逐命令断言 method+path 命中 allowlist 登记行 / 认证类别 / 幂等头 / 二进制落盘 / 两步上传）+ `tests/unit/test_biz_cli.py` 28 项，合跑 42 项；`dev check` 13 阶段全绿 |
 
 ## 2. 与断点登记表的对应
 
@@ -38,7 +38,7 @@
 |---|---|---|
 | KI-001 / KI-007—KI-011 / KI-013 的 Android 段 | B-002 | Android SDK 缺失；只影响客户端判据与 Android 构建 |
 | KI-010 | B-004 | 真机缺失；T-P8-02 不执行、不伪造报告 |
-| KI-007—KI-014 的其他项 | — | 已在 `docs/decisions-auto.md` 对应决策（D-A-088 / 124 / 126 / 156 / 165）登记，不属于环境阻塞 |
+| KI-007—KI-013 的其他项 | — | 已在 `docs/decisions-auto.md` 对应决策（D-A-088 / 124 / 126 / 156 / 165）登记，不属于环境阻塞 |
 
 ## 3. 维护规则
 
