@@ -105,11 +105,21 @@ data class RelayLimits(
     val maxBytesPerServer: Long,
     /** 注册租约秒数；超时未续租即判定 expired。 */
     val leaseSeconds: Int,
+    /**
+     * 单身份每秒转发字节上限（CFG-52「速率上限」语义，T-P7-05）。`null` = 不设速率闸。
+     *
+     * 与 [maxBytesPerServer] 的区别：后者是**累计额度**（CFG-50），达上限拒新连接；
+     * 本项是**瞬时速率**（CFG-52），超限显式关闭该逻辑流并留审计，不静默丢字节。
+     */
+    val maxBytesPerSecondPerServer: Long? = null,
 ) {
     init {
         require(maxConnectionsPerServer > 0) { "maxConnectionsPerServer 必须为正" }
         require(maxBytesPerServer > 0) { "maxBytesPerServer 必须为正" }
         require(leaseSeconds > 0) { "leaseSeconds 必须为正" }
+        require(maxBytesPerSecondPerServer == null || maxBytesPerSecondPerServer > 0) {
+            "maxBytesPerSecondPerServer 必须为正或 null（禁止设成无限额度的变体）：$maxBytesPerSecondPerServer"
+        }
     }
 
     /** 建议心跳间隔：租约的三分之一，保证连丢两拍仍在线。 */

@@ -1051,3 +1051,67 @@
 - **依据**：CLAUDE.md 信息脱密硬约束「未脱密内容禁止进入任何提交及历史」+ 门禁命中即
   真实泄漏（不是误报）。豁免清单是给**结构性**例外用的，不是给随手写下的环境路径用的。
 - **复核**：修正后 `privacy publish-check` 扫描命中 0、过期豁免 0。
+
+### D-A-135 官方公共中继的「可选接入」是配置解析器，不是新路由
+
+- **问题**：T-P7-05 要求「官方公共中继可选接入 + 自部署中继配置、额度与滥用控制」（AC-32）。
+  `relay/server` / `relay/client` 已在 T-P7-04 落地，但**没有「不启用中继」这一合法形态**：
+  `RelayClientMain` 直读 `RELAY_*` 必填变量，缺一个就退出码 2。
+- **决定**：新增 `relay/client/RelayEndpointConfig`（纯函数解析 `OCH_RELAY_TYPE` / `OCH_RELAY_URL` /
+  `OCH_RELAY_CREDENTIAL_ENV` / `OCH_RELAY_PUBLIC_QUOTA_BYTES` / `OCH_RELAY_PUBLIC_MAX_CONNECTIONS` /
+  `OCH_RELAY_PUBLIC_RATE_LIMIT`）：CFG-47 空 → `Disabled`（合法降级，`RelayClientMain` 打印后正常退出）；
+  未登记类型（含任何「明文转发」类取值）→ 启动失败并列出可用值；启用而地址缺失 / 非法 → 失败；
+  CFG-49 所指环境变量不存在 → 失败（本项只存变量名）；`official_public` 额外要求 CFG-50/51/52 三项
+  为正整数（禁止无限额度），自部署 / 第三方兼容中继不受该约束。**零新增路由 / 字段 / 事件 / 错误码。**
+- **依据**：CFG-47「空值是合法降级；填未登记类型时启动失败；禁止把「明文转发」当作合法类型」+
+  CFG-50「启用官方中继而缺失时接入失败并说明；禁止设成无限额度」+ 规格 1977「自部署中继不受本项约束」。
+  白名单硬门禁：AC-32 的判据是「能接入 / 停用不影响」，不含任何新的机读面，故不加路由。
+
+### D-A-136 滥用控制落在中继进程内（封禁 + 速率闸），复用既有错误码
+
+- **问题**：规格 10.10「可靠性与滥用控制」（777—784 行）要求公共中继具备注册机制、滥用封禁、
+  流量限制、明确错误；但中继侧既没有持久化，契约里也没有对应错误码。
+- **决定**：新增 `relay/server/RelayAbuseControl`（内存态，不落库、不进备份）：
+  ① 运营者封禁清单 `RELAY_BANNED_SERVER_IDS`；② 连续认证失败达 `RELAY_AUTH_FAILURE_BAN_THRESHOLD`
+  自动封禁（认证成功清零计数）；封禁后注册 / 心跳 / 端点读 / 注销 / 数据面接入**一律**
+  `OCH-3005`（403 凭证越权）；③ 速率闸 `RelayLimits.maxBytesPerSecondPerServer`（CFG-52 语义），
+  按秒窗记账，超限**显式关闭该逻辑流**并留审计，不静默丢字节；④ 审计流水 `RelayAbuseEvent`
+  只含连接元数据（时间 / server_id / 计数 / 原因串），零载荷。
+- **依据**：规格 779「流量限额、最大连接数、超时和明确错误」+ 783「公共中继必须有注册或邀请机制、
+  滥用封禁、流量限制和运营者联系方式」+ 手册 2.10「资源保护不得静默丢弃」。错误码复用既有
+  `OCH-3005` / `OCH-5003` / `OCH-2006`（白名单硬门禁：41 码封闭，不新增）。
+  中继在内存态是 D-A-131 的必然推论：中继不是权威来源，重启重新注册即可。
+
+### D-A-137 运营者联系方式进启动日志与部署文档，不进契约响应
+
+- **问题**：规格 783 要求公共中继具备「运营者联系方式」。可以塞进 `RelayEndpointView`，也可以走文档。
+- **决定**：`RELAY_OPERATOR_CONTACT`（中继运营者自有变量，与 D-A-132 同口径）在 `RelayMain`
+  启动日志打印，并写入 `docs/relay-deployment.md` §5「公共中继运营者义务」表。**不新增响应字段**：
+  `RelayEndpointView` 是 `additionalProperties: false` 的封闭对象，且 AC-32 判据不含机读联系方式，
+  加字段属「为完整性造接口」。
+- **依据**：白名单硬门禁 + 规格 773「中继最多可见连接元数据、流量和时间」——联系方式是运维公告位，
+  不是端点元数据。
+
+### D-A-138 中继不得成为端口扫描 / 内网代理（源码级反证）
+
+- **问题**：规格 781「中继不得向无认证调用方开放任意端口扫描或内网代理能力」。声明容易，验证难。
+- **决定**：以源码级反证承担判据（`OfficialRelayOptionalTest`）：中继生产源码（`relay/server/src/main`）
+  逐行扫描，**不得出现**出向 `Socket(` / `InetSocketAddress(` / `.connect(`（只允许 `ServerSocket`
+  监听自己的口 + `accept()`）；隧道帧结构只有 `[streamId][type][len][payload]`，**没有目标地址字段**，
+  因此即便想代理也无从指定目标。
+- **依据**：规格 781 + 783「Webhook、WebSocket、REST 与 App 流量必须复用同一受控通道，不额外开放
+  未授权 TCP 转发」。结构上没有「目标地址」这一概念，比运行期黑白名单更难被绕过。
+
+### D-A-139 AC-32 的机械判据：主服务端物理上不依赖中继
+
+- **问题**：AC-32 后半「停用官方中继不影响同机、局域网及核心业务」若只写在文档里，是不可验证的承诺。
+- **决定**：三层断言。① `RelayEndpointConfig` 空配置返回 `Disabled` 且 `describe()` 明写「合法降级 /
+  核心业务照常」；② 源码级：`server/core` / `server/jvm` / `server/persistence-sqlite` 的 Kotlin 源码
+  **零** `openchat.relay` 引用，且不得出现 `RelayMain` / `RelayTunnelServer` / `RelayRegistry(` 等
+  装配点（`server/jvm/build.gradle.kts` 里 relay 只允许出现为 fat jar 打包用的那一行
+  `implementation(project(":relay:server"))`，启动链不构造任何中继对象）；③ 反向：`relay/server` /
+  `relay/client` 生产源码零 `openchat.server.` / `openchat.persistence.` 引用，构建脚本只依赖
+  `:contracts`——组件可独立停用、独立替换（C37）。
+- **依据**：规格 765「中继是可替换传输组件……核心功能在停用中继后仍可用于同机或局域网」+
+  AC-32。**判据强度说明**：T-P7-01 的 `DeploymentMatrixTest` 已证明「三端同一 jar」，
+  故「中继挂了服务端起不来」在编译期就不可能——这比「运行期实测一次」更严。

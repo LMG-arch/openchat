@@ -15,6 +15,23 @@ import kotlin.system.exitProcess
  * 启动日志不打印票据；状态变化（connected / retrying）以一行一条打印，便于运维判断可达性。
  */
 fun main(args: Array<String>) {
+    // 中继配置（CFG-47—52，AC-32）先解析：空配置是**合法降级**，不是错误。
+    // 解析失败一律启动失败并点名变量——禁止静默降级成直连（否则运维以为隧道在跑）。
+    val endpointConfig = try {
+        RelayEndpointConfigParser.parse(System.getenv())
+    } catch (e: RelayConfigException) {
+        System.err.println("relay-client: 中继配置非法 [${e.code}] ${e.message}")
+        exitProcess(2)
+    }
+    println("relay-client: ${endpointConfig.describe()}")
+    if (endpointConfig is RelayEndpointConfig.Disabled &&
+        System.getenv("RELAY_SERVER_ID").isNullOrBlank()
+    ) {
+        // 未启用公网中继且没有直连参数：按合法降级正常退出，不制造「假在线」。
+        println("relay-client: 未启用中继，进程退出（同机 / 局域网直连不受影响）")
+        return
+    }
+
     val serverId = required("RELAY_SERVER_ID").also {
         if (!UUID_PATTERN.matches(it)) {
             System.err.println("relay-client: RELAY_SERVER_ID 必须是 UUID（稳定服务器 ID），实际为「$it」")

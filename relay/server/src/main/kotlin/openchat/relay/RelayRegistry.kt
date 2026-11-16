@@ -67,6 +67,8 @@ class RelayException(
  */
 class RelayRegistry(
     private val limits: RelayLimits,
+    /** 滥用控制（封禁 / 认证失败封禁 / 速率闸）；默认不限不封，测试与自部署可用缺省。 */
+    val abuse: RelayAbuseControl = RelayAbuseControl(limits.abuseLimits()),
     private val clock: () -> Instant = { Instant.now() },
     private val tokenSource: () -> String = { defaultToken() },
     private val dataEndpoint: () -> String = { "tcp://127.0.0.1:0" },
@@ -100,6 +102,7 @@ class RelayRegistry(
         relayType: String,
         endpointHint: String?,
     ): RelayRegistration {
+        abuse.requireNotBanned(serverId)
         requireKnownRelayType(relayType)
 
         val conflict = entries.values.firstOrNull {
@@ -151,6 +154,7 @@ class RelayRegistry(
 
     /** 心跳续租。未注册身份明确报 OCH-4002（不静默成功）。 */
     fun heartbeat(serverId: String): RelayHeartbeat {
+        abuse.requireNotBanned(serverId)
         val entry = entries[serverId]
             ?: throw RelayException("OCH-4002", "服务器身份尚未注册隧道", 409)
 
@@ -168,6 +172,7 @@ class RelayRegistry(
 
     /** 端点与流量视图。未注册返回 `unregistered` 同形回执，不泄漏是否存在。 */
     fun endpoint(serverId: String): RelayEndpoint {
+        abuse.requireNotBanned(serverId)
         val entry = entries[serverId]
         if (entry == null) {
             return RelayEndpoint(
@@ -195,6 +200,7 @@ class RelayRegistry(
 
     /** 注销：移除隧道与租约。重复注销幂等（不报错、不产生第二次副作用）。 */
     fun deregister(serverId: String): Boolean {
+        abuse.requireNotBanned(serverId)
         entries.remove(serverId)
         return true
     }
@@ -206,11 +212,17 @@ class RelayRegistry(
      * 累计流量达上限（CFG-50 语义）同样只拒新。两者都用既有 OCH-5003，不新增错误码。
      */
     fun openConnection(serverId: String, tunnelToken: String): RelayConnectionHandle {
+        abuse.requireNotBanned(serverId)
         val entry = entries[serverId]
-            ?: throw RelayException("OCH-2006", "隧道票据无效：服务器身份未注册", 401)
+            ?: run {
+                abuse.onAuthFailure(serverId)
+                throw RelayException("OCH-2006", "隧道票据无效：服务器身份未注册", 401)
+            }
         if (!constantTimeEquals(entry.tunnelToken, tunnelToken)) {
+            abuse.onAuthFailure(serverId)
             throw RelayException("OCH-2006", "隧道票据无效", 401)
         }
+        abuse.onAuthSuccess(serverId)
         if (clock().isAfter(entry.leaseExpiresAt)) {
             throw RelayException("OCH-4002", "隧道租约已过期，请先心跳续租", 409)
         }
@@ -252,6 +264,14 @@ class RelayRegistry(
             entry.bytesOut += bytesOut
         }
     }
+
+    /**
+     * 速率闸：转发**之前**过一道（CFG-52 语义）。
+     *
+     * 返回 [RelayRateDecision.Throttled] 时调用方必须显式关闭该逻辑流，不能继续搬运字节。
+     * 中继只按字节计数判定，不看内容——速率控制因此不含任何业务语义（规格 773）。
+     */
+    fun admitBytes(serverId: String, bytes: Long): RelayRateDecision = abuse.admitBytes(serverId, bytes)
 
     fun stateOf(serverId: String): RelayState {
         val entry = entries[serverId] ?: return RelayState.UNREGISTERED
