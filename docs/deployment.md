@@ -244,6 +244,11 @@ docker compose logs --tail 50 server
 排障：`GET /api/relay/v1/endpoints/current` 看 `state` 与 `bytes_in` / `bytes_out`；
 `unregistered` = 从未注册或已注销（与 `expired` 区分开）。
 
+**官方公共中继可选接入、自部署中继配置、额度与滥用控制**（AC-32 / T-P7-05）见
+[`docs/relay-deployment.md`](relay-deployment.md)：CFG-47—52 的解析规则与启动失败语义、
+中继运营者四项义务（注册机制 / 滥用封禁 / 流量限额 / 联系方式）、速率闸与封禁的错误码、
+以及「停用官方中继不影响同机 / 局域网 / 核心业务」的机械判据。
+
 ## 6. 升级与迁移验证
 
 升级 = **换 jar**，不换数据目录。迁移随启动自动执行（`SqliteDatabase.open` →

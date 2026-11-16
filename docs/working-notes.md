@@ -1250,12 +1250,11 @@ AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入�
 
 1. [x] 读计划书 402 行 + 规格 AC-32 / 10.10 全节 + 附录 I CFG-47—53 全文 + T-P7-04 既有实现
 2. [x] 本笔记 + D-A-135—139 落盘（本提交）
-3. [ ] `RelayLimits` 补速率闸 + `RelayAbuseControl`（封禁 / 认证失败封禁 / 速率窗 / 审计流水）
-4. [ ] `RelayRegistry` / `RelayTunnelServer` / `RelayControlPlane` / `RelayMain` 接线
-5. [ ] `relay/client/RelayEndpointConfig`（CFG-47/48/49 + official_public 的 CFG-50—52 约束）
-6. [ ] `RelayAbuseControlTest` + `RelayEndpointConfigTest`（含 AC-32 双段判据）
-7. [ ] `docs/relay-deployment.md`（官方公共中继接入 / 自部署 / 额度与滥用控制 / 运营者义务 /
-   AC-32 判据表）+ `docs/deployment.md` 5A 节交叉引用
+3. [x] `RelayLimits` 补速率闸 + `RelayAbuseControl`（封禁 / 认证失败封禁 / 速率窗 / 审计流水）
+4. [x] `RelayRegistry` / `RelayTunnelServer` / `RelayMain` 接线（e4e6bb6）
+5. [x] `relay/client/RelayEndpointConfig`（CFG-47/48/49 + official_public 的 CFG-50—52 约束）
+6. [x] `RelayAbuseControlTest` 7 + `RelayEndpointConfigTest` 7 + `OfficialRelayOptionalTest` 4 全绿
+7. [x] `docs/relay-deployment.md` + `docs/deployment.md` 5A.3 交叉引用
 8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-32 行
 
 ### 下一步
