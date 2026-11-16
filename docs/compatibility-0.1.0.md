@@ -11,7 +11,7 @@
 | 契约版本 | 0.1.0 | `contracts/version.yaml` |
 | 事件契约版本 | 1 | `contracts/version.yaml` |
 | API 主版本 | v1（`/api/app/v1`、`/api/agent/v1`） | 路径与 `X-Openchat-Api-Version` 头 |
-| 数据库迁移版本 | 34（M001—M034 连续） | `server/persistence-sqlite/src/main/resources/migrations/MANIFEST.txt` |
+| 数据库迁移版本 | 35（M001—M035 连续） | `server/persistence-sqlite/src/main/resources/migrations/MANIFEST.txt` |
 | 备份包格式版本 | 1 | `server/backup/.../BackupModels.kt`（`FORMAT_VERSION`） |
 | 中继控制面版本 | 0.1.0 | `relay/server/.../RelayControlPlane.kt` |
 | Android 客户端 | 缺席（B-002，见 `docs/known-issues.md` KI-001） | 无发布物 |
@@ -36,7 +36,7 @@
 
 | 场景 | 规则 | 失败行为 |
 |---|---|---|
-| 旧库 + 新程序 | 启动时由 `MigrationRegistry` 单调前进迁移（M001—M034，清单 sha256 校验） | 迁移失败整体回滚并拒绝启动（`OCH-7002`），不留半迁移状态 |
+| 旧库 + 新程序 | 启动时由 `MigrationRegistry` 单调前进迁移（M001—M035，清单 sha256 校验） | 迁移失败整体回滚并拒绝启动（`OCH-7002`），不留半迁移状态 |
 | 新库 + 旧程序（降级运行） | **禁止** | 启动即拒绝，提示升级程序 |
 | 备份包 `schema_version` 低于程序 | 允许；恢复后打开时自动前进迁移 | — |
 | 备份包 `schema_version` 高于程序 | **拒绝**，提示先升级程序 | 数据根零改动 |
