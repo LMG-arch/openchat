@@ -3,6 +3,7 @@ package openchat.server
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -189,6 +190,16 @@ class PushDegradationTest {
 
     private fun dataOf(body: String) = Json.parseToJsonElement(body).jsonObject["data"]!!.jsonObject
 
+    /** 走真实登记路由 `GET /api/app/v1/sync` 取本账号的同步补拉结果（原始响应文本）。 */
+    private suspend fun HttpClient.syncChanges(stack: Stack): String {
+        val response = get("/api/app/v1/sync") {
+            header(HttpHeaders.Authorization, stack.tokenA)
+            header("X-Openchat-Api-Version", "v1")
+        }
+        response.status shouldBe HttpStatusCode.OK
+        return response.bodyAsText()
+    }
+
     @Test
     fun `unconfigured push keeps core chat fully working with zero side effects`() {
         val stack = Stack()
@@ -266,6 +277,50 @@ class PushDegradationTest {
             notifier.deliveredCount() shouldBe 0L
             MessageService(stack.db)
                 .countFor(dataOf(response.bodyAsText())["conversation_id"]!!.jsonPrimitive.content) shouldBe 1
+        }
+    }
+
+    @Test
+    fun `all three push states leave the message sync channel untouched`() {
+        // AC-22 后半（未配置推送核心聊天正常）与 T-P8-01 DoD：三态都必须让核心消息同步照常。
+        // 每态独立数据根，避免互相污染；同步补拉（GET /sync）是「消息同步」的机读入口。
+        val states = listOf(
+            "未配置" to MessagePushNotifier.unconfigured(),
+            "已配置" to MessagePushNotifier(PushNotificationDispatcher(RecordingAdapter()), directExecutor),
+            "失败" to MessagePushNotifier(
+                PushNotificationDispatcher(RecordingAdapter(explode = true)),
+                directExecutor,
+            ),
+        )
+        for ((label, notifier) in states) {
+            val stack = Stack()
+            testApplication {
+                val client = stack.install(this, notifier)
+                val response = client.send(stack, "三态对照-$label")
+                response.status shouldBe HttpStatusCode.OK
+                val data = dataOf(response.bodyAsText())
+                val messageId = data["message_id"]!!.jsonPrimitive.content
+                val conversationId = data["conversation_id"]!!.jsonPrimitive.content
+
+                // 同步补拉必须能看到刚写入的消息（推送存在与否不改变同步结果）
+                val sync = client.syncChanges(stack)
+                sync.contains(messageId) shouldBe true
+                MessageService(stack.db).countFor(conversationId) shouldBe 1
+            }
+            when (label) {
+                "未配置" -> {
+                    notifier.deliveredCount() shouldBe 0L
+                    notifier.failedCount() shouldBe 0L
+                }
+                "已配置" -> {
+                    notifier.deliveredCount() shouldBe 1L
+                    notifier.failedCount() shouldBe 0L
+                }
+                else -> {
+                    notifier.deliveredCount() shouldBe 0L
+                    notifier.failedCount() shouldBe 1L
+                }
+            }
         }
     }
 
