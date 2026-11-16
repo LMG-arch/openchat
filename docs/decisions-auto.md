@@ -2245,3 +2245,44 @@
   一旦 `Bash` 恢复 → 直接执行 `docs/working-notes.md` 续会话 7 的「下一轮第一件事」三行命令收口，
   工作树即干净，无需任何额外复核。
 
+### D-A-224 配置变量登记面 ↔ 读取面双向封闭守卫（第七族静默缺口，并修掉 KI 表 11 列静默豁免）
+
+- **问题**：前几族封闭守卫（D-A-214 事件 / D-A-215 错误码 / D-A-217/218/219 迁移对象）之外，
+  **运行期配置变量的「字典 → 实现」方向从未被任何判据覆盖**：`docs check` 只守「示例 → 字典」
+  （示例必须列全 64 名且留空值），`config check` 只守「字典内必填 / 取值域」。
+  机械核对 64 个 `OCH_*` 于 `server/` `relay/` `tools/` `adapters/` `deploy/` 的 main 源集
+  （排除 `config/` 示例、`docs/`、`tests/`、`contracts/`、`web/`、以及字典机械自身）：
+  **47 个有读取点 / 17 个零读取点**。运维按附录 I 设置的这 17 个变量**既不生效也不报错**，
+  例如把 `OCH_GROUP_MAX_MEMBERS` 调到 500 仍被常量 `GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP = 100`
+  拒绝入群。这是与「事件登记但从不发射」「错误码登记但不可达」完全同型的静默缺口。
+- **决定**：
+  1. 新增 `tests/unit/test_config_usage_guard.py`（5 项），判据**双向封闭**：
+     登记面无读取点且不在快照 → FAILED；快照里的变量后来接了线却仍留快照 → 也 FAILED。
+  2. 快照 `UNWIRED` 每条必须写明类别（`not-wired` / `api-parameter`）与理由；
+     `not-wired` 类理由必须引用 **KI-018**，保证「静默无效」在问题清单里可追溯。
+  3. 三个变量按 **`api-parameter`** 归类而非缺陷：`OCH_SERVER_STABLE_ID`（身份由引导生成并持久化，
+     环境变量覆盖会导致服务器身份漂移）、`OCH_BACKUP_ENCRYPTION_ENABLED`（`BackupOptions.encryptionEnabled`）、
+     `OCH_BACKUP_PRE_RESTORE_COPIES`（`RestoreOptions.preRestoreCopies`，D-A-153）——同一语义已实现，
+     只是以显式构造参数而非环境变量暴露，属设计取舍。
+  4. 其余 14 个归 `not-wired`，登记 **KI-018**（开放 7 → 8，KI 上界 17 → 18），
+     计划解决版本 0.2.0，先接运维常用项 `OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL` /
+     `OCH_API_REQUEST_TIMEOUT_MS`，事件保留与 DND 随各自功能任务落地。
+  5. **顺带修掉一处真实缺陷**：`docs/known-issues.md` 的 KI-017 行有 **11 个单元格**
+     （在「计划解决版本」与「状态」之间多了一个 `—`），而 `test_final_release_docs.py` 以
+     `len(cells) == 10` 过滤主表行 → 该行被**静默跳过**，既不计入开放数也不参与影响面 / 版本 /
+     状态校验。按「判据只加不减」：① 删掉多余单元格；② 新增 `test_every_issue_row_has_exactly_ten_cells`
+     （主表每行必须恰好 10 列）；③ 主表行识别改为「ID + 阶段列」，**不再以列数过滤**
+     （列数不符由专门用例判红，避免"少一列就整行不校验"）。
+- **依据**：CLAUDE.md 硬约束 2（白名单 / 契约唯一真相源）与「不为通过而放宽判据」；
+  规格附录 I（CFG-01—64 运维可配置面）；D-A-214 / 215 / 217 / 218 / 219 同族先例；
+  D-A-185 终态冻结（只在有实测缺陷时施工，本轮缺陷来自机械核对）。
+- **口径要点（勿改）**：证据面**只认 main 源集**——`config/*.example` 按 `docs check` 要求
+  必须列出全部 64 个名字，若把它算作「使用」则本守卫恒绿（这正是此前无人发现的原因）；
+  反之只查 `.kt` 会漏掉 openchatctl / deploy 脚本里的变量。负向验证必须两个方向各做一次。
+- **验证**：① 新守卫 5 项全绿；② **负向验证**——字典追加虚构 `OCH_FABRICATED_PROBE` →
+  `test_every_registered_variable_is_read_or_declared` 与 `test_guard_detects_a_fabricated_variable`
+  立刻 FAILED；把真有 10 处读取点的 `OCH_DATA_DIR` 塞进快照 →
+  `test_unwired_snapshot_has_no_stale_entries` 立刻 FAILED；两次均逐字节还原；
+  ③ `test_final_release_docs.py` 14 项全绿（含新增列数守卫）；④ Python 单元 **214 项 / 0 失败**。
+- **零改动面**：路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 一律未动，
+  只新增一个守卫文件、一处 KI 行修正与一处文档守卫加强。

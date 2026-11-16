@@ -59,15 +59,26 @@ class KnownIssuesTest(unittest.TestCase):
     def test_issue_ids_are_unique_and_complete(self):
         ids = re.findall(r"^\| (KI-\d{3}) \| P\d \|", self.text, re.MULTILINE)
         self.assertEqual(len(ids), len(set(ids)), "KI 编号重复")
-        self.assertEqual(ids, [f"KI-{i:03d}" for i in range(1, 18)], "KI 编号不连续")
+        self.assertEqual(ids, [f"KI-{i:03d}" for i in range(1, 19)], "KI 编号不连续")
+
+    def test_every_issue_row_has_exactly_ten_cells(self):
+        # 封闭守卫（D-A-224）：主表每行必须恰好 10 列。
+        # 此前 KI-017 多出一个 `—` 单元格（11 列），而下面按 `len(cells) == 10` 过滤，
+        # 导致该行被**静默跳过**——既不计入开放数，也不参与影响面 / 版本 / 状态校验。
+        # 列数不符必须直接红，不允许"少一列就不校验"。
+        all_rows = [ln for ln in self.text.splitlines() if ln.startswith("| KI-")]
+        main_rows = [ln for ln in all_rows if re.match(r"^\| KI-\d{3} \| P\d \|", ln)]
+        self.assertGreaterEqual(len(main_rows), 18)
+        for line in main_rows:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            self.assertEqual(
+                len(cells), 10, f"{cells[0]} 列数不是 10（多出的列会让该行逃过影响面校验）：{len(cells)}"
+            )
+
 
     def test_every_open_issue_has_impact_and_followup_version(self):
-        rows = [
-            cells
-            for cells in table_rows(self.text, "| KI-")
-            if len(cells) == 10 and re.fullmatch(r"P\d", cells[1])
-        ]
-        self.assertGreaterEqual(len(rows), 14)
+        rows = self.main_rows
+        self.assertGreaterEqual(len(rows), 18)
         for cells in rows:
             self.assertEqual(len(cells), 10, f"{cells[0]} 列数不是 10")
             issue, status, impact, planned = cells[0], cells[9], cells[6], cells[8]
@@ -81,14 +92,20 @@ class KnownIssuesTest(unittest.TestCase):
                 self.assertIn("未解决", status, f"{issue} 状态不规范")
 
     @property
+    def main_rows(self) -> list[list[str]]:
+        """主表行：按 ID + 阶段列识别，**不再以列数过滤**（列数不符由专门用例判红）。"""
+        rows = []
+        for cells in table_rows(self.text, "| KI-"):
+            if len(cells) >= 2 and re.fullmatch(r"KI-\d{3}", cells[0]) and re.fullmatch(r"P\d", cells[1]):
+                rows.append(cells)
+        return rows
+
+    @property
     def open_count(self) -> int:
         """开放问题条数由清单表机械统计（不硬编码数字，数字与表不一致即失败）。"""
-        rows = [
-            cells
-            for cells in table_rows(self.text, "| KI-")
-            if len(cells) == 10 and re.fullmatch(r"P\d", cells[1])
-        ]
-        return sum(1 for cells in rows if any(m in cells[9] for m in OPEN_STATUS))
+        return sum(
+            1 for cells in self.main_rows if len(cells) == 10 and any(m in cells[9] for m in OPEN_STATUS)
+        )
 
     def test_release_judgement_is_explicit(self):
         for anchor in (

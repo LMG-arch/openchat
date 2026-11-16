@@ -3868,3 +3868,19 @@ B-005 已解除且 `dc11.log` 在当前 HEAD 全绿；`docs/known-issues.md` 开
 2. 有实测缺陷 → 修复；无缺陷 → **零业务改动**，只把核对固化成 `tests/unit/test_config_usage_guard.py`，
    判据双向封闭（登记未用 → 红；不可达清单陈旧 → 红），并做**负向验证**；
 3. 判据只加不减：零路由 / 字段 / 事件 / 错误码 / 迁移改动，`contracts/` 零改动。
+
+### 续会话 8 执行结果（D-A-224）
+
+| 步骤 | 结果 |
+|---|---|
+| 机械核对 | 64 个 `OCH_*` → **47 有读取点 / 17 零读取点**（`/d/work/toolchain/tmp/cfg_audit2.out`） |
+| 新增守卫 | `tests/unit/test_config_usage_guard.py`（5 项，双向封闭 + 虚构变量自证） |
+| 负向验证（方向一） | 字典追加 `OCH_FABRICATED_PROBE` → `test_every_registered_variable_is_read_or_declared` + `test_guard_detects_a_fabricated_variable` **FAILED**，还原后绿 |
+| 负向验证（方向二） | 真有 10 处读取点的 `OCH_DATA_DIR` 塞进 `UNWIRED` → `test_unwired_snapshot_has_no_stale_entries` **FAILED**，还原后绿 |
+| 顺带修复的真实缺陷 | KI-017 行 **11 列**（多一个 `—`）→ 被 `len(cells)==10` 过滤而**静默豁免**影响面 / 版本校验；删多余列 + 新增 `test_every_issue_row_has_exactly_ten_cells` + 主表行识别改「ID + 阶段列」 |
+| KI 登记 | **KI-018**（14 个 `not-wired` 变量，开放 7 → 8，KI 上界 17 → 18）；3 个 `api-parameter` 归设计取舍不属缺陷 |
+| 回归 | Python 单元 **214 项 / 0 失败**（`py-s8.log`，208 → +5 CFG 守卫 +1 KI 列数守卫）；`test_final_release_docs.py` 14 项全绿 |
+
+**下一轮第一件事**：本笔改动提交并 `--no-ff` 合回 `develop`；随后运行一次 `dev check`
+取当前 HEAD 的 13 阶段证据（本轮改了 Python 测试文件与文档，按 D-A-220 只认日志末尾判据）。
+之后仍无待开工 T 任务（断点卡「下一任务 = 无」），第八族候选封闭面见本轮结论。
