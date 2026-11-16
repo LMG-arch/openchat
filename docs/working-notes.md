@@ -3329,11 +3329,16 @@ D-A-155 的原文是「**不新增错误码**（统一用既有 `OCH-7005`）」
 
 1. [x] 定位问题与裁决依据（D-A-155 原文 + 字典两码规则原文逐字比对）
 2. [x] 本笔记落盘（本提交）
-3. [ ] 枚举全部 7005 抛出处，区分「冲突」与「身份缺失 / 退役」两类
-4. [ ] 冲突类改 `OCH-4006`；退役类保持 `OCH-7005`
-5. [ ] `MigrationConflictTest` 断言对齐 + 保留退役用例
-6. [ ] 守卫 `UNREACHABLE` 移除 `OCH-4006` + 重跑双负向
-7. [ ] KI-017 改已解决 → `dev check` 13 阶段 → 合回 develop
+3. [x] 枚举全部 7005 抛出处（4 处）：`InstanceLease:65`（tryLock IO 异常）/ `InstanceLease:76`
+   （占用 → 冲突）/ `IdentityClaimRegistry:77`（IO 异常）/ `IdentityClaimRegistry:88`（占用 → 冲突）
+   / `ServerIdentityBootstrap:44`（退役）/ `ServerMetadataService:107`（身份缺失）
+4. [x] 冲突类（两处 `lock == null` 分支）改 `OCH-4006`；退役 / 身份缺失 / IO 类失败保持 `OCH-7005`
+   （21e26e0）
+5. [x] `MigrationConflictTest` 断言对齐：两个冲突用例改 4006，**保留**退役用例 7005 断言，
+   7 项全绿（`tests=7 failures=0 errors=0`）
+6. [x] 守卫 `UNREACHABLE` 移除 `OCH-4006` → 5 项复跑全绿（双向封闭校验通过：码已可达）
+7. [x] KI-017 改已解决（开放 8 → 7）；D-A-216 落盘；进度表补记（46576a5）
+8. [ ] `dev check` 13 阶段 → 合回 develop
 
 ### 下一步
 
