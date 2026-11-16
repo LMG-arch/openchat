@@ -2083,3 +2083,8 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 扫描范围：`server/`、`relay/`、`adapters/` 生产 Kotlin **116 文件**，`tools/` Python **25 文件**。
 - 结果：`TODO` / `FIXME` / `NotImplementedError` / 「桩实现」标记 **0 命中**；Kotlin 空函数体 **0 命中**；Python 空 `def`（`pass` / `...`）**0 命中**。
 - 与 CLAUDE.md 硬约束第 5 条（禁止空接口 / 桩实现 / 冗余死代码）一致；无代码改动，无判据放宽。
+
+## 仓库级 LF 规范化（2026-11-16，T-P8-08 收尾维护）
+
+- 新增 `.gitattributes`（`* text=auto eol=lf`，二进制白名单）；`git add --renormalize .` 规范化 40 个 CRLF 存量文件。
+- 全部为纯换行变更（5516 insertions == deletions）；`contract check` 137 文件逐字节复现；Python unit 138 项全绿；D-A-183。

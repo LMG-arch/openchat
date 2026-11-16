@@ -1,0 +1,16 @@
+# Repository-wide line-ending policy (T-P8-08 maintenance, D-A-183).
+# Source, docs, contracts and scripts are stored and checked out as LF so that
+# diffs never contain whole-file CRLF noise on Windows.
+* text=auto eol=lf
+
+# Binary artifacts must never be converted.
+*.jar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.zip binary
+*.gz binary
+*.pdf binary

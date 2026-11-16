@@ -1478,3 +1478,13 @@
   `docs/` 内相对路径书写）。外部 URL / `mailto:` / 纯锚点不校验。
 - **依据**：手册文档一致性纪律；T-P8-05 / T-P8-06 / T-P8-07 的既有守卫均校验「链接可解析」，
   本守卫把同一判据推广到全量文档；不改变任何接口 / 契约 / 版本号。
+
+### D-A-183 仓库级 LF 换行策略与存量规范化（T-P8-08 收尾维护）
+- **问题**：仓库无 `.gitattributes`，HEAD 中仍有 40 个文本文件以 CRLF 存储（README、32 份路由文档、
+  4 份 Kotlin、4 份 JSON）。此前已多次记录「外部格式化把文件改成 CRLF 会产生整文件 diff 噪声」，
+  且 working-notes 中「HEAD 全 LF」的说法与实况不符。
+- **决定**：新增仓库级 `.gitattributes`（`* text=auto eol=lf`，jar / 图片 / 压缩包 / PDF 标记 binary），
+  并对存量跟踪文件执行 `git add --renormalize .` 一次性规范化为 LF。40 个文件全部为纯换行变更
+  （insertions == deletions），无任何语义改动；不触碰契约生成物（生成物仍逐字节复现）。
+- **依据**：CLAUDE.md 代码质量与版本可追溯纪律；`docs/working-notes.md` 记录的 CRLF 噪声坑；
+  验证：`contract check` 137 文件逐字节复现、Python unit 138 项全绿。
