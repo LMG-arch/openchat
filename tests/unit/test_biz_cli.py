@@ -436,10 +436,11 @@ class ExitCodeAndOutputTest(unittest.TestCase):
             server.close()
 
     def test_every_spec_is_reachable_from_the_registry(self):
-        self.assertEqual(set(BUSINESS_COMMANDS), set(bizcmd.SPECS))
+        self.assertEqual(set(bizcmd.SPECS), set(commands.COMMAND_NAMES) & set(bizcmd.SPECS))
+        self.assertTrue(set(BUSINESS_COMMANDS) <= set(bizcmd.SPECS))
         for name, spec in bizcmd.SPECS.items():
             self.assertEqual(name, spec.name)
-            self.assertIn(spec.surface, ("agent", "both"), name)
+            self.assertIn(spec.surface, ("agent", "app", "both", "admin", "relay"), name)
             self.assertTrue(spec.options, name)
 
 
@@ -460,10 +461,14 @@ class CliWiringCheckTest(unittest.TestCase):
         self.assertIn("conversation unsupported_subcommand", problems[0])
 
     def test_pending_families_are_reported_not_failed(self):
+        # KI-014 清偿后 11 族全部实现，只剩 credential 族仍无 allowlist 行：
+        # 待实现族的语义保留（未来新增行仍「报告而非失败」），判据不删除
         pending, problems = ck_checks.check_cli_wiring(
-            self._baseline("group create", "moment publish"))
-        self.assertEqual({"group create", "moment publish"}, pending)
+            self._baseline("credential issue"))
+        self.assertEqual({"credential issue"}, pending)
         self.assertEqual([], problems)
+        self.assertNotIn("group", ck_checks.PENDING_CLI_FAMILIES)
+        self.assertNotIn("moment", ck_checks.PENDING_CLI_FAMILIES)
 
     def test_unknown_family_is_a_failure_not_silently_ignored(self):
         pending, problems = ck_checks.check_cli_wiring(self._baseline("teleport beam"))
@@ -484,9 +489,11 @@ class CliWiringCheckTest(unittest.TestCase):
         pending, problems = ck_checks.check_cli_wiring(
             {entry["cli"] for entry in entries if entry.get("cli")})
         self.assertEqual([], problems)
-        self.assertFalse([name for name in pending
-                          if name.split(" ")[0] in ("conversation", "message", "event", "usage")])
-        self.assertTrue(pending, "KI-014 待实现清单不应为空")
+        # KI-014 清偿口径：allowlist 里每条 cli 名都必须有真实命令（双向核对，无孤儿）
+        self.assertEqual(set(), pending, "allowlist 里的命令名必须全部有实现")
+        cli_names = {entry["cli"] for entry in entries if entry.get("cli")}
+        self.assertTrue(cli_names)
+        self.assertEqual(set(), cli_names - set(commands.COMMAND_NAMES))
         for name in pending:
             self.assertIn(name.split(" ")[0], ck_checks.PENDING_CLI_FAMILIES, name)
 

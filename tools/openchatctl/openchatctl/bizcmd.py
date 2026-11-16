@@ -68,6 +68,58 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     "--url": ("url", "value"),
     "--event-type": ("event_type", "list"),
     "--event": ("event", "value"),
+    # ---- KI-014 其余命令族（auth / agent / account / relation / group / media / moment /
+    # moderation / admin / relay）共用的取值选项 ----
+    "--display-name": ("display_name", "value"),
+    "--username": ("username", "value"),
+    "--password": ("password", "value"),
+    "--device-id": ("device_id", "value"),
+    "--source-identifier": ("source_identifier", "value"),
+    "--invite-code": ("invite_code", "value"),
+    "--status": ("status", "value"),
+    "--confirmation": ("confirmation", "switch"),
+    "--start": ("start", "switch"),
+    "--cancel": ("cancel", "switch"),
+    "--confirmation-token": ("confirmation_token", "value"),
+    "--request": ("request_id", "value"),
+    "--note": ("note", "value"),
+    "--name": ("name", "value"),
+    "--member": ("member", "list"),
+    "--role": ("role", "value"),
+    "--account": ("account", "value"),
+    "--recipient": ("recipient", "value"),
+    "--include-inactive": ("include_inactive", "switch"),
+    "--media-type": ("media_type", "value"),
+    "--format": ("format", "value"),
+    "--byte-size": ("byte_size", "value"),
+    "--width": ("width", "value"),
+    "--height": ("height", "value"),
+    "--duration-ms": ("duration_ms", "value"),
+    "--file": ("file", "value"),
+    "--output": ("output", "value"),
+    "--bytes": ("bytes", "switch"),
+    "--content": ("content", "value"),
+    "--media-id": ("media_id", "list"),
+    "--audience": ("audience", "value"),
+    "--audience-account": ("audience_account", "list"),
+    "--moment": ("moment", "value"),
+    "--save": ("save", "switch"),
+    "--clear": ("clear", "switch"),
+    "--comment-id": ("comment_id", "value"),
+    "--resource-type": ("resource_type", "value"),
+    "--resource-id": ("resource_id", "value"),
+    "--reason-code": ("reason_code", "value"),
+    "--reason-detail": ("reason_detail", "value"),
+    "--reason": ("reason", "value"),
+    "--action": ("action", "value"),
+    "--decision": ("decision", "value"),
+    "--report": ("report", "value"),
+    "--admin": ("admin", "switch"),
+    "--server-id": ("server_id", "value"),
+    "--identity-public-key": ("identity_public_key", "value"),
+    "--certificate-fingerprint": ("certificate_fingerprint", "value"),
+    "--relay-type": ("relay_type", "value"),
+    "--endpoint-hint": ("endpoint_hint", "value"),
 }
 
 
@@ -80,17 +132,40 @@ class Request:
     query: dict[str, str] = field(default_factory=dict)
     body: dict | None = None
     idempotent: bool = False
+    # 媒体内容面（媒体上传第二步 / 内容读取）：字节不走 JSON，避免编码破坏请求体
+    raw_body: bytes | None = None
+    content_type: str | None = None
+    accept_binary: bool = False
+    # 两段式写：第一步成功后按第一步响应构造第二步请求（媒体上传「先声明、再传内容」）
+    follow: Callable[[dict], "Request | None"] | None = None
 
 
 @dataclass(frozen=True)
 class Command:
-    """命令行为定义：surface 约束、可接受选项、必填选项、请求构造。"""
+    """命令行为定义：surface 约束、可接受选项、必填选项、请求构造。
+
+    `surface` 取值（白名单硬门禁：不允许自由前缀）：
+
+    - `agent`：只接受 Agent 凭证入口（event / usage / 单面 agent 路由）
+    - `app`：只接受 App 设备会话入口
+    - `both`：`--surface app|agent` 由调用方选择，缺省 agent
+    - `admin`：管理员令牌入口（`/api/admin/v1`，D-A-119）
+    - `relay`：中继票据入口（`/api/relay/v1`，D-A-131）
+    - `none`：无认证路由（注册 / 登录 / 政策），不需要 `--token`
+    """
 
     name: str
-    surface: str  # "agent"（仅 Agent 凭证入口）或 "both"
+    surface: str
     options: frozenset[str]
     build: Callable[[dict], Request | None]
     required: tuple[str, ...] = ()
+    # 无认证路由：不发送 Authorization，也不要求 --token（auth: none 的已有登记事实）
+    anonymous: bool = False
+    # 二进制响应（媒体内容）：不按统一封装解析，直接落文件 / stdout
+    binary: bool = False
+    # 一条命令名在 allowlist 里跨多个入口时的**额外**允许面（缺省只允许 surface 本身；
+    # `both` 允许 app / agent 两面）。白名单硬门禁：没登记的面一律拒绝。
+    extra_surfaces: frozenset[str] = frozenset()
 
 
 # ---------------- 参数解析（未登记选项 / 缺失必填一律 exit 2） ----------------
@@ -98,12 +173,16 @@ class Command:
 
 def _parse(spec: Command, argv: list[str]) -> dict | None:
     parsed: dict = {
+        "_name": spec.name,
         "server": None,
         "token": None,
         "json": False,
         "timeout": DEFAULT_TIMEOUT_SECONDS,
-        "surface": "agent",
+        "surface": _default_surface(spec),
         "event_type": [],
+        "member": [],
+        "media_id": [],
+        "audience_account": [],
     }
     allowed = spec.options
     i = 0
@@ -133,7 +212,8 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
 
     for key in spec.required:
         if not parsed.get(key):
-            print(f"openchatctl {spec.name}: 缺少必填参数 --{key.removesuffix('_key')}"
+            flag = _FLAG_FOR.get(key) or "--" + key.replace("_", "-")
+            print(f"openchatctl {spec.name}: 缺少必填参数 {flag}"
                   f"（{_OPTION_TEXT.get(key, '')}）", file=sys.stderr)
             return None
 
@@ -146,19 +226,25 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
         return None
     parsed["server"] = server
 
-    if not parsed["token"]:
+    if not spec.anonymous and not parsed["token"]:
         print(f"openchatctl {spec.name}: 缺少必填参数 --token <bearer>", file=sys.stderr)
         return None
 
     surface = parsed["surface"]
-    if surface not in ("app", "agent"):
-        print(f"openchatctl {spec.name}: --surface 只接受 app / agent: {surface}", file=sys.stderr)
-        return None
-    if spec.surface == "agent" and surface != "agent":
-        # allowlist auth: agent_credential——设备会话与入口不匹配服务端也返回 OCH-2001
-        print(f"openchatctl {spec.name}: 该命令只接受 Agent 凭证入口（不允许 --surface {surface}）",
+    if surface not in ("app", "agent", "admin", "relay"):
+        print(f"openchatctl {spec.name}: --surface 只接受 app / agent / admin / relay: {surface}",
               file=sys.stderr)
         return None
+    allowed = {"app", "agent"} if spec.surface == "both" else {spec.surface}
+    allowed |= set(spec.extra_surfaces)
+    if surface not in allowed:
+        # allowlist 只登记了 {登录面}：凭证类别与入口不匹配服务端也返回 OCH-2001
+        print(f"openchatctl {spec.name}: 该命令只接受 {' / '.join(sorted(allowed))} 入口"
+              f"（不允许 --surface {surface}）", file=sys.stderr)
+        return None
+    if parsed.get("admin") and "admin" in allowed:
+        # 管理面显式开关（D-A-196）：`--admin` 即管理员令牌入口，不再靠 --surface 猜
+        parsed["surface"] = "admin"
 
     if not _positive_float(parsed["timeout"]):
         print(f"openchatctl {spec.name}: --timeout 需要一个正数（秒）", file=sys.stderr)
@@ -195,7 +281,43 @@ _OPTION_TEXT = {
     "event": "--event <event_id>",
     "seq": "--seq <n>",
     "url": "--url <https-url>",
+    "recipient": "--recipient <account_id>",
+    "request_id": "--request <request_id>",
+    "display_name": "--display-name <名称>",
+    "username": "--username <用户名>",
+    "password": "--password <口令>",
+    "source_identifier": "--source-identifier <来源标识>",
+    "invite_code": "--invite-code <邀请码>",
+    "reason_code": "--reason-code <举报原因码>",
+    "resource_type": "--resource-type <message|moment|account>",
+    "resource_id": "--resource-id <资源 ID>",
+    "account": "--account <account_id>",
+    "name": "--name <群名称>",
+    "role": "--role <owner|admin|member>",
+    "media_type": "--media-type <image|voice|file>",
+    "format": "--format <png|jpeg|...>",
+    "media_id": "--media-id <media_id>",
+    "moment": "--moment <moment_id>",
+    "decision": "--decision <resolved|dismissed>",
+    "action": "--action <warn|remove_content|mute|suspend|ban>",
+    "report": "--report <report_id>",
+    "reason": "--reason <理由>",
+    "server_id": "--server-id <server_id>",
+    "identity_public_key": "--identity-public-key <base64>",
+    "certificate_fingerprint": "--certificate-fingerprint <sha256>",
+    "relay_type": "--relay-type <自建|公共>",
 }
+
+# 解析键 → CLI 参数名（下划线键在命令行上是连字符；`request_id` 的选项名是 `--request`）
+_FLAG_FOR = {
+    key: "--" + key.replace("_", "-") for key in _OPTION_TEXT
+}
+_FLAG_FOR["request_id"] = "--request"
+
+
+def _default_surface(spec: "Command") -> str:
+    """缺省入口由命令的登记面决定（`both` 缺省 agent，与 KI-005 既有口径一致）。"""
+    return "agent" if spec.surface == "both" else spec.surface
 
 
 def _positive_float(raw: str) -> bool:
@@ -340,20 +462,482 @@ def _build_usage_query(parsed: dict) -> Request:
     return Request(method="GET", path="/api/agent/v1/usage", query=_paging(parsed))
 
 
+# ---------------- KI-014：其余 11 族命令的请求构造 ----------------
+#
+# 一条命令名在 allowlist 里可能对应多条路由（GET 读 / PATCH 写；四段注销流程；
+# 草稿三动词；评论两动词）。这里统一用**显式开关**区分，不靠位置或猜测（D-A-196）。
+
+
+def _json_body(parsed: dict, *pairs: str | tuple[str, str]) -> dict:
+    """按契约字段名取值；缺省字段不出现在请求体（可省略字段不填假值）。
+
+    每项可写作 `"wire_name"`（解析键与契约字段同名）或 `("parsed_key", "wire_name")`
+    （CLI 选项名与契约字段名不同时显式映射，避免靠猜测拼字段名）。
+    """
+    body: dict = {}
+    for item in pairs:
+        key, wire = item if isinstance(item, tuple) else (item, item)
+        value = parsed.get(key)
+        if value is None or value == [] or value == "":
+            continue
+        body[wire] = value
+    return body
+
+
+def _one(parsed: dict, key: str, flag: str) -> str | None:
+    """单选场景：列表型选项必须恰好给一次（重复给出属调用方错误，不静默取首个）。"""
+    values = parsed.get(key) or []
+    if len(values) != 1:
+        print(f"openchatctl {parsed['_name']}: {flag} 必须恰好给出一次（当前 {len(values)} 次）",
+              file=sys.stderr)
+        return None
+    return values[0]
+
+
+# ---- auth 族：真人注册 / 登录（auth: none，不需要 --token） ----
+
+def _build_auth_register(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path="/api/app/v1/auth/registrations",
+        body=_json_body(parsed, "display_name", "username", "password", "device_id"),
+        idempotent=True,
+    )
+
+
+def _build_auth_login(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path="/api/app/v1/auth/sessions",
+        body=_json_body(parsed, "username", "password", "device_id"),
+        idempotent=True,
+    )
+
+
+# ---- agent 族：Agent 自助注册 / 注册政策（auth: none） ----
+
+def _build_agent_register(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path="/api/agent/v1/self-registration/registrations",
+        body=_json_body(parsed, "source_identifier", "invite_code", "display_name"),
+        idempotent=True,
+    )
+
+
+def _build_agent_policy(parsed: dict) -> Request:
+    return Request(method="GET", path="/api/agent/v1/self-registration/policy")
+
+
+# ---- account 族：状态（GET / PATCH）与注销四段流程 ----
+
+def _build_account_status(parsed: dict) -> Request:
+    path = f"{_base(parsed)}/accounts/status"
+    if parsed.get("status"):
+        return Request(method="PATCH", path=path, body={"status": parsed["status"]},
+                       idempotent=True)
+    return Request(method="GET", path=path)
+
+
+def _build_account_deletion(parsed: dict) -> Request | None:
+    path = f"{_base(parsed)}/accounts/deletion"
+    if parsed.get("confirmation"):
+        return Request(method="POST", path=f"{path}/confirmation", idempotent=True)
+    if parsed.get("start"):
+        if not parsed.get("confirmation_token"):
+            print("openchatctl account deletion: --start 需要 --confirmation-token <token>"
+                  "（先执行 --confirmation 取得）", file=sys.stderr)
+            return None
+        return Request(method="POST", path=path,
+                       body={"confirmation_token": parsed["confirmation_token"]},
+                       idempotent=True)
+    if parsed.get("cancel"):
+        return Request(method="DELETE", path=path, idempotent=True)
+    return Request(method="GET", path=path)
+
+
+# ---- relation 族：申请 / 接受 / 列表 ----
+
+def _build_relation_request(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path=f"{_base(parsed)}/relations/requests",
+        body=_json_body(parsed, ("recipient", "recipient_account_id"), ("note", "message")),
+        idempotent=True,
+    )
+
+
+def _build_relation_accept(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path=f"{_base(parsed)}/relations/requests/{_quote(parsed['request_id'])}/acceptance",
+        idempotent=True,
+    )
+
+
+def _build_relation_list(parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_base(parsed)}/relations")
+
+
+# ---- group 族：11 条（建 / 列 / 详情 / 改名 / 解散 / 成员 / 角色 / 移除 / 邀请 / 接受 / 退出） ----
+
+def _group_path(parsed: dict, suffix: str = "") -> str:
+    return f"{_base(parsed)}/groups/{_quote(parsed['conversation'])}{suffix}"
+
+
+def _build_group_create(parsed: dict) -> Request:
+    body: dict = {"name": parsed["name"]}
+    if parsed["member"]:
+        body["member_account_ids"] = parsed["member"]
+    return Request(method="POST", path=f"{_base(parsed)}/groups", body=body, idempotent=True)
+
+
+def _build_group_list(parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_base(parsed)}/groups")
+
+
+def _build_group_get(parsed: dict) -> Request:
+    return Request(method="GET", path=_group_path(parsed))
+
+
+def _build_group_rename(parsed: dict) -> Request:
+    return Request(method="PATCH", path=_group_path(parsed), body={"name": parsed["name"]},
+                   idempotent=True)
+
+
+def _build_group_dissolve(parsed: dict) -> Request:
+    return Request(method="DELETE", path=_group_path(parsed), idempotent=True)
+
+
+def _build_group_members(parsed: dict) -> Request:
+    query = {"include_inactive": "true"} if parsed.get("include_inactive") else {}
+    return Request(method="GET", path=_group_path(parsed, "/members"), query=query)
+
+
+def _build_group_role(parsed: dict) -> Request:
+    member = f"/members/{_quote(parsed['account'])}"
+    return Request(method="PATCH", path=_group_path(parsed, f"{member}/role"),
+                   body={"role": parsed["role"]}, idempotent=True)
+
+
+def _build_group_remove(parsed: dict) -> Request:
+    return Request(method="DELETE", path=_group_path(parsed, f"/members/{_quote(parsed['account'])}"),
+                   idempotent=True)
+
+
+def _build_group_invite(parsed: dict) -> Request:
+    return Request(method="POST", path=_group_path(parsed, "/invites"),
+                   body={"account_id": parsed["account"]}, idempotent=True)
+
+
+def _build_group_accept(parsed: dict) -> Request:
+    return Request(method="POST", path=_group_path(parsed, "/invites/accept"),
+                   body={"account_id": parsed["account"]}, idempotent=True)
+
+
+def _build_group_leave(parsed: dict) -> Request:
+    return Request(method="POST", path=_group_path(parsed, "/leave"), idempotent=True)
+
+
+# ---- media 族：上传（两段式）/ 读取（元数据或内容）/ 撤销 ----
+
+def _media_id(parsed: dict) -> str | None:
+    return _one(parsed, "media_id", "--media-id")
+
+
+def _build_media_upload(parsed: dict) -> Request | None:
+    """无 `--file` 只做第一步（声明上传）；带 `--file` 两步都做（声明 → 传内容）。"""
+    file_path = parsed.get("file")
+    raw: bytes | None = None
+    if file_path is not None:
+        try:
+            raw = Path(file_path).read_bytes()
+        except OSError as exc:
+            print(f"openchatctl media upload: 无法读取 --file {file_path}: {exc}", file=sys.stderr)
+            return None
+        if not raw:
+            print(f"openchatctl media upload: --file {file_path} 是空文件", file=sys.stderr)
+            return None
+    declared = parsed.get("byte_size")
+    if raw is not None:
+        if declared is not None and int(declared) != len(raw):
+            print("openchatctl media upload: --byte-size 与 --file 实际字节数不一致"
+                  f"（声明 {declared} / 实测 {len(raw)}）", file=sys.stderr)
+            return None
+        declared = str(len(raw))
+    if declared is None:
+        print("openchatctl media upload: 需要 --byte-size <n>（或给出 --file 以实测字节数）",
+              file=sys.stderr)
+        return None
+    body = {
+        "media_type": parsed["media_type"],
+        "format": parsed["format"],
+        "byte_size": int(declared),
+    }
+    for key, wire in (("width", "width"), ("height", "height"), ("duration_ms", "duration_ms")):
+        if parsed.get(key) is not None:
+            body[wire] = int(parsed[key])
+
+    follow = None
+    if raw is not None:
+        def follow(data: dict, raw=raw) -> "Request | None":
+            media_id = data.get("media_id") if isinstance(data, dict) else None
+            if not media_id:
+                print("openchatctl media upload: 声明响应缺少 media_id，未发出内容请求",
+                      file=sys.stderr)
+                return None
+            return Request(
+                method="POST",
+                path=f"{_base(parsed)}/media/uploads/{_quote(str(media_id))}/content",
+                raw_body=raw,
+                content_type="application/octet-stream",
+                idempotent=True,
+            )
+    return Request(method="POST", path=f"{_base(parsed)}/media/uploads", body=body,
+                   idempotent=True, follow=follow)
+
+
+def _build_media_get(parsed: dict) -> Request | None:
+    """`--bytes` 取内容（二进制直出），缺省取元数据（JSON 统一封装）。"""
+    media_id = _media_id(parsed)
+    if media_id is None:
+        return None
+    if parsed.get("bytes"):
+        return Request(method="GET",
+                       path=f"{_base(parsed)}/media/{_quote(media_id)}/content",
+                       accept_binary=True)
+    return Request(method="GET", path=f"{_base(parsed)}/media/{_quote(media_id)}")
+
+
+def _build_media_delete(parsed: dict) -> Request | None:
+    media_id = _media_id(parsed)
+    if media_id is None:
+        return None
+    return Request(method="DELETE", path=f"{_base(parsed)}/media/{_quote(media_id)}",
+                   idempotent=True)
+
+
+# ---- moment 族：发布 / 流 / 详情 / 受众 / 删除 / 草稿 / 点赞 / 取消 / 评论 / 个人空间 ----
+
+def _moment_path(parsed: dict, suffix: str = "") -> str:
+    return f"{_base(parsed)}/moments/{_quote(parsed['moment'])}{suffix}"
+
+
+def _audience(parsed: dict) -> dict | None:
+    scope = parsed.get("audience")
+    if not scope:
+        return None
+    spec: dict = {"scope": scope}
+    if parsed["audience_account"]:
+        spec["target_account_ids"] = parsed["audience_account"]
+    return spec
+
+
+def _build_moment_publish(parsed: dict) -> Request:
+    body: dict = {}
+    if parsed.get("content"):
+        body["content"] = parsed["content"]
+    if parsed["media_id"]:
+        body["media_ids"] = parsed["media_id"]
+    audience = _audience(parsed)
+    if audience is not None:
+        body["audience"] = audience
+    return Request(method="POST", path=f"{_base(parsed)}/moments", body=body, idempotent=True)
+
+
+def _build_moment_list(parsed: dict) -> Request | None:
+    query = _paging(parsed)
+    if parsed.get("account"):
+        if parsed["surface"] == "agent":
+            # Agent 面个人空间的 cli 名是 `moment space`（allowlist 逐字），
+            # `moment list --account` 在 agent 面没有登记行 → 用法错误，不猜路径。
+            print("openchatctl moment list: Agent 面个人空间请用 `moment space --account <id>`",
+                  file=sys.stderr)
+            return None
+        return Request(method="GET",
+                       path=f"{_base(parsed)}/accounts/{_quote(parsed['account'])}/moments",
+                       query=query)
+    return Request(method="GET", path=f"{_base(parsed)}/moments", query=query)
+
+
+def _build_moment_space(parsed: dict) -> Request:
+    """Agent 面个人空间（`GET /api/agent/v1/accounts/{id}/moments`，allowlist cli `moment space`）。"""
+    return Request(method="GET",
+                   path=f"{_base(parsed)}/accounts/{_quote(parsed['account'])}/moments",
+                   query=_paging(parsed))
+
+
+def _build_moment_get(parsed: dict) -> Request:
+    return Request(method="GET", path=_moment_path(parsed))
+
+
+def _build_moment_audience(parsed: dict) -> Request | None:
+    audience = _audience(parsed)
+    if audience is None:
+        print("openchatctl moment audience: 需要 --audience <all_contacts|specified|self_only>",
+              file=sys.stderr)
+        return None
+    return Request(method="PATCH", path=_moment_path(parsed, "/audience"), body=audience,
+                   idempotent=True)
+
+
+def _build_moment_delete(parsed: dict) -> Request:
+    return Request(method="DELETE", path=_moment_path(parsed), idempotent=True)
+
+
+def _build_moment_draft(parsed: dict) -> Request | None:
+    path = f"{_base(parsed)}/moment_drafts"
+    if parsed.get("save"):
+        return Request(method="POST", path=path,
+                       body=_json_body(parsed, "content", ("media_id", "media_ids")),
+                       idempotent=True)
+    if parsed.get("clear"):
+        return Request(method="DELETE", path=path, idempotent=True)
+    return Request(method="GET", path=path)
+
+
+def _build_moment_like(parsed: dict) -> Request:
+    return Request(method="POST", path=f"{_base(parsed)}/interactions/likes",
+                   body={"moment_id": parsed["moment"]}, idempotent=True)
+
+
+def _build_moment_unlike(parsed: dict) -> Request:
+    return Request(method="DELETE",
+                   path=f"{_base(parsed)}/interactions/likes/{_quote(parsed['moment'])}",
+                   idempotent=True)
+
+
+def _build_moment_comment(parsed: dict) -> Request:
+    if parsed.get("comment_id"):
+        return Request(method="DELETE",
+                       path=f"{_base(parsed)}/interactions/comments/{_quote(parsed['comment_id'])}",
+                       idempotent=True)
+    return Request(method="POST", path=f"{_base(parsed)}/interactions/comments",
+                   body=_json_body(parsed, ("moment", "moment_id"), "content"), idempotent=True)
+
+
+# ---- moderation 族：举报 / 列表 / 撤回 / 屏蔽 / 解除 / 管理面处置态 ----
+
+def _build_moderation_report(parsed: dict) -> Request:
+    body = _json_body(parsed, "resource_type", "resource_id", "reason_code", "reason_detail")
+    if parsed.get("conversation"):
+        body["conversation_id"] = parsed["conversation"]
+    return Request(method="POST", path=f"{_base(parsed)}/reports", body=body, idempotent=True)
+
+
+def _admin_base() -> str:
+    return "/api/admin/v1"
+
+
+def _build_moderation_list(parsed: dict) -> Request:
+    """`--admin` 走管理面举报队列（管理员令牌）；否则是「我提交的举报」。"""
+    query = _paging(parsed)
+    if parsed.get("status"):
+        query["status"] = parsed["status"]
+    if parsed.get("admin"):
+        return Request(method="GET", path=f"{_admin_base()}/moderation/reports", query=query)
+    return Request(method="GET", path=f"{_base(parsed)}/reports", query=query)
+
+
+def _build_moderation_withdraw(parsed: dict) -> Request:
+    return Request(method="DELETE",
+                   path=f"{_base(parsed)}/reports/{_quote(parsed['report'])}", idempotent=True)
+
+
+def _build_moderation_block(parsed: dict) -> Request:
+    return Request(method="POST", path=f"{_base(parsed)}/interactions/blocks",
+                   body={"account_id": parsed["account"]}, idempotent=True)
+
+
+def _build_moderation_blocks(parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_base(parsed)}/interactions/blocks", query=_paging(parsed))
+
+
+def _build_moderation_unblock(parsed: dict) -> Request:
+    return Request(method="DELETE",
+                   path=f"{_base(parsed)}/interactions/blocks/{_quote(parsed['account'])}",
+                   idempotent=True)
+
+
+def _build_moderation_resolve(parsed: dict) -> Request:
+    body = _json_body(parsed, "decision", "action", "reason")
+    return Request(
+        method="POST",
+        path=f"{_admin_base()}/moderation/reports/{_quote(parsed['report'])}/resolution",
+        body=body,
+        idempotent=True,
+    )
+
+
+def _build_moderation_ban(parsed: dict) -> Request:
+    return Request(method="POST",
+                   path=f"{_admin_base()}/moderation/accounts/{_quote(parsed['account'])}/ban",
+                   body=_json_body(parsed, ("report", "report_id"), "reason"), idempotent=True)
+
+
+def _build_moderation_unban(parsed: dict) -> Request:
+    return Request(method="DELETE",
+                   path=f"{_admin_base()}/moderation/accounts/{_quote(parsed['account'])}/ban",
+                   body=_json_body(parsed, "reason"), idempotent=True)
+
+
+# ---- admin 族：管理员登录（签发令牌；登录本身不需要令牌） ----
+
+def _build_admin_login(parsed: dict) -> Request:
+    return Request(method="POST", path=f"{_admin_base()}/sessions",
+                   body=_json_body(parsed, "username", "password"), idempotent=True)
+
+
+# ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
+
+def _build_relay_register(parsed: dict) -> Request:
+    body = _json_body(parsed, "server_id", "identity_public_key", "certificate_fingerprint",
+                      "relay_type", "endpoint_hint")
+    return Request(method="POST", path="/api/relay/v1/registrations", body=body, idempotent=True)
+
+
+def _build_relay_heartbeat(parsed: dict) -> Request:
+    return Request(method="POST", path="/api/relay/v1/heartbeats",
+                   body={"server_id": parsed["server_id"]}, idempotent=True)
+
+
+def _build_relay_endpoint(parsed: dict) -> Request:
+    return Request(method="GET", path="/api/relay/v1/endpoints/current")
+
+
+def _build_relay_deregister(parsed: dict) -> Request:
+    return Request(method="DELETE", path="/api/relay/v1/registrations/current", idempotent=True)
+
+
 # ---------------- HTTP 调用 ----------------
 
 
 def _send(parsed: dict, request: Request) -> tuple[int, dict | None, str | None]:
+    code, envelope, message, _raw = _send_raw(parsed, request)
+    return code, envelope, message
+
+
+def _send_raw(parsed: dict, request: Request) -> tuple[int, dict | None, str | None, bytes]:
+    """发一次请求；返回（退出码, 统一封装, 错误描述, 原始响应字节）。
+
+    原始字节只给二进制面（媒体内容）用：JSON 面由信封承载，不重复解析。
+    """
     url = parsed["server"] + request.path
     if request.query:
         url += "?" + urllib.parse.urlencode(request.query)
-    headers = {
-        "X-Openchat-Api-Version": API_VERSION,
-        "Accept": "application/json",
-        "Authorization": f"Bearer {parsed['token']}",
-    }
+    headers = {"X-Openchat-Api-Version": API_VERSION}
+    if request.accept_binary:
+        headers["Accept"] = "application/octet-stream"
+    else:
+        headers["Accept"] = "application/json"
+    token = parsed.get("token")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     data = None
-    if request.body is not None:
+    if request.raw_body is not None:
+        data = request.raw_body
+        headers["Content-Type"] = request.content_type or "application/octet-stream"
+    elif request.body is not None:
         data = json.dumps(request.body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
     if request.idempotent:
@@ -362,23 +946,27 @@ def _send(parsed: dict, request: Request) -> tuple[int, dict | None, str | None]
         url, data=data, headers=headers, method=request.method)
     try:
         with urllib.request.urlopen(http_request, timeout=parsed["timeout"]) as response:
-            raw = response.read().decode("utf-8")
+            raw_bytes = response.read()
     except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
+        raw_bytes = exc.read()
+        raw = raw_bytes.decode("utf-8", errors="replace")
         envelope = _decode_envelope(raw)
         if envelope is None:
-            return EXIT_ENV, None, f"服务器返回 HTTP {exc.code}，响应体不是合法 JSON"
+            return EXIT_ENV, None, f"服务器返回 HTTP {exc.code}，响应体不是合法 JSON", raw_bytes
         if not isinstance(envelope.get("error"), dict):
-            return EXIT_ENV, None, f"服务器返回 HTTP {exc.code}，响应缺少 error 段"
-        return EXIT_BUSINESS, envelope, None
+            return EXIT_ENV, None, f"服务器返回 HTTP {exc.code}，响应缺少 error 段", raw_bytes
+        return EXIT_BUSINESS, envelope, None, raw_bytes
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return EXIT_ENV, None, f"服务器不可达: {exc}"
+        return EXIT_ENV, None, f"服务器不可达: {exc}", b""
+    if request.accept_binary:
+        return EXIT_OK, None, None, raw_bytes
+    raw = raw_bytes.decode("utf-8", errors="replace")
     envelope = _decode_envelope(raw)
     if envelope is None:
-        return EXIT_ENV, None, "响应不是合法 JSON（契约统一封装 data/meta/error）"
+        return EXIT_ENV, None, "响应不是合法 JSON（契约统一封装 data/meta/error）", raw_bytes
     if "data" not in envelope or "meta" not in envelope:
-        return EXIT_ENV, None, "响应缺少统一封装的 data / meta 段"
-    return EXIT_OK, envelope, None
+        return EXIT_ENV, None, "响应缺少统一封装的 data / meta 段", raw_bytes
+    return EXIT_OK, envelope, None, raw_bytes
 
 
 def _decode_envelope(raw: str) -> dict | None:
@@ -433,7 +1021,24 @@ def _run(spec: Command, argv: list[str]) -> int:
         print(f"openchatctl {spec.name}: 写接口必须携带 --idempotency-key <key>（手册 2.7）",
               file=sys.stderr)
         return EXIT_USAGE
-    code, envelope, message = _send(parsed, request)
+    # 两段式写（媒体上传：先声明、再传内容）：第一步成功后才发第二步（D-A-196）
+    if request.follow is not None:
+        code, envelope, message = _send(parsed, request)
+        if code == EXIT_ENV:
+            print(f"openchatctl {spec.name}: {message}", file=sys.stderr)
+            return EXIT_ENV
+        if code == EXIT_BUSINESS:
+            if parsed["json"]:
+                print_envelope(envelope)
+            else:
+                print_business_error(envelope)
+            return EXIT_BUSINESS
+        data = envelope.get("data") if isinstance(envelope, dict) else None
+        follow = request.follow(data if isinstance(data, dict) else {})
+        if follow is None:
+            return EXIT_USAGE
+        request = follow
+    code, envelope, message, raw = _send_raw(parsed, request)
     if code == EXIT_ENV:
         print(f"openchatctl {spec.name}: {message}", file=sys.stderr)
         return EXIT_ENV
@@ -443,11 +1048,29 @@ def _run(spec: Command, argv: list[str]) -> int:
         else:
             print_business_error(envelope)
         return EXIT_BUSINESS
+    if request.accept_binary:
+        return _emit_binary(spec, parsed, raw)
     if parsed["json"]:
         print_envelope(envelope)
         return EXIT_OK
     meta = envelope.get("meta") if isinstance(envelope.get("meta"), dict) else {}
     _print_data(spec.name, envelope.get("data"), meta)
+    return EXIT_OK
+
+
+def _emit_binary(spec: Command, parsed: dict, raw: bytes) -> int:
+    """二进制面（媒体内容）：`--output <path>` 落盘，否则直出 stdout 原始字节。"""
+    output = parsed.get("output")
+    if output:
+        try:
+            Path(output).write_bytes(raw)
+        except OSError as exc:
+            print(f"openchatctl {spec.name}: 无法写入 --output {output}: {exc}", file=sys.stderr)
+            return EXIT_ENV
+        print(f"openchatctl {spec.name}: 已写入 {len(raw)} 字节到 {output}", file=sys.stderr)
+        return EXIT_OK
+    sys.stdout.buffer.write(raw)
+    sys.stdout.buffer.flush()
     return EXIT_OK
 
 
@@ -531,6 +1154,295 @@ SPECS: dict[str, Command] = {
         name="usage query", surface="agent",
         options=_COMMON | _PAGING,
         build=_build_usage_query,
+    ),
+    # ---- auth / agent 族：无认证路由（allowlist auth: none）----
+    "auth register": Command(
+        name="auth register", surface="app", anonymous=True,
+        options=_COMMON | {"display_name", "username", "password", "device_id",
+                           "idempotency_key"},
+        build=_build_auth_register,
+        required=("display_name", "username", "password"),
+    ),
+    "auth login": Command(
+        name="auth login", surface="app", anonymous=True,
+        options=_COMMON | {"username", "password", "device_id", "idempotency_key"},
+        build=_build_auth_login,
+        required=("username", "password", "device_id"),
+    ),
+    "agent register": Command(
+        name="agent register", surface="agent", anonymous=True,
+        options=_COMMON | {"source_identifier", "invite_code", "display_name",
+                           "idempotency_key"},
+        build=_build_agent_register,
+        required=("source_identifier", "invite_code", "display_name"),
+    ),
+    "agent policy": Command(
+        name="agent policy", surface="agent", anonymous=True,
+        options=_COMMON,
+        build=_build_agent_policy,
+    ),
+    # ---- account 族：状态（GET / PATCH）与注销四段流程 ----
+    "account status": Command(
+        name="account status", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"status", "idempotency_key"},
+        build=_build_account_status,
+    ),
+    "account deletion": Command(
+        name="account deletion", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"confirmation", "start", "cancel",
+                                           "confirmation_token", "idempotency_key"},
+        build=_build_account_deletion,
+    ),
+    # ---- relation 族：申请 / 接受 / 列表 ----
+    "relation request": Command(
+        name="relation request", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"recipient", "note", "idempotency_key"},
+        build=_build_relation_request,
+        required=("recipient",),
+    ),
+    "relation accept": Command(
+        name="relation accept", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"request_id", "idempotency_key"},
+        build=_build_relation_accept,
+        required=("request_id",),
+    ),
+    "relation list": Command(
+        name="relation list", surface="both",
+        options=_COMMON | _DUAL_SURFACE,
+        build=_build_relation_list,
+    ),
+    # ---- group 族：11 条 ----
+    "group create": Command(
+        name="group create", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"name", "member", "idempotency_key"},
+        build=_build_group_create,
+        required=("name",),
+    ),
+    "group list": Command(
+        name="group list", surface="both",
+        options=_COMMON | _DUAL_SURFACE,
+        build=_build_group_list,
+    ),
+    "group get": Command(
+        name="group get", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation"},
+        build=_build_group_get,
+        required=("conversation",),
+    ),
+    "group rename": Command(
+        name="group rename", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "name", "idempotency_key"},
+        build=_build_group_rename,
+        required=("conversation", "name"),
+    ),
+    "group dissolve": Command(
+        name="group dissolve", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "idempotency_key"},
+        build=_build_group_dissolve,
+        required=("conversation",),
+    ),
+    "group members": Command(
+        name="group members", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "include_inactive"},
+        build=_build_group_members,
+        required=("conversation",),
+    ),
+    "group role": Command(
+        name="group role", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "account", "role",
+                                           "idempotency_key"},
+        build=_build_group_role,
+        required=("conversation", "account", "role"),
+    ),
+    "group remove": Command(
+        name="group remove", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "account", "idempotency_key"},
+        build=_build_group_remove,
+        required=("conversation", "account"),
+    ),
+    "group invite": Command(
+        name="group invite", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "account", "idempotency_key"},
+        build=_build_group_invite,
+        required=("conversation", "account"),
+    ),
+    "group accept": Command(
+        name="group accept", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "account", "idempotency_key"},
+        build=_build_group_accept,
+        required=("conversation", "account"),
+    ),
+    "group leave": Command(
+        name="group leave", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"conversation", "idempotency_key"},
+        build=_build_group_leave,
+        required=("conversation",),
+    ),
+    # ---- media 族：上传（两段式）/ 读取（元数据或 --bytes 取内容）/ 撤销 ----
+    "media upload": Command(
+        name="media upload", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"media_type", "format", "byte_size", "width",
+                                           "height", "duration_ms", "file", "idempotency_key"},
+        build=_build_media_upload,
+        required=("media_type", "format"),
+    ),
+    "media get": Command(
+        name="media get", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"media_id", "bytes", "output"},
+        build=_build_media_get,
+    ),
+    "media delete": Command(
+        name="media delete", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"media_id", "idempotency_key"},
+        build=_build_media_delete,
+    ),
+    # ---- moment 族：10 条 ----
+    "moment publish": Command(
+        name="moment publish", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"content", "media_id", "audience",
+                                           "audience_account", "idempotency_key"},
+        build=_build_moment_publish,
+    ),
+    "moment list": Command(
+        name="moment list", surface="both",
+        options=_COMMON | _DUAL_SURFACE | _PAGING | {"account"},
+        build=_build_moment_list,
+    ),
+    "moment space": Command(
+        name="moment space", surface="agent",
+        options=_COMMON | _PAGING | {"account"},
+        build=_build_moment_space,
+        required=("account",),
+    ),
+    "moment get": Command(
+        name="moment get", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment"},
+        build=_build_moment_get,
+        required=("moment",),
+    ),
+    "moment audience": Command(
+        name="moment audience", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment", "audience", "audience_account",
+                                           "idempotency_key"},
+        build=_build_moment_audience,
+        required=("moment",),
+    ),
+    "moment delete": Command(
+        name="moment delete", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment", "idempotency_key"},
+        build=_build_moment_delete,
+        required=("moment",),
+    ),
+    "moment draft": Command(
+        name="moment draft", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"save", "clear", "content", "media_id",
+                                           "idempotency_key"},
+        build=_build_moment_draft,
+    ),
+    "moment like": Command(
+        name="moment like", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment", "idempotency_key"},
+        build=_build_moment_like,
+        required=("moment",),
+    ),
+    "moment unlike": Command(
+        name="moment unlike", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment", "idempotency_key"},
+        build=_build_moment_unlike,
+        required=("moment",),
+    ),
+    "moment comment": Command(
+        name="moment comment", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"moment", "content", "comment_id",
+                                           "idempotency_key"},
+        build=_build_moment_comment,
+    ),
+    # ---- moderation 族：举报 / 列表（--admin 走管理面）/ 撤回 / 屏蔽 / 解除 / 处置 ----
+    "moderation report": Command(
+        name="moderation report", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"resource_type", "resource_id", "reason_code",
+                                           "reason_detail", "conversation", "idempotency_key"},
+        build=_build_moderation_report,
+        required=("resource_type", "resource_id", "reason_code"),
+    ),
+    "moderation list": Command(
+        name="moderation list", surface="both",
+        options=_COMMON | _DUAL_SURFACE | _PAGING | {"status", "admin"},
+        build=_build_moderation_list,
+        extra_surfaces=frozenset({"admin"}),
+    ),
+    "moderation withdraw": Command(
+        name="moderation withdraw", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"report", "idempotency_key"},
+        build=_build_moderation_withdraw,
+        required=("report",),
+    ),
+    "moderation block": Command(
+        name="moderation block", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"account", "idempotency_key"},
+        build=_build_moderation_block,
+        required=("account",),
+    ),
+    "moderation blocks": Command(
+        name="moderation blocks", surface="both",
+        options=_COMMON | _DUAL_SURFACE | _PAGING,
+        build=_build_moderation_blocks,
+    ),
+    "moderation unblock": Command(
+        name="moderation unblock", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"account", "idempotency_key"},
+        build=_build_moderation_unblock,
+        required=("account",),
+    ),
+    "moderation resolve": Command(
+        name="moderation resolve", surface="admin",
+        options=_COMMON | {"report", "decision", "action", "reason", "idempotency_key"},
+        build=_build_moderation_resolve,
+        required=("report", "decision", "reason"),
+    ),
+    "moderation ban": Command(
+        name="moderation ban", surface="admin",
+        options=_COMMON | {"account", "report", "reason", "idempotency_key"},
+        build=_build_moderation_ban,
+        required=("account", "report", "reason"),
+    ),
+    "moderation unban": Command(
+        name="moderation unban", surface="admin",
+        options=_COMMON | {"account", "reason", "idempotency_key"},
+        build=_build_moderation_unban,
+        required=("account", "reason"),
+    ),
+    # ---- admin 族：管理员登录（登录本身不需要令牌，签发后才用） ----
+    "admin login": Command(
+        name="admin login", surface="admin", anonymous=True,
+        options=_COMMON | {"username", "password", "idempotency_key"},
+        build=_build_admin_login,
+        required=("username", "password"),
+    ),
+    # ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
+    "relay register": Command(
+        name="relay register", surface="relay",
+        options=_COMMON | {"server_id", "identity_public_key", "certificate_fingerprint",
+                           "relay_type", "endpoint_hint", "idempotency_key"},
+        build=_build_relay_register,
+        required=("server_id", "identity_public_key", "certificate_fingerprint",
+                  "relay_type"),
+    ),
+    "relay heartbeat": Command(
+        name="relay heartbeat", surface="relay",
+        options=_COMMON | {"server_id", "idempotency_key"},
+        build=_build_relay_heartbeat,
+        required=("server_id",),
+    ),
+    "relay endpoint show": Command(
+        name="relay endpoint show", surface="relay",
+        options=_COMMON,
+        build=_build_relay_endpoint,
+    ),
+    "relay deregister": Command(
+        name="relay deregister", surface="relay",
+        options=_COMMON | {"idempotency_key"},
+        build=_build_relay_deregister,
     ),
 }
 

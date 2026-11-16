@@ -1649,3 +1649,61 @@
   R06「App / Agent 双入口复用同一领域服务」——差异只在认证适配层，CLI 不重复判据。
 - **影响**：`event subscribe` 用「是否给 `--url`」区分「列出订阅（GET）」与「创建订阅
   （POST + 幂等键）」——两个方向共用 allowlist 同一 `cli:` 名，语义由是否有 `--url` 决定。
+
+### D-A-196 KI-014 清偿：一个 cli 名对应多条路由时用显式开关区分，不靠位置猜测
+- **问题**：allowlist 里多个 `cli:` 名对应 2—4 条路由（`account status` GET/PATCH、
+  `account deletion` 四段、`moment draft` GET/POST/DELETE、`moment comment` POST/DELETE、
+  `media get` 元数据/内容、`moderation list` 用户面/管理面、`media upload` 声明/内容）。
+  若按「参数缺省猜路径」，同一个命令名在不同参数组合下会打到未预期路由，等于把白名单
+  判据交给猜测。
+- **决定**：每个多路由命令名用**显式开关**选路由，且每个开关都对应 allowlist 真实登记的一行：
+  `account status --status <v>`（有值 PATCH，无值 GET）、`account deletion`
+  `--confirmation` / `--start --confirmation-token` / `--cancel`（缺省 GET）、
+  `moment draft --save` / `--clear`（缺省 GET）、`moment comment --comment-id`（DELETE，
+  否则 POST）、`media get --bytes`（内容，否则元数据）、`moderation list --admin`（管理面）、
+  `media upload --file`（声明后传内容，否则只声明）。冲突开关（同时给 `--save` 与
+  `--clear`）一律退出码 2，不发请求。
+- **依据**：CLAUDE.md 白名单硬门禁；手册 6.10「接口有命令、命令有接口、无孤儿命令」；
+  一命令名多路由是契约既有事实，CLI 侧只能显式表达而不能推断。
+- **影响**：`tests/unit/test_biz_cli_families.py` 逐用例断言实际 `method+path` 落在该 cli 名
+  已登记行内（正则匹配路径参数），任何猜测式路由都会让测试失败。
+
+### D-A-197 `auth: none` 的命令不要求也不发送 `Authorization`，但写面仍必填幂等键
+- **问题**：注册 / 登录 / 注册政策 / 管理员登录四类路由的 allowlist `auth:` 是 `none`
+  （拿不到令牌的入口）。若沿用「全部命令必须 `--token`」的既有约定，这些命令无法使用；
+  若顺手放宽幂等键要求，则写面会被重复提交击穿。
+- **决定**：`Command.anonymous = True` 的命令不校验 `--token`、请求**不带** `Authorization`
+  头（不是发空 Bearer）；其中仍有写路由的（`auth register` / `auth login` /
+  `agent register` / `admin login`）继续必填 `--idempotency-key`，与已认证写命令同判据。
+  服务端对这些路由的审计在路由内联完成（D-A-122 / D-A-125），CLI 侧不重复实现。
+- **依据**：allowlist `auth: none` 五行；手册 2.7「全部写接口必填幂等键」；
+  OCH-2001（凭证类别与入口不匹配）——发送空 Bearer 会被判为凭证不合法。
+- **影响**：`test_every_case_has_the_registered_wire_shape` 对匿名命令断言
+  `authorization` 头**不存在**，对写命令断言幂等头逐字等于 `--idempotency-key` 值。
+
+### D-A-198 管理面与中继面在 CLI 侧是独立令牌入口，`--admin` 只切换入口不切换凭证类型
+- **问题**：`moderation resolve/ban/unban` 与 `moderation list --admin` 走
+  `/api/admin/v1`（管理员 HMAC 令牌，D-A-119），`relay *` 四命令走 `/api/relay/v1`
+  （隧道票据，D-A-131）。此前 CLI 只有 app/agent 两面。
+- **决定**：(a) `Command.surface` 取值扩为 `app|agent|both|admin|relay`，`admin` / `relay`
+  命令**不接受** `--surface` 参数（未登记参数即退出码 2），避免「用 app 令牌打管理面」这种
+  静默错配；(b) `moderation list` 属双面命令，管理面由显式 `--admin` 开关选择，此时
+  `parsed["surface"] = "admin"`，路径前缀随之切换；(c) 三类令牌在 CLI 侧全是
+  `Authorization: Bearer <token>`，凭证类别由服务端按入口判定，CLI 不解析令牌内容。
+- **依据**：通用接口规范 H08 / H13（凭证类别与入口绝对分离）、D-A-119、D-A-131；
+  `AdminAuthService.normalizeBearer` 与 `RelayControlPlane.guarded()` 均接受带前缀与否两种形态。
+- **影响**：`tests/unit/test_biz_cli_families.py` 的 `UsageErrorTest` 断言对 admin/relay
+  命令传 `--surface app` 退出码 2；管理面命令的用例同时证明路径落在 `/api/admin/v1/...`。
+
+### D-A-199 媒体二进制面：字节不进 JSON，读落 `--output`，写从 `--file` 读且两步串行
+- **问题**：媒体内容路由（`GET/POST /media/{id}/content`）传的是原始字节。若把字节塞进
+  JSON（base64），既违反契约的 `application/octet-stream`，也会让大文件在 CLI 侧爆内存。
+- **决定**：(a) 读：`--bytes` 走内容路由，响应体原样写 `--output <path>`（缺省 stdout
+  二进制），**不解析**统一封装（内容路由的成功响应就是字节）；(b) 写：`media upload --file`
+  先发声明（JSON，带 `byte_size` = 实测字节数），声明成功拿到 `media_id` 后才发内容
+  （`application/octet-stream` + 同一幂等键），声明失败不留半截状态；(c) `--byte-size` 与
+  `--file` 实测字节数不一致即退出码 2（不让调用方谎报尺寸）。
+- **依据**：契约 `media` 路由的 `requestBody` 为 octet-stream；手册 6.10；
+  D-A-194（幂等键由调用方给，两步共用同一键使「重试整个上传」仍是一次业务意图）。
+- **影响**：`BinaryAndTwoStepTest` 断言 `--output` 落盘字节逐字相等、两步请求路径与
+  `Content-Type` 正确、声明体 `byte_size` 等于实测字节数。

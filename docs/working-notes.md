@@ -2379,3 +2379,87 @@ T-P2-09 作为分支名，不新造 T 编号（同 KI-008 / KI-003 口径，D-A-
 其中不需要新契约、可继续清偿的候选：**KI-014**（其余 11 族 47 个命令名，命令族清单已在
 `ck_checks.PENDING_CLI_FAMILIES`，按族推进：auth / account / credential → relation → group →
 media → moment → moderation / admin → relay）。
+
+---
+
+## 当前轮：KI-014 清偿（其余 11 族 47 个 CLI 命令名）
+
+### 定位
+
+断点卡仍为「无下一 T 任务」。`docs/known-issues.md` KI-014：allowlist `cli:` 列已登记
+relay 4 / media 3 / moment 10 / group 11 / account 2 / moderation 9 / admin 1 / auth 2 /
+agent 2 / relation 3 = **47 个命令名**无 CLI 实现（KI-005 已交付 conversation / message /
+event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 / CLI 验收面` 施工，
+**不虚构 T 编号、零新增契约面**（命令名与路由全部已登记）。
+
+### 设计决策（D-A-196 起，详见 decisions-auto）
+
+1. **同一 `Command` 表继续扩写**（`bizcmd.py`），新增三类能力而不改既有 13 条的对外行为：
+   ① `surface` 从枚举扩为 `app|agent|both|admin|relay|none`；② `token_required` 区分
+   「无认证路由」（注册 / 登录 / 政策：`auth: none`，不需要 `--token`）；
+   ③ `follow` 钩子支持两段式写（媒体上传：先声明、再传内容）。
+2. **一个命令名对应多条路由时用显式开关区分**（不猜）：`account deletion` 用
+   `--confirmation` / `--start` / `--cancel`；`account status` 有 `--status` 即 PATCH 否则 GET；
+   `moment draft` 用 `--save` / `--clear` 否则 GET；`moment comment` 有 `--comment` 即删除；
+   `media get` 用 `--content` 取字节流；`moderation list` 用 `--admin` 走管理面。
+3. **管理面 / 中继面独立 token**：`--surface admin` 用管理员令牌（`admin login` 签发），
+   `--surface relay` 用隧道票据；两类令牌都不进 app / agent 面，反之亦然（D-A-119 / D-A-131）。
+4. **不改 CK-10 判据**：`DELIVERED_CLI_FAMILIES` 扩到全部 11 族的前提是**命令真实现**；
+   待实现族清单清空后 `PENDING_CLI_FAMILIES` 允许为空集，但检查逻辑保留（未来新增族仍须登记）。
+5. **二进制面（media）**：读内容命令把字节写入 `--output <path>`（缺省 stdout 二进制），
+   写内容命令从 `--file <path>` 读；字节不进 JSON，避免编码破坏（手册 6.10「接口有命令」）。
+6. **零新增错误码 / 事件 / 配置**：CLI 侧只做参数校验（exit 2）与服务端错误透传（exit 1）。
+
+### 已完成步骤
+
+1. [x] 读 KI-014 + 47 条命令的路由 / schema / 认证类别（本轮）
+2. [x] 本笔记 + 决策落盘（本提交）
+3. [x] `bizcmd.py` 扩写：auth / agent / account / relation 四族 9 条（第一批）
+4. [x] group 11 条（第二批）
+5. [x] media 3 + moment 11（第三批；agent 面个人空间独立 cli 名 `moment space`）
+6. [x] moderation 9 + admin 1 + relay 4（第四批）
+7. [x] `commands.py` 注册 47 行；`ck_checks` 族清单收口（11 族进 DELIVERED，只剩 `credential` 无行待实现）
+8. [x] `tests/unit/test_biz_cli_families.py`（逐族：参数校验 / 路径 / body / 认证类别）
+9. [ ] `dev check` 13 阶段 → 合回 develop → KI-014 已解决 + 进度表
+
+### 测试收口结果（第 8 步，c4f1e70）
+
+- `tests/unit/test_biz_cli_families.py` 14 个测试 41.9s 全绿；与 `test_biz_cli.py` 合跑 42 测试 OK。
+- 关键守卫：`test_spec_options_are_parseable` 抓出并修掉两处真缺陷——
+  `relation accept` 选项键写成 `request`（解析键是 `request_id`）导致该命令此前静默 exit 2；
+  `moment space` 复用 `moment list` 的 agent 面拦截，导致该命令永远不可执行（改为独立 builder）。
+- 环回服务器 + allowlist 正则匹配：每个用例的实际 `method+path` 必须命中该 cli 名的登记行，
+  这是白名单硬门禁在 CLI 层的机械判据（不是靠人读代码）。
+
+
+### 实现口径（已落地，写测试时照此断言）
+
+- 新增 `Request.raw_body` / `content_type` / `accept_binary` / `follow`；`Command.anonymous` / `extra_surfaces`；
+  `_send_raw` 返回原始字节供二进制面使用；`_emit_binary` 落 `--output` 或 stdout。
+- 无认证命令（`auth register` / `auth login` / `agent register` / `agent policy` / `admin login`）不要求
+  `--token`、不发 `Authorization`，写面仍必填 `--idempotency-key`（D-A-125）。
+- 一命令名多路由用显式开关：`account status --status`（PATCH）、`account deletion`
+  `--confirmation/--start/--cancel`、`moment draft --save/--clear`、`moment comment --comment-id`（DELETE）、
+  `media get --bytes`（内容）、`moderation list --admin`（管理面）。
+- `moment list --account` 仅 App 面可用；Agent 面个人空间用独立 cli 名 `moment space`（allowlist 逐字）。
+
+
+### KI-014 清偿收口（2026-11-16，最终）
+
+- 提交链：`392bfbb`（设计落盘）→ `a859ef8`（47 条业务命令入注册表 + CK-10 族清单收口）
+  → `c4f1e70`（测试收口：47 命令线上形态 / 认证类别 / 幂等头 / 媒体二进制两步上传）
+  → `7fe50bc`（工作笔记）→ `09617ea`（决策 D-A-196—199 + KI-014 标已解决）。
+- `bizcmd.py` 60 条 `Command`，`commands.py` 78 条注册行；CK-10 报 `61 cli names / 0 pending`。
+- 测试：`tests/unit/test_biz_cli_families.py` 14 项 + `test_biz_cli.py` 28 项，合跑 42 项全绿。
+- 关键守卫 `test_spec_options_are_parseable` 抓到两处真缺陷（`relation accept` 选项键写成
+  `request`；`moment space` 复用 `moment list` 的 agent 面拦截导致永不掉用）——已修，判据不变。
+- `docs/known-issues.md`：KI-014 → 已解决，开放 9 → 8，已解决 5；第 2 节对应表收窄为 KI-007—013。
+
+### 下一轮起点
+
+无下一 T 任务（70 完成 / 10 环境缺席）。剩余开放 KI：001 / 002 / 007 / 009 / 010 / 011 / 012 / 013。
+- 不需新契约、可继续清偿的候选：**暂无**——KI-007（资料 / 头像 / 签名 HTTP 面）需 additive 契约登记，
+  KI-011（真实推送厂商通道 + 设备令牌登记面）需 additive，KI-009 / 012 / 013 属环境或外部依赖，
+  KI-001 / 002 / 010 是环境阻塞登记。若下一轮启动，优先 **KI-007**（additive 补资料路由，
+  可解除 AC-01 / 01A / 02 的「资料 HTTP 面缺口」），开工前先读 `docs/known-issues.md` KI-007 行
+  与 `contracts/routes.allowlist.yaml` 的 `/accounts/*` 现状，再落盘设计决策。

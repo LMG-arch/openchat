@@ -127,11 +127,14 @@ def run_route_completeness(root: Path | None = None) -> int:
 # openchatctl 注册表里。KI-005（2026-11-16）已清偿 conversation / message / event / usage
 # 四族；其余命令族仍待实现（KI-014），按待办计而不是失败——出现「四族缺实现」或清单外
 # 新命令族（凭空发明命令）即失败。
-DELIVERED_CLI_FAMILIES = frozenset({"conversation", "message", "event", "usage", "server"})
-PENDING_CLI_FAMILIES = frozenset({
-    "account", "admin", "agent", "auth", "credential", "group", "media",
+DELIVERED_CLI_FAMILIES = frozenset({
+    "conversation", "message", "event", "usage", "server",
+    # KI-014 清偿：其余 10 族 47 个命令名全部实现（D-A-196）
+    "account", "admin", "agent", "auth", "group", "media",
     "moderation", "moment", "relation", "relay",
 })
+# 仍无任何 allowlist 行的族：保留待实现登记，未来新增行时才允许「报告而非失败」
+PENDING_CLI_FAMILIES = frozenset({"credential"})
 
 # 派生命令：命令是既有登记路由的本地组合，不单独占 allowlist 行（手册 6.11 列出
 # `server health`，其读取面就是 `server info` 的元信息路由，健康判定在 CLI 侧完成）。
