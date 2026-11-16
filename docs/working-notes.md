@@ -3478,3 +3478,76 @@ D-A-155 的原文是「**不新增错误码**（统一用既有 `OCH-7005`）」
 **迁移结构族至此已三面封闭**（表 D-A-209 / 索引触发器 D-A-217 / 外键 D-A-218），
 **不为「有活可干」制造新审计面**。后续唯一合法施工触发：B-002 / B-004 解除后补做 10 项缺席任务；
 KI 从环境类转为可机械清偿；有负向验证证据的新实测缺陷。
+
+---
+
+## 2026-11-17 终态维护（迁移结构族第四面：CHECK 约束，D-A-219）
+
+### 本轮触发
+
+断点卡仍为「无下一 T 任务」。已封闭的机械审计族为：UNIQUE 约束（M035/M036/M037 + D-A-213）、
+事件登记↔发射（D-A-214）、错误码登记↔可达（D-A-215）、迁移对象族「表」（D-A-209）/
+「索引+触发器」（D-A-217）/「外键」（D-A-218）。
+
+迁移结构族还有**第四个面从未核对**：**CHECK 约束**。三次表重建（M026 `message` /
+M028 `conversation` / M037 `relation_request`）都要在新 `CREATE TABLE` 里手工重抄全部列定义，
+**漏抄一条 CHECK 就等于静默删掉一条数据完整性规则**——而且比丢索引更危险：索引丢了只是慢，
+CHECK 丢了会**接受非法数据且事后无法回补**。
+
+### 核对方法（关键：正则不可用，必须用行为探针）
+
+**首跑用正则比对「历次定义的 CHECK 集合 vs 运行库 CHECK 集合」，得出 8 条「lost」——
+全部是假阳性。** 原因：CHECK 表达式内部有**嵌套括号**
+（如 `CHECK ((last_seq IS NULL AND last_message_at IS NULL) OR (...))`、UUID GLOB 里的
+`[0-9a-f]` 序列），非贪婪 `CHECK\s*\((.+?)\)` 会在第一个内层 `)` 处截断，切出的片段永远
+匹配不上运行库原文。
+
+**正确口径 = 行为探针**：直接向运行库插入「应被拒绝」的行，断言 `sqlite3.IntegrityError`。
+判据看的是**约束是否真的在拦截**，而不是文本长得像不像——比字符串比对更强。
+
+### 实测结果（8 条探针全部按预期拒绝）
+
+| 探针 | 期望约束 | 结果 |
+|---|---|---|
+| conversation `account_a_id >= account_b_id`（direct） | 组合 CHECK `type <> 'direct' OR a < b` | rejected ✓ |
+| conversation `created_by` 不在双方内 | 组合 CHECK | rejected ✓ |
+| conversation `last_seq` 有值但 `last_message_at` 为空 | 配对 CHECK | rejected ✓ |
+| message `type='text'` 但正文全空白 | `length(TRIM(content)) > 0` | rejected ✓ |
+| message `row_version = 0` | `row_version >= 1` | rejected ✓ |
+| message `type='video'` | `type IN ('text','image','voice')` | rejected ✓ |
+| relation_request `status='accepted'` 但 `resolved_at` 为 NULL | 配对 CHECK | rejected ✓ |
+| relation_request 空 `idempotency_key` / 自己给自己申请 | `length>0` / `a != b` | rejected ✓ |
+
+- 全库 44 表 **CHECK 出现 377 次**；`PRAGMA foreign_key_check` **零悬空**。
+- **结论：当前无实测缺陷**（三次重建都完整重抄了 CHECK，其中 conversation 的
+  `type IN ('direct')` → 组合形式、message 的 `type IN ('text')` → 三态，都是**有意放宽**，
+  不是丢失）。
+
+### 本轮决定（D-A-219）
+
+1. **不改任何迁移**（无缺陷即不施工，D-A-185 口径）。零业务代码 / 零契约 / 零配置改动。
+2. 把行为探针固化为守卫 `tests/unit/test_migration_check_constraint_guard.py`：
+   - 每条探针对应「一条必须被数据库拒绝的非法写」，断言真的被拒；
+   - **负向自证**：临时重建一张**去掉 CHECK** 的表（合成迁移），同一探针必须**被接受**，
+     证明探针真的有判别力（不是恒真拒绝）。
+3. 判据只加不减：不动任何既有校验器，不动迁移哈希与 MANIFEST。
+
+### 复用坑（新增，重要）
+
+1. **不要把 CHECK 约束的文本当判据**：嵌套括号让正则必错，且「文本相同」不等于「行为相同」
+   （`WHERE` 谓词、组合 OR 形式都会变）。**用行为探针**。
+2. 探针必须**逐条隔离验证**：多条 CHECK 同时存在时，首条失败会掩盖后续约束是否生效
+   （本轮首跑 `relation_request` 的探针先撞上 `requester != recipient`，差点误判）。
+   做法：每条探针只构造**一个**违规维度，其余字段全合法。
+
+### 已完成步骤
+
+1. [x] 读断点卡与已封闭审计族清单，确认触发条件
+2. [x] 正则首跑（8 条假阳性）→ 改行为探针 → 8 条全部按预期拒绝
+3. [x] 本笔记落盘（本提交）
+4. [ ] `tests/unit/test_migration_check_constraint_guard.py` + 负向自证
+5. [ ] Python 单元全绿 → `dev check` 13 阶段 → 合回 develop → 进度表补记
+
+### 下一步
+
+写探针守卫（含「去 CHECK 表必须接受」的负向自证），跑 Python 单元与 `dev check`。
