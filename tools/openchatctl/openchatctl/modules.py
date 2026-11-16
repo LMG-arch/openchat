@@ -53,7 +53,7 @@ ALLOWED_DEPS: dict[str, set[str]] = {
         ":contracts", ":server:core", ":server:registration", ":server:group",
         ":server:governance", ":server:persistence-sqlite",
         ":api:app", ":api:agent", ":api:admin",
-        ":relay:server", ":adapters:push", ":adapters:media-asr",
+        ":relay:server", ":adapters:push", ":adapters:media-asr", ":server:backup",
     },
     ":server:android": {":contracts", ":server:core"},
     ":api:app": {":contracts", ":server:core", ":server:registration"},

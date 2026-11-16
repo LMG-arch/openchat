@@ -1592,13 +1592,20 @@ AC-29（计划书 490 行 / 规格 1151 行）：`使用保留服务器身份的
 1. [x] 读计划书 405 / 490 行 + 规格 10.11 恢复与迁移 / 10.6 单实例边界 / AC-29 原文
 2. [x] 核对 allowlist 零迁移路由 / 认证领与退役代码路径为零 / 跨服 OCH-3003 已实现
 3. [x] 本笔记 + D-A-155—158 落盘（本提交）
-4. [ ] `persistence-sqlite/InstanceLease`（数据根独占锁 + server_id 认领注册表）
-5. [ ] `ServerIdentityBootstrap` 退役守卫 + `Main` 启动持锁与认领
-6. [ ] `server/backup/MigrationModels` + `MigrationWizard`（预检 / 三选 / 退役 / 结果）
-7. [ ] `MigrationWizardTest`（server/backup）+ `MigrationConflictTest`（server/jvm）
-8. [ ] 依赖矩阵加 `:server:jvm -> :server:backup`（D-A-156 附带的合法依赖）
-9. [ ] `docs/backup-restore.md` 第 8 节（迁移向导 / 双实例 / 三选 / 跨服不支持）
+4. [x] `persistence-sqlite/InstanceLease`（数据根独占锁）+ `IdentityClaimRegistry`（server_id 认领）
+5. [x] `ServerIdentityBootstrap` 退役守卫 + `Main` 启动持锁与认领
+6. [x] `server/backup/MigrationModels` + `MigrationWizard`（预检 / 三选 / 退役 / 结果）
+7. [x] `MigrationWizardTest`（server/backup，9 例）+ `MigrationConflictTest`（server/jvm，7 例）
+8. [x] 依赖矩阵加 `:server:jvm -> :server:backup`（D-A-156 附带的合法依赖）
+9. [x] `docs/backup-restore.md` 第 8 节（迁移向导 / 双实例 / 三选 / 跨服不支持）+ 失败表 3 行
 10. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-29 行
+
+### 复用坑（本轮新增）
+
+- **Windows 文件锁是 mandatory lock**：持有 `FileLock` 时用 `Files.readString` 读同一文件，
+  本进程的第二个句柄也会被拒；认领内容与锁文件必须分开（`.claim` 存 JSON / `.claim.lock` 只加锁，D-A-159）。
+- `IdentityClaimRegistry` 的陈旧认领接管是本进程内 `OverlappingFileLockException` 路径，
+  与跨进程 `tryLock() == null` 路径同码 `OCH-7005`，测试两路都覆盖（同机第二实例 / 陈旧接管）。
 
 ### 下一步
 

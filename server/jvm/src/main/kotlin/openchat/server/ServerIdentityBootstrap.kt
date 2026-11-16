@@ -1,5 +1,7 @@
 package openchat.server
 
+import openchat.contracts.error.OchErrorCode
+import openchat.persistence.PersistenceException
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
@@ -27,10 +29,26 @@ object ServerIdentityBootstrap {
         val serverId: String,
         val certFingerprint: String,
         val createdNow: Boolean,
+        /** 身份是否已退役（迁移向导置 retired；退役身份拒绝启动，AC-29 / D-A-156）。 */
+        val retired: Boolean = false,
     )
 
     fun ensure(db: SqliteDatabase, identityKeyPath: String, now: Instant = Instant.now()): Identity {
-        existing(db)?.let { return it }
+        // 退役守卫（D-A-156 / AC-29）：保留服务器身份的迁移要求原实例永久停用（规格 807），
+        // 因此身份一旦被迁移向导置为 retired，原实例**不得再对外服务**。这不是「重新引导身份」
+        // 的许可，而是让「同一 server_id 双实例」在身份层面也不可能同时成立。
+        // 守卫必须在返回既有身份之前生效，否则 retired 实例重启后照样对外服务。
+        existing(db)?.let { identity ->
+            if (identity.retired) {
+                throw PersistenceException(
+                    OchErrorCode.OCH_7005,
+                    "服务器身份已退役（server_identity.status='retired'，server_id=${identity.serverId}）：" +
+                        "保留该身份的迁移已生效，原实例必须永久停用（规格 807 / AC-29）。" +
+                        "如确需复用该身份，请停掉本实例并从备份恢复到新数据根",
+                )
+            }
+            return identity
+        }
 
         val keyFile = Path.of(identityKeyPath)
         if (!Files.isRegularFile(keyFile) || !Files.isReadable(keyFile)) {
@@ -49,10 +67,14 @@ object ServerIdentityBootstrap {
     /** 读取已播种身份（幂等依据）；无行返回 null（首次启动）。 */
     private fun existing(db: SqliteDatabase): Identity? =
         db.connection.prepareStatement(
-            "SELECT server_id, cert_fingerprint FROM server_identity WHERE id = 1",
+            "SELECT server_id, cert_fingerprint, status FROM server_identity WHERE id = 1",
         ).use { statement ->
             statement.executeQuery().use { rs ->
-                if (rs.next()) Identity(rs.getString(1), rs.getString(2), createdNow = false) else null
+                if (rs.next()) {
+                    Identity(rs.getString(1), rs.getString(2), createdNow = false, retired = rs.getString(3) == "retired")
+                } else {
+                    null
+                }
             }
         }
 

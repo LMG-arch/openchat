@@ -47,6 +47,8 @@ import openchat.group.GroupService
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.DataRoot
+import openchat.persistence.IdentityClaimRegistry
+import openchat.persistence.InstanceLease
 import openchat.persistence.SqliteDatabase
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.seconds
@@ -66,8 +68,18 @@ private const val WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS = 5L
 fun main() {
     val config = OchRuntimeConfig.fromEnv(System.getenv()::get)
     val dataRoot = DataRoot.of(Path.of(config.dataDir), resolvedFrom = "OCH_DATA_DIR")
+    // 单实例边界（规格 10.6 / AC-29 / D-A-156）：先占数据根独占锁，再打开数据库。
+    // 同一数据根被第二个进程打开时在这里就 OCH-7005 失败，不会出现两进程共写一个库的分裂状态。
+    val lease = InstanceLease.acquire(dataRoot)
     val db = SqliteDatabase.open(dataRoot)
-    ServerIdentityBootstrap.ensure(db, config.identityKeyPath)
+    val identity = ServerIdentityBootstrap.ensure(db, config.identityKeyPath)
+    // 同一 server_id 在本机只允许一个数据根占用（保留身份的迁移必须原实例先停用）
+    val claim = IdentityClaimRegistry.claimRegistry().claim(identity.serverId, dataRoot)
+    println(
+        "openchat instance lease acquired (${lease.describe}); " +
+            "server_id=${identity.serverId} claim=${claim.claimFile.fileName}" +
+            (claim.previous?.let { " ← 接管陈旧认领：$it" } ?: ""),
+    )
     val server = buildOpenchatServer(config, db)
     println(
         "openchat server listening on :${config.listenPort} (base_url=${config.baseUrl}, data=${dataRoot.path}) " +
