@@ -66,4 +66,146 @@ components:
       content:
         application/json:
           schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
-paths: {}
+    dependency:
+      description: 依赖错误（OCH-6xxx，含 OCH-6002 中继不可达）
+      content:
+        application/json:
+          schema: { $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope" }
+paths:
+  /api/relay/v1/registrations:
+    post:
+      operationId: registerRelayTunnel
+      tags: [relay]
+      summary: 服务器向中继注册隧道（FG-19 / CT-19 / 规格 10.10）
+      description: >-
+        服务器以自己的稳定服务器 ID、身份公钥与证书指纹向中继注册隧道。中继以 server_id 为唯一键，
+        端点地址只是可达别名——换地址不产生新身份（AC-27）。返回隧道票据与数据面地址；
+        数据面是端到端 TLS 透传（中继不终止 TLS、不持有任何私钥、读不到业务明文，AC-26 / H13）。
+        隧道票据与业务账号凭证完全分离，不得用于任何业务入口（规格 1421）。
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/relay.schema.json#/$defs/RelayRegistrationRequest"
+      responses:
+        "200":
+          description: 注册受理（统一封装 data 段承载 RelayRegistrationView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relay.schema.json#/$defs/RelayRegistrationView"
+        "400":
+          $ref: "#/components/responses/badRequest"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "429":
+          $ref: "#/components/responses/capacity"
+        "503":
+          $ref: "#/components/responses/dependency"
+
+  /api/relay/v1/heartbeats:
+    post:
+      operationId: sendRelayHeartbeat
+      tags: [relay]
+      summary: 隧道心跳续租（规格 10.10 可靠性段）
+      description: >-
+        按稳定服务器 ID 续租。超时未续租时中继判定隧道过期并在端点状态里明确回 `expired`，
+        不静默假装在线。心跳不改变服务器身份，也不产生新的身份行。
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/relay.schema.json#/$defs/RelayHeartbeatRequest"
+      responses:
+        "200":
+          description: 心跳回执（统一封装 data 段承载 RelayHeartbeatView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relay.schema.json#/$defs/RelayHeartbeatView"
+        "400":
+          $ref: "#/components/responses/badRequest"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "409":
+          $ref: "#/components/responses/conflict"
+
+  /api/relay/v1/endpoints/current:
+    get:
+      operationId: getRelayEndpoint
+      tags: [relay]
+      summary: 当前端点与流量状态（规格 1407）
+      description: >-
+        返回该服务器身份在中继侧的当前端点、隧道状态与流量计数。只含连接元数据、流量与时间，
+        不含任何业务明文（规格 772）；客户端与 Agent 不得据中继地址判定服务器身份。
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+      responses:
+        "200":
+          description: 端点与流量状态（统一封装 data 段承载 RelayEndpointView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relay.schema.json#/$defs/RelayEndpointView"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "409":
+          $ref: "#/components/responses/conflict"
+
+  /api/relay/v1/registrations/current:
+    delete:
+      operationId: deregisterRelayTunnel
+      tags: [relay]
+      summary: 注销当前隧道（规格 10.10 / AC-27）
+      description: >-
+        注销该服务器身份在中继侧的隧道与租约。注销只影响「可达性」，不影响本地服务器身份与数据；
+        重复注销幂等返回 true（不产生第二次副作用）。
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+      responses:
+        "200":
+          description: 注销回执（统一封装 data 段承载 RelayDeregistrationView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relay.schema.json#/$defs/RelayDeregistrationView"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "409":
+          $ref: "#/components/responses/conflict"
+

@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/relay.schema.json",
+  "title": "openchat 中继模型",
+  "description": "可替换公网中继的控制面模型（FG-19 / CT-19 / 规格 10.10、附录 C）。中继只转发端到端加密流量，不读取业务明文（H13 / AC-26）；稳定服务器 ID 不随中继地址变化（AC-27）；中继凭证与业务账号凭证完全分离（规格 1421）。本契约不含任何业务明文载荷字段。",
+  "$defs": {
+    "RelayType": {
+      "type": "string",
+      "enum": ["official_public", "self_hosted", "third_party_compatible"],
+      "description": "中继类型（CFG-47 OCH_RELAY_TYPE 已登记标识）。空配置表示不启用中继（仅同机 / 局域网可用），属合法降级；不存在「明文转发」类型"
+    },
+    "RelayTunnelState": {
+      "type": "string",
+      "enum": ["online", "expired"],
+      "description": "已注册隧道的状态；expired 表示租约已过且未续租。不静默假装在线"
+    },
+    "RelayEndpointState": {
+      "type": "string",
+      "enum": ["online", "expired", "unregistered"],
+      "description": "端点状态；unregistered 表示该身份从未注册或已注销（与 expired 区分，避免把「没注册」误读成「刚掉线」）"
+    },
+    "RelayRegistrationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id", "identity_public_key", "certificate_fingerprint", "relay_type"],
+      "description": "服务器向中继注册隧道。server_id 来自本地服务器身份文件，是中继侧唯一键；relay_type 与端点地址都不参与身份判定（AC-27）",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "稳定服务器 ID（UUID v7）；跨中继地址变化逐字节不变"
+        },
+        "identity_public_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "服务器身份公钥（Base64 DER）；客户端据此校验目标，不只信任中继分配的域名"
+        },
+        "certificate_fingerprint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "服务器 TLS 证书指纹；邀请信息与客户端校验的唯一可信来源"
+        },
+        "relay_type": {
+          "$ref": "#/$defs/RelayType"
+        },
+        "endpoint_hint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "当前可达端点提示（地址别名）；仅作可达性提示，不是身份。改地址不改变 server_id"
+        }
+      }
+    },
+    "RelayRegistrationView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id", "tunnel_token", "data_endpoint", "lease_seconds", "heartbeat_interval_seconds"],
+      "description": "注册受理结果。tunnel_token 只在中继与服务器之间用于数据面认证，与业务凭证、管理员凭证完全分离（规格 1421 / H13）",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "回显的稳定服务器 ID；中继不得改写"
+        },
+        "tunnel_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "隧道票据；只在注册响应返回，用于数据面连接认证。不能用于任何业务入口"
+        },
+        "data_endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "数据面（TCP 隧道口）地址，形如 tcp://host:port；中继只在字节层拼接，不终止 TLS"
+        },
+        "lease_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "注册租约秒数；超时未续租则中继判定隧道离线并明确记录，不静默假装在线"
+        },
+        "heartbeat_interval_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "建议心跳间隔秒数（严格小于 lease_seconds）"
+        }
+      }
+    },
+    "RelayHeartbeatRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id"],
+      "description": "续租心跳。按 server_id 续租，不产生新身份行",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "稳定服务器 ID"
+        }
+      }
+    },
+    "RelayHeartbeatView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id", "state", "lease_expires_at"],
+      "description": "心跳回执。state 明确区分 online / expired，不静默收敛",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "稳定服务器 ID"
+        },
+        "state": {
+          "$ref": "#/$defs/RelayTunnelState",
+          "description": "隧道状态；expired 表示租约已过且未续租"
+        },
+        "lease_expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "本次租约到期时刻（RFC 3339，UTC）"
+        }
+      }
+    },
+    "RelayEndpointView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id", "relay_type", "state", "connections", "bytes_in", "bytes_out"],
+      "description": "当前端点与流量状态（规格 1407「注册、连接、端点、心跳、流量状态」）。只含连接元数据、流量与时间，不含任何业务明文（规格 772）",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "稳定服务器 ID"
+        },
+        "relay_type": {
+          "$ref": "#/$defs/RelayType"
+        },
+        "endpoint_hint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "当前端点地址别名；未设置时省略"
+        },
+        "state": {
+          "$ref": "#/$defs/RelayEndpointState"
+        },
+        "connections": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前活跃隧道连接数"
+        },
+        "bytes_in": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "累计入向字节数（密文，中继无法解读）"
+        },
+        "bytes_out": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "累计出向字节数（密文，中继无法解读）"
+        }
+      }
+    },
+    "RelayDeregistrationView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_id", "deregistered"],
+      "description": "注销回执。注销后该 server_id 的隧道与租约一并失效；服务器身份本身不受影响（身份是本地事实）",
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "稳定服务器 ID"
+        },
+        "deregistered": {
+          "type": "boolean",
+          "description": "是否已注销；重复注销幂等返回 true"
+        }
+      }
+    }
+  }
+}
