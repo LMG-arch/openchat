@@ -2865,3 +2865,49 @@ KI-012 / KI-013。
    与 `sqlite_sequence` / `sqlite_*` 一样必须排除在业务表守卫之外。
 4. **守卫写完必须做负向验证**（删掉登记 → 断言必须 FAILED → 恢复 → PASSED），
    否则无法区分「守卫有效」与「断言恒真」。本轮已实测：删 `device_session` 后 10 秒内 FAILED。
+
+---
+
+## 当前轮：KI-011 遗留缺口第四处（M034 唯一索引与注释自相矛盾 → 已撤销令牌永久不可再登记）
+
+### 定位（D-A-210，实测缺陷）
+
+`M034_push_token.sql` 的注释明文写：
+
+> 撤销保留行、不删除……**再次登记同一令牌视为新行（旧行仍是撤销态），历史可回溯**。
+
+但实际索引是 **全量唯一**：
+
+```sql
+CREATE UNIQUE INDEX ux_push_token_provider_token ON push_token (provider, token);
+```
+
+配合 `PushTokenService.ownerOf`（`SELECT account_id FROM push_token WHERE provider=? AND token=?`，
+**不过滤 `revoked_at`**）→ 后果：
+
+- **A 账号撤销了某令牌后，B 账号永远无法登记同一令牌**：`ownerOf` 仍返回 A → 抛
+  `PushTokenConflictException`（OCH-4001）。设备转手 / 重装后换账号登录，通知通道**永久失效**，
+  且没有任何运维手段可恢复（表设计上不允许删行）。
+- 迁移注释承诺的「视为新行」在结构上**不可能发生**（唯一索引直接拒绝插入）——注释与索引自相矛盾。
+- 次生缺陷：A 有已撤销行、B 有同令牌活跃行时，`ownerOf` 的 `WHERE` 无序返回，可能取到 A 的撤销行 →
+  错误地允许 A 复活，或错误地把 B 判成冲突，取决于行扫描顺序（非确定行为）。
+
+### 设计决策（D-A-210）
+
+1. **索引改为部分唯一**：`UNIQUE INDEX ... ON push_token (provider, token) WHERE revoked_at IS NULL`
+   —— 只约束「活跃行唯一」，这正是「令牌必须绑定唯一账号」的真实语义（一个令牌同一时刻只能有
+   一个活跃归属）；已撤销行不参与唯一性，迁移注释承诺的「视为新行」才成立。
+2. **`ownerOf` 明确取活跃行优先**：`ORDER BY (revoked_at IS NULL) DESC LIMIT 1`，消除非确定行为。
+3. **新增迁移 M035**（DROP 旧索引 + CREATE 部分唯一索引），同步三处基线
+   （`MigrationRegistryTest` 34→35、`BootstrapMigrationTest`、`BackupSnapshotTest`）+ `MANIFEST.txt`。
+4. **不删行、不改撤销语义**：审计可追溯性不变；跨账号抢占在**活跃**状态下仍 409 拒绝。
+5. 零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量。
+
+### 已完成步骤
+
+1. [x] 读 M034 全文 + `PushTokenService.ownerOf` / `revokedRowIdOf` / `registerInWrite` 三分支
+2. [x] 本笔记落盘
+3. [ ] M035 迁移（部分唯一索引）+ MANIFEST + 三处基线
+4. [ ] `ownerOf` 活跃优先排序
+5. [ ] `PushTokenTest` 补用例：他人撤销后可被新账号登记 / 同账号复活仍单行 / 活跃冲突仍 409
+6. [ ] 门禁复核 → 合回 develop → 进度表 + known-issues
