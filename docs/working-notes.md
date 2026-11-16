@@ -2101,3 +2101,4 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 复核：`contract check: OK (137 generated files reproduce byte-identically)`；D-A-184。
 - 合并后复核（`develop` `9f29ae2`）：完整 `dev check` **ALL 13 STAGES GREEN / EXIT=0**；Python unit 138 项、集成/契约/E2E 23 项全过；`contract check` 137 文件逐字节复现。
 - 文档一致性复查：P6 门禁表头仍写「进行中」，与其下方「门禁通过，进入 P7」及 P7/P8 已收口事实矛盾；改为「2026-11-16」。仅表头时间，判据与结论未改。
+- 最终 HEAD 复核（`cd703b9`）：完整 `dev check` **ALL 13 STAGES GREEN / EXIT=0**；Python unit 138 项、集成 / 契约 / E2E 23 项全过，`contract check` 137 文件逐字节复现。中段 `CK-02` / `CK-08` 的 FAILED 行均为守卫负向探针，最终判定以末尾 `ALL 13 STAGES GREEN` 为准。
