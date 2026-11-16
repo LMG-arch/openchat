@@ -1639,3 +1639,49 @@ AC-29（计划书 490 行 / 规格 1151 行）：`使用保留服务器身份的
    ③ 投递失败（超时 / 非 2xx / 网络错）→ 记录并降级，**不阻塞消息写入与同步**，不无限重试。
 5. `dev check` 13 阶段全绿后合回 develop，更新进度表与 P8 门禁行，并把下一任务 T-P8-02 写回断点卡。
 
+---
+
+## 当前轮：T-P8-01（可插拔推送三态接入，AC-22 后半）
+
+### 任务口径（计划书 7.9 第 411 行，已读原文）
+
+`T-P8-01 | 可插拔推送接入（已配置 / 未配置 / 失败三态） | T-P5-08 | 推送插件 | 三态均不影响核心消息同步`。
+AC-22（计划书 483 行）：`多服务器账号快速切换不串扰；未配置推送核心聊天正常`——后半由本任务验收。
+
+### 已确认现状（勿重建）
+
+- `adapters/push`（T-P5-08）已有 `PushAdapter` SPI / `PushAdapterRegistry`（闭集，仅 `simulated`）/
+  `PushNotificationDispatcher`（三态 + 异常收敛）/ `PushAdapterTest` 7 项；
+- `server/jvm` 已有 `MessagePushNotifier`（提交后排队、守护线程 + 有界队列 1024、饱和丢弃计数）
+  并接入两条发送路由的 `postCommit`；`PushDegradationTest` 已覆盖未配置 / 已配置 / 失败 /
+  饱和 / 幂等重放；
+- `OchRuntimeConfig` 已做 CFG-45/46 配对校验（未登记 / 缺凭证 / 半配置均启动失败），
+  `OchRuntimeConfigTest` 已覆盖；
+- **缺口**：既有用例只断言「消息落库 + 200」，未断言**同步补拉路由**在三态下同样照常——
+  DoD 写的是「核心消息同步」，需补 `GET /api/app/v1/sync` 判据；文档无推送三态专页。
+
+### 设计决策（D-A-160）
+
+三态接入 = 验收闭环：`PushDegradationTest` 新增三态 × 同步补拉用例（真实写路由 + 真实同步路由），
+`docs/push-three-state.md` + `docs/deployment.md` 5B 收口；不新增适配器 / 路由 / 变量 / 错误码。
+
+### 已完成 / 下一步
+
+1. [x] 读计划书 411 / 483 行 + CFG-45 / CFG-46 原文 + 现有 push 实现与测试
+2. [x] 决策 D-A-160 落盘（6ad916a）
+3. [x] 新增三态同步判据用例（`PushDegradationTest` 第 6 例「all three push states leave the
+   message sync channel untouched」：未配置 / 已配置 / 失败三态各自独立数据根，真实
+   `POST /api/app/v1/messages` + 真实 `GET /api/app/v1/sync`，断言消息落库、同步补拉能看到
+   message_id，且三态计数分别为 0/0、1/0、0/1）+ `docs/push-three-state.md`（6ad916a）
+4. [x] `:server:jvm:test --tests openchat.server.PushDegradationTest` **6 例全过 / EXIT=0**（本轮实测 22s）
+5. [x] `dev check` 13 阶段 **ALL 13 STAGES GREEN / EXIT=0** → 进度表 T-P8-01 已完成 +
+   P8 门禁 AC-22 行 → 合回 develop → 断点卡切 T-P8-02（需真机，B-002 缺席，若不可用按
+   计划书顺序跳到 T-P8-03 并在门禁记录写明缺席理由）
+
+### T-P8-01 复用坑（新增）
+
+1. 上一轮的「开工笔记」提交 6ad916a 已同时包含用例与文档（提交信息只写了笔记），
+   续跑时先 `git show --stat` 看实际内容，别只看提交标题就重复写一遍。
+2. 三态用例必须每态独立 `Stack()`（独立数据根 + 账号），共用会撞关系 / 会话的唯一键。
+3. `GET /api/app/v1/sync` 是同步补拉的真实登记入口（无查询参数时返回默认页），断言用
+   `bodyAsText().contains(messageId)` 即可，不必解析信封结构。
