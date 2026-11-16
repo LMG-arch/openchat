@@ -1924,3 +1924,30 @@
 - **负向验证**（必做）：把索引导回全局唯一或去掉发起人过滤 → 新用例必须立刻 FAILED。
 - **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；`relation_request` 其余列、
   状态机、pending 部分唯一索引一律不动。
+
+### D-A-213 INSERT 侧对偶面机械核对：轮换前值窗口与 direct 会话唯一性（D-A-210—212 同族收尾）
+- **问题**：D-A-210 / 211 / 212 已把三处「唯一约束作用域过宽」清偿（`push_token` / `report` /
+  `relation_request.idempotency_key`）。当时遗留一条对偶面疑问：**唯一约束的 WHERE 谓词写对了，
+  但业务上是否真有对应「重新插入 / 复活」路径**——若没有，部分唯一索引就是空转；若有而插入侧
+  没配合，仍然会撞约束。本轮按 working-notes「下一轮第一步」逐条机械核对两处高疑点。
+- **候选① `agent_credential.previous_token_hash` 轮换窗口**：`M012` 部分唯一索引
+  `WHERE previous_token_hash IS NOT NULL`；`AgentCredentialService.rotate` 的 SQL 是
+  `SET token_hash = ?, previous_token_hash = token_hash`。SQL 语义上 RHS 取**更新前**的值，
+  因此连续轮换的窗口是「新值 ← 旧当前值，旧当前值移到 previous，更早的前值被挤出」，
+  与 M012 注释「只保留一步前值，更早的按未知凭证 OCH-2001」完全一致；被挤出的值不再是任何
+  凭证的 `token_hash`（`token_hash` 全局唯一且轮换后旧值立即失效）或 `previous_token_hash`，
+  不会与另一凭证的 previous 相撞。**结论：无缺陷，索引谓词与插入侧行为一致。**
+- **候选② `conversation` direct pair 在解散后重建**：`M028` 起 direct pair 唯一改为部分索引
+  `WHERE type = 'direct'`；核对结果是**direct 会话根本没有解散形态**——`dissolved` 只存在于
+  `group_conversation.status`（群语义），`conversation` 表无 status 列，全仓也**不存在任何
+  `DELETE FROM conversation`**（解散只置群状态 + 成员行 removed，会话与历史行保留）。
+  `ensureDirect` 的语义是 `directByPair(a, b)?.let { return it }`，关系解除后重建**复用同一行**
+  （T-P1-05 既定口径）。因此「解散后重建撞唯一索引」这一场景不成立。**结论：无缺陷；
+  该索引的排除谓词服务于群行不受「双方」语义约束（M028 注释原文），并非为复活路径预留。**
+- **决定**：**不施工、不新增迁移、不新增 T 任务**。两个候选点均无实测缺陷，只做本裁决补记。
+  终态冻结（D-A-185）下不得为了「有活可干」造表结构改动。
+- **依据**：判据是「实测缺陷才施工」；本轮两处均以 DDL + 服务实现 + 全仓调用点三方对读得出
+  结构性结论，不是凭记忆。若日后真出现 direct 会话撤销形态或凭证保留多步前值，需先补契约与
+  迁移登记再改，届时本裁决的前提失效。
+- **影响**：零代码 / 契约 / 配置 / 迁移改动；`docs/working-notes.md` 与 `docs/01-progress.md`
+  断点卡同步登记本轮核对结论与「唯一约束族核对已封闭」状态。
