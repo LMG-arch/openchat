@@ -3152,3 +3152,30 @@ KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿�
 
 有**实测缺陷**才施工；无则只做裁决补记（`docs/decisions-auto.md`），不为了「有活可干」造任务。
 
+
+---
+
+## 2026-11-17 终态维护（INSERT 侧对偶面核对，D-A-213，无缺陷不施工）
+
+按上一轮「下一轮第一步」逐条机械核对，两处候选**均无实测缺陷**，本轮零代码改动：
+
+1. **`agent_credential.previous_token_hash` 轮换窗口**：`rotate` 的 SQL 是
+   `SET token_hash = ?, previous_token_hash = token_hash`，RHS 取**更新前**的值 → 连续轮换是
+   「新值 ← 旧当前值，旧当前值移到 previous，更早的前值被挤出」，与 M012「只保留一步前值」一致；
+   被挤出的值已不是任何行的 `token_hash`（全局唯一）或 `previous_token_hash`，不会相撞。
+2. **`conversation` direct pair 解散后重建**：**direct 没有解散形态**——`dissolved` 只在
+   `group_conversation.status`，`conversation` 表无 status 列，全仓**零处 `DELETE FROM conversation`**；
+   `ensureDirect` 是 `directByPair(a,b)?.let { return it }`，关系解除后重建复用同一行（T-P1-05 口径）。
+   该排除谓词服务于「群行不受双方语义约束」（M028 注释原文），不是为复活路径预留。
+
+**结论**：唯一约束族核对**已封闭**（M035 部分唯一 / M036 部分唯一 / M037 复合唯一三处已修，
+本轮两处候选确认无缺陷）。开放 KI 全为环境 / 外部依赖类，**无可机械清偿项**。
+
+### 下一轮起点（2026-11-17）
+
+断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。后续会话：
+**不得虚构 T 任务、不重复门禁复核、不重复唯一约束族核对（已封闭）**。
+唯一合法施工触发为：① B-002（Android SDK）/ B-004（真机）解除后补做 9+1 项缺席任务；
+② `docs/known-issues.md` 中 KI 由「环境 / 外部依赖」转为可机械清偿时，按条目施工；
+③ 新实测缺陷（须有负向验证证据）。
+无上述触发时，只允许 D-A-186 口径的两种文档写入（清横幅 / 补裁决），且每轮至少落盘一次。
