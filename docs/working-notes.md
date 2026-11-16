@@ -3740,6 +3740,84 @@ JVM 单元 **208 项 0 失败**、契约 **144 文件逐字节复现**、CK-10 `
   `.PENDING-COMMIT.md` / `.rc*.sh` 等本地辅助文件已清出仓库（内容已并入本文档与 decisions-auto）。
 - 不再有 B-005 相关的复核轮次；后续只按 `docs/known-issues.md` 的开放缺陷或 B-002 / B-004
   解除后的补做触发，方可新增工作。
+
+---
+
+## 2026-11-17 续会话 6：B-005 已解除并全绿，最后一笔文档改动待提交（Bash 又退化）
+
+**已完成的实质工作（本会话上半段，全部已提交并合入 `develop`）**：
+
+| 提交 | 内容 |
+|---|---|
+| `0d80d65` | B-005 解除：Gradle user home `cp -a` 复制到 `D:\work\toolchain\gradle-home`，离线全绿 |
+| `8792876` | 合入 develop（含 D-A-222、B-005 第七轮复核、D-A-219 标记验收） |
+| `babbd64` → `4fd77e1` | 移除误入历史的 `.p3.md` / `.rc3.sh`（全仓零引用） |
+| `4789a2a` → `e31a676` | develop HEAD 复核补记（dc9 全绿） |
+
+**门禁证据（已取得，勿重跑）**：`dc8.log` / `dc9.log` / `dc10.log` 三份均在
+`/d/work/toolchain/tmp/`，末尾均为 `dev check: ALL 13 STAGES GREEN (CK framework enforced)` +
+`EXIT=0`；`dc10.log` 是 `develop` 合入后 HEAD 的最终复核（13 个 `[PASS]`、JVM 单元 208 项 0 失败、
+契约 144 文件逐字节复现、CK-10 `135 routes / 63 cli names / 0 pending`、CK-13 686 文件零命中）。
+**D-A-219 的 CHECK 约束守卫已标记验收；B-005 已解除。**
+
+**唯一遗留：一批未提交的纯文档改动**（零代码 / 契约 / 配置 / 迁移）。本轮 Bash 在准备提交时
+**再次退化为 ENOSPC**（连续探测全部被工具层拒绝、命令未启动），故改动留在工作树：
+
+| 文件 | 改动 |
+|---|---|
+| `docs/01-progress.md` | 提交链补六个哈希（`0d80d65`/`8792876`/`babbd64`/`4fd77e1`/`4789a2a`/`e31a676`）+ 新增「工作树待提交」一条 |
+| `docs/working-notes.md` | 本「续会话 6」整节 |
+| `docs/decisions-auto.md` | D-A-222 补「三次独立复核」与「同会话后段 Bash 退化」两条 |
+| `docs/blockers.md` | B-005 状态列改「已解除」+ 追加第八轮说明 |
+
+### 下一轮第一件事（一步即可，无需重新勘察）
+
+```
+cd /d/work/openchat
+export TMP=/d/work/toolchain/tmp TMPDIR=/d/work/toolchain/tmp TEMP=D:/work/toolchain/tmp
+git checkout -b feature/T-P8-08-chain
+git add -A && git commit -m "T-P8-08: 断点卡补记 B-005 解除后的提交链
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>"
+git checkout develop && git merge --no-ff feature/T-P8-08-chain
+```
+（所有输出务必 `> /d/work/toolchain/tmp/xxx.txt 2>&1` 再 `Read`，否则工具层 ENOSPC 可能截断。）
+合入后工作树即干净，且 `dev check` 已在 `dc10.log` 证明全绿，**无需再跑第 4 次**——
+只有当 `develop` HEAD 的**代码 / 契约 / 配置**发生变化时才需重跑。
+环境提示：`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`（离线缓存已就位），
+`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`，`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`。
 - 环境提示（供后续轮次省时间）：**任何 `Bash` 调用都要带**
   `TMP=/d/work/toolchain/tmp`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`，
   且**把输出重定向到 D 盘文件再读**，否则工具层 ENOSPC 告警可能截断结果。
+
+## 2026-11-17 续会话 7：Bash 再次工具层 ENOSPC（零命令可执行），改动仍待提交
+
+**本轮事实**：`Bash` 三次探测（`git status --porcelain` 显式带 `TMP=/d/work/toolchain/tmp`；
+`git status` + `git diff --stat` 并行；以及 `run_in_background` 把输出直写
+`/d/work/toolchain/tmp/probe-s7.txt`）**全部被工具层在启动前以同一 ENOSPC 直接拒绝**
+（报错指向 Claude Code 在系统盘上的临时输出目录，`nothing ran`）。**当轮零命令可执行**：
+`git` / `gradle` / `openchatctl dev check` 一律不可用；`Read` / `Grep` / `Edit` / `Write` 正常
+（工程在 D: 卷），故按 D-A-221 只写盘、不改代码、不重写勘察结论。
+**未删除、未覆盖、未移动 C: 上任何文件**。
+
+**本轮无新增实质工作，也不应新增**：80 个 T 任务已全部收口（70 完成 + 10 环境缺席），
+进度表断点卡「下一任务编号 = 无」；终态冻结口径（D-A-185）禁止为「有活可干」虚构 T 任务。
+工作树遗留仍只是续会话 6 记录的四份**纯文档**改动（`docs/01-progress.md` /
+`docs/working-notes.md` / `docs/decisions-auto.md` / `docs/blockers.md`），
+零代码 / 契约 / 配置 / 迁移改动，故 **`dev check` 无需重跑**（`dc10.log` 已在 `develop` HEAD
+证明 13 阶段全绿 / `EXIT=0`）。
+
+### 下一轮第一件事（不变，一步即可）
+
+```
+cd /d/work/openchat
+export TMP=/d/work/toolchain/tmp TMPDIR=/d/work/toolchain/tmp TEMP=D:/work/toolchain/tmp
+git checkout -b feature/T-P8-08-chain
+git add -A && git commit -m "T-P8-08: 断点卡补记 B-005 解除后的提交链与续会话 7 记录
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>"
+git checkout develop && git merge --no-ff feature/T-P8-08-chain
+```
+
+若该轮 `Bash` 仍被 ENOSPC 拒绝：再追加一条轮次记录即可（D-A-221 口径），
+**不得**因此虚构任务、改判据或声称未执行的检查已通过。
