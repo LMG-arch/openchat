@@ -2525,3 +2525,35 @@ event / usage 四族 14 个）。沿用条目「影响任务」前缀 `T-P8-08 /
 ### 下一步
 
 先契约 additive（决定实现形状），再路由 + 装配，再文档与测试。
+
+## KI-007 清偿完成（2026-11-16，T-P6-08 / 资料 HTTP 面）
+
+**结论**：KI-007 已解决。分支 `feature/T-P6-08-account-profile-routes`。
+
+**提交链**
+- `e24ce4d` 设计落盘（资料 HTTP 面 additive 登记方案）
+- `39f4f5f` 契约 additive + 路由实现 + Main 接线（147 文件含 generated）
+- `6163bc0` `AccountProfileTest` 7 项全绿 + `ProfileVersionConflictException` 错误码修正
+- `cb8bd75` CLI `account profile` + 4 份接口文档 + 索引 129 + CASES 两例
+- （待补）docs 收尾 + 合回 develop
+
+**交付面**
+- 契约：`contracts/schemas/account.schema.json` 新增 `AccountProfileView` /
+  `UpdateAccountProfileRequest`；`routes.allowlist.yaml` 125 → 129（4 条，`cli: account profile`，
+  FG-04 / CT-04 / CT-21）；两个 OpenAPI 各 GET+PATCH；CHG-022。
+- 服务端：`AccountProfileService.updateInWrite`（`expectedRowVersion` 校验 + `account.profile_updated`
+  同事务）、`AccountProfileRoutes.kt`（`accountProfileAppV1` / `accountProfileAgentV1` 共用
+  `accountProfileV1`）、`Main.kt` 接线。
+- CLI：`account profile`（`_build_account_profile`，无资料字段 GET / 带字段 PATCH），
+  `_OPTIONS` 补 `--avatar-media-id` / `--signature` / `--bio` / `--expected-row-version`。
+- 文档：`docs/api/routes/{get,patch}-api-{app,agent}-v1-accounts-me-profile.md`，
+  `docs/api/index.md` 129 份 + 资料索引段。
+
+**真实缺陷修正（非放水）**：`ProfileVersionConflictException` 原本不带 `errorCode`，
+`carriedErrorCode` 反射取不到 → 落到 OCH-7002 / 503；补 `OchErrorCode.OCH_4001` 后按契约返 409。
+
+**验证**：Python unit 180/180 OK；`dev check` 13 段（日志 `D:/work/toolchain/devcheck-ki007.log`）。
+
+**下一轮起点**：KI 开放列表 = KI-001 / KI-002 / KI-009 / KI-010 / KI-011 / KI-012 / KI-013。
+其中 KI-011（真实推送通道 + 设备令牌登记）需 additive 契约，可优先；KI-009 / 012 / 013
+属环境或外部依赖，与 B-002 同类需如实登记缺席。

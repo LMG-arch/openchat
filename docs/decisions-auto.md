@@ -1707,3 +1707,34 @@
   D-A-194（幂等键由调用方给，两步共用同一键使「重试整个上传」仍是一次业务意图）。
 - **影响**：`BinaryAndTwoStepTest` 断言 `--output` 落盘字节逐字相等、两步请求路径与
   `Content-Type` 正确、声明体 `byte_size` 等于实测字节数。
+
+### D-A-200 KI-007 资料路由形状：`accounts/me/profile`，不带 account_id
+- **问题**：资料读写要登记 HTTP 面，路径可选 `accounts/{account_id}/profile`（RESTful 常见形态）
+  或 `accounts/me/profile`。
+- **决定**：只登记 `GET|PATCH /api/{app,agent}/v1/accounts/me/profile`，**不登记任何带
+  `account_id` 的资料路径**。账号恒取自认证上下文（`caller.accountId`），请求体与路径都不接受
+  目标账号。
+- **依据**：SEC-012 / SEC-015（防越权枚举）；D-A-124 的最小集取舍只到「自身资料」；带
+  `account_id` 的路径形如开放他人资料读取，且需额外的可见性规则与字段裁剪——首版无此登记面。
+- **影响**：`AccountProfileTest.other accounts profile is unreachable and unregistered path is 404`
+  断言 `/accounts/{B}/profile` 为 404（白名单硬门禁：未登记即不存在）。
+
+### D-A-201 资料写复用既有错误码：头像 OCH-3001、并发 OCH-4001、空名 OCH-1007
+- **问题**：资料写有三个拒绝面（头像非本人 / 不可用 / 非图片；乐观并发冲突；展示名空白），
+  是否新增专用错误码？
+- **决定**：**零新增错误码**，全部复用既有登记：(a) 头像守卫一律
+  `MediaAccessDeniedException` → OCH-3001（403），他人媒体 / 不存在 / 非图片 / 未受理**同形**，
+  不暴露资源存在性（延续 D-A-067）；(b) `expected_row_version` 不一致 → OCH-4001（409）；
+  (c) `display_name` 空白 → OCH-1007（422）。
+- **依据**：白名单硬门禁「未登记的错误码一律不实现」；手册错误码语义分层（10xx 参数 / 30xx
+  权限 / 40xx 并发）。
+- **影响**：`contracts/errors.yaml` 未改；`AccountProfileTest` 逐条断言状态码 + code 字符串。
+
+### D-A-202 `expected_row_version` 用 row_version 而非 profile_version 做乐观并发
+- **问题**：资料有 `profile_version`（业务版本，每次修改 +1）与 `row_version`（并发版本）。
+  并发校验该锚哪个？
+- **决定**：锚 **`row_version`**，`profile_version` 只作可追溯与展示。
+- **依据**：与全库其它表的并发约定一致（`UPDATE ... WHERE row_version = ?` 语义）；
+  两者当前同步递增，但语义分工不同——`profile_version` 是面向业务的「第几次改」，未来可能因
+  非资料字段变更或迁移而不与 `row_version` 同步。
+- **影响**：`AccountProfileView` 同时暴露两者；PATCH 请求字段名 `expected_row_version`。
