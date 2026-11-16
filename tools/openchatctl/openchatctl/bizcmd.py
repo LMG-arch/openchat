@@ -71,6 +71,11 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     # ---- KI-014 其余命令族（auth / agent / account / relation / group / media / moment /
     # moderation / admin / relay）共用的取值选项 ----
     "--display-name": ("display_name", "value"),
+    # KI-007 资料读写（`account profile`）：其余资料字段与乐观并发
+    "--avatar-media-id": ("avatar_media_id", "value"),
+    "--signature": ("signature", "value"),
+    "--bio": ("bio", "value"),
+    "--expected-row-version": ("expected_row_version", "value"),
     "--username": ("username", "value"),
     "--password": ("password", "value"),
     "--device-id": ("device_id", "value"),
@@ -536,6 +541,23 @@ def _build_account_status(parsed: dict) -> Request:
     if parsed.get("status"):
         return Request(method="PATCH", path=path, body={"status": parsed["status"]},
                        idempotent=True)
+    return Request(method="GET", path=path)
+
+
+def _build_account_profile(parsed: dict) -> Request:
+    """资料读写（KI-007）：无参数即 GET；给任一资料字段或 --expected-row-version 即 PATCH。
+
+    显式开关口径（D-A-196 同型）：路由由**是否提供写字段**决定，不靠位置或猜测。
+    """
+    path = f"{_base(parsed)}/accounts/me/profile"
+    body = {}
+    for key in ("display_name", "avatar_media_id", "signature", "bio"):
+        if parsed.get(key) is not None:
+            body[key] = parsed[key]
+    if parsed.get("expected_row_version") is not None:
+        body["expected_row_version"] = int(parsed["expected_row_version"])
+    if body:
+        return Request(method="PATCH", path=path, body=body, idempotent=True)
     return Request(method="GET", path=path)
 
 
@@ -1186,6 +1208,12 @@ SPECS: dict[str, Command] = {
         name="account status", surface="both",
         options=_COMMON | _DUAL_SURFACE | {"status", "idempotency_key"},
         build=_build_account_status,
+    ),
+    "account profile": Command(
+        name="account profile", surface="both",
+        options=_COMMON | _DUAL_SURFACE | {"display_name", "avatar_media_id", "signature",
+                                           "bio", "expected_row_version", "idempotency_key"},
+        build=_build_account_profile,
     ),
     "account deletion": Command(
         name="account deletion", surface="both",
