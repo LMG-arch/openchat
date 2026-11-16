@@ -24,7 +24,7 @@
 |---|---|---|
 | 1 | 停服务：`systemctl stop openchat` / `docker compose down` / `Stop-Service openchat` | 停不下来先查原因，**不得在运行中覆盖 jar 或库** |
 | 2 | 用新 `openchat-server.jar` 覆盖旧包（三端同一份，不换数据目录） | 保留旧 jar 副本，供回滚 |
-| 3 | 启动；迁移在启动事务内自动前进（M001—M036 连续、sha256 校验） | `OCH-7002` = 迁移失败整体回滚并拒绝启动；修复后重试，不留半迁移状态 |
+| 3 | 启动；迁移在启动事务内自动前进（M001—M037 连续、sha256 校验） | `OCH-7002` = 迁移失败整体回滚并拒绝启动；修复后重试，不留半迁移状态 |
 | 4 | 验证：`server health` + `/api/server/v1/metadata` + `schema_migrations` 最大版本 | 版本不前进或降级拒绝 → 进入第 6 节回滚 |
 
 **禁止**：跳过备份直接升级；手工改 `schema_migrations`；编辑已发布迁移文件；

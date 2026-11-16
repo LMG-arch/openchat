@@ -379,7 +379,45 @@ class RelationEventEmissionTest {
         }
     }
 
-    // ---------------- ④ 幂等重放与状态守卫失败不产生第二行 ----------------
+    // ---------------- ④ 幂等作用域 = 发起人（D-A-212 / KI-016） ----------------
+
+    @Test
+    fun `two accounts sharing one idempotency key both reach the recipient`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val alice = client.registerHuman("rel-a5", "甲")
+            val bob = client.registerHuman("rel-b5", "乙")
+            val carol = client.registerHuman("rel-c5", "丙")
+            val dave = client.registerHuman("rel-d5", "丁")
+            val aliceToken = stack.sessionToken(alice)
+            val carolToken = stack.sessionToken(carol)
+
+            // 客户端按请求体摘要派生幂等键 → 两个账号对各自目标发同一句话时键值相同
+            val shared = "body-digest-c5f0a1"
+
+            val first = client.requestRelation(aliceToken, bob, idempotencyKey = shared)
+            val second = client.requestRelation(carolToken, dave, idempotencyKey = shared)
+            first.status shouldBe HttpStatusCode.OK
+            // 关键断言：丙不能因为甲占用了该键而被 409 拒绝
+            second.status shouldBe HttpStatusCode.OK
+            (dataOf(first.bodyAsText())["request_id"]?.jsonPrimitive?.content !=
+                dataOf(second.bodyAsText())["request_id"]?.jsonPrimitive?.content) shouldBe true
+
+            // 各自接收方各得一行创建事件
+            stack.relationEvents(bob, EventType.RELATION_REQUEST_CREATED).size shouldBe 1
+            stack.relationEvents(dave, EventType.RELATION_REQUEST_CREATED).size shouldBe 1
+
+            // 同一发起人同键重放仍幂等（不新增、不产生第二行事件）
+            val replay = client.requestRelation(aliceToken, bob, idempotencyKey = shared)
+            replay.status shouldBe HttpStatusCode.OK
+            dataOf(replay.bodyAsText())["request_id"] shouldBe
+                dataOf(first.bodyAsText())["request_id"]
+            stack.relationEvents(bob, EventType.RELATION_REQUEST_CREATED).size shouldBe 1
+        }
+    }
+
+    // ---------------- ⑤ 幂等重放与状态守卫失败不产生第二行 ----------------
 
     @Test
     fun `idempotent replays and rejected state transitions never duplicate events`() {

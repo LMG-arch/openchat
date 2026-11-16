@@ -3075,3 +3075,80 @@ KI-010 / KI-011（仅剩真实厂商通道）/ KI-012（需 Docker / Linux 宿�
   `password_credential.username` 唯一。
 
 有**实测缺陷**才施工；无则只做裁决补记，不为了「有活可干」造任务。
+
+---
+
+## 当前轮：KI-016（好友申请幂等键全局唯一 → 跨账号互相顶掉，D-A-210/211 同族）
+
+### 状态：实现完成，dev check 进行中（分支 feature/T-P6-08-ki016-relation-request-idem）
+
+### 实体（全部已落盘，commit 68453d2）
+
+- `server/persistence-sqlite/src/main/resources/migrations/M037_relation_request_idempotency_scope.sql`
+  —— 官方 12 步重建 `relation_request`（`PRAGMA legacy_alter_table=ON` + RENAME → CREATE →
+  INSERT…SELECT → DROP），去掉内联 `UNIQUE`，改复合唯一索引
+  `idx_relation_request_requester_idempotency (requester_account_id, idempotency_key)`；
+  pending 无序对部分唯一索引 `idx_relation_request_pending_pair` 与两个普通索引原样保留。
+  MANIFEST 追加 M037 sha256 `4c516c0b…7b7d50`。
+- `RelationRequestService.byIdempotencyKey(requesterAccountId, idempotencyKey)` 增加必填发起人
+  参数并在 SQL 中过滤；`send()` 两处调用同步。仓库内无其他调用点。
+- 迁移基线 36→37：`MigrationRegistryTest`（size / latestVersion）、`BackupSnapshotTest`（2 处）、
+  `BootstrapMigrationTest`（用例名 M001-M037、迁移名列表 + 占位号推到 38）、
+  `docs/compatibility-0.1.0.md`、`docs/upgrade-and-backup-guide.md`。
+- 用例：
+  - `RelationDomainServiceTest.same idempotency key from two accounts each create their own request`
+    （两个账号同键各自成功 + 各自 listForRequester 只有自己那行 + 同键重放原行 + 同键异参
+    `RelationIdempotencyConflictException` / OCH-4009）。12/12 PASSED。
+  - `RelationEventEmissionTest.two accounts sharing one idempotency key both reach the recipient`
+    （真实 HTTP：甲→乙、丙→丁 用同一键都 200 且 request_id 不同；各接收方一行创建事件；
+    同账号同键重放 200 + 同 request_id + 事件不增）。该类全绿。
+- `docs/known-issues.md` KI-016 登记为**已解决**，发布判定改「共 16 条：开放 7、已解决 8、
+  已关闭纪律 1」；`tests/unit/test_final_release_docs.py` KI 连续性上界 `range(1,16)`→`range(1,17)`，
+  13 项 doc guard 全过。
+
+### 负向验证（已做，务必复用做法）
+
+去掉发起人过滤（SQL 改成 `WHERE ? IS NOT NULL AND idempotency_key = ?`）后重跑
+`RelationDomainServiceTest` → 新用例立刻
+`RelationIdempotencyConflictException: 幂等键重用但请求参数不同（OCH-4009）`（RRS.kt:65）FAILED；
+已从 `D:/work/toolchain/ki016-RRS.bak` 恢复并复核 `requester_account_id = ?` 回到 221 行。
+
+**教训**：负向补丁必须保持参数个数与 SQL 占位符个数一致。第一次把 `= ?` 改成
+`= requester_account_id` 导致占位符只剩 1 个而 `setString(2, …)` → 抛
+`ArrayIndexOutOfBoundsException`，那不是有效负向证据（不是业务缺陷复现），必须重做。
+
+### 已完成（2026-11-17 收尾）
+
+1. [x] `dev check` → **ALL 13 STAGES GREEN / EXIT=0**（日志 `D:/work/toolchain/devcheck-ki016.log`，
+   456 行 `dev check: ALL 13 STAGES GREEN (CK framework enforced)`、457 行 `EXIT=0`）
+2. [x] 合回 develop（合并 hash 见 `docs/01-progress.md` 断点卡「KI-016 清偿」行）
+3. [x] 已解决项与「下一轮起点」写回本文件 + `docs/01-progress.md`
+
+### KI-016 本轮新踩的坑（务必复用）
+
+1. **`openchatctl dev check` 的 stdout 有强缓冲**：日志长时间停在 `[4/13]` 且只出现 gradle 段，
+   但 `EXIT=` 未出现就不能判定完成/失败——文件 mtime 仍在推进即说明进程活着。
+   **判据只认 `grep "EXIT="`**，别按「没有新阶段标题」误判卡死而重跑（会两个进程抢 gradle 锁）。
+2. **进程核验用 `Get-CimInstance Win32_Process | ForEach-Object { $_.ProcessId + ' ' + $_.CommandLine }`**；
+   直接写 `Where-Object { $_.CommandLine -like ... }` 在 bash 里 `$_` 会被展开成 `unsetenv` 导致
+   PowerShell 报「无法将 unsetenv.CommandLine 识别为 cmdlet」。
+3. **负向验证补丁必须保持 SQL 占位符个数与绑参个数一致**（前一轮踩过）：把 `= ?` 改写成
+   `= requester_account_id` 会让占位符剩 1 个而 `setString(2, …)` 抛
+   `ArrayIndexOutOfBoundsException`——那是脚手架错，不是有效负向证据。
+
+## 下一轮起点（2026-11-17，KI-016 清偿后）
+
+断点卡仍为「无下一 T 任务」（终态冻结，D-A-185）。UNIQUE 约束机械核对已清偿三处同族缺陷：
+`push_token`（M035 部分唯一）、`report`（M036 部分唯一）、`relation_request.idempotency_key`
+（M037 复合唯一）。KI 开放列表全为环境 / 外部依赖（B-002 / B-004 / Docker / 真实厂商通道 /
+真实 ASR）——**无可机械清偿项，不得虚构 T 任务、不重复门禁复核**。
+
+**下一轮第一步**（若仍有额度）：核对 `INSERT` 侧对偶面——「部分唯一索引的 WHERE 谓词」与
+「业务上是否真有对应复活路径」是否一致，重点两处：
+① `agent_credential.previous_token_hash` 的**轮换窗口**（轮换后旧值写入 previous、再轮换一次是否
+与新 previous 冲突，是否会把第三把钥匙挤掉）；
+② `conversation` direct pair 在**解散（dissolved）后重建**时，同一对账号是否能重新建会话
+（部分唯一索引是否覆盖 dissolved 行）。
+
+有**实测缺陷**才施工；无则只做裁决补记（`docs/decisions-auto.md`），不为了「有活可干」造任务。
+

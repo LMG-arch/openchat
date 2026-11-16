@@ -1900,3 +1900,27 @@
 - **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；举报契约面与备份包格式零改动；
   `GovernanceTest` 补四类用例（撤回后可重报 / 撤回行保留 / resolved·dismissed 仍阻止 /
   open 幂等）。
+
+### D-A-212 好友申请幂等键收窄到发起人作用域（KI-016，D-A-210 / 211 同族）
+- **问题**（机械核对得出的实测缺陷）：`M016_relation_request.sql` 第 21 行把
+  `idempotency_key TEXT NOT NULL UNIQUE` 写成**表级全局唯一**，不区分发起人；而
+  `RelationRequestService.send` 用 `byIdempotencyKey(key)` 全局查后仅比较
+  `requesterAccountId`，不同即抛 409。后果：**A 用一个幂等键发起申请后，B 用同一个键发起
+  申请会被 409 拒绝**，而 B 从未发起过任何申请。幂等键是客户端自选的
+  `X-Openchat-Idempotency-Key`（按请求体摘要派生的做法很常见），两个不同账号对同一目标发
+  同样的文字时，第二个人的申请永久失败；恶意账号还可预先占用常见键值，阻断他人加好友路径。
+  这与 D-A-210（push_token）、D-A-211（report）同族：**唯一约束的作用域比业务语义宽**。
+- **决定**：① 唯一性收窄为 `(requester_account_id, idempotency_key)`——同一发起人的同一键
+  仍严格幂等（重放返回原行），不同发起人同键互不干扰，与 `write_idempotency` 按账号隔离同口径；
+  ② M016 的 `UNIQUE` 是**内联列约束**（SQLite 建 `sqlite_autoindex`，无法 DROP），只能按官方
+  12 步重建流程（`PRAGMA legacy_alter_table=ON` + RENAME → CREATE → 复制 → DROP，M026 / M028
+  先例），新增迁移 **M037**；③ `byIdempotencyKey` 增加必填发起人参数并在查询里过滤，
+  `send` 内改为按发起人查。
+- **依据**：幂等的正确作用域是「同一调用者的同一操作」，不是「全库同一字符串」。规格 FR-CON-007
+  的幂等要求按调用者口径，规格 SEC-012 / SEC-015 的跨账号隔离同理。**对外契约面零改动**：
+  幂等键是请求头语义，不是响应字段。
+- **判据只加不减**：新增用例——两个账号同键各自发起**都成功**（两行）；同账号同键重放返回原行
+  不新增；同账号同键不同参数仍 409 冲突（不放宽）。
+- **负向验证**（必做）：把索引导回全局唯一或去掉发起人过滤 → 新用例必须立刻 FAILED。
+- **影响**：零新增路由 / 字段 / 事件 / 错误码 / `OCH_*` 变量；`relation_request` 其余列、
+  状态机、pending 部分唯一索引一律不动。

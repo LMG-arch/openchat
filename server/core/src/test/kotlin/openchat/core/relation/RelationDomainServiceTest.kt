@@ -236,6 +236,44 @@ class RelationDomainServiceTest {
         }
     }
 
+    /**
+     * 幂等键作用域 = 发起人（D-A-212 / KI-016）。
+     *
+     * M016 把 `idempotency_key` 写成表级全局唯一，两个互不相干的账号用同一个键（客户端按
+     * 请求体摘要派生键值很常见）时，后发起的一方会被 409 拒绝（跨账号互相顶掉）。
+     * 唯一性必须收窄为 `(requester_account_id, idempotency_key)`；同一发起人的同一键
+     * 仍严格幂等（重放返回原行），同键异参仍是 OCH-4009 冲突。
+     */
+    @Test
+    fun `same idempotency key from two accounts each create their own request`() {
+        openDb().use { db ->
+            val requests = RelationRequestService(db)
+            val a = account(db, ActorType.HUMAN)
+            val b = account(db, ActorType.AI)
+            val c = account(db, ActorType.HUMAN)
+            val d = account(db, ActorType.AI)
+            // 两个客户端各自按「同一条文字」派生出的同一键值（真实客户端的常见做法）
+            val shared = "sha256-of-body-6f1c"
+
+            val first = requests.send(a, b, idempotencyKey = shared, message = "你好", now = t0)
+            // 关键断言：C 尚未发起过任何申请，不能被 A 占用的键顶掉
+            val second = requests.send(c, d, idempotencyKey = shared, message = "你好", now = t0)
+            (second.requestId != first.requestId) shouldBe true
+            requests.listForRequester(a).map { it.requestId } shouldBe listOf(first.requestId)
+            requests.listForRequester(c).map { it.requestId } shouldBe listOf(second.requestId)
+
+            // 同一发起人同键重放：仍返回原行，不新增
+            requests.send(a, b, idempotencyKey = shared, message = "你好", now = t0)
+                .requestId shouldBe first.requestId
+            requests.listForRequester(a).size shouldBe 1
+
+            // 同键异参冲突判据不放宽（OCH-4009）
+            shouldThrow<RelationIdempotencyConflictException> {
+                requests.send(c, d, idempotencyKey = shared, message = "换个说法", now = t0)
+            }
+        }
+    }
+
     // ---------- FR-CON-014：跨服标识明确拒绝 ----------
 
     @Test
