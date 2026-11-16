@@ -3848,3 +3848,39 @@ CK-01 `shared schema defs 150 / error codes 41 / event types 66 / allowlisted ro
 CK-12 无未登记破坏性变更；CK-14 分支合规。**不是「为跑而跑」**：本轮把续会话 6 遗留的未提交
 文档改动落盘并合入，HEAD 已变，故取一次当前 HEAD 的门禁证据（D-A-220 口径：只认日志末尾判据）。
 与 `dc8` / `dc9` / `dc10` 结论一致，无回归。
+
+## 2026-11-17 续会话 8：终态维护第七族——CFG 变量「登记面 vs 使用面」封闭守卫
+
+**开工读入**：`docs/01-progress.md` 断点卡 = **无下一 T 任务**（80 项：70 完成 + 10 环境缺席），
+B-005 已解除且 `dc11.log` 在当前 HEAD 全绿；`docs/known-issues.md` 开放 7 条逐条为环境 / 外部依赖。
+按 D-A-185 终态冻结口径**不新增 T 编号、不重复门禁复核**，本轮做与 D-A-214 / 215 / 217 / 218 同族的
+**第七个封闭面**：运行期配置变量字典（`config_dict.json`，CFG-01—64）与实现侧实际读取面的双向核对。
+
+**发现的缺口形态**（与既有三族同构）：
+- `docs check` 只校验「示例文件里的变量必须在字典内且留空值」（示例 → 字典）；
+- `config check` 只校验「字典内 64 项的必填 / 取值域」；
+- **没有任何检查回答「字典登记的 64 个变量是否真的被代码读取」**（字典 → 实现）。新增变量登记却忘接线、
+  或删掉读取点而字典仍保留，都不会报错。D-A-215 的错误码族、D-A-214 的事件族是同一形态。
+
+**本轮计划**（先写计划再动手，D-A-223 纪律）：
+1. 机械核对：64 个 `OCH_*` 名逐条 `git grep` 于 `server/` `relay/` `tools/` `adapters/` 的 main 源集
+   （排除 `contracts/generated/`、`docs/`、`tests/`、`web/`），统计「可达 / 不可达」；
+2. 有实测缺陷 → 修复；无缺陷 → **零业务改动**，只把核对固化成 `tests/unit/test_config_usage_guard.py`，
+   判据双向封闭（登记未用 → 红；不可达清单陈旧 → 红），并做**负向验证**；
+3. 判据只加不减：零路由 / 字段 / 事件 / 错误码 / 迁移改动，`contracts/` 零改动。
+
+### 续会话 8 执行结果（D-A-224）
+
+| 步骤 | 结果 |
+|---|---|
+| 机械核对 | 64 个 `OCH_*` → **47 有读取点 / 17 零读取点**（`/d/work/toolchain/tmp/cfg_audit2.out`） |
+| 新增守卫 | `tests/unit/test_config_usage_guard.py`（5 项，双向封闭 + 虚构变量自证） |
+| 负向验证（方向一） | 字典追加 `OCH_FABRICATED_PROBE` → `test_every_registered_variable_is_read_or_declared` + `test_guard_detects_a_fabricated_variable` **FAILED**，还原后绿 |
+| 负向验证（方向二） | 真有 10 处读取点的 `OCH_DATA_DIR` 塞进 `UNWIRED` → `test_unwired_snapshot_has_no_stale_entries` **FAILED**，还原后绿 |
+| 顺带修复的真实缺陷 | KI-017 行 **11 列**（多一个 `—`）→ 被 `len(cells)==10` 过滤而**静默豁免**影响面 / 版本校验；删多余列 + 新增 `test_every_issue_row_has_exactly_ten_cells` + 主表行识别改「ID + 阶段列」 |
+| KI 登记 | **KI-018**（14 个 `not-wired` 变量，开放 7 → 8，KI 上界 17 → 18）；3 个 `api-parameter` 归设计取舍不属缺陷 |
+| 回归 | Python 单元 **214 项 / 0 失败**（`py-s8.log`，208 → +5 CFG 守卫 +1 KI 列数守卫）；`test_final_release_docs.py` 14 项全绿 |
+
+**下一轮第一件事**：本笔改动提交并 `--no-ff` 合回 `develop`；随后运行一次 `dev check`
+取当前 HEAD 的 13 阶段证据（本轮改了 Python 测试文件与文档，按 D-A-220 只认日志末尾判据）。
+之后仍无待开工 T 任务（断点卡「下一任务 = 无」），第八族候选封闭面见本轮结论。
