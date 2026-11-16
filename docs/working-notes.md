@@ -1178,3 +1178,87 @@ T-P7-04 已打好的地基（**直接复用，勿重建**）：
    配置」机读面，先核对 `contracts/routes.allowlist.yaml` 是否已有对应登记。
 3. 落盘 working-notes 决策（D-A-135 起）并立即 commit，再动手。
 4. **不要重复复评 B-002**（唯一复评点已用掉）。
+
+---
+
+## 当前轮：T-P7-05（官方公共中继可选接入 + 自部署中继配置、额度与滥用控制，AC-32）
+
+### 任务口径（计划书 7.8 第 402 行）
+
+`T-P7-05 | 官方公共中继可选接入 + 自部署中继配置、额度与滥用控制 | 依赖 T-P7-04 | 产物：中继部署文档 | DoD：停用官方中继不影响同机、局域网与核心业务（AC-32）`
+
+AC-32（规格 1154 行）：`官方公共中继与自部署中继均可接入，停用官方中继不影响同机、局域网及核心业务。`
+规格 10.10「可靠性与滥用控制」段（777—784 行）是本任务全部条文来源：
+① 公共中继必须有**注册或邀请机制、滥用封禁、流量限制和运营者联系方式**；
+② 中继**不得向无认证调用方开放任意端口扫描或内网代理能力**；
+③ Webhook / WebSocket / REST / App 流量必须复用同一受控通道，不额外开放未授权 TCP 转发；
+④ 中继离线不得影响已有局域网连接，远程请求显示远端不可达并进入可恢复队列。
+
+### 已确认现状（勿重建）
+
+- T-P7-04 已交付 `relay/server`（帧协议 / 注册表 / 数据面透传 / 控制面 4 条路由 / `RelayMain`）
+  与 `relay/client`（出站隧道 / 心跳 / 退避重连 / `RelayClientMain`）。
+- `RelayRegistry.KNOWN_RELAY_TYPES` 已含 `official_public` / `self_hosted` / `third_party_compatible`
+  （与契约 `RelayType` 同源）——**类型面无需新增**。
+- `RelayLimits` 现有 `maxConnectionsPerServer`（CFG-51 语义）/ `maxBytesPerServer`（CFG-50 语义）/
+  `leaseSeconds`；**缺速率闸（CFG-52 语义）、缺滥用封禁、缺运营者联系方式**。
+- 缺「官方公共中继可选接入」的身份侧配置解析（CFG-47/48/49 的空值降级 / 类型白名单 /
+  凭证变量名解析 / 官方公共中继的 CFG-50—52 必填约束）——目前只有 `RelayClientMain` 直读
+  `RELAY_*` 必填变量，**没有「不启用」这一合法形态**。
+- 主服务端**不装配中继**（D-A-131），故 AC-32 后半「停用官方中继不影响同机 / 局域网 / 核心业务」
+  是结构性事实，本任务把它变成**机械可验证的判据**（源码级反证 + 核心业务链路照常）。
+
+### 设计决策（D-A-135 起）
+
+1. **零新增路由 / 字段 / 事件 / 错误码**（白名单硬门禁）。本任务的全部新增都在中继进程与
+   中继客户端进程内，以及文档与测试。
+2. **D-A-135 官方公共中继的「可选接入」= 身份侧配置解析器**
+   `relay/client/RelayEndpointConfig`：CFG-47 空值 → `Disabled`（合法降级，不是错误）；
+   未登记类型 → 失败并列出可用值（含**拒绝任何「明文转发」类取值**）；CFG-47 启用而 CFG-48
+   地址缺失 / 非法 → 失败；类型要求凭证而 CFG-49 所指环境变量不存在 → 失败；
+   **`official_public` 额外要求 CFG-50/51/52 三项额度齐备且为正整数**（规格 1978「缺失时接入
+   失败并说明；禁止设成无限额度」），自部署 / 第三方兼容中继不受此约束（规格 1977）。
+3. **D-A-136 滥用控制三件套落在 `relay/server/RelayAbuseControl`**（不加表、不加路由）：
+   - **注册机制**：沿用运营者签发的中继票据（`RELAY_CREDENTIAL`，恒定时间比较）——
+     等价于「公共中继的注册 / 邀请机制」，逐身份一票，文档写明签发与轮换流程；
+   - **滥用封禁**：`RELAY_BANNED_SERVER_IDS`（运营者显式封禁）+ 连续认证失败达
+     `RELAY_AUTH_FAILURE_BAN_THRESHOLD` 次自动封禁（默认 5）；封禁后注册 / 心跳 / 数据面接入
+     一律 **OCH-3005（403，凭证越权）** —— 既有码，语义为「凭证权限集合不含所需权限」，
+     不新增错误码；封禁与解封全部留**进程内审计流水**（`RelayAbuseEvent`），启动日志打印封禁数；
+   - **速率限制（CFG-52 语义）**：`RelayLimits.maxBytesPerSecondPerServer`，数据面按秒窗记账，
+     超限**明确拒绝**（`RelayRateDecision.Throttled(retryAfterSeconds)` → 隧道以 ERROR 帧
+     显式关闭该流 + 拒绝新连接 OCH-5003），**不静默丢弃**、不清空既有隧道（D-A-026 同型）。
+4. **D-A-137 运营者联系方式**：`RELAY_OPERATOR_CONTACT`（中继运营者自有变量，D-A-132 同口径）
+   在启动日志显式打印，并写入 `docs/relay-deployment.md` 的「公共中继运营者义务」节
+   （注册机制 / 滥用封禁 / 流量限额 / 联系方式四项逐条对应规格 782）。**不新增响应字段**
+   （契约 `RelayEndpointView` 是封闭对象，additive 也无必要——机读面不是 AC-32 判据）。
+5. **D-A-138 不开放任意端口扫描 / 内网代理**：数据面只接受「已注册身份 + 隧道票据」的连接，
+   且隧道内帧只能在**客户端 ↔ 服务器**之间按 `streamId` 拼接，中继**没有**「按目标地址拨号」的
+   任何代码路径。测试以源码级反证（`RelayTunnelServer` 不含 `Socket(targetHost, …)` 类按目标
+   拨号、只 `accept`）承担。
+6. **D-A-139 AC-32 判据的双段形态**：
+   - ① **可接入**：`official_public` / `self_hosted` 两类型在同一注册表上均可注册、心跳、取端点、
+     注销（复用并扩展 `RelayTunnelTest` 的三类型用例）；
+   - ② **停用官方中继不影响核心业务**：三层机械断言 —— (a) `RelayEndpointConfig` 空配置返回
+     `Disabled` 而非异常（服务器侧「不接中继」是合法形态）；(b) **源码级反证**：`server/` 三个
+     模块（core / jvm / persistence-sqlite）源码中**零** `openchat.relay` 引用，`server/jvm` 的
+     `build.gradle.kts` 依赖里**零** relay 模块 → 主服务端物理上不依赖中继进程；(c) `server/jvm`
+     既有核心业务测试（metadata / 消息 / 群 / 动态）在中继完全缺席时照常全绿（回归面证据，
+     不新造重复用例）。
+
+### 已完成步骤
+
+1. [x] 读计划书 402 行 + 规格 AC-32 / 10.10 全节 + 附录 I CFG-47—53 全文 + T-P7-04 既有实现
+2. [x] 本笔记 + D-A-135—139 落盘（本提交）
+3. [ ] `RelayLimits` 补速率闸 + `RelayAbuseControl`（封禁 / 认证失败封禁 / 速率窗 / 审计流水）
+4. [ ] `RelayRegistry` / `RelayTunnelServer` / `RelayControlPlane` / `RelayMain` 接线
+5. [ ] `relay/client/RelayEndpointConfig`（CFG-47/48/49 + official_public 的 CFG-50—52 约束）
+6. [ ] `RelayAbuseControlTest` + `RelayEndpointConfigTest`（含 AC-32 双段判据）
+7. [ ] `docs/relay-deployment.md`（官方公共中继接入 / 自部署 / 额度与滥用控制 / 运营者义务 /
+   AC-32 判据表）+ `docs/deployment.md` 5A 节交叉引用
+8. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + P7 门禁 AC-32 行
+
+### 下一步
+
+先扩展 `RelayLimits` + 落 `RelayAbuseControl.kt`（可编译最小骨架），再接线注册表，再配置解析器，
+最后测试与文档。
