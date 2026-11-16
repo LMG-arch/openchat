@@ -2077,3 +2077,9 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 - 新增 `tests/unit/test_docs_links.py` 后复跑完整 `dev check`：Python unit **138 项 0 失败**，`ALL 13 STAGES GREEN / EXIT=0`。
 - 链接守卫已并入 CK-09 单元测试阶段，后续文档断链会使门禁变红。
 - 无代码 / 契约 / 配置改动。
+
+## 桩实现 / 空实现全量审计（2026-11-16，T-P8-08 收尾维护）
+
+- 扫描范围：`server/`、`relay/`、`adapters/` 生产 Kotlin **116 文件**，`tools/` Python **25 文件**。
+- 结果：`TODO` / `FIXME` / `NotImplementedError` / 「桩实现」标记 **0 命中**；Kotlin 空函数体 **0 命中**；Python 空 `def`（`pass` / `...`）**0 命中**。
+- 与 CLAUDE.md 硬约束第 5 条（禁止空接口 / 桩实现 / 冗余死代码）一致；无代码改动，无判据放宽。
