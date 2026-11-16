@@ -3013,6 +3013,11 @@ KI-013（需真实 ASR）。
    （schemaVersion 三处 + 迁移清单 + 注入的坏迁移编号）、`BackupSnapshotTest`（两处）、
    `BackupServiceTest`（一处，现已改为动态断言）、`compatibility-0.1.0.md`（两处，文档守卫
    `test_final_release_docs` 会捕获）、`upgrade-and-backup-guide.md`（一处）。
+4. **`OpenInterfaceContractTest` 的「Webhook + WS 同事件信封」用例偶发 `TimeoutCancellationException`**
+   （dev check 整轮并发跑时超时，单独跑 6/6 全过）。属**既有时序敏感用例**，与
+   `AgentWebSocketRoutesTest` 同型（T-P7-04 已登记同一坑）。**别去改它**，`dev check` 重跑即绿。
+5. **后台 gradle 任务常被会话结束打断**（日志文件 0 字节 / 无 `EXIT=`）：这不是用例失败。
+   用 `run_in_background: true` + `until grep -q "EXIT="` 轮询，避免前台 600s 上限截断。
 3. **`test_final_release_docs.py` 有 KI 连续性断言**（`range(1, 15)`）：新增 KI 条目必须同批
    把上界 +1，否则 Python 单元测试红。这是「新增条目」而非放宽判据。
 
