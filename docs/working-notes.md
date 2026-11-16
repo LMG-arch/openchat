@@ -2020,9 +2020,11 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 4. [x] `docs/upgrade-and-backup-guide.md`（检查单 / 升级 / 备份 / 恢复 / 回滚 / 故障速查）
 5. [x] 进度表最终状态（80 = 70 + 10，断点卡无下一任务，P8 门禁行）
 6. [x] `tests/unit/test_final_release_docs.py` 13 项守卫全绿
-7. [ ] Python unit 全量 + `dev check` 13 阶段
-8. [ ] 提交、合回 develop、进度表补记哈希
+7. [x] Python unit 全量 136 项全绿 + `dev check` **ALL 13 STAGES GREEN / EXIT=0**
+8. [x] 提交 b9dfad2、合回 develop 4096898、进度表补记哈希
 
-### 下一步
+### 最终断点（2026-11-16）
 
-跑全量 Python unit 与 `dev check`；全绿后提交并合回 develop，随后补记哈希与最终断点。
+**T-P8-08 已完成并合入 develop，无下一任务。** P0—P8 全部阶段门禁已记录；
+最终状态 70 完成 / 10 环境缺席（9 项 B-002 + T-P8-02 B-004）。后续任何工作
+先按 `docs/known-issues.md` 的计划解决版本与 `docs/blockers.md` 的环境依赖复评开工。
