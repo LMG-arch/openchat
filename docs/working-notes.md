@@ -2198,3 +2198,33 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 ### 下一步
 
 先落领域层最小骨架（`RelationService.dissolve` / `block` 发射），再补申请服务四类，最后路由传参 + 测试。
+
+---
+
+## 当前轮续跑：KI-008 清偿收尾（2026-11-16）
+
+### 实况
+
+1. [x] 设计决策落盘 `ac11d54`；领域实现 + 测试 `b07a4f8`
+2. [x] `RelationEventEmissionTest` 4 项全绿（接收面 / 来源 / 幂等不重复 / 守卫失败不落事件）
+3. [x] 既有断言随全局序号推进同步（判据强度不变，仅序号基线）：
+   - `ConversationMessageDomainServiceTest`：每生命周期 4 个序号（申请创建事件 / 接受事件 /
+     会话创建事件 / 消息写），三组合同一推进幅度 → 整组基线 1/2/3 → 4/8/12；
+     游标测试 1/2/3 → 4/5/6，`history` 期望同步
+   - `EventDomainServiceTest`：a 侧事件流补 `relation.request_accepted`（接收面 = 发起方），
+     b 侧补 `relation.request_created`（接收面 = 接收方），两侧会话 / 消息事件逐字段对齐不变
+   - `AppRoutesTest`：首条消息 `server_seq` 1 → 3
+   - `VersionCompatibilityTest`：首条消息 `server_seq` 1 → 3
+   - `GovernanceTest`：屏蔽断言由「全程零事件」改为「被屏蔽方零事件 + 发起者恰一行
+     `relation.blocked` 且 `resource_id` = 目标 + 其余事件类型零行」（D-A-188 口径收窄而非放宽）
+4. [x] D-A-187 / 188 / 189 落盘；`known-issues.md` KI-008 改为已解决（开放 11 → 10）
+5. [ ] 完整 `dev check` 13 阶段（本轮已后台启动，日志 `D:\work\toolchain\devcheck-final.log`）
+6. [ ] 合回 develop + 进度表最终补记
+
+### 复用坑（新增）
+
+1. **新增任何域事件都会推进 `server_sequence` 全局序号**：所有硬编码 `serverSeq shouldBe 1/2/3`
+   的既有测试会连锁变红。正确处置是同步序号基线（判据强度不变），**不是**把事件发射改成
+   不占序号（那会破坏 D-A-044「事件与业务写共用同一全局序号」）。
+2. `EventService.eventsAfter` 按 `server_seq` 升序返回，接收面不同 → 两侧事件流条数可不等，
+   断言应按「事件类型序列」而非条数对齐。
