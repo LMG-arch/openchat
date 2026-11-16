@@ -21,6 +21,7 @@ MODULE_PACKAGES: dict[str, str] = {
     ":server:group": "openchat.group",
     ":server:governance": "openchat.governance",
     ":server:persistence-sqlite": "openchat.persistence",
+    ":server:backup": "openchat.backup",
     ":server:jvm": "openchat.server.jvm",
     ":server:android": "openchat.server.android",
     ":api:app": "openchat.api.app",
@@ -47,6 +48,7 @@ ALLOWED_DEPS: dict[str, set[str]] = {
     ":server:group": {":contracts", ":server:core"},
     ":server:governance": {":contracts", ":server:core"},
     ":server:persistence-sqlite": {":contracts"},
+    ":server:backup": {":contracts", ":server:persistence-sqlite"},
     ":server:jvm": {
         ":contracts", ":server:core", ":server:registration", ":server:group",
         ":server:governance", ":server:persistence-sqlite",
