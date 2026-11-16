@@ -147,9 +147,13 @@ class ConversationMessageDomainServiceTest {
                 message.credentialId.shouldBeNull()
                 message.serverSeq.shouldNotBeNull()
             }
-            humanHuman.serverSeq shouldBeEqual 1L
-            humanAi.serverSeq shouldBeEqual 2L
-            aiAi.serverSeq shouldBeEqual 3L
+            // 每次生命周期消耗 3 个全局序号：申请创建事件 + 接受事件 + 消息写（KI-008 后
+            // 关系事件与业务写共用同一全局序号，D-A-044）。领域测试未传 source，
+            // ensureDirect 按既有口径不发射会话事件。三种组合推进幅度完全一致，
+            // 正是「同一路径」的判据。
+            humanHuman.serverSeq shouldBeEqual 3L
+            humanAi.serverSeq shouldBeEqual 6L
+            aiAi.serverSeq shouldBeEqual 9L
         }
     }
 
@@ -308,9 +312,11 @@ class ConversationMessageDomainServiceTest {
             val first = send(db, conversation.conversationId, a, "一")
             val second = send(db, conversation.conversationId, b, "二", now = "2026-11-14T08:00:01.000Z")
             val third = send(db, conversation.conversationId, a, "三", now = "2026-11-14T08:00:02.000Z")
-            first.serverSeq shouldBeEqual 1L
-            second.serverSeq shouldBeEqual 2L
-            third.serverSeq shouldBeEqual 3L
+            // 序号 1 / 2 由建立关系的两个事件消耗（D-A-188）；ensureDirect 未传 source
+            // 不发射会话事件（既有口径），故消息从 3 起
+            first.serverSeq shouldBeEqual 3L
+            second.serverSeq shouldBeEqual 4L
+            third.serverSeq shouldBeEqual 5L
 
             // 会话游标与最后一条消息同事务刷新（FR-MSG-010 摘要数据源）
             val updated = conversations.byId(conversation.conversationId)
@@ -320,9 +326,9 @@ class ConversationMessageDomainServiceTest {
             updated.rowVersion shouldBeEqual 4L
 
             // 历史游标：降序、beforeSeq 游标、limit（FR-MSG-001 / 010 领域读能力）
-            messages.history(conversation.conversationId, a, null, 2).map { it.message.serverSeq } shouldBe listOf(3L, 2L)
-            val page = messages.history(conversation.conversationId, a, 2L, 10)
-            page.map { it.message.serverSeq } shouldBe listOf(1L)
+            messages.history(conversation.conversationId, a, null, 2).map { it.message.serverSeq } shouldBe listOf(5L, 4L)
+            val page = messages.history(conversation.conversationId, a, 4L, 10)
+            page.map { it.message.serverSeq } shouldBe listOf(3L)
 
             // 守卫失效用例：空白正文拒绝
             shouldThrow<MessageFieldException> { send(db, conversation.conversationId, a, "   ") }

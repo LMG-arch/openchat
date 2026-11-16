@@ -1,5 +1,8 @@
 package openchat.core.relation
 
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.event.EventService
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
@@ -18,6 +21,8 @@ import openchat.persistence.UuidV7
  * 本服务无任何主体类型分支（FR-CON-006 / H02 同口径）。
  */
 class RelationService(private val db: SqliteDatabase) {
+
+    private val events = EventService(db)
 
     // ---------- 判定（FR-CON-003） ----------
 
@@ -153,7 +158,13 @@ class RelationService(private val db: SqliteDatabase) {
      * 无关系行或已解除抛 [RelationRequestStateException] 语义的状态守卫（幂等解除由调用方
      * 先经 [statusBetween] 判定，本方法不静默成功）。
      */
-    fun dissolve(byAccountId: String, otherRef: String, now: String = UtcClock.now()): Relation {
+    fun dissolve(
+        byAccountId: String,
+        otherRef: String,
+        now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
+    ): Relation {
         val localServerId = AccountRef.localServerId(db)
         val other = AccountRef.resolveLocal(otherRef, localServerId, otherRef)
         val relation = relationBetween(byAccountId, other)
@@ -170,13 +181,31 @@ class RelationService(private val db: SqliteDatabase) {
             statement.setString(3, relation.relationId)
             statement.executeUpdate()
         }
+        // KI-008 / D-A-188：关系解除是双边事实，两侧视图都变，双方各得一行事件
+        events.append(
+            connection = db.connection,
+            type = EventType.RELATION_REMOVED,
+            actorAccountId = byAccountId,
+            source = source,
+            resourceType = "relation",
+            resourceId = relation.relationId,
+            recipientAccountIds = listOf(byAccountId, other),
+            traceId = traceId,
+            now = now,
+        )
         return relationBetween(byAccountId, other)!!
     }
 
     // ---------- 屏蔽（FR-GOV-004 / FR-CON-009，方向性行） ----------
 
     /** 屏蔽：幂等（重复屏蔽返回现状）；屏蔽不删除关系行。 */
-    fun block(blockerAccountId: String, blockedRef: String, now: String = UtcClock.now()): BlockRow {
+    fun block(
+        blockerAccountId: String,
+        blockedRef: String,
+        now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
+    ): BlockRow {
         val localServerId = AccountRef.localServerId(db)
         val blocked = AccountRef.resolveLocal(blockedRef, localServerId, blockedRef)
         if (blocked == blockerAccountId) {
@@ -193,6 +222,19 @@ class RelationService(private val db: SqliteDatabase) {
                 statement.setString(4, now)
                 statement.executeUpdate()
             }
+            // KI-008 / D-A-188：只通知屏蔽发起者本人——通知被屏蔽方等于对外泄露屏蔽行为，
+            // 同 account.status_changed 自收先例（D-A-110）。重复屏蔽（幂等）不发射。
+            events.append(
+                connection = db.connection,
+                type = EventType.RELATION_BLOCKED,
+                actorAccountId = blockerAccountId,
+                source = source,
+                resourceType = "relation",
+                resourceId = blocked,
+                recipientAccountIds = listOf(blockerAccountId),
+                traceId = traceId,
+                now = now,
+            )
         }
         return blockRow(blockerAccountId, blocked)!!
     }

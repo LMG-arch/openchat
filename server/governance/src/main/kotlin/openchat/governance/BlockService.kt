@@ -1,5 +1,6 @@
 package openchat.governance
 
+import openchat.contracts.model.Source
 import openchat.core.relation.RelationService
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
@@ -13,7 +14,8 @@ import openchat.persistence.UuidV7
  *   （`relation_block` 方向性行 + `PairState.BLOCKED` 双向判定，已由 T-P1-05 与
  *   SecurityTest 断言「双方任一方向屏蔽即阻断全部新交互」）。本服务只补 HTTP 面需要的
  *   「幂等语义 + 不通知被屏蔽方 + 只返回本人视角」三件外壳；
- * - **不通知被屏蔽方**（FR-GOV-004）：本服务不发射任何事件，被屏蔽方无法感知处置细节；
+ * - **不通知被屏蔽方**（FR-GOV-004）：屏蔽事件（`relation.blocked`，KI-008 / D-A-188）
+ *   的接收面恒为屏蔽发起者本人，被屏蔽方不获得任何事件，无法感知处置细节；
  * - **四种主体组合同一判定**（SEC-023 / H11）：不分支账号类型，不读 `actor_type`；
  * - **同形拒绝**（SEC-009）：目标不存在与「不可屏蔽」同形 [GovernanceNotFoundException]。
  */
@@ -26,6 +28,8 @@ class BlockService(private val db: SqliteDatabase) {
         blockerAccountId: String,
         targetAccountId: String,
         now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
     ): BlockResult {
         if (!UuidV7.isValid(targetAccountId)) {
             throw GovernanceFieldException("account_id 必须为 UUID v7: $targetAccountId")
@@ -36,7 +40,13 @@ class BlockService(private val db: SqliteDatabase) {
         if (!accountExists(targetAccountId)) {
             throw GovernanceNotFoundException("账号不存在: $targetAccountId")
         }
-        val row = relations.block(blockerAccountId, targetAccountId, now)
+        val row = relations.block(
+            blockerAccountId = blockerAccountId,
+            blockedRef = targetAccountId,
+            now = now,
+            source = source,
+            traceId = traceId,
+        )
         return BlockResult(accountId = targetAccountId, blocked = true, blockedAt = row.createdAt)
     }
 

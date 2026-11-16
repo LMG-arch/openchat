@@ -1528,3 +1528,50 @@
 - **依据**：CLAUDE.md「不重复已完成任务、不为有活可干虚构任务」；D-A-185 终态冻结；
   `docs/01-progress.md` 断点卡「后续续跑规则」。终态期唯一合法写入是清除此类噪声与补记裁决，
   不做代码 / 契约 / 配置改动。
+
+### D-A-187 KI-008 以「已登记缺陷清偿」方式开工，不虚构 T 任务（2026-11-16）
+- **问题**：断点卡「无下一 T 任务」，但 `docs/known-issues.md` 有开放缺陷 KI-008：`relation.*`
+  7 类事件已在 `contracts/events.yaml` 26—32 行登记、实现层从未发射（D-A-126 遗留）。
+  契约是唯一真相源，「登记了却不发射」是真实实现缺口，而非新增需求。
+- **决定**：按 KI-008 条目施工，分支与提交前缀沿用该条目「影响任务」列的 `T-P6-11`，
+  **不新造 T-xxx 编号**（计划书第 7 节任务表封闭 80 项）。范围严格限定为「补发射」，
+  零新增路由 / 字段 / 错误码 / 配置 / 事件类型。
+- **依据**：CLAUDE.md 白名单硬门禁与「不为有活可干虚构任务」；D-A-185 第 ② 类触发
+  （按 known-issues 计划版本发起 additive 工作，本项为纯实现补齐、连契约都不需 additive）；
+  `docs/working-notes.md` T-P6-11 段对 D-A-126 的遗留标注。
+- **影响**：KI-008 状态由「未解决」改为「已解决」，附测试类与决策号；不再有同类遗留项。
+
+### D-A-188 关系事件接收面与来源口径（KI-008 实现决策）
+- **问题**：6 类关系事件登记只有 `id` / `version` / `summary`，未声明接收面与载荷；
+  屏蔽事件通知谁涉及隐私取舍；域方法原本不含调用方来源参数。
+- **决定**：
+  1. **接收面恒为对方账号**：`request_created` → 接收方；`request_accepted` / `request_rejected`
+     → 发起方；`request_cancelled` → 接收方。发起方自己的动作无需自收，避免事件流噪声。
+  2. `relation.removed` 为**双边事实**（两侧视图都变）→ 双方各一行，`actor` = 解除发起方。
+  3. `relation.blocked` **只通知屏蔽发起者本人**：通知被屏蔽方等于对外泄露屏蔽行为，
+     与 FR-GOV-004「不暴露处置细节」及 `account.status_changed` 自收先例（D-A-110）一致。
+  4. 载荷维持 `null`：`events.yaml` 未声明关系事件 `payload_ref`，不得发明载荷形状
+     （开放载荷由登记该事件的任务补充 schema 后才可填）。
+  5. 来源由调用方透传：新增可选参数 `source: Source = Source.APP` 与
+     `traceId: String = UuidV7.generate()`；路由按 `context.caller.source` /
+     `context.requestId` 传真实值，域层单测沿用缺省 → 同一实现在 App / Agent 两面记录真实来源。
+     **不新增 `credentialId` 参数**：事件信封无凭证列，`credential_id` 已由 `api_request`
+     审计行承载（D-A-122 口径），加参数只会成为死参。
+  6. **同事务**：`SqliteDatabase.connection` 为共享写连接，域方法内
+     `EventService(db).append(connection = db.connection, …)` 与业务写同事务（`GroupService` 同形态）；
+     幂等重放（同幂等键）与重复屏蔽不发射，状态守卫失败随事务回滚不落事件。
+- **依据**：附录 D 事件信封字段全集；FR-GOV-004；H20 双通道同一性；`GroupService` 既有发射形态；
+  `EventService.append` 契约（接收账号非空、不得重复）。
+- **影响**：`RelationEventEmissionTest` 4 项断言上述六条；`BlockService` KDoc 同步改为
+  「屏蔽事件接收面恒为发起者」以免文档与实现漂移。
+
+### D-A-189 `relation.reported` 归属治理面，不在关系域补发射（KI-008 边界）
+- **问题**：`relation.*` 共 7 类，其中 `relation.reported`（举报）的写面在
+  `server/governance` 的 `ReportService`，不属 `RelationRequestService` / `RelationService`
+  职责；KI-008 描述点名的是后两个服务。
+- **决定**：本任务只为两个关系服务补发射，`relation.reported` 不动治理面。
+  `ReportService` 的既有判据「提交举报只写一行举报、不改业务数据、不发射处置类事件」保持不变；
+  举报提交的事件化若有需求，另按 additive 任务在治理面单独登记与实现。
+- **依据**：白名单硬门禁与职责边界；`ReportService` 头注既有口径；KI-008 描述范围。
+- **影响**：KI-008 条目标为已解决并注明「6 类已发射；`relation.reported` 归治理面，
+  如需事件化另立 additive 任务」——不留下悬置状态。

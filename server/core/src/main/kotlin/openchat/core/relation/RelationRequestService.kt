@@ -2,6 +2,9 @@ package openchat.core.relation
 
 import openchat.core.account.AccountService
 import openchat.core.account.AccountStatus
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.event.EventService
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
@@ -22,6 +25,8 @@ import openchat.persistence.UuidV7
  */
 class RelationRequestService(private val db: SqliteDatabase) {
 
+    private val events = EventService(db)
+
     private val accounts = AccountService(db)
     private val relations = RelationService(db)
 
@@ -35,6 +40,8 @@ class RelationRequestService(private val db: SqliteDatabase) {
         idempotencyKey: String,
         message: String? = null,
         now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
     ): RelationRequest {
         require(idempotencyKey.isNotBlank()) { "幂等键不能为空（OCH-1002 语义）" }
         if (message != null && message.isBlank()) {
@@ -89,29 +96,101 @@ class RelationRequestService(private val db: SqliteDatabase) {
             statement.setString(7, now)
             statement.executeUpdate()
         }
-        return byIdempotencyKey(idempotencyKey)!!
+        return byIdempotencyKey(idempotencyKey)!!.also { created ->
+            // KI-008 / D-A-188：接收方得一行申请创建事件（发起方自己发起，不需自收）
+            events.append(
+                connection = db.connection,
+                type = EventType.RELATION_REQUEST_CREATED,
+                actorAccountId = requesterId,
+                source = source,
+                resourceType = "relation_request",
+                resourceId = created.requestId,
+                recipientAccountIds = listOf(recipientId),
+                traceId = traceId,
+                now = now,
+            )
+        }
     }
 
     /** 接受申请（仅接收方）：pending → accepted，并建立 / 恢复双方关系。 */
-    fun accept(requestId: String, byAccountId: String, now: String = UtcClock.now()): RelationRequest {
+    fun accept(
+        requestId: String,
+        byAccountId: String,
+        now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
+    ): RelationRequest {
         val request = requirePending(requestId, byAccountId, mustBeRecipient = true)
         resolve(requestId, RelationRequestStatus.ACCEPTED, now)
         relations.establish(request.requesterAccountId, request.recipientAccountId, now)
+        // KI-008：接受方即动作发起者，事件通知发起方
+        emitRequestResolution(
+            EventType.RELATION_REQUEST_ACCEPTED, request, byAccountId, source, traceId, now,
+        )
         return byId(requestId)
     }
 
     /** 拒绝申请（仅接收方）：pending → rejected。 */
-    fun reject(requestId: String, byAccountId: String, now: String = UtcClock.now()): RelationRequest {
-        requirePending(requestId, byAccountId, mustBeRecipient = true)
+    fun reject(
+        requestId: String,
+        byAccountId: String,
+        now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
+    ): RelationRequest {
+        val request = requirePending(requestId, byAccountId, mustBeRecipient = true)
         resolve(requestId, RelationRequestStatus.REJECTED, now)
+        emitRequestResolution(
+            EventType.RELATION_REQUEST_REJECTED, request, byAccountId, source, traceId, now,
+        )
         return byId(requestId)
     }
 
     /** 取消申请（仅发起方，接受前）：pending → cancelled（FR-CON-008）。 */
-    fun cancel(requestId: String, byAccountId: String, now: String = UtcClock.now()): RelationRequest {
-        requirePending(requestId, byAccountId, mustBeRecipient = false)
+    fun cancel(
+        requestId: String,
+        byAccountId: String,
+        now: String = UtcClock.now(),
+        source: Source = Source.APP,
+        traceId: String = UuidV7.generate(),
+    ): RelationRequest {
+        val request = requirePending(requestId, byAccountId, mustBeRecipient = false)
         resolve(requestId, RelationRequestStatus.CANCELLED, now)
+        // 取消方向相反：发起方取消，事件通知接收方
+        emitRequestResolution(
+            EventType.RELATION_REQUEST_CANCELLED, request, byAccountId, source, traceId, now,
+        )
         return byId(requestId)
+    }
+
+    /**
+     * 申请状态迁移的事件发射（KI-008 / D-A-188）：接收面恒为**对方**账号
+     * （接受 / 拒绝 → 发起方；取消 → 接收方），动作发起者即 [actorAccountId]。
+     * 状态迁移失败时 `resolve` 已抛出并回滚，事件不落。
+     */
+    private fun emitRequestResolution(
+        type: EventType,
+        request: RelationRequest,
+        actorAccountId: String,
+        source: Source,
+        traceId: String,
+        now: String,
+    ) {
+        val counterpart = when (type) {
+            EventType.RELATION_REQUEST_CANCELLED -> request.recipientAccountId
+            else -> request.requesterAccountId
+        }
+        events.append(
+            connection = db.connection,
+            type = type,
+            actorAccountId = actorAccountId,
+            source = source,
+            resourceType = "relation_request",
+            resourceId = request.requestId,
+            recipientAccountIds = listOf(counterpart),
+            traceId = traceId,
+            now = now,
+        )
     }
 
     /** 标记过期（pending → expired）；触发策略（TTL）未登记配置，由调用方显式触发。 */
