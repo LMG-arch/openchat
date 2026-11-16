@@ -2995,10 +2995,17 @@ KI-013（需真实 ASR）。
 
 1. [x] 复核 `M030` 索引结构 + `ReportService.existing()` / `withdraw()` 语义
 2. [x] 本笔记 + D-A-211 落盘
-3. [ ] M036 迁移（部分唯一索引）+ MANIFEST + 三处基线 35→36
-4. [ ] `ReportService.existing()` 过滤 `status <> 'withdrawn'`
-5. [ ] `GovernanceTest` 补用例 + 负向验证
-6. [ ] 门禁复核 → 合回 develop → 进度表 + known-issues
+3. [x] M036 迁移（部分唯一索引）+ MANIFEST + 三处基线 35→36（d7b90d3）
+4. [x] `ReportService.existing()` 过滤 `status <> 'withdrawn'` + 显式 `ORDER BY`（d7b90d3）
+5. [x] `GovernanceTest` 补用例（撤回后重报新行 / 撤回行保留 / open 幂等 / resolved 仍阻止）（d7b90d3）
+6. [ ] 负向验证（回退全量唯一索引 → 新用例必红）
+7. [ ] `dev check` 13 阶段 → 合回 develop → 进度表 + known-issues
+
+### 本轮实况（2026-11-17）
+
+- 上一轮末尾的 `GovernanceTest` 后台进程被会话结束中断（日志为空、无 `EXIT=`），
+  **不是用例失败**。本轮重启测试，先提交已落盘实现再跑（未留半完成未提交改动）。
+- 上下文纪律提醒：本轮仍需完成「负向验证 + dev check + 合回 develop + 进度表」。
 
 ### 下一步
 
