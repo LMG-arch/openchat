@@ -2028,3 +2028,17 @@ T-P8-07 已合回 develop。下一任务 **T-P8-08**（计划书 7.9 第 418 行
 **T-P8-08 已完成并合入 develop，无下一任务。** P0—P8 全部阶段门禁已记录；
 最终状态 70 完成 / 10 环境缺席（9 项 B-002 + T-P8-02 B-004）。后续任何工作
 先按 `docs/known-issues.md` 的计划解决版本与 `docs/blockers.md` 的环境依赖复评开工。
+
+---
+
+## 最终发布门禁复核（2026-11-16，develop HEAD `14ba542`）
+
+- 触发：续跑指令要求继续串行实施；进度表断点卡确认**无下一 T 任务**（80 项 = 70 完成 + 10 环境缺席），
+  本轮不虚构任务、不补做已完成任务，改为对 develop HEAD 做一次发布门禁复核。
+- 执行：`D:\work\toolchain\run-devcheck-final.bat`（`openchatctl dev check`，JDK 21.0.13 / Gradle 8.14.2），
+  日志 `D:\work\toolchain\devcheck-final.log`。
+- 结果：**ALL 13 STAGES GREEN / EXIT=0**；Python unit 136 项、JVM 全模块、契约 23 项、
+  CK-13 扫 643 文件零命中、CK-14 通过；中段 CK-02 / CK-08 FAILED 仍为守卫负向探针。
+- 结论：develop HEAD 与 T-P8-08 交付时的门禁结论一致，无回归。
+- 剩余合法开工条件只有两类：B-002 / B-004 解除后补做 10 项缺席任务；按 `docs/known-issues.md`
+  计划解决版本发起 additive 任务（须先契约登记）。除此之外不得新造任务。
