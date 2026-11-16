@@ -78,7 +78,7 @@ OCH-2001 检查凭证类别与入口是否匹配（Agent 凭证不得调 App 面
 | OCH-4010 | 账号名已占用 | 409 | 否 | 注册请求 username 字段 | 用户名已被本实例内其他账号占用（UsernameTaken，T-P1-02 域层判定）；注册路径返回 409，不泄露占用账号的任何其他信息（T-P2-09 补登 API 映射，注册 HTTP 路由随后续契约登记批次接线） |
 
 **处理建议**：冲突错误不可重试同一请求。OCH-4001 说明同键异参，换新幂等键并
-核对业务意图；OCH-4003 修正版本头（见 [docs/version-migration.md](../version-migration.md)）；
+核对业务意图；OCH-4003 修正版本头（见 [docs/version-migration.md](version-migration.md)）；
 OCH-4004 从 `meta.next_cursor` 重新取游标，不要自行拼游标；OCH-4007 超窗后撤回
 不可达成，界面不得显示撤回成功。
 

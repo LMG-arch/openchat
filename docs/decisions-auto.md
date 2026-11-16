@@ -807,7 +807,7 @@
 
 - **问题**：规格 13.7 状态机写「已注册 → 在线 / 离线 / 隐身 → 注销中（冷却）→ 已注销」，
   看上去要求进入冷却时把 `account.status` 置为 `deactivating`。但 AC-36 同时要求「冷却期可撤销」，
-  而 [AccountService.setStatus](server/core/src/main/kotlin/openchat/core/account/AccountService.kt)
+  而 [AccountService.setStatus](../server/core/src/main/kotlin/openchat/core/account/AccountService.kt)
   的单调性（`active → deactivating → deactivated`，`deactivated` 终态）**禁止回退**——
   撤销注销就要把 `deactivating` 退回 `active`，与既有单调性守卫直接冲突。
 - **决定**（按「FR-STS-004 冷却可撤销语义 > 13.7 状态机图示 > 直觉映射」取最保守口径）：
@@ -1468,3 +1468,13 @@
   已知问题清单已归档两项已满足。不删除任何 AC、不改判据、不写悬置措辞。
 - **依据**：计划书 436 行；计划书第 8 节门禁纪律；用户 2026-11-14 全局裁决第 2 条与第 5 条；
   `docs/acceptance-report.md` 汇总行；B-002 / B-004。
+
+### D-A-182 文档相对链接完整性守卫（T-P8-08 收尾维护）
+- **问题**：全仓 162 份 Markdown 的相对链接没有机械守卫；本次审计发现 2 处真实断链——
+  `docs/decisions-auto.md` 用仓库根相对路径写 `server/...`（从 docs/ 解析必失败），
+  `docs/error-codes.md` 用 `../version-migration.md`（上跳到了仓库根，缺 `docs/` 段）。
+- **决定**：修正两处路径；新增 `tests/unit/test_docs_links.py` 两项守卫——① 所有相对链接
+  必须解析到真实文件；② `docs/` 下的链接不得写成仓库根相对路径（必须以 `../` 或
+  `docs/` 内相对路径书写）。外部 URL / `mailto:` / 纯锚点不校验。
+- **依据**：手册文档一致性纪律；T-P8-05 / T-P8-06 / T-P8-07 的既有守卫均校验「链接可解析」，
+  本守卫把同一判据推广到全量文档；不改变任何接口 / 契约 / 版本号。
