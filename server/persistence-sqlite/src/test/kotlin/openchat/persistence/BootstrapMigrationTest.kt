@@ -198,7 +198,7 @@ class BootstrapMigrationTest {
             db.connection.createStatement().use { statement ->
                 statement.executeUpdate(
                     "INSERT INTO schema_migrations (version, name, checksum, applied_at) " +
-                        "VALUES (36, 'M036_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
+                        "VALUES (37, 'M037_future', '${"0".repeat(64)}', '${UtcClock.now()}')",
                 )
             }
         }
