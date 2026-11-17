@@ -103,10 +103,6 @@ UNWIRED = {
         "not-wired",
         "日志脱密保留期无清理作业实现（v0.1.0 无日志保留任务）；运维设置后静默无效（KI-018）。",
     ),
-    "OCH_CLI_TOKEN_ENV": (
-        "not-wired",
-        "openchatctl 目前要求显式 `--token <bearer>`，未支持「从本变量指定的环境变量取令牌」；运维设置后静默无效（KI-018）。",
-    ),
     "OCH_CLI_COMMAND_TIMEOUT_SECONDS": (
         "not-wired",
         "openchatctl 超时按命令自带 `--timeout` 参数解析，未读取本变量做全局默认；运维设置后静默无效（KI-018）。",

@@ -50,7 +50,18 @@ def _quiet(call):
             return call()
 
 
+TOKEN_ENV_NAME = "OCH_TEST_BEARER"
+
+
 def _run(name: str, argv: list[str]) -> int:
+    # CFG-60：生产 CLI 只接受环境变量名（不接受明文 --token）。测试把旧的
+    # `--token <值>` 转成「设置测试环境变量 + --token-env」，以便逐条断言
+    # 真实线上行为（Authorization 头、幂等键、退出码）而不在命令行出现明文。
+    argv = list(argv)
+    if "--token" in argv:
+        index = argv.index("--token")
+        os.environ[TOKEN_ENV_NAME] = argv[index + 1]
+        argv[index:index + 2] = ["--token-env", TOKEN_ENV_NAME]
     return commands.find(name)[4](argv, REPO_ROOT)
 
 
@@ -540,6 +551,51 @@ class DefaultServerUrlTest(unittest.TestCase):
                 code = _run("conversation list", ["--token", "t"])
         self.assertEqual(2, code)
         self.assertIn("--server", stderr.getvalue())
+
+
+class TokenEnvTest(unittest.TestCase):
+    """CFG-60 `OCH_CLI_TOKEN_ENV`：凭证只经环境变量，命令行不得出现明文。"""
+
+    @staticmethod
+    def _call(argv: list[str]) -> int:
+        return commands.find("conversation list")[4](argv, REPO_ROOT)
+
+    def test_plaintext_token_is_rejected(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = self._call(["--server", "http://127.0.0.1:1", "--token", "secret"])
+        self.assertEqual(2, code)
+        self.assertIn("--token-env", stderr.getvalue())
+        self.assertNotIn("secret", stderr.getvalue())
+
+    def test_token_env_reads_the_named_variable(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ, {"MY_BEARER": "tok-9"}):
+                self.assertEqual(0, _quiet(lambda: self._call(
+                    ["--server", server.url, "--token-env", "MY_BEARER"])))
+            self.assertEqual("Bearer tok-9", server.requests[0]["headers"]["authorization"])
+        finally:
+            server.close()
+
+    def test_cfg60_supplies_the_variable_name_by_default(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ,
+                                 {"OCH_CLI_TOKEN_ENV": "DEFAULT_BEARER",
+                                  "DEFAULT_BEARER": "tok-d"}):
+                self.assertEqual(0, _quiet(lambda: self._call(["--server", server.url])))
+            self.assertEqual("Bearer tok-d", server.requests[0]["headers"]["authorization"])
+        finally:
+            server.close()
+
+    def test_missing_referenced_variable_fails_naming_it(self):
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, {"OCH_CLI_TOKEN_ENV": ""}):
+            with contextlib.redirect_stderr(stderr):
+                code = self._call(["--server", "http://127.0.0.1:1", "--token-env", "NOPE_VAR"])
+        self.assertEqual(2, code)
+        self.assertIn("NOPE_VAR", stderr.getvalue())
 
 
 if __name__ == "__main__":

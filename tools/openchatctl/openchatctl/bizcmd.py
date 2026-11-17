@@ -43,14 +43,16 @@ from .servercmd import (
 IDEMPOTENCY_HEADER = "X-Openchat-Idempotency-Key"
 
 # 公共选项：全部业务命令共有
-_COMMON = frozenset({"server", "token", "json", "timeout"})
+_COMMON = frozenset({"server", "token_env", "json", "timeout"})
 _PAGING = frozenset({"cursor", "limit"})
 _DUAL_SURFACE = frozenset({"surface"})
 
 # 选项 → (解析键, 形态)。value 取下一个 token，switch 只置位，list 可重复累积。
 _OPTIONS: dict[str, tuple[str, str]] = {
     "--server": ("server", "value"),
-    "--token": ("token", "value"),
+    # CFG-60（KI-018 / D-A-230）：**不提供** `--token` 明文参数，只接受环境变量名，
+    # 凭证值不进 shell 历史与日志（规格附录 I CFG-60 / R19 / CK-08）。
+    "--token-env": ("token_env", "value"),
     "--surface": ("surface", "value"),
     "--json": ("json", "switch"),
     "--timeout": ("timeout", "value"),
@@ -200,6 +202,10 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
     i = 0
     while i < len(argv):
         arg = argv[i]
+        if arg == "--token":
+            print(f"openchatctl {spec.name}: 不允许 --token 明文凭证（会进 shell 历史与日志）；"
+                  "请用 --token-env <环境变量名> 或设置 OCH_CLI_TOKEN_ENV", file=sys.stderr)
+            return None
         entry = _OPTIONS.get(arg)
         if entry is None:
             print(f"openchatctl {spec.name}: 未登记的参数 '{arg}'", file=sys.stderr)
@@ -248,9 +254,20 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
         return None
     parsed["server"] = server
 
-    if not spec.anonymous and not parsed["token"]:
-        print(f"openchatctl {spec.name}: 缺少必填参数 --token <bearer>", file=sys.stderr)
-        return None
+    # CFG-60：凭证只从环境变量读取（`--token-env <name>` 或 `OCH_CLI_TOKEN_ENV` 指定名字），
+    # 命令行不出现明文；所指变量不存在时失败并点名，禁止空凭证继续发请求。
+    if not spec.anonymous:
+        token_env = parsed.get("token_env") or os.environ.get("OCH_CLI_TOKEN_ENV", "").strip()
+        if not token_env:
+            print(f"openchatctl {spec.name}: 缺少凭证来源：请用 --token-env <环境变量名> "
+                  f"或设置 OCH_CLI_TOKEN_ENV（不接受明文 --token）", file=sys.stderr)
+            return None
+        token_value = os.environ.get(token_env)
+        if not token_value:
+            print(f"openchatctl {spec.name}: 环境变量 {token_env} 不存在或为空"
+                  f"（由 --token-env / OCH_CLI_TOKEN_ENV 指定）", file=sys.stderr)
+            return None
+        parsed["token"] = token_value
 
     surface = parsed["surface"]
     if surface not in ("app", "agent", "admin", "relay"):

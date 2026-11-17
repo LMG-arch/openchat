@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -41,9 +42,18 @@ def _quiet(call):
             return call()
 
 
+TOKEN_ENV_NAME = "OCH_TEST_BEARER"
+
+
 def _run(name: str, argv: list[str]) -> int:
     entry = commands.find(name)
     assert entry is not None, name
+    # CFG-60：生产 CLI 不接受明文 --token；测试在本地把旧写法转成 --token-env。
+    argv = list(argv)
+    if "--token" in argv:
+        index = argv.index("--token")
+        os.environ[TOKEN_ENV_NAME] = argv[index + 1]
+        argv[index:index + 2] = ["--token-env", TOKEN_ENV_NAME]
     return entry[4](argv, REPO_ROOT)
 
 
