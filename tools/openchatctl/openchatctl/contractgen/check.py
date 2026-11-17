@@ -32,8 +32,14 @@ def run_check(root: Path | None = None) -> int:
 
     gen_dir = generated_dir(model.root)
     manifest_path = gen_dir / "manifest.json"
+    if not gen_dir.is_dir():
+        # CFG-63 可覆盖生成物目录：目录不存在时必须点名**实际**路径与变量，
+        # 否则运维只会看到「144 个文件全部缺失」这类无法定位的噪声（D-A-233）。
+        print(f"contract check: generated dir does not exist: {gen_dir}"
+              f"{_override_hint()} ; run `openchatctl contract generate` first")
+        return 4
     if not manifest_path.exists():
-        print("contract check: contracts/generated/manifest.json missing; run `openchatctl contract generate` first")
+        print(f"contract check: {manifest_path} missing; run `openchatctl contract generate` first")
         return 4
     # strip the leading '#' comment block before parsing the JSON body
     text = manifest_path.read_text(encoding="utf-8")
@@ -73,12 +79,19 @@ def run_check(root: Path | None = None) -> int:
         print(f"contract check: CK-02 FAILED, {len(mismatches)} problem(s), exit 4")
         for m in mismatches:
             print(f"  - {m}")
-        print("contracts/generated/ is read-only (manual 3.4). Change the contract sources "
-              "or the generator, then re-run `openchatctl contract generate`.")
+        print(f"{gen_dir} is read-only (manual 3.4). Change the contract sources "
+              f"or the generator, then re-run `openchatctl contract generate`.")
         return 4
     print(f"contract check: OK ({len(on_disk)} generated files reproduce byte-identically; "
           f"manifest hashes verified)")
     return 0
+
+
+def _override_hint() -> str:
+    import os
+    if os.environ.get("OCH_CONTRACTS_GENERATED_DIR", "").strip():
+        return " (from OCH_CONTRACTS_GENERATED_DIR)"
+    return ""
 
 
 def _epoch_from_utc(stamp: str) -> str:
