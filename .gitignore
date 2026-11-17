@@ -70,3 +70,4 @@ logs/
 /.dc*.sh
 /.PENDING-COMMIT.md
 /.probe-write
+/.commitmsg.txt

@@ -4385,4 +4385,30 @@ allowlist 的**`auth` 列**（none / session / agent_credential / admin / relay_
 ② 要求凭证的调用点必须带（`adminRequest` 或字面头）。扫描面非平凡 + 负向自证。
 **下一步**：读守卫文件 → 加 `auth` 解析与判据 → 跑套件 → Python 全量 + `dev check`（dc27）→ D-A-240 / 进度表 → 合回 develop。
 
-- DA240 (console auth guard) DONE: dc27.log 13/13 GREEN, py 273, dec 45bc525. TODO next session: write zh progress bullet + merge hash.
+- DA240 (console auth guard) DONE: dc27.log 13/13 GREEN, py 273, dec 45bc525. 进度表中文条目已补
+  （合并 `0ed9569`）。TODO next session: 无。
+
+### 续会话 23 · 控制台「任意调用点的 `/api/...` 字面量」必须已登记（D-A-241）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`dev check` 上一轮全绿（`dc27.log`）。
+**缺口定位**：D-A-235 / 238 / 239 / 240 四条守卫**只认 `fetch(` 与 `adminRequest(` 两种调用名**，
+且要求首实参是字面量。于是 `web/console/src/api/client.js` 里
+`request('/api/server/v1/metadata')` 这类**经本地辅助器转发**的调用点完全无判据——把路径改成
+未登记值，四条守卫全绿，用户点开页面才 404。这是白名单硬门禁在控制台面的第四处盲区。
+**决定**：新增 `tests/unit/test_console_call_literal_guard.py`，不看调用名，只要求「任何函数调用，
+其首实参是以 `/api/` 开头的字面量」所指向的路径已登记；方法维度**不猜**（任意辅助器的方法无法
+从调用点推断，猜方法只会造假阳性），仍由既有 `(方法, 路径)` 守卫负责。4 项判据：路径必须已登记 /
+扫描面非平凡且必含 `/api/server/v1/metadata` 与 `/api/admin/v1/sessions`（后者的价值正是「辅助器
+转发盲区」的活体覆盖）/ 虚构探针必报 / 归一化三样例（模板参数、查询串、裸前缀不计入）。
+**已实测**：4 项全绿；注入 `NegLiteralProbe.js`（`request('/api/server/v1/fabricated-literal')`）
+→ 判据 FAILED 并点名路径与文件，删除后全绿。
+**下一步**：Python 全量单元 → `dev check`（新日志 dc28）→ D-A-241 + 进度表 → 合回 develop。
+
+**收口**：4 项全绿；负向探针（`NegLiteralProbe.js`）实测 FAILED 并点名路径与文件，删除后逐字节还原。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc28.log`，13 阶段逐段 `[PASS]`，
+Python 单元 273 → **277 项 / 0 失败**，CK-13 扫 694 跟踪文件）。中段 `CK-02 / CK-08 FAILED` 为守卫负向探针的
+预期输出，非回归。
+**下一轮可选面**：① 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
+路由 / 字段 ↔ allowlist」已由 D-A-235—241 覆盖完毕；② KI-018 剩余 7 个配置变量均需先有功能面或契约登记，
+本机无可独立接线项；③ 路由树运行期枚举需 `Main.kt` 结构性重构（0.2.0）；④ 备份包 manifest 嵌套字段属
+文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
