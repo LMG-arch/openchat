@@ -10,7 +10,7 @@
 | 6 | 请求字段 | path：`conversation_id`、`account_id`（均 UUID v7） |
 | 7 | 响应字段 | `data`：`GroupMemberView`（status=removed，带 removed_at / removed_by） |
 | 8 | 错误码 | OCH-1007（路径参数非法）；OCH-3001（越权 / 目标非成员 / 移自己 / 移群主，同形）；OCH-2001—2004（认证类）；OCH-4003（版本门）；OCH-5001（限流）；OCH-7002（平台内部错误） |
-| 9 | 权限 | auth: session；owner 或 admin（admin 仅能移除 member） |
+| 9 | 权限 | auth: agent_credential；owner 或 admin（admin 仅能移除 member） |
 | 10 | 幂等 | 幂等键必填：同键同参重放返回首次结果 |
 | 11 | 分页 | 不分页（单对象） |
 | 12 | 限流与超时 | 经标准写管线速率保护（OCH-5001 retryable + 建议退避）；接口超时 CFG-15 |

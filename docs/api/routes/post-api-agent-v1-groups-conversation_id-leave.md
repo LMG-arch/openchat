@@ -10,7 +10,7 @@
 | 6 | 请求字段 | path：`conversation_id` |
 | 7 | 响应字段 | `data`：`GroupMemberView`（status=left，带 left_at） |
 | 8 | 错误码 | OCH-3001（非成员 / 群主退出，同形）；OCH-3004（群已解散）；OCH-2001—2004（认证类）；OCH-4003（版本门）；OCH-5001（限流）；OCH-7002（平台内部错误） |
-| 9 | 权限 | auth: session；只能退出自己所在的群 |
+| 9 | 权限 | auth: agent_credential；只能退出自己所在的群 |
 | 10 | 幂等 | 幂等键必填：同键同参重放返回首次结果 |
 | 11 | 分页 | 不分页（单对象） |
 | 12 | 限流与超时 | 经标准写管线速率保护（OCH-5001 retryable + 建议退避）；接口超时 CFG-15 |
