@@ -3383,3 +3383,10 @@
 - **实测（先测后施工，零违约）**：错误码前向 41/41、反向幽灵 **0**；事件前向 66/66、反向幽灵 **0**。**零文档改动、零契约源改动**。
 - **负向验证（两个方向各一次）**：插入 `OCH-9999` + `media.ghost_probe_event` → `FAILED 2 项` 逐条点名（`['OCH-9999']` / `['media.ghost_probe_event']`）；`cp` 逐字节还原后 4 项全绿、`git status` 零残留。
 - **保留双向活体与扫描面非平凡**：登记侧 ≥30 码 / ≥50 事件、文档侧 ≥30 码 / ≥50 事件，且 `OCH-1001` 与 `message.created` 必须两侧在场——防解析规则失效后判据变成恒真（同 D-A-270 / 271 的元守卫思路）。
+
+- **问题（索引链接只有单向判据，D-A-273）**：`tests/unit/test_docs_api.py::test_index_references_every_route_doc` 只检查「每个 allowlist 路由的页面文件名都出现在 `docs/api/index.md` 文本里」，**不检查 index.md 里的链接是否指向真实文件**。实测取证：在 index.md 插入指向 `routes/delete-api-app-v1-ghost-page.md` 的链接 → `test_docs_api` **10 项全部 OK**；再实测「页面被删、索引未同步」的真实场景（删掉 `get-api-server-v1-metadata.md`）→ 同样无任何判据报警。后果：文档站入口出现 404，第三方点进去即失效——坏链是最容易被外部发现的缺陷，此前不在任何门禁里。
+- **决定**：新增 `tests/unit/test_api_index_link_guard.py` 4 项补反向——index.md 里每个 `routes/*.md` 链接必须指向真实文件。**只补反向**，正向仍由既有 `test_index_references_every_route_doc` 承担，避免同一口径两处断言。
+- **依据**：① 与 D-A-272 同族——「文档声明的外部事实」必须有机器判据兜底，否则失真只在外部集成时暴露；② 索引是文档站的唯一入口，坏链对第三方是硬失效（较之文档内容措辞偏差，影响更直接）；③ 保留 `MIN_INDEX_LINKS = 100` 与活体 `get-api-app-v1-conversations` 双向核对，防解析规则失效后判据恒真（同 D-A-270 / 271 / 272 的元守卫思路）。
+- **实测（先测后施工，零违约）**：index.md 135 个链接、135 个唯一文件、磁盘 135 页——**坏链 0**、未索引 0。**零文档改动、零契约源改动**。
+- **负向验证（两个真实场景）**：① 手工插入坏链 → FAILED 1 项并点名 `routes/delete-api-app-v1-ghost-page.md`；② 实际删除 `docs/api/routes/get-api-server-v1-metadata.md`（模拟页面被删、索引未同步）→ FAILED 1 项并点名该文件。两次均逐字节还原后 4 项全绿、`git status` 零残留。
+- **覆盖边界如实登记**：本判据守「索引 → 文件」方向；「文件 → 索引」（漏索引）由 `test_docs_api` 正向判据守；「索引链接指向非 routes 目录」不在本判据作用域（属索引结构，不是链接完整性）。
