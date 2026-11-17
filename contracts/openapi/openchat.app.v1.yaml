@@ -58,6 +58,18 @@ components:
       required: false
       schema: { type: string, maxLength: 128 }
       description: 客户端标识与版本，用于兼容统计，不参与权限判断
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { $ref: "../schemas/common.schema.json#/$defs/Cursor" }
+      description: 不透明续页游标；禁止 offset / page 分页（手册 2.6），畸形或伪造返回 OCH-4004
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100000 }
+      description: 本页条数；缺省用配置默认值，超过 CFG-40 返回 OCH-1004
   schemas:
     ResponseEnvelope:
       $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
@@ -781,6 +793,8 @@ paths:
         - $ref: "#/components/parameters/apiVersion"
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
       responses:
         "200":
           description: 动态流页（data 承载 MomentListPage；游标在 meta）
@@ -890,6 +904,8 @@ paths:
         - $ref: "#/components/parameters/apiVersion"
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
         - name: account_id
           in: path
           required: true

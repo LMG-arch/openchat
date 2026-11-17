@@ -3084,3 +3084,47 @@
   - 不查第 3 项前置条件是否也提到幂等键（写法各异，第 5 项才是请求头的规范位置）。
 - **负向验证（真实变异，双次）**：① 把修复前的 `post-api-app-v1-relations-requests.md` 原文放回 → **2 项同时 FAILED**，精确点名 `幂等键又被漏写` 与 `idempotent=true 但「请求头」未点名 X-Openchat-Idempotency-Key`（**修复前必红由此实证，非事后附会**）；② `cp` 备份逐字节还原后 7 项全绿。
 - **影响面**：4 个文档页各 1 行措辞 + 1 个新判据文件；Python 单元 345 → **352 项 / 0 失败**；零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动。
+
+### D-A-256 · 契约源 OpenAPI 内部 $ref 必须可解析（终态维护，不新增 T 编号，含真实缺陷修复）
+
+- **问题（契约有效性面唯一无判据的一层）**：此前所有契约门禁都不解析 `contracts/openapi/*.yaml` 的内部引用
+  `#/components/<section>/<name>`：CK-03 只比对 allowlist 与 OpenAPI 的（方法, 路径）；`contract check`（CK-02）
+  只比对生成物逐字节复现，而生成器原样照抄 `$ref`，抄错也复现；`contract validate` 只查 `$defs` / 错误码 /
+  事件登记面；`test_contract_event_reference_guard.py`（D-A-252）只认反引号点分名。于是悬空引用时全部门禁是绿的。
+  按 OpenAPI 规范，悬空 `$ref` 使整份文档无效（`swagger-cli validate` 与各语言代码生成器直接报错退出），
+  第三方拿契约生成客户端必然失败，而实现侧真正接受的查询参数与文档承诺的参数各行其是。
+- **实测抓到真实缺陷（机械扫描，5 个不同悬空组件名 / 17 处使用点）**：
+  - `openchat.admin.v1.yaml`：`parameters/client`（5 处使用）、`parameters/status`、`parameters/cursor`、
+    `parameters/limit`、`responses/capacity`（5 处使用）。该文件 `components.parameters` 只有
+    apiVersion / requestId / idempotencyKey，`components.responses` 只有 badRequest / unauthorized /
+    forbidden / conflict / platform；
+  - `openchat.agent.v1.yaml` 与 `openchat.app.v1.yaml`：`parameters/cursor` / `parameters/limit` 各 2 处。
+    `grep -n "^ *cursor:" contracts/openapi/*.yaml` 在 components 段零命中——分页参数只在部分 operation 里
+    以内联 `- name: cursor` 形式出现，同一份契约两种写法并存。
+- **影响面（为何是真实缺陷而非措辞）**：`docs/api/routes/get-api-*-v1-reports.md` 等页面第 6 项把
+  `cursor` / `limit` / `status` 当作已登记查询参数写给第三方，而 OpenAPI 里对应 operation 只有悬空引用；
+  agent 面 `agentListMomentFeed` / `agentListPersonalSpace` 两个动态读 operation 甚至完全没声明分页参数，
+  而实现侧 `MomentRoutes` 明确 `allowedQueryParams = setOf("cursor","limit")`——契约与实现的声明面缺漏。
+- **修复（最保守：只补缺失组件定义，零路由 / 字段 / 错误码 / 事件变更）**：
+  1. app / agent 补 `components.parameters.cursor` / `limit`，schema 复用 `common.schema.json#/$defs/Cursor`，
+     与既有内联写法同形；
+  2. app `listMomentFeed`、agent `agentListMomentFeed` / `agentListPersonalSpace` 三个 operation 补参数引用；
+  3. admin 补 `client` / `status` / `cursor` / `limit` 四个参数与 `capacity`（429）响应，响应体与 app / agent
+     同名响应逐字同形；
+  4. `SOURCE_DATE_EPOCH=1794832176` 固定原时间戳重生成，仅 `manifest.json` 一个生成物哈希变化，
+     `contract check` 144 文件逐字节复现；`contracts/CHANGELOG.md` 登记 CHG-024（additive）。
+- **判据（`tests/unit/test_openapi_ref_guard.py` 4 项）**：
+  1. `contracts/openapi/*.yaml` 与 `contracts/asyncapi/*.yaml` 里每一个内部 `#/components/<section>/<name>`
+     引用都必须解析到同文件 `components.<section>.<name>`，违约点名文件名与引用；
+  2. 扫描面非平凡：文件 >= 5、内部引用 >= 20，且必含本轮五条活体引用（admin 的 `parameters/status` 与
+     `responses/capacity`、app 与 agent 的 `parameters/cursor`、agent 的 `parameters/limit`）；
+  3. 兄弟文件引用（`../schemas/*.schema.json#/$defs/X`）不参与本判据（由 `contract validate` 覆盖）；
+  4. 纯函数负向自证：虚构 section / 虚构组件名必须被判红，真实引用返回空。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 246 / 251 / 252）**：只认 YAML 文本里的 `#/components/...` 字面量，
+  不推断 operation 内联参数与业务语义是否匹配（需语义判断）；不要求「组件必须被引用」——孤儿组件不算缺陷
+  （`components` 允许为后续接口预留，与 `$defs` 数据模型口径不同）。
+- **负向验证（真实变异）**：把三个 openapi 文件还原成修复前原文 → 判据 FAILED 并逐条点名 9 处文件级悬空
+  （admin 5 处 / agent 2 处 / app 2 处，含 `parameters/client`、`responses/capacity`、`parameters/status` 等），
+  `cp` 备份逐字节还原后 4 项全绿。
+- **影响面**：3 个契约源文件补组件定义 + 1 个生成物哈希 + CHANGELOG 一条 + 1 个新判据文件；
+  零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动。
