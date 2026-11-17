@@ -11,6 +11,9 @@ import java.time.Instant
  *
  * @property packageDir 待恢复的备份包目录（必须含 `manifest.json`）
  * @property passphrase 包为加密包时的口令（CFG-58 所指变量的值）
+ * @property keyEnvName CFG-58（`OCH_BACKUP_KEY_ENV`）的**值**，即口令来自哪个环境变量名；
+ *   恢复前保护备份把它原样写进清单（规格 I.12「变量名进备份、密钥值不进备份」）。
+ *   绝不在这里填一个字典未登记的名字：清单里记错变量名等于灾难恢复时指错方向。
  * @property preRestoreCopies CFG-55：恢复前必须已有的保护副本最少份数
  * @property backupOutputDir 保护副本与回滚目录的输出根（CFG-10，必须在数据根之外）
  * @property revokeDeviceSessions 恢复后是否撤销全部活跃设备会话（规格 799，默认 true）
@@ -18,6 +21,7 @@ import java.time.Instant
 data class RestoreOptions(
     val packageDir: Path,
     val passphrase: String? = null,
+    val keyEnvName: String? = null,
     val preRestoreCopies: Int = 1,
     val backupOutputDir: Path,
     val appVersion: String = "0.1.0",

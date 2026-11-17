@@ -162,7 +162,7 @@ class MigrationWizardTest {
                     outputDir = out,
                     encryptionEnabled = true,
                     passphrase = "correct horse",
-                    keyEnvName = "OCH_BACKUP_PASSPHRASE",
+                    keyEnvName = "TEST_BACKUP_KEY_ENV",
                     chunkBytes = 8,
                     appVersion = "0.1.0",
                 ),
@@ -217,6 +217,7 @@ class MigrationWizardTest {
     ) = MigrationOptions(
         packageDir = source.packageDir,
         passphrase = "correct horse",
+        keyEnvName = "TEST_BACKUP_KEY_ENV",
         targetDataRoot = target.path,
         sourceDataRoot = sourceDataRoot,
         backupOutputDir = newDir("out-migrate"),

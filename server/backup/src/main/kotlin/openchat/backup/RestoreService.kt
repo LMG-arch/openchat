@@ -201,8 +201,10 @@ class RestoreService(private val dataRoot: DataRoot) {
             val salt = manifest.encryption.salt_base64
                 ?: throw RestoreException("加密备份缺少盐参数，无法恢复", rolledBack = false)
             if (passphrase.isNullOrEmpty()) {
+                val recorded = manifest.encryption.key_env_name?.takeIf { it.isNotBlank() }
+                    ?: "（清单未记录变量名——该包不由本版本保护备份流程产生）"
                 throw RestoreException(
-                    "加密备份须提供口令（CFG-58 所指变量 ${manifest.encryption.key_env_name}）",
+                    "加密备份须提供口令（清单记录的变量名 $recorded；本机由 CFG-58 OCH_BACKUP_KEY_ENV 指定）",
                     rolledBack = false,
                 )
             }
@@ -260,6 +262,16 @@ class RestoreService(private val dataRoot: DataRoot) {
                 rolledBack = false,
             )
         }
+        // CFG-58：清单只记「变量名」不记口令，因此必须记**操作者实际配置的那个名字**。
+        // 这里绝不填字典未登记的虚构名字——灾难恢复时按错误的变量名设口令会一直解不开。
+        val keyEnvName = options.keyEnvName?.trim()
+        if (keyEnvName.isNullOrEmpty()) {
+            throw RestoreException(
+                "无法创建恢复前保护备份：未提供 CFG-58（OCH_BACKUP_KEY_ENV）所指的环境变量名。" +
+                    "保护副本必须加密、清单必须记录真实的变量名，拒绝用编造的名字落盘；未改动任何现有数据",
+                rolledBack = false,
+            )
+        }
         // 每次保护备份用独立子目录，避免同一秒内两次恢复撞同名包目录
         val target = options.backupOutputDir.resolve("pre-restore-" + System.nanoTime())
         val result = BackupService(current).createBackup(
@@ -267,7 +279,7 @@ class RestoreService(private val dataRoot: DataRoot) {
                 outputDir = target,
                 encryptionEnabled = true,
                 passphrase = passphrase,
-                keyEnvName = "OCH_BACKUP_PASSPHRASE",
+                keyEnvName = keyEnvName,
                 appVersion = options.appVersion,
                 clock = options.clock,
             ),

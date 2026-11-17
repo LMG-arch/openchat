@@ -71,7 +71,7 @@ class GroupMemberService(
         }
         if (groups.activeMemberCount(conversationId) + 1 > limits.maxMembersPerGroup) {
             throw GroupLimitExceededException(
-                "群成员已达上限（OCH_MEMBER_MAX_PER_GROUP=${limits.maxMembersPerGroup}，FR-GRP-002）: " +
+                "群成员已达上限（OCH_GROUP_MAX_MEMBERS=${limits.maxMembersPerGroup}，CFG-23 / FR-GRP-002）: " +
                     "群 $conversationId 当前有效成员 ${groups.activeMemberCount(conversationId)} 人",
             )
         }
