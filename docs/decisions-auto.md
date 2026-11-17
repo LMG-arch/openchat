@@ -2999,3 +2999,21 @@
 - **负向验证（真实变异）**：注入 `docs/neg-probe.md`（`OCH-5002` 写成 `400`、`OCH-4003` 写成「可重试」）→ **2 项同时 FAILED** 并分别点名 `('OCH-5002', 400)` 与 `('OCH-4003', True)` 及文档名；删除探针后 5 项全绿。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；Python 单元 315 → **320 项 / 0 失败**。
 
+### D-A-251 · 契约源里的 CFG 编号与变量名必须真实且配对（终态维护，含真实缺陷修复，不新增 T 编号）
+
+- **问题（第五条「引用登记面」空白：契约源自己）**：此前的四条守卫各守一面 —— `test_config_name_literals_guard.py`（D-A-234）守**源码**里点名但字典不存在的变量、`test_cfg_reference_guard.py`（D-A-237）守**源码字符串字面量**的「`CFG-n` ↔ 变量名」配对、`test_docs_config_name_guard.py`（D-A-245）守**文档**里的变量名必须已登记、`test_docs_cfg_ki_reference_guard.py`（D-A-246）守**文档**里的 CFG / KI 编号真实且紧邻配对。**`contracts/` 契约源自己从未有判据**，而它是唯一真相源：写错会经生成器扩散到 Kotlin 模型注释与 `contracts/generated/docs/api/schemas.md`，第三方照着设环境变量时永不生效且无任何报错（与 KI-018 同一类「静默无效」故障，且排障成本更高——契约文档被当成权威）。
+- **实测到的真实缺陷（1 处）**：`contracts/schemas/envelope.schema.json:30` 的 `RateLimitInfo.retry_after_seconds` 描述写「来源 `OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS`（CFG-35）」，而**该变量名在 64 项字典里根本不存在**；CFG-35 的真实登记名是 `OCH_LIMIT_RETRY_AFTER_SECONDS`（`OchRuntimeConfig.kt:155` 必填读取，四个 JVM E2E 均设该名）。幽灵名全仓仅三处：契约源 1 处 + 两个生成物 —— 典型的**契约源单点漂移经生成器扩散**。
+- **核对过程中的另一个假阳性（口径教训）**：正向扫描曾把 `contracts/schemas/server.schema.json:79` 的「`OCH_MEDIA_TRANSCRIBE_ADAPTER`（CFG-13）或 `OCH_PUSH_ADAPTER`（CFG-45）」判成张冠李戴 —— 那是**正确**写法（两个名字各跟自己的编号）。因此判据必须只认**紧邻**，宽口径必然造假阳性。
+- **决定（最保守：只改描述文案，零契约面形状变更）**：① 该 description 改为真实登记名并保留 `CFG-35` 标注；② `SOURCE_DATE_EPOCH` 固定到原时间戳（`2026-11-16T12:29:36Z` → `1794832176`）重生成，**仅 3 个生成物变化**（`docs/api/schemas.md`、`kotlin/.../RateLimitInfo.kt`、`manifest.json` 三行哈希），`contract check` **144 文件逐字节复现**；③ 无新增码 / 路由 / 字段 / 事件 / `OCH_*` 变量 / 迁移。
+- **判据（`tests/unit/test_contract_cfg_reference_guard.py` 7 项，三方向封闭）**：
+  1. 紧邻配对必须等于字典登记名（`OCH_NAME` 紧跟「（CFG-nn）」或 `CFG-nn` 紧跟 `OCH_NAME`）；
+  2. 契约源引用的**每个 CFG 编号**必须在 64 项字典中；
+  3. 契约源点名的**每个非错误码 `OCH_*`** 必须是已登记变量名；
+  4. 扫描面非平凡（配对 ≥3 且必含三条活体配对，字典规模 ≥60，`generated/` 目录真实存在）；
+  5. **幽灵名回归判据**：`OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS` 不得再作为 CFG-35 的来源出现，且字典里确无此名；
+  6. **假阳性防回归**：「同一行两个名字各跟自己的编号」必须解析成两对正确配对；
+  7. `OCH_\\d{4}` 错误码形态不算变量。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 246）**：只扫 `contracts/` **源**（`*.yaml` / `*.json` / `*.md`，排除 `contracts/generated/`）—— 生成物是派生物，改它不算修复且必然跟随源；配对只认紧邻。
+- **负向验证（真实变异）**：把 description 还原成修复前的幽灵名 → **4 项同时 FAILED** 并点名 `('OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS', 'CFG-35')` 与源文件；还原修复值后 7 项全绿（**修复前必红**由此实证，非事后附会）。
+- **影响面**：Python 单元 320 → **327 项 / 0 失败**；`contracts/` 契约源仅 1 行描述文案变化，无契约面语义变更。
+

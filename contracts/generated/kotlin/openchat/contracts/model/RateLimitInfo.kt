@@ -20,7 +20,7 @@ data class RateLimitInfo(
     /** 窗口重置剩余秒数 */
     @SerialName("reset_after_seconds")
     val resetAfterSeconds: Long? = null,
-    /** 建议退避秒数；来源 OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS（CFG-35） */
+    /** 建议退避秒数；来源 OCH_LIMIT_RETRY_AFTER_SECONDS（CFG-35） */
     @SerialName("retry_after_seconds")
     val retryAfterSeconds: Long? = null
 )
