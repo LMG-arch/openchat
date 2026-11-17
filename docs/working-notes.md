@@ -4946,3 +4946,19 @@ relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 
 - 页第 2 项「一句话用途」与 operation `summary`：自然语言，机械比对必造假阳性，不造判据。
 - asyncapi 载荷字段与 `events.yaml`：后者 66 条零载荷字段，判据恒真，不造。
 - 契约源 CFG / 事件名 / CLI 命令引用：D-A-251 / 252 / 253 已覆盖；文档 CFG / KI / CLI 旗标 / 命令 / 路径 / 方法 / 错误码语义：D-A-236 / 244 / 245 / 246 / 247 / 249 / 250 已覆盖；单接口页第 1 / 4 / 5 / 8 / 18 项：D-A-254 / 255 / 257 / 258 已覆盖。
+
+## 续会话 41（2026-11-18）：单接口页第 9 项「权限」的 auth 类别 ↔ allowlist 守卫（D-A-259）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席），继续终态维护。
+
+**实测缺陷**：135 页第 9 项「权限」里的 `auth: <类别>` 对照 `contracts/routes.allowlist.yaml` 的 `auth` 列，
+**11 页不一致**——全部是 `/api/agent/v1/groups*` 的 agent 面页面写成 `auth: session`，
+而 allowlist 与实现都是 `agent_credential`（`Main.kt` agent 面用 `agentOnly` 解析器，
+设备会话与入口类别不匹配即 `OCH-2001`）。第三方照 agent 页发设备会话令牌 → 必 401。
+形态同 D-A-255（第 5 项请求头），是 Agent 面页面从 App 面复制后没改权限行。
+第 10 项「幂等」对照 allowlist `idempotent` 列**135 页全一致、无缺陷**，本轮不造该判据。
+
+**决定 D-A-259**：第 9 项必须点名 `auth: <allowlist 的 auth 值>`，修复只改 11 页该类别词，
+其余文字（权限说明）一字不改；契约源零改动。
+
+**下一步**：改 11 页 → 新增 `tests/unit/test_route_doc_auth_guard.py` → 负向验证 → `dev check` → 合回 develop。
