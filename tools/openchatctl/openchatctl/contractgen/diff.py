@@ -12,9 +12,9 @@ import json
 import sys
 from pathlib import Path
 
-from .model import ContractModel, load_contract_model
+from .model import contracts_dir, ContractModel, load_contract_model
 
-BASELINE_PATH = "contracts/compat.baseline.json"
+BASELINE_NAME = "compat.baseline.json"  # 所在目录由 CFG-62 `OCH_CONTRACTS_DIR` 决定
 
 
 def _diff_route(before: dict | None, after: dict | None, key: str) -> list[tuple[str, str]]:
@@ -116,8 +116,13 @@ def diff_fingerprints(before: dict, after: dict) -> list[tuple[str, str]]:
     return out
 
 
+def baseline_path(root: Path) -> Path:
+    """兼容性基线所在路径（随 CFG-62 `OCH_CONTRACTS_DIR` 定位契约源目录）。"""
+    return contracts_dir(Path(root)) / BASELINE_NAME
+
+
 def load_baseline(root: Path) -> dict | None:
-    path = Path(root) / BASELINE_PATH
+    path = baseline_path(root)
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
@@ -132,7 +137,7 @@ def write_baseline(model: ContractModel) -> dict:
         "generated_from_contract_version": model.contract_version,
         **fingerprint,
     }
-    path = model.root / BASELINE_PATH
+    path = baseline_path(model.root)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8")
     return payload
@@ -142,7 +147,8 @@ def run_diff(root: Path | None = None) -> int:
     model = load_contract_model(root)
     baseline = load_baseline(model.root)
     if baseline is None:
-        print(f"contract diff: {BASELINE_PATH} missing; run `openchatctl contract baseline` once")
+        print(f"contract diff: {baseline_path(model.root)} missing; "
+              f"run `openchatctl contract baseline` once")
         return 4
     current = model.fingerprint()
     for key in ("generated_from_contract_version", "comment"):
@@ -167,7 +173,8 @@ def run_diff(root: Path | None = None) -> int:
 def run_baseline(root: Path | None = None) -> int:
     model = load_contract_model(root)
     payload = write_baseline(model)
-    print(f"contract baseline: wrote {BASELINE_PATH} from contract {payload['generated_from_contract_version']} "
+    print(f"contract baseline: wrote {baseline_path(model.root)} "
+          f"from contract {payload['generated_from_contract_version']} "
           f"({len(payload['routes'])} routes, {len(payload['schema_defs'])} schema defs, "
           f"{len(payload['error_codes'])} error codes, {len(payload['event_types'])} event types)")
     return 0

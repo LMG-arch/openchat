@@ -2487,3 +2487,31 @@
   （测试辅助器 `setdefault` 一个 30 秒测试超时，不改生产语义）。
 - **未做**：CFG-15 的「不得覆盖契约接口上限」需先有契约侧超时登记（见 D-A-228），本轮不涉及。
 - **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；不放宽任何 AC / CT。
+
+## D-A-232（2026-11-17，续会话 15）：KI-018 第五笔接线——契约源 / 生成物目录（CFG-62 / CFG-63）
+
+- **问题（实测）**：附录 I 登记 `OCH_CONTRACTS_DIR`（CFG-62）与 `OCH_CONTRACTS_GENERATED_DIR`
+  （CFG-63），但实现侧把目录写死为模块常量 `CONTRACTS_DIR = REPO_ROOT / "contracts"` 与相对路径
+  `contracts/generated`，**两个变量零读取点**：运维按要求设置后既不生效也不报错（KI-018 同一族
+  静默缺口）。上一轮遗留的未提交施工树里已有半截实现，但 `diff.py` 两处打印引用了**未定义的
+  `path`**（`run_diff` / `run_baseline`，一旦走到该分支即 `NameError`），本轮补齐并修正。
+- **决定**：① 在 `contractgen.model` 增加唯一解析点 `contracts_dir(root)` / `generated_dir(root)`：
+  读环境变量，**空值或纯空白回落字典默认值** `contracts/` 与 `contracts/generated/`；相对路径按
+  仓库根解析（便于换工作副本），绝对路径原样使用。② `generate` / `check` / `diff` / `validate`
+  全部改走该解析点（含 `compat.baseline.json` 的定位），不再有第二处硬编码路径。③ 配置有效性统一
+  在 `load_contract_model` 前置检查：源目录不存在 → 点名 `OCH_CONTRACTS_DIR` 失败；生成物目录与
+  源目录相同 → 点名 `OCH_CONTRACTS_GENERATED_DIR` 失败（生成物目录只读，手册 3.4，若允许同目录
+  则 `generate` 会直接覆盖契约源）。④ `contract generate` 的成功回显改为输出**实际**生成物目录，
+  不再固定打印 `contracts/generated/`。⑤ 修正 `diff.py` 的 `NameError`：抽出 `baseline_path(root)`
+  并由三处共同使用。
+- **判据（只加不减）**：新增 `tests/unit/test_contractgen_dirs.py` 8 项——
+  默认值（含空串 / 纯空白等同未设置）/ 相对路径按根解析 / 绝对路径原样使用 /
+  **模型确实读到被覆盖目录里的内容**（复制契约源并改写 `version.yaml` 的 `contract_version`
+  为探针值，断言读到的就是探针值，且 schema 与 allowlist 仍非空）/ `contract generate` 把
+  144 件生成物写进被覆盖目录且仓库内既有生成物清单不变 / 源目录缺失时点名变量 /
+  生成物目录等于源目录时点名变量并给出「只读」理由 / 负向自证「配置未被静默忽略」。
+  配置守卫 `test_config_usage_guard.py` 的 `UNWIRED` 快照移除这两项（双向封闭判据随之收窄：
+  若将来删掉读取点，守卫会因「已登记但无读取点」立刻红）。
+- **口径**：契约源 `contracts/` 仍是唯一真相源，本笔只改**工具定位目录的方式**，默认值下
+  行为与产物**逐字节不变**（`contract check` 144 文件逐字节复现、`contract diff` 无变更）。
+- **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 契约内容改动；不放宽任何 AC / CT。

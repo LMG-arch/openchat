@@ -103,15 +103,6 @@ UNWIRED = {
         "not-wired",
         "日志脱密保留期无清理作业实现（v0.1.0 无日志保留任务）；运维设置后静默无效（KI-018）。",
     ),
-    "OCH_CONTRACTS_DIR": (
-        "not-wired",
-        "契约工具以模块常量 `contractgen.model.CONTRACTS_DIR = REPO_ROOT / \"contracts\"` 定位契约源，"
-        "未读取本变量；运维设置后静默无效（KI-018）。",
-    ),
-    "OCH_CONTRACTS_GENERATED_DIR": (
-        "not-wired",
-        "生成物目录同样由模块内相对路径约定（`contracts/generated`）决定，未读取本变量；运维设置后静默无效（KI-018）。",
-    ),
 }
 
 ALLOWED_CATEGORIES = {"not-wired", "api-parameter"}

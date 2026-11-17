@@ -18,6 +18,7 @@ from .model import (
     ERROR_CLASSES,
     ERROR_CODE_RE,
     EVENT_TYPE_RE,
+    contracts_dir,
     FG_RE,
     CT_RE,
     OPENAPI_SURFACES,
@@ -84,7 +85,7 @@ def _validate_refs(model: ContractModel) -> list[str]:
     """Every $ref inside schemas/ and every external ref from openapi/asyncapi
     must resolve to an existing file + $defs entry."""
     problems: list[str] = []
-    schemas_dir = model.root / "contracts" / "schemas"
+    schemas_dir = contracts_dir(model.root) / "schemas"
 
     def check_ref(ref: str, where: str, base_dir: Path | None) -> None:
         if ref.startswith("#"):
@@ -115,10 +116,10 @@ def _validate_refs(model: ContractModel) -> list[str]:
     for surface, filename in OPENAPI_SURFACES.items():
         where = f"openapi/{filename}"
         for ref in _walk_json(model.openapi[surface]).get("$refs", []):
-            check_ref(ref, where, model.root / "contracts" / "openapi")
+            check_ref(ref, where, contracts_dir(model.root) / "openapi")
     if model.asyncapi:
         for ref in _walk_json(model.asyncapi).get("$refs", []):
-            check_ref(ref, "asyncapi/openchat.events.v1.yaml", model.root / "contracts" / "asyncapi")
+            check_ref(ref, "asyncapi/openchat.events.v1.yaml", contracts_dir(model.root) / "asyncapi")
     return problems
 
 
