@@ -4333,3 +4333,21 @@ CK-13 扫 692 跟踪文件。
 需一次结构性重构，风险高于收益，暂缓）；② 备份包 manifest **嵌套**字段 ↔ `docs/backup-restore.md`
 的颗粒度差属文档问题非缺陷（D-A-237 轮已判暂缓）；③ KI-018 剩余 7 个配置变量均需先有功能面 /
 契约登记，本机无可独立接线项。
+
+### 续会话 21 · 实现侧路由树 ↔ allowlist 封闭守卫（D-A-238，进行中）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）。按终态维护口径清偿门禁缺口。
+**缺口定位**：白名单硬门禁目前只守 allowlist ↔ OpenAPI（CK-03）、allowlist ↔ CLI（CK-10）、
+console 请求 ↔ allowlist（D-A-235）、登记面 → 实现（错误码 / 事件 / CFG / 迁移对象）；**唯一没有
+机械判据的是「Ktor 实际注册的路由 ⊆ allowlist」**——实现侧新加一条路由而 allowlist 没登记，
+不会有任何门禁报红（这正是「未登记接口一律不实现」的正面守卫）。
+
+**保守实现路径（不重构 Main.kt）**：`buildOpenchatServer(config, db, ...)` 是公开工厂并返回
+`EmbeddedServer`，测试可直接 `start(wait = false)` 后用 Ktor `Routing` 插件枚举路由树
+（`application.plugin(Routing)` 的 children 逐层拼接路径），把每个叶子路径归一成 `{}`
+参数形态后与 `contracts/routes.allowlist.yaml` 的 path 集合双向比较：
+① 注册了但未登记 → 红（硬门禁正方向）；② 登记了但未注册 → 红（防「文档里有接口、实现没有」）。
+排除面：`/console/` 静态资源与 `openchatctl` 管理面不由 allowlist 表达的部分需实测确认后显式列出理由。
+
+**下一步**：读一个既有 E2E 测试的装配骨架（AppRoutesTest / GovernanceTest 的 Stack）→ 写
+`RouteRegistrationGuardTest` → 跑 `:server:jvm:test` → `dev check` → D-A-238 / 进度表 → 合回 develop。
