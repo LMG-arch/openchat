@@ -54,7 +54,7 @@ def _error_envelope() -> dict:
         "data": None,
         "meta": {"request_id": "req-2", "api_version": "v1"},
         "error": {"code": "OCH-4003", "message": "接口版本不兼容", "details": None,
-                  "retryable": False, "doc_url": "docs/api/errors#och-4003"},
+                  "retryable": False, "doc_url": "contracts/generated/docs/api/errors.md#och-4003"},
     }
 
 

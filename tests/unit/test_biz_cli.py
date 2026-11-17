@@ -80,7 +80,7 @@ def _error_envelope(code: str = "OCH-3001") -> dict:
         "data": None,
         "meta": {"request_id": "req-2", "api_version": "v1"},
         "error": {"code": code, "message": "无权访问该资源", "details": None,
-                  "retryable": False, "doc_url": "docs/api/errors#och-3001"},
+                  "retryable": False, "doc_url": "contracts/generated/docs/api/errors.md#och-3001"},
     }
 
 

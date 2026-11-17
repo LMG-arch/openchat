@@ -43,8 +43,12 @@ def _errors_md(model: ContractModel) -> str:
                 continue
             retry = "是" if err["retryable"] else "否"
             backoff = err.get("backoff_seconds_config", "—")
+            # 稳定锚点：错误响应的 error.doc_url 形如 `...errors#och-1001`，
+            # 每个登记码必须有可跳转目标（D-A-248；生成物是唯一机器可读全表）。
+            anchor = f'<a id="{err["code"].lower()}"></a>'
             lines.append(
-                f"| {err['code']} | {_md_escape(err['summary'])} | {err['http_status']} | {retry} | "
+                f"| {anchor} {err['code']} | {_md_escape(err['summary'])} | "
+                f"{err['http_status']} | {retry} | "
                 f"{_md_escape(str(err.get('trigger_fields', '—')))} | "
                 f"{_md_escape(str(err.get('rule', '—')))}（退避来源 {backoff}） |"
             )

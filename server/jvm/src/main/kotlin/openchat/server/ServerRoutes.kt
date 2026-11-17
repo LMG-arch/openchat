@@ -107,7 +107,9 @@ suspend fun ApplicationCall.respondError(
         details = details,
         retryable = code.retryable,
         retryAfterSeconds = retryAfterSeconds,
-        docUrl = "docs/api/errors#${code.code.lowercase()}",
+        // 指向仓库里真实存在的生成物（`docs/api/` 只有 index 与 routes/，无 errors.md），
+        // 且每个登记码在生成物中都有稳定锚点 `<a id="och-xxxx">`（D-A-248 / CK-02 复现）。
+        docUrl = "contracts/generated/docs/api/errors.md#${code.code.lowercase()}",
     )
     val body = OpenchatJson.encodeToString(
         JsonObject.serializer(),
