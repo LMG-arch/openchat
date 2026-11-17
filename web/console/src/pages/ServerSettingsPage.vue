@@ -1,7 +1,7 @@
 <script setup>
 // 服务器设置页：展示元信息已登记的部署读数（基础地址 / 版本 / 联邦声明 / 中继端点）。
-// 数据目录路径与存储用量展示（规格 887 行）依赖 admin 接口（openchatctl admin storage show 同源能力），
-// 该接口尚未登记；修改类设置一律不提供，避免未登记接口与伪实现。
+// 数据目录路径与存储用量展示（规格 887 行）依赖管理接口，该接口尚未登记；修改类设置一律不提供，
+// 避免未登记接口与伪实现（不存在「命令行绕道」——CLI 命令同样必须走已登记接口）。
 import { onMounted, ref } from 'vue'
 import { fetchServerMetadata } from '../api/client.js'
 
@@ -45,9 +45,10 @@ onMounted(async () => {
     </div>
 
     <div class="state-pending">
-      数据目录路径与存储用量（规格 10.16：设置页显示绝对路径）依赖管理接口，
-      现阶段可用命令行查询：<code>openchatctl admin storage show</code>；
-      设置修改接口随 <code>/api/admin/v1</code> 契约登记后开放。
+      数据目录路径与存储用量（规格 10.16：设置页显示绝对路径）依赖管理接口，该接口尚未登记。
+      现阶段请以部署配置 <code>OCH_DATA_DIR</code> 为准确认数据根，数据根下的
+      <code>openchat.db</code> 与 <code>media/</code> 即存储占用；设置修改接口随
+      <code>/api/admin/v1</code> 契约登记后开放。
     </div>
   </template>
 </template>

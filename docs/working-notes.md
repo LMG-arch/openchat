@@ -4253,3 +4253,28 @@ Python 单元 249 → **253 项 / 0 失败**；负向验证注入 `NegProbe.js` 
 **下一轮可选面（按价值排序）**：① `adapters/`（真实推送 / ASR SPI）本机无外部服务，维持 KI；
 ② `deploy/` 脚本与 `docs/upgrade-and-backup-guide.md` 的命令 ↔ CLI 注册表一致性（CMD-F 族）尚无
 机械判据——可做；③ 备份包 manifest 字段 ↔ `docs/backup-restore.md` 表格逐项对账——可做。
+
+### 续会话 19 · 运维文案 / 控制台里点名的 CLI 命令必须真实注册（D-A-236）
+
+**开工核对**：扫描 docs 与 `web/console/src` 里的 `openchatctl <cmd>` 引用并与命令注册表
+（`commands.COMMAND_NAMES` 80 项）对账，实测**一处真实缺陷**：控制台「服务器设置」页可见文案
+（`ServerSettingsPage.vue`）指引运维执行 `openchatctl admin storage show`——该命令**从未注册**
+（注册表里只有 `admin login`），照做必然退出码 2；同文件头部注释也引用了同一不存在命令。
+其余命中均为中文散文误报（「业务命令」「统一入口」等）或 `help` 这类内置入口。
+
+**本轮决定**
+- 文案改为真实可用入口：数据根以 `OCH_DATA_DIR` 为准，数据根下 `openchat.db` / `media/` 即存储占用；
+  设置修改接口仍按「未登记不实现」等待 `/api/admin/v1` 登记。
+- 新增封闭守卫 `tests/unit/test_cli_references_guard.py`：扫运维面（`web/console/src`、`deploy/`、
+  README、升级备份 / 备份恢复 / 发布文档），`openchatctl` 后紧跟的命令必须命中注册表；流程日志类
+  文档（worklog / working-notes / decisions-auto / 01-progress）显式排除并写明理由；内置 `help` 单列。
+- 负向自证：虚构命令必须被判未注册。
+
+**下一步**：改 2 处文案 → 写守卫 → Python 单元 + `dev check` → D-A-236 / 进度表 → 合回 develop。
+
+**收口**：文案已改（`OCH_DATA_DIR` 口径）；守卫 5 项全绿，用 `git show HEAD:` 取修复前原文复算
+如实复现 `admin storage show` 未注册。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`/d/work/toolchain/tmp/dc23.log`），Python 单元 253 → **258 项 / 0 失败**。
+**下一轮可选面**：① 备份包 manifest 字段 ↔ `docs/backup-restore.md` 表格逐项对账（可做，静态可判）；
+② `deploy/` 脚本引用的环境变量 ↔ 附录 I（D-A-224 扫描已覆盖，无需重复）；③ `docs/error-codes.md`
+之外的管理面文档（`docs/operations*`）与 allowlist 的 CMD-F 映射对账。
