@@ -5340,3 +5340,28 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 
 **下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
 `docs/api/index.md` 引用的路由路径（`/api/...`）是否也有幽灵项（与 D-A-274 同族但对象是路径字符串）。
+
+## 续会话 58（2026-11-18）：index.md 路由二元组反向判据（D-A-275）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-274 已合入（`366b26d`，dc62 全绿 / Python 488 项）。
+
+**本轮目标**（承接上一轮「下一步」第 1 条）：`docs/api/index.md` 引用的路由路径 `/api/...` 是否有幽灵项。
+
+**实测口径纠偏（关键）**：初版按「孤立路径片段」比对，报出 **10 个幽灵** —— 实为文档站栏目名
+（`/api/admin/v1`、`/api/errors`、`/api/events`、`/api/routes`、`/api/schemas` 等）。收窄为
+「同一行内紧邻的方法 + 路径」二元组后：**16 个二元组全部真实，幽灵 0**。
+
+**但判据确有缺口**：既有两条判据都不检查索引自己点名的路由。实测插
+`GET /api/app/v1/ghost-probe-resource` → 17 项相关守卫**全 OK**。
+
+**续会话 58 收口（D-A-275）**：`tests/unit/test_api_index_route_pair_guard.py` **3 项**。
+- `test_index_route_pairs_are_registered`：幽灵二元组逐条点名（方法写错也算）。
+- `test_scan_surface_is_not_trivial_and_alive`：≥100 allowlist 路由 / ≥10 索引二元组 / 必含已登记项。
+- `test_ghost_pair_detection_is_self_proving`：纯函数自证（含「同路径换方法必须判红」）。
+- 负向验证：幽灵路径 → FAILED 点名；`POST` 被写成 `GET` → FAILED 点名；还原后 3 项全绿、零残留。
+
+**门禁证据（D-A-275）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc63.log`；
+13 阶段逐段 `[PASS]`、Python 单元 488 -> **491 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
+`docs/events-guide.md` 第 3 节起的中文叙述里点名的路由（非第 2 节分组表）是否也需要同类判据。

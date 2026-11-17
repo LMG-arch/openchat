@@ -462,3 +462,11 @@
 - **实测零违约**：`docs/api/index.md` 引 CFG-05/11/15/29/31/32/33/35/41 共 **9** 个全部在册，幽灵 **0**；错误码 6 个（OCH-1002/1005/3003/4001/4003/4004）另由 `test_error_code_docs_guard` 覆盖，幽灵 0。
 - **负向验证（两处真实引用面各一次）**：① `docs/api/index.md` 插 `CFG-77` → **FAILED** 并点名 `{'CFG-77': {'docs/api/index.md'}}`；② 单接口页 `get-api-app-v1-conversations.md` 插 `CFG-88` → **FAILED** 并点名该页。两次均逐字节还原后 3 项全绿、`git status` 零残留。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md` 引用的路由路径（`/api/...`）是否也有幽灵项（与 D-A-274 同族但对象是路径字符串）。
+
+- **2026-11-18 终态维护（index.md 路由二元组反向判据，D-A-275）**：不新增 T 编号。`docs/api/index.md` 的既有两条判据**都不检查索引自己点名的路由**——`test_docs_api::test_index_references_every_route_doc` 查「登记 → 索引」（页面文件名是否被索引），`test_api_index_link_guard` 查链接完整性（`routes/*.md` 是否指向真实文件）。缺陷后果：索引是第三方最先读的页面，白名单硬门禁要求「未登记即不存在」，而索引正文可以凭空造出未登记接口；把 `POST` 写成 `GET` 同样静默通过，第三方按索引调用会拿到 404 / 405。
+- **实测（先测后施工，取证完整）**：在 index.md 正文插入 `GET /api/app/v1/ghost-probe-resource` → `test_docs_api` + `test_api_index_link_guard` + `test_docs_cfg_reference_guard` 共 **17 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_api_index_route_pair_guard.py` **3 项**）：① index.md 里每个「方法 + `/api/...` 路径」二元组必须命中 allowlist 的 `(method, path)`，幽灵逐条点名，**方法写错也算幽灵**；② 扫描面非平凡 + **活体**（allowlist ≥100 路由、索引 ≥10 不同二元组、必含已登记二元组，防解析失效后恒真）；③ `ghost_pairs()` 纯函数自证（含「同路径换方法必须判红」，不依赖改仓库文件）。
+- **口径取舍（本轮最有信息量的实测否决，如实登记）**：初版按「孤立路径片段」比对，报出 **10 个幽灵**——实为文档站栏目名（`/api/admin/v1`、`/api/errors`、`/api/events`、`/api/routes`、`/api/schemas` 等）。收窄为「**同一行内紧邻**的方法 + 路径」二元组后幽灵归零。宽口径会逼改 10 处合法文档而零信息增量。
+- **实测零违约**：index.md 解析到 **16** 个不同二元组，全部命中 allowlist（135 路由），幽灵 **0**。
+- **负向验证（两个真实腐化方向）**：① 插 `GET /api/app/v1/ghost-probe-resource` → **FAILED** 并点名 `[('GET', '/api/app/v1/ghost-probe-resource')]`；② 把真实登记的 `POST /api/relay/v1/registrations` 在索引里写成 `GET` → **FAILED** 并点名 `[('GET', '/api/relay/v1/registrations')]`。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/events-guide.md` 第 3 节起中文叙述里点名的路由（非第 2 节分组表）是否也需要同类判据。
