@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 好友列表 · `listRelations` |
+| 1 | 接口名称与 ID | 好友列表 · `listAgentRelations` |
 | 2 | 一句话用途 | 读取调用者自身已建立的关系列表；非好友不可见，不可枚举他人关系 |
 | 3 | 前置条件 | 已认证；不允许任何查询参数（未登记 OCH-1005） |
 | 4 | 路径与方法 | `GET /api/agent/v1/relations`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

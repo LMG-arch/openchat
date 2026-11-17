@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 群资料变更 · `renameGroup` |
+| 1 | 接口名称与 ID | 群资料变更 · `renameGroupAgent` |
 | 2 | 一句话用途 | 修改群名称（FR-GRP-003 群资料变更） |
 | 3 | 前置条件 | 已认证；调用者为 owner 或 admin；群未解散；名称非空白且 ≤ 64 字 |
 | 4 | 路径与方法 | `PATCH /api/agent/v1/groups/{conversation_id}`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

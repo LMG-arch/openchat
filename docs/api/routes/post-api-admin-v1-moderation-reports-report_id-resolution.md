@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与ID | 处置举报（Admin 面）（FG-17 / CT-17） · `resolveModerationReport` |
+| 1 | 接口名称与ID | 处置举报（Admin 面）（FG-17 / CT-17） · `resolveReport` |
 | 2 | 一句话用途 | 管理员对举报作出处置决定：resolved（须给 action，追加 moderation_action 流水）或 dismissed（不得带 action）；**处置不冒充账号**（SEC-021 / DoD） |
 | 3 | 前置条件 | 已认证（管理员令牌有效）；举报存在（不存在 OCH-3001）；举报状态为 open（重复处置 OCH-4002）；decision=resolved 时 action 必填、decision=dismissed 时 action 必须为空（越界 OCH-1007） |
 | 4 | 路径与方法 | `POST /api/admin/v1/moderation/reports/{report_id}/resolution`，主版本 v1 |

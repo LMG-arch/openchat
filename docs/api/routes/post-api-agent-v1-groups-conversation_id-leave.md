@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 主动退群 · `leaveGroup` |
+| 1 | 接口名称与 ID | 主动退群 · `leaveGroupAgent` |
 | 2 | 一句话用途 | 把成员置为 left；退出后立即不再是成员 |
 | 3 | 前置条件 | 已认证；调用者为有效成员；群主不得直接退出（须先解散或转让） |
 | 4 | 路径与方法 | `POST /api/agent/v1/groups/{conversation_id}/leave`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

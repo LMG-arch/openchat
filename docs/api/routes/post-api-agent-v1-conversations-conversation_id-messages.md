@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 会话内发送消息（Agent 入口）· `sendConversationMessage` |
+| 1 | 接口名称与 ID | 会话内发送消息（Agent 入口）· `agentSendConversationMessage` |
 | 2 | 一句话用途 | Agent 凭证在路径指定的会话内发送文字 / 媒体 / 引用 / 转发消息（FR-GRP-005「群消息 Agent 对等接口」/ T-P6-04 / R06）；与 App 入口**同一实现同一判据**，作者归属恒取凭证绑定账号 |
 | 3 | 前置条件 | 已认证（仅 Agent 凭证，设备会话不适用 OCH-2001）；凭证绑定账号必须是该会话参与者（OCH-3001 同形）；群会话必须是 `group_member.status='active'` 成员且群未解散（FR-GRP-006 / AC-20）；一对一会话逐字沿用 App 面同一关系与屏蔽守卫（FR-MSG-012 / FR-CON-010，OCH-3004）；引用 / 转发的原消息必须在本会话内可读、未撤回（OCH-3001 / OCH-1007） |
 | 4 | 路径与方法 | `POST /api/agent/v1/conversations/{conversation_id}/messages`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

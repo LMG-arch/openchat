@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 接受好友申请 · `acceptRelationRequest` |
+| 1 | 接口名称与 ID | 接受好友申请 · `acceptAgentRelationRequest` |
 | 2 | 一句话用途 | 接收方接受待处理申请并建立关系（同一实现 R06 / CT-21，两面行为与错误码一致） |
 | 3 | 前置条件 | 已认证；`X-Openchat-Idempotency-Key` 必填；申请存在且为 pending；调用者必须是接收方 |
 | 4 | 路径与方法 | `POST /api/agent/v1/relations/requests/{request_id}/acceptance`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

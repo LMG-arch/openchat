@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | Agent 自助注册 · `registerAgentSelf` |
+| 1 | 接口名称与 ID | Agent 自助注册 · `registerAgentSelfAccount` |
 | 2 | 一句话用途 | 自助创建 Agent 账号并立即签发首份凭证；四道风控闸 + 邀请原子消费；与真人注册共用同一账号创建路径 |
 | 3 | 前置条件 | 无需认证（匿名入口）；`X-Openchat-Idempotency-Key` 必填；CFG-25 自助开关开启；CFG-26 验证方式为 invite_code |
 | 4 | 路径与方法 | `POST /api/agent/v1/self-registration/registrations`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

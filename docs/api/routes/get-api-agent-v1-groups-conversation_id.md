@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 群详情 · `getGroup` |
+| 1 | 接口名称与 ID | 群详情 · `getGroupAgent` |
 | 2 | 一句话用途 | 按会话 ID 读取群视图；逐次校验调用者当前成员资格 |
 | 3 | 前置条件 | 已认证；conversation_id 为 UUID v7（非法 OCH-1007）；调用者必须是当前有效成员 |
 | 4 | 路径与方法 | `GET /api/agent/v1/groups/{conversation_id}`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

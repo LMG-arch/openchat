@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 发起好友申请 · `createRelationRequest` |
+| 1 | 接口名称与 ID | 发起好友申请 · `createAgentRelationRequest` |
 | 2 | 一句话用途 | 向指定账号发起好友申请；双方已建立或存在未完结申请时明确拒绝；任一方向屏蔽 OCH-3004 |
 | 3 | 前置条件 | 已认证；`X-Openchat-Idempotency-Key` 必填；目标账号存在、非自身、无屏蔽、无未完结申请 |
 | 4 | 路径与方法 | `POST /api/agent/v1/relations/requests`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与ID | 管理员登录（Admin 面）（FG-17 / CT-17） · `adminLogin` |
+| 1 | 接口名称与ID | 管理员登录（Admin 面）（FG-17 / CT-17） · `issueAdminSession` |
 | 2 | 一句话用途 | 管理员以 CFG-05 登记的账号名 + 该账号既有口令换取无状态 HMAC 管理员令牌（H08 / SEC-021） |
 | 3 | 前置条件 | 服务端已配置 CFG-05 `OCH_ADMIN_INITIAL_ACCOUNT`（未配置则管理面整体不可用，一律 401 同形）；账号名必须与登记值完全相等，口令经 M011 强 KDF 校验；**不自动创建管理员账号**（无头环境不把口令写进配置） |
 | 4 | 路径与方法 | `POST /api/admin/v1/sessions`，主版本 v1（`X-Openchat-Api-Version: v1` 必须与路径一致，否则 OCH-4003） |

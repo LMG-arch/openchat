@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 邀请成员 · `inviteGroupMember` |
+| 1 | 接口名称与 ID | 邀请成员 · `inviteGroupMemberAgent` |
 | 2 | 一句话用途 | 邀请本实例账号入群；首版邀请即加入（请求成功返回 status=active 成员行） |
 | 3 | 前置条件 | 已认证；邀请者为有效成员；被邀请为本实例 active 账号（他服标识 OCH-1003）；有效成员数超上限 OCH-1007（不静默截断）；已在群内幂等返回既有行 |
 | 4 | 路径与方法 | `POST /api/agent/v1/groups/{conversation_id}/invites`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |
