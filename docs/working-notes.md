@@ -5387,5 +5387,9 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 **顺带核对（均非缺口）**：`retryable`/HTTP 逐行比对已有 `test_error_code_docs_guard`；`event_version`
 实测 66/66 全为 1，与文档「全部为 event_version 1」一致。
 
-**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`docs/self-registration-guide.md` 的四道风控闸
-（CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与 `compat.baseline.json` 是否双向完备。
+**门禁证据（D-A-276）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc64.log`；
+13 阶段逐段 `[PASS]`、Python 单元 491 -> **494 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`docs/self-registration-guide.md` 的四道风控闸
+（CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与
+`compat.baseline.json` 是否双向完备。
