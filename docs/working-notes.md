@@ -4294,3 +4294,12 @@ Python 单元 249 → **253 项 / 0 失败**；负向验证注入 `NegProbe.js` 
 3. 扫描面非平凡（同现字面量 ≥ 10 且必含 CFG-23 / CFG-55 / CFG-58）+ 负向自证（虚构编号 / 张冠李戴必红）。
 
 **下一步**：写守卫 → Python 单元 + `dev check` → D-A-237 / 进度表 → 合回 develop。
+
+**收口**：守卫 5 项全绿；负向验证注入 `CfgProbe.kt`（CFG-18 张冠李戴）→ FAILED 点名，删除后全绿。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc24.log`），
+Python 单元 258 → **263 项 / 0 失败**。
+**下一轮可选面**：① 备份包 manifest 顶层字段（14 个）↔ `docs/backup-restore.md` 已实测全覆盖，
+但嵌套结构（`BackupScopeEntry.clause/requirement`、`BackupExclusion.item/reason`、
+`BackupConfigEntry.value/sensitive`、`BackupEncryption.algorithm/kdf/...`）未在文档按字段名写明——
+属文档颗粒度问题、非缺陷，是否补写按「无缺陷不施工」暂缓；② `docs/operations*` 与 allowlist 的
+CMD-F 映射对账；③ 事件 payload 面经复核无可机械证伪的漂移，已作废。
