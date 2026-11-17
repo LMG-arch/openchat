@@ -4403,3 +4403,12 @@ allowlist 的**`auth` 列**（none / session / agent_credential / admin / relay_
 **已实测**：4 项全绿；注入 `NegLiteralProbe.js`（`request('/api/server/v1/fabricated-literal')`）
 → 判据 FAILED 并点名路径与文件，删除后全绿。
 **下一步**：Python 全量单元 → `dev check`（新日志 dc28）→ D-A-241 + 进度表 → 合回 develop。
+
+**收口**：4 项全绿；负向探针（`NegLiteralProbe.js`）实测 FAILED 并点名路径与文件，删除后逐字节还原。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc28.log`，13 阶段逐段 `[PASS]`，
+Python 单元 273 → **277 项 / 0 失败**，CK-13 扫 694 跟踪文件）。中段 `CK-02 / CK-08 FAILED` 为守卫负向探针的
+预期输出，非回归。
+**下一轮可选面**：① 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
+路由 / 字段 ↔ allowlist」已由 D-A-235—241 覆盖完毕；② KI-018 剩余 7 个配置变量均需先有功能面或契约登记，
+本机无可独立接线项；③ 路由树运行期枚举需 `Main.kt` 结构性重构（0.2.0）；④ 备份包 manifest 嵌套字段属
+文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

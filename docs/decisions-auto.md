@@ -2718,3 +2718,27 @@
   接口，判据自动生效。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   Python 单元 270 → **273 项**。
+
+### D-A-241 控制台任意调用点的 /api 字面量必须已登记（2026-11-17）
+
+- **问题**：D-A-235 / 238 / 239 / 240 四条守卫只认 `fetch(` 与 `adminRequest(` 两种调用名，
+  且要求首实参是字符串或模板字面量。因此 `web/console/src/api/client.js` 里
+  `request('/api/server/v1/metadata')` 这类**经本地辅助器转发**的调用点完全没有判据：
+  把路径改成未登记值，四条守卫全绿，用户点开页面才 404。这是白名单硬门禁在控制台面的第四处盲区。
+- **核对（先测后施工）**：控制台现有首实参为 `/api/` 字面量的调用点 2 处
+  （`/api/server/v1/metadata` 与 `/api/admin/v1/sessions`），**均已在 allowlist 登记**，
+  当前无实测缺陷，故零业务代码改动，只补判据。
+- **决定**：新增 `tests/unit/test_console_call_literal_guard.py` 4 项，判据**不看调用名**——
+  任何函数调用，其首实参是以 `/api/` 开头的字面量，所指向的归一路径必须已登记：
+  ① 路径必须已登记（未登记即红并点名路径与文件）；
+  ② 扫描面非平凡且必含 `/api/server/v1/metadata` 与 `/api/admin/v1/sessions`
+  （后者的价值正是「辅助器转发盲区」的活体覆盖）；
+  ③ 虚构探针必判未登记（负向自证）；
+  ④ 归一化三样例（模板参数归一为 `{}`、查询串截断、裸前缀基址不计入）。
+- **口径取舍（刻意不做的事）**：**不猜方法**。任意本地辅助器的方法无法从调用点推断，
+  猜方法只会产生假阳性；方法维度仍由 D-A-238 的 `(方法, 路径)` 守卫负责，两者互补不重复。
+- **负向验证（真实变异，逐字节还原）**：注入 `web/console/src/api/NegLiteralProbe.js`
+  （`request('/api/server/v1/fabricated-literal')`）→ 判据 `FAILED` 并点名
+  `/api/server/v1/fabricated-literal @ web\console\src\api\NegLiteralProbe.js`；删除后 4 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  Python 单元 273 → **277 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc28.log`）。
