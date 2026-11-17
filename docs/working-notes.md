@@ -4334,20 +4334,32 @@ CK-13 扫 692 跟踪文件。
 的颗粒度差属文档问题非缺陷（D-A-237 轮已判暂缓）；③ KI-018 剩余 7 个配置变量均需先有功能面 /
 契约登记，本机无可独立接线项。
 
-### 续会话 21 · 实现侧路由树 ↔ allowlist 封闭守卫（D-A-238，进行中）
+### 续会话 21（后半）· 控制台对幂等写接口必须带幂等键（D-A-239）
 
-**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）。按终态维护口径清偿门禁缺口。
-**缺口定位**：白名单硬门禁目前只守 allowlist ↔ OpenAPI（CK-03）、allowlist ↔ CLI（CK-10）、
-console 请求 ↔ allowlist（D-A-235）、登记面 → 实现（错误码 / 事件 / CFG / 迁移对象）；**唯一没有
-机械判据的是「Ktor 实际注册的路由 ⊆ allowlist」**——实现侧新加一条路由而 allowlist 没登记，
-不会有任何门禁报红（这正是「未登记接口一律不实现」的正面守卫）。
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）。工作树残留一份**未提交但已完整**的
+守卫增量（`tests/unit/test_console_routes_guard.py` 8 → 11 项），本轮接手核实并收口。
 
-**保守实现路径（不重构 Main.kt）**：`buildOpenchatServer(config, db, ...)` 是公开工厂并返回
-`EmbeddedServer`，测试可直接 `start(wait = false)` 后用 Ktor `Routing` 插件枚举路由树
-（`application.plugin(Routing)` 的 children 逐层拼接路径），把每个叶子路径归一成 `{}`
-参数形态后与 `contracts/routes.allowlist.yaml` 的 path 集合双向比较：
-① 注册了但未登记 → 红（硬门禁正方向）；② 登记了但未注册 → 红（防「文档里有接口、实现没有」）。
-排除面：`/console/` 静态资源与 `openchatctl` 管理面不由 allowlist 表达的部分需实测确认后显式列出理由。
+**缺口定位**：D-A-238 已把控制台守卫收紧到 `(方法, 路径)`，但**幂等键**仍无判据——手册 2.7
+要求写请求必带 `X-Openchat-Idempotency-Key`；allowlist 中标记 `idempotent: true` 的接口
+（如举报处置 `POST /api/admin/v1/moderation/reports/{report_id}/resolution`）若调用点漏带，
+管理员双击或网络重试会产生**重复业务结果**，且不会有任何门禁报红。
 
-**下一步**：读一个既有 E2E 测试的装配骨架（AppRoutesTest / GovernanceTest 的 Stack）→ 写
-`RouteRegistrationGuardTest` → 跑 `:server:jvm:test` → `dev check` → D-A-238 / 进度表 → 合回 develop。
+**实测结果（先测后施工）**：控制台 `adminRequest(path, { idempotent = false })` 辅助器已按开关
+写头，4 处调用点均带 `idempotent: true`（举报处置 / 封禁 / 解封等），**当前无实测缺陷**；
+故本轮零业务代码改动，只补判据。
+
+**判据（3 项新增，合计 11 项）**：
+① 登记为 `idempotent: true` 且在控制台被调用的写接口，调用点必须带幂等键
+   （直接 `fetch` 写头，或 `adminRequest` 传 `idempotent: true`）；
+② 扫描面非平凡（幂等写调用 ≥ 3 且必含举报处置）；
+③ 负向自证：漏带的两种写法判红、带上的两种写法放行。
+
+**负向验证（真实变异）**：删掉 `ModerationPage.vue` 举报处置调用的 `idempotent: true`
+→ 判据 `FAILED` 并点名 `POST /api/admin/v1/moderation/reports/{}/resolution @ ...ModerationPage.vue`；
+逐字节还原后 11 项全绿。
+
+**路由树守卫（CK-03 正方向）本轮不做**：可靠枚举需把 `Main.kt` 的 `routing {}`（内联 30+ 装配参数）
+抽成模块函数后运行时遍历路由树，属 0.2.0 门禁增强（同 D-A-233 结论），终态冻结期不为此重构
+生产装配；已登记，避免下轮重复推演。
+
+**下一步**：Python 全量单元 → `dev check` 13 阶段 → D-A-239 / 进度表 → 合回 develop。
