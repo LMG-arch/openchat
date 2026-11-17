@@ -6,7 +6,7 @@
 | 2 | 一句话用途 | 向指定账号发起好友申请；双方已建立或存在未完结申请时明确拒绝；任一方向屏蔽 OCH-3004 |
 | 3 | 前置条件 | 已认证；`X-Openchat-Idempotency-Key` 必填；目标账号存在、非自身、无屏蔽、无未完结申请 |
 | 4 | 路径与方法 | `POST /api/agent/v1/relations/requests`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |
-| 5 | 请求头 | X-Openchat-Api-Version（必填）；Authorization（必填，Agent 凭证 Bearer）；X-Openchat-Request-Id（可选）；X-Openchat-Client（可选） |
+| 5 | 请求头 | X-Openchat-Api-Version（必填）；Authorization（必填，Agent 凭证 Bearer）；X-Openchat-Idempotency-Key（必填，缺失 OCH-1002）；X-Openchat-Request-Id（可选）；X-Openchat-Client（可选） |
 | 6 | 请求字段 | body：`recipient_account_id`（必填，UUID v7）、`message`（可选，附言；为空必须不传而非空串） |
 | 7 | 响应字段 | `data`：`RelationRequestView`——request_id / requester_account_id / recipient_account_id / status / message / created_at / updated_at |
 | 8 | 错误码 | OCH-1002（缺幂等键，400）；OCH-1005（查询参数未登记，400）；OCH-1007（字段越界 / 非法 UUID / 附言空串，422）；OCH-3001（目标不存在，403）；OCH-3004（屏蔽 / 不可交互，403）；OCH-4001（幂等键冲突，409）；OCH-4005（已建立或申请未完结，409）；OCH-4003（版本门，409）；OCH-5001（限流，429）；OCH-7002（平台内部错误，503） |
