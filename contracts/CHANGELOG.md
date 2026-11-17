@@ -12,13 +12,13 @@
 - **影响 FG / CT**：FG-13 / CT-13（动态流与个人空间分页）、FG-17 / CT-17（管理员举报队列）、
   FG-18（管理面请求头）、CT-02 / CT-03（契约有效性）
 - **变更内容**：内部 `$ref` 悬空修复，纯文档片段补齐，零业务面变更——
-  - `openchat.app.v1.yaml` / `openchat.agent.v1.yaml`：`components.parameters` 补 `cursor` / `limit`
+  - `openchat.app.v1.yaml` / `openchat.agent.v1.yaml`：components 的 parameters 段补 `cursor` / `limit`
     （此前只在部分 operation 里以内联 `- name: cursor` 形式出现，`$ref` 形态从未定义）；
   - app `listMomentFeed`、agent `agentListMomentFeed` / `agentListPersonalSpace` 三个动态读
     operation 补 `cursor` / `limit` 引用（实现侧 `MomentRoutes` 早已
     `allowedQueryParams = setOf("cursor","limit")`，属契约与实现的声明面缺漏）；
-  - `openchat.admin.v1.yaml`：`components.parameters` 补 `client` / `status` / `cursor` / `limit`，
-    `components.responses` 补 `capacity`（429，与 app / agent 同名响应逐字同形）。
+  - `openchat.admin.v1.yaml`：components 的 parameters 段补 `client` / `status` / `cursor` / `limit`，
+    responses 段补 `capacity`（429，与 app / agent 同名响应逐字同形）。
 - **是否破坏性**：否（additive：只新增 components 定义与 operation 参数引用；135 条路由、
   全部 schema、错误码字典、事件字典、allowlist 一字不改）
 - **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；`contract diff` 零破坏性变更；
