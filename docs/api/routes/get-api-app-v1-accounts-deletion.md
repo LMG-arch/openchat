@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无（读幂等） |
 | 14 | 删除 / 撤回语义 | 不适用（读取不改数据） |
 | 15 | 审计 | 读路由不产生 api_request 审计行 |
-| 16 | 契约测试编号 | `AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
+| 16 | 契约测试编号 | CT-05（登记编号）：`AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
 | 17 | 兼容策略 | AccountDeletionView 字段只增不改不删；status 三态封闭清单不扩 |
 | 18 | 对应 CLI 命令 | `account deletion`（routes.allowlist cli 登记） |

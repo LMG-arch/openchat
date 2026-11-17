@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无（撤销令牌不写业务事件） |
 | 14 | 删除 / 撤回语义 | 撤销保留行可追溯（`revoked_at` 非空，行永久保留、不删除，与 M030 / M031 / M033 同口径）；撤销令牌不改变任何业务事实：消息、事件投递、会话与授权判定一律照常（规格 637 行） |
 | 15 | 审计 | 写路由经标准写管线产生 api_request 审计行（source / credential_id 必填，H06） |
-| 16 | 契约测试编号 | `PushTokenTest`（撤销后推送不再投递 / 重复撤销幂等 / 他人令牌同形 OCH-3001） |
+| 16 | 契约测试编号 | CT-21（登记编号）：`PushTokenTest`（撤销后推送不再投递 / 重复撤销幂等 / 他人令牌同形 OCH-3001） |
 | 17 | 兼容策略 | 撤销语义与 PushTokenView 的 revoked_at 字段只增不改不删 |
 | 18 | 对应 CLI 命令 | `account push-token`（routes.allowlist cli 登记） |

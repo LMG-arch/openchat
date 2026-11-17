@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 发射 `account.deletion_started`（既有登记类型，接收面 = 账号自身，载荷 account_id / started_at / cooldown_ends_at / cooldown_seconds / source） |
 | 14 | 删除 / 撤回语义 | 不适用（冷却期内数据一律不删除，D-A-114；到期未撤销才清理） |
 | 15 | 审计 | 写路由记录 api_request 审计行；申请行（account_deletion）记录 source / credential_id / 冷却秒数快照（强审计留痕 FR-STS-004） |
-| 16 | 契约测试编号 | `AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
+| 16 | 契约测试编号 | CT-05（登记编号）：`AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
 | 17 | 兼容策略 | AccountDeletionRequest 字段只增不改；`confirmation_token` 必填与一次性语义不放宽；CFG-29 冷却秒数在申请时快照，改配置不影响进行中的注销 |
 | 18 | 对应 CLI 命令 | `account deletion`（routes.allowlist cli 登记） |

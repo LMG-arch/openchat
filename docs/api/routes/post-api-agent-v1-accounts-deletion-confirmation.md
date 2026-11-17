@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无（签发不改任何业务状态、不发射事件） |
 | 14 | 删除 / 撤回语义 | 不适用（不删除 / 撤回任何数据） |
 | 15 | 审计 | 写路由记录 api_request 审计行（endpoint / source / 凭证 ID / 结果） |
-| 16 | 契约测试编号 | `AccountDeletionTest`（Agent 面与 App 面同一实现逐字段一致；账号类型不改变任何阈值与能力） |
+| 16 | 契约测试编号 | CT-21（登记编号）：`AccountDeletionTest`（Agent 面与 App 面同一实现逐字段一致；账号类型不改变任何阈值与能力） |
 | 17 | 兼容策略 | DeletionConfirmationIssued 字段只增不改不删；confirmation_token 有效期与明文一次性语义不放宽 |
 | 18 | 对应 CLI 命令 | `account deletion`（routes.allowlist cli 登记） |
