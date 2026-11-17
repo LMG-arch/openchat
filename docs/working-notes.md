@@ -5360,5 +5360,8 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 - `test_ghost_pair_detection_is_self_proving`：纯函数自证（含「同路径换方法必须判红」）。
 - 负向验证：幽灵路径 → FAILED 点名；`POST` 被写成 `GET` → FAILED 点名；还原后 3 项全绿、零残留。
 
-**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
+**门禁证据（D-A-275）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc63.log`；
+13 阶段逐段 `[PASS]`、Python 单元 488 -> **491 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
 `docs/events-guide.md` 第 3 节起的中文叙述里点名的路由（非第 2 节分组表）是否也需要同类判据。
