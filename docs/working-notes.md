@@ -4318,3 +4318,18 @@ CMD-F 映射对账；③ 事件 payload 面经复核无可机械证伪的漂移�
 
 **下一步**：读 `tests/unit/test_console_routes_guard.py` 与 console 请求辅助器 → 改造守卫 →
 Python 单元 → `dev check` → D-A-238 + 进度表 → 合回 develop。
+
+**收口**：守卫 4 → **8 项**，实测 5 组控制台调用点
+（`GET metadata` / `POST sessions` / `GET moderation/reports` / `POST reports/{}/resolution` /
+`POST|DELETE accounts/{}/ban`）**全部已登记，无实测缺陷**，本轮纯补判据、零业务改动。
+负向验证：注入 `web/console/src/api/NegMethodProbe.js`
+（`fetch('/api/admin/v1/moderation/reports', { method: 'DELETE' })`）→ 判据 `FAILED` 并精确点名
+`DELETE /api/admin/v1/moderation/reports @ …\NegMethodProbe.js`；删除后 8 项全绿。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc25.log`，13 阶段逐段 `[PASS]`），
+Python 单元 263 → **267 项 / 0 失败**；契约 144 文件逐字节复现；CK-10 `135 routes / 63 cli names / 0 pending`；
+CK-13 扫 692 跟踪文件。
+**下一轮可选面**：① 路由注册面（实现侧）↔ allowlist 的运行期枚举仍缺判据——可靠做法是把
+`Main.kt` 的 `routing {}` 抽成模块函数后在测试里枚举路由树（D-A-233 已判为 0.2.0 增强，
+需一次结构性重构，风险高于收益，暂缓）；② 备份包 manifest **嵌套**字段 ↔ `docs/backup-restore.md`
+的颗粒度差属文档问题非缺陷（D-A-237 轮已判暂缓）；③ KI-018 剩余 7 个配置变量均需先有功能面 /
+契约登记，本机无可独立接线项。
