@@ -2743,6 +2743,27 @@
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   Python 单元 273 → **277 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc28.log`）。
 
+### D-A-243 部署资产（`deploy/`）里的 `/api/...` 路径必须已登记（2026-11-17）
+
+- **问题**：D-A-235—242 的守卫分别覆盖 `web/console/src`、`tools/mock-agent`、`relay/server`，
+  **部署资产完全没有判据**。容器健康检查 / systemd / Windows 服务 / 编排文件都在**生产环境**直接
+  打服务端：写一个未登记路径时门禁全绿，容器起来后健康检查失败或探针超时，属最贵的一类故障。
+  `deploy/container/healthcheck.sh` 的注释已明文承诺「必须打已登记路由」，但该承诺此前无人守。
+- **核对（先测后施工）**：实测 `deploy/` 下脚本与编排文件的 `/api/...` 字面量只有
+  **`/api/server/v1/metadata` 一条**（容器健康检查探测），已登记 → **当前无实测缺陷**，
+  故零部署资产改动，只补判据。
+- **决定**：新增 `tests/unit/test_deploy_routes_guard.py` 4 项：① 路径必须已登记（点名路径 + 文件）；
+  ② 扫描面非平凡且必含 `/api/server/v1/metadata`（当前唯一活体探测点）；③ 虚构路径自证；
+  ④ 归一化两样例（`${base_url}` 前缀不计入、`${id}` 与 `{id}` 均归一为 `{}`、查询串截断）。
+- **口径取舍（刻意不做的事）**：**只看路径不看方法**。健康检查脚本用裸 `/dev/tcp` 手写 HTTP 请求行、
+  编排文件用 command 数组，方法散落在不同位置，按位置推断会造假阳性；方法维度由服务端 allowlist
+  登记 + 运行期 405 承担。
+- **负向验证（真实变异，逐字节还原）**：注入 `deploy/.negprobe/probe.sh`
+  （`curl -fsS "http://127.0.0.1:8080/api/server/v1/fabricated-probe"`）→ 判据 `FAILED` 并点名
+  `/api/server/v1/fabricated-probe @ deploy\.negprobe\probe.sh`；删除探针目录后 4 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  Python 单元 285 → **289 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc30.log`）。
+
 ### D-A-242 控制台之外的两处调用面：mock-agent 与中继控制面（2026-11-17）
 
 - **问题**：D-A-235—241 六条守卫全部只扫 `web/console/src`。两个同样自己拼接服务端路径的
