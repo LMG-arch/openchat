@@ -4071,3 +4071,27 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 负向验证：把新增的 `PRAGMA legacy_alter_table=OFF` 注掉重跑 →
   `migration leaves the connection ...` 必须红；还原后绿（`neg227.log`）。
 - 下一步：`dev check` 全门禁复跑 → 更新 01-progress.md 断点卡 → 合回 develop。
+
+---
+
+## 续会话 11（2026-11-17）· 进度表被误截断的修复 + 下一目标
+
+### 本轮已完成（先落盘）
+
+1. **发现并修复一处真实工程事故**：提交 `04eced6`（「进度表补记第九族」）把
+   `docs/01-progress.md` 从 310 行覆盖成 **12 行**（`git show 04eced6:docs/01-progress.md | wc -l` → 12），
+   即**整个任务表 80 行与 P0—P8 全部阶段门禁记录被删除**，只剩断点卡。
+   修复：以索引区原文（= `dea032c` 版本，已核对逐字节相同）+ 工作区新增的第九族条目
+   复原为 **311 行**，机械核对 `^| T-P` 命中 **80 个唯一 ID / 99 行**、断点卡
+   「下一任务编号：无」在位 → 提交 `92c51fe`。
+   **教训（写进纪律）**：文档补记必须**追加/插入**，不得整文件改写；
+   commit 后若 `git show <sha>:<file> | wc -l` 明显小于前一版，即为截断信号。
+
+### 下一目标（按 D-A-185 终态口径，仍不新增 T 编号）
+
+`docs/known-issues.md` 开放项里**唯一可在本机做真实修复并可机械验证**的是 **KI-018**
+（14 个 `OCH_*` 配置变量登记但零读取点，运维按附录 I 设置既不生效也不报错，
+例：`OCH_GROUP_MAX_MEMBERS` 调到 500 仍被常量 100 拒绝入群）。计划：
+先接运维最常用三项 `OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL` / `OCH_API_REQUEST_TIMEOUT_MS`，
+逐项补测试并把 `tests/unit/test_config_usage_guard.py` 的 `not-wired` 快照同步收窄，
+其余 11 项保留登记（需各自功能面接线）。
