@@ -27,6 +27,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
+from openchatctl.contractgen import check as contract_check  # noqa: E402
 from openchatctl.contractgen import generate as contract_generate  # noqa: E402
 from openchatctl.contractgen.model import (  # noqa: E402
     ContractError,
@@ -132,6 +133,42 @@ class SourceOverrideIsReallyReadTest(_TempRepoTest):
         # 仓库内既有生成物一个都不应被这次生成改动（目录清单未变）。
         repo_after = sorted(p.name for p in (REPO_ROOT / "contracts" / "generated").iterdir())
         self.assertEqual(repo_before, repo_after)
+
+
+class GeneratedDirDiagnosticsTest(_TempRepoTest):
+    """目录误配时必须点名**实际**路径与变量，不能退化成「144 个文件全缺失」的噪声。"""
+
+    def test_missing_generated_dir_is_named_with_the_variable(self):
+        missing = self.tmp / "gen-not-there"
+        buf = io.StringIO()
+        with self.env(OCH_CONTRACTS_GENERATED_DIR=str(missing)):
+            with redirect_stdout(buf):
+                code = contract_check.run_check(REPO_ROOT)
+        output = buf.getvalue()
+        self.assertEqual(code, 4, output)
+        self.assertIn(str(missing), output)
+        self.assertIn("OCH_CONTRACTS_GENERATED_DIR", output)
+        self.assertNotIn("missing generated file", output, "目录不存在不应退化为逐文件缺失")
+
+    def test_missing_manifest_names_the_actual_path(self):
+        gen = self.tmp / "gen-empty"
+        gen.mkdir()
+        buf = io.StringIO()
+        with self.env(OCH_CONTRACTS_GENERATED_DIR=str(gen)):
+            with redirect_stdout(buf):
+                code = contract_check.run_check(REPO_ROOT)
+        output = buf.getvalue()
+        self.assertEqual(code, 4, output)
+        self.assertIn(str(gen / "manifest.json"), output)
+
+    def test_default_directories_still_check_green(self):
+        buf = io.StringIO()
+        with self.env():
+            with redirect_stdout(buf):
+                code = contract_check.run_check(REPO_ROOT)
+        output = buf.getvalue()
+        self.assertEqual(code, 0, output)
+        self.assertIn("reproduce byte-identically", output)
 
 
 class InvalidConfigurationTest(_TempRepoTest):

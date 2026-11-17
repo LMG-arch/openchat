@@ -2515,3 +2515,32 @@
 - **口径**：契约源 `contracts/` 仍是唯一真相源，本笔只改**工具定位目录的方式**，默认值下
   行为与产物**逐字节不变**（`contract check` 144 文件逐字节复现、`contract diff` 无变更）。
 - **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 契约内容改动；不放宽任何 AC / CT。
+
+## D-A-233（2026-11-17，续会话 16）：生成物目录误配诊断 + 实现侧路由门禁核对
+
+- **问题 1（实测，CFG-63 接线的次生可用性缺陷）**：`contract check` 只判断
+  `<生成物目录>/manifest.json` 是否存在。目录因 `OCH_CONTRACTS_GENERATED_DIR` 指向错误位置或
+  尚未生成而整体不存在时，报错仍是旧文案 `contracts/generated/manifest.json missing`，
+  且后续诊断会退化为「144 个文件逐条缺失」的噪声——运维无法从输出定位是**哪个目录**、
+  由**哪个变量**决定。CFG-63 接线后这个缺口才暴露。
+- **决定 1**：`run_check` 先判断生成物目录是否存在：不存在 → 输出**实际绝对路径** +
+  `OCH_CONTRACTS_GENERATED_DIR` 变量名 + 下一步命令，直接退出 4；manifest 缺失 → 打印实际
+  manifest 路径；CK-02 失败页脚的「只读」提示改报实际目录。默认值下输出文本与行为不变。
+- **判据 1（只加不减）**：`test_contractgen_dirs.py` 增 3 项——目录不存在时点名路径与变量且
+  **不得**出现逐文件缺失噪声 / manifest 缺失时点名实际路径 / 默认目录 `run_check` 仍全绿。
+- **问题 2（核对结论，非缺陷）**：借本轮核对 CK-03 的实际口径——`ck_registry` 描述为
+  「实现中的路由全部在 allowlist 内」，但真实实现（`contractgen/validate.py` 163—175）是
+  **allowlist ↔ OpenAPI 双向**，并不读取 Kotlin 侧注册。即「实现侧多出未登记路由」目前只能靠
+  代码评审发现，没有机械门禁；「已登记但未接线」则由各路由测试逐个覆盖（135 条均有 HTTP 测试），
+  属覆盖但非封闭。
+- **决定 2（最保守，不造半截实现）**：**本轮不新增静态解析守卫**。静态解析 Ktor DSL 需要处理
+  `route(prefix) { get(child) }` 嵌套、`authV1(surface, base)` 这类同一字面量按两个 base 复用、
+  以及函数参数前缀，规则脆弱且会长期误报／漏报（与 D-A-185「只认实测缺陷、不造噪声」冲突）。
+  可靠做法是**运行时枚举**：把 `Main.kt` 的 `routing { ... }` 抽成可复用的
+  `Application.openchatModule(...)`，在 JVM 测试里用 Ktor 路由树枚举实际注册集并与
+  `contracts/generated/routes/routes.json` 双向比对（或对每条登记路由做无凭证探针，断言
+  非 404）。该改动静止涉及 Main 装配重构，列入 0.2.0 门禁增强，不属本轮纯配置接线范围。
+- **顺带确认（结构性封闭，无需施工）**：错误码 → HTTP 状态 / retryable 由 `contracts/errors.yaml`
+  生成到 `OchErrorCode` 枚举构造参数（`httpStatus` / `retryable`），运行时直接读生成值，
+  **不存在实现侧手写状态映射**，因此没有 KI-017 那类「字典 409 / 实现 503」的漂移面。
+- **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 契约内容改动；不放宽任何 AC / CT。
