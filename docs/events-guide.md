@@ -86,7 +86,7 @@ failed / unsupported，D-A-063）。其余为开式载荷；消费方必须忽�
   一键停用后已建立连接**立即**以 4403 断开（H07），一个账号的全部连接同时断链。
 - **实时推送**：连接期间按连接级游标轮询推送新事件，at-least-once；事件信封与
   Webhook 完全一致（同一序列化器）。
-- **心跳**：CFG-16（`OCH_WS_PING_INTERVAL_SECONDS` 配置族）驱动 RFC 6455
+- **心跳**：CFG-16（`OCH_WS_HEARTBEAT_SECONDS`）驱动 RFC 6455
   ping/pong；超时未响应按断线处理。连接在线只代表通道状态，不代表对方已理解
   （规格 13.1）。
 - **断线补拉**：客户端发送 `{"kind":"pull","cursor":<server_cursor>,"limit":<n>}`
