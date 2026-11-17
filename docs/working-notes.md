@@ -4333,3 +4333,42 @@ CK-13 扫 692 跟踪文件。
 需一次结构性重构，风险高于收益，暂缓）；② 备份包 manifest **嵌套**字段 ↔ `docs/backup-restore.md`
 的颗粒度差属文档问题非缺陷（D-A-237 轮已判暂缓）；③ KI-018 剩余 7 个配置变量均需先有功能面 /
 契约登记，本机无可独立接线项。
+
+### 续会话 21（后半）· 控制台对幂等写接口必须带幂等键（D-A-239）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）。工作树残留一份**未提交但已完整**的
+守卫增量（`tests/unit/test_console_routes_guard.py` 8 → 11 项），本轮接手核实并收口。
+
+**缺口定位**：D-A-238 已把控制台守卫收紧到 `(方法, 路径)`，但**幂等键**仍无判据——手册 2.7
+要求写请求必带 `X-Openchat-Idempotency-Key`；allowlist 中标记 `idempotent: true` 的接口
+（如举报处置 `POST /api/admin/v1/moderation/reports/{report_id}/resolution`）若调用点漏带，
+管理员双击或网络重试会产生**重复业务结果**，且不会有任何门禁报红。
+
+**实测结果（先测后施工）**：控制台 `adminRequest(path, { idempotent = false })` 辅助器已按开关
+写头，4 处调用点均带 `idempotent: true`（举报处置 / 封禁 / 解封等），**当前无实测缺陷**；
+故本轮零业务代码改动，只补判据。
+
+**判据（3 项新增，合计 11 项）**：
+① 登记为 `idempotent: true` 且在控制台被调用的写接口，调用点必须带幂等键
+   （直接 `fetch` 写头，或 `adminRequest` 传 `idempotent: true`）；
+② 扫描面非平凡（幂等写调用 ≥ 3 且必含举报处置）；
+③ 负向自证：漏带的两种写法判红、带上的两种写法放行。
+
+**负向验证（真实变异）**：删掉 `ModerationPage.vue` 举报处置调用的 `idempotent: true`
+→ 判据 `FAILED` 并点名 `POST /api/admin/v1/moderation/reports/{}/resolution @ ...ModerationPage.vue`；
+逐字节还原后 11 项全绿。
+
+**路由树守卫（CK-03 正方向）本轮不做**：可靠枚举需把 `Main.kt` 的 `routing {}`（内联 30+ 装配参数）
+抽成模块函数后运行时遍历路由树，属 0.2.0 门禁增强（同 D-A-233 结论），终态冻结期不为此重构
+生产装配；已登记，避免下轮重复推演。
+
+**下一步**：Python 全量单元 → `dev check` 13 阶段 → D-A-239 / 进度表 → 合回 develop。
+
+**收口**：守卫 11 项全绿，真实变异负向验证成立（逐字节还原后零差异）。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（13 阶段逐段 `[PASS]`），Python 单元 267 → **270 项 / 0 失败**。
+证据日志另存为 `/d/work/toolchain/tmp/dc26.log`——**注意**：本轮首跑误用 `dc25.log`（该文件是
+D-A-238 的证据日志，已被覆盖，原文不可恢复；D-A-238 的绿色结论仍以其提交树与进度表记录为准，
+本轮未改动其代码，仅共用同一日志名属操作失误）。此后每轮先 `ls` 现有日志再定新编号。
+**下一轮可选面**：① 控制台写请求的**方法**与 allowlist 的 `idempotent` 标记之外的列（如 `auth`
+类别：前端是否对 `auth: none` 接口误发凭证）尚无判据，可做；② 备份包 manifest 嵌套字段属文档
+颗粒度非缺陷（已登记暂缓）；③ 路由树运行期枚举需 `Main.kt` 结构性重构，0.2.0 再做。

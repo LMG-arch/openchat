@@ -46,6 +46,9 @@ FIRST_ARG = re.compile(r"""^\s*[`'"]([^`'"\\]*)""")
 # `fetch` 的缺省方法是 GET（浏览器语义），`adminRequest` 的缺省方法同样是 GET
 DEFAULT_METHOD = "GET"
 ADMIN_BASE = "/api/admin/v1"
+# 写请求的幂等键（手册 2.7）：调用点直接写头，或经 `adminRequest` 的 `idempotent: true` 开关
+IDEMPOTENCY_HEADER = "X-Openchat-Idempotency-Key"
+IDEMPOTENT_FLAG = re.compile(r"\bidempotent\s*:\s*true\b")
 
 
 def normalize(path: str) -> str:
@@ -169,6 +172,64 @@ def console_calls() -> dict[tuple[str, str], set[str]]:
     return found
 
 
+def missing_idempotency(arguments: str, helper: str) -> bool:
+    """写请求是否漏了幂等键（手册 2.7：写请求必带 `X-Openchat-Idempotency-Key`）。
+
+    `adminRequest` 把幂等键收在辅助器内部，调用点以 `idempotent: true` 开关表达；
+    `fetch` 直接调用时必须在调用点写头。两种形态任一满即视为已带。
+    """
+    if IDEMPOTENCY_HEADER in arguments:
+        return False
+    if helper == "adminRequest" and IDEMPOTENT_FLAG.search(arguments):
+        return False
+    return True
+
+
+def required_idempotent_pairs() -> set[tuple[str, str]]:
+    """登记面声明为 `idempotent: true` 的 (方法, 归一路径)。"""
+    data = yaml.safe_load(ALLOWLIST.read_text(encoding="utf-8"))
+    return {
+        (str(route["method"]).upper(), normalize(route["path"]))
+        for route in data["routes"]
+        if route.get("idempotent") is True
+    }
+
+
+def console_idempotency_gaps() -> dict[tuple[str, str], set[str]]:
+    """登记为 `idempotent: true`、但控制台调用点未带幂等键的调用。"""
+    required = required_idempotent_pairs()
+    gaps: dict[tuple[str, str], set[str]] = {}
+    for path in sorted(CONSOLE_SRC.rglob("*")):
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        text = path.read_text(encoding="utf-8")
+        where = str(path.relative_to(REPO_ROOT))
+        for site in CALL_SITE.finditer(text):
+            arguments = _call_arguments(text, site.end() - 1)
+            match = FIRST_ARG.match(arguments[1:])
+            if match is None:
+                continue
+            raw = match.group(1)
+            if not raw.startswith("/"):
+                continue
+            if raw.startswith("/api/"):
+                full = raw
+            elif site.group(1) == "adminRequest":
+                full = ADMIN_BASE + raw
+            else:
+                continue
+            normalized = normalize(full)
+            if BASE_ONLY.fullmatch(normalized):
+                continue
+            method_match = METHOD_LITERAL.search(arguments)
+            method = method_match.group(1).upper() if method_match else DEFAULT_METHOD
+            if (method, normalized) not in required:
+                continue
+            if missing_idempotency(arguments, site.group(1)):
+                gaps.setdefault((method, normalized), set()).add(where)
+    return gaps
+
+
 class ConsoleRoutesGuardTest(unittest.TestCase):
     def test_every_console_path_is_registered(self):
         registered = registered_paths()
@@ -228,6 +289,49 @@ class ConsoleRoutesGuardTest(unittest.TestCase):
                 used,
                 f"方法维度扫描面漏掉了真实存在的 {expected[0]} {expected[1]}",
             )
+
+    def test_write_calls_carry_idempotency_key(self):
+        """手册 2.7：写请求必带幂等键；登记为 `idempotent: true` 的接口更不能例外。"""
+        gaps = console_idempotency_gaps()
+        self.assertEqual(
+            gaps,
+            {},
+            "控制台对幂等写接口未带幂等键（重复点击会产生重复业务结果）："
+            + "; ".join(
+                f"{method} {path} @ {', '.join(sorted(where)[:3])}"
+                for (method, path), where in sorted(gaps.items())
+            ),
+        )
+
+    def test_idempotency_scan_is_not_trivial(self):
+        overlap = required_idempotent_pairs() & set(console_calls())
+        self.assertGreaterEqual(len(overlap), 3, "控制台幂等写调用过少，判据可能恒真")
+        self.assertIn(
+            ("POST", normalize("/api/admin/v1/moderation/reports/{report_id}/resolution")),
+            overlap,
+        )
+
+    def test_missing_idempotency_detection_is_not_trivial(self):
+        """负向自证：漏带幂等键的两种写法必须被判出，带上的两种写法必须放行。"""
+        self.assertTrue(
+            missing_idempotency("('/api/admin/v1/moderation/reports', { method: 'POST' })", "fetch")
+        )
+        self.assertTrue(
+            missing_idempotency("('/moderation/reports', { method: 'POST' })", "adminRequest")
+        )
+        self.assertFalse(
+            missing_idempotency(
+                "('/api/admin/v1/moderation/reports', { method: 'POST',"
+                " headers: { 'X-Openchat-Idempotency-Key': key } })",
+                "fetch",
+            )
+        )
+        self.assertFalse(
+            missing_idempotency(
+                "('/moderation/reports', { method: 'POST', idempotent: true })",
+                "adminRequest",
+            )
+        )
 
     def test_path_scan_covers_method_scan(self):
         """两个维度必须看到同一批调用点，否则方法维度会静默漏检。"""
