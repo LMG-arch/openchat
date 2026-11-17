@@ -2573,3 +2573,24 @@
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；`RestoreOptions` / `MigrationOptions`
   为模块内构造参数（库内 API），新增字段带默认值，既有调用点不受影响——但**未提供 `keyEnvName` 的恢复
   现在会失败**，这是把「静默记错变量名」改成「显式点名 CFG-58」，属 fail closed 收紧，不是能力回退。
+
+### D-A-235 Web 控制台请求路径 ↔ 路由白名单封闭守卫（2026-11-17）
+
+- **问题**：白名单硬门禁要求「未登记的接口一律不实现」，现有机械判据只覆盖 allowlist ↔ OpenAPI
+  （CK-03）、接口 ↔ CLI（CK-10）与配置字典 → 实现（D-A-224），**`web/console` 发出的请求路径
+  没有任何判据**：前端写一个未登记路径不会让任何门禁报红，用户点进页面才发现 404。
+- **核对（先测后施工）**：实测扫 `web/console/src` 共 5 条接口路径——`/api/server/v1/metadata`、
+  `/api/admin/v1/sessions`、`/api/admin/v1/moderation/reports`（含 `${suffix}` 查询串）、
+  `/api/admin/v1/moderation/reports/{report_id}/resolution`、
+  `/api/admin/v1/moderation/accounts/{account_id}/ban`，**全部已登记，当前无实测缺陷**；
+  按「登记面 → 使用面」方向补封闭守卫，不做任何业务代码改动。
+- **决定**：新增 `tests/unit/test_console_routes_guard.py` 4 项——
+  ① console 路径必须命中 allowlist（`{param}` 与模板 `${expr}` 归一为 `{}`；`?…` 与裸尾缀模板视为
+  查询串，在 `$` 处截断；只有前缀没有资源的字符串是 base 声明，不算调用）；
+  ② 扫描面非平凡（≥3 条且必含 metadata / admin 登录 / 举报处置）；③ 虚构路径必须判未登记（自证）；
+  ④ 归一函数三条样例（查询串截断 / 路径参数归一 / 登记行参数归一）。
+- **依据**：CLAUDE.md 白名单硬门禁 + 手册 3.2 / CK-03 的「登记与实现同步」口径（同一约束在前端面缺位）。
+- **负向验证**：临时注入 `web/console/src/api/NegProbe.js`（`fetch('/api/admin/v1/fabricated-probe')`）
+  → 判据 `FAILED` 并点名该路径；删除后 4 项全绿。
+- **影响面**：零业务代码 / 路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；Python 单元 249 → **253 项**。
+

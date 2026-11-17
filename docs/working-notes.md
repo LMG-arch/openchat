@@ -4227,6 +4227,8 @@ KI-018 剩余 7 项仍属「需各自功能面或契约登记」的不可独立�
 **下一轮可做项（按最保守顺序）**：① 同类扫描面扩到 `web/console`（前端调用的接口是否都在 allowlist）属
 已登记门禁缺口，需运行时路由枚举，0.2.0 再做；② 事件 payload 字段 ↔ 契约 schema 的一致性尚无机械判据，
 但静态解析 Kotlin 构造易脆，可靠做法需在测试里用真实发射事件做 schema 校验，建议单独一轮。
+（注：② 经复核，`event-envelope.schema.json` 的 `EventPayload` 明确 `additionalProperties: true`、
+信封必填字段由 `EventService.append` 结构化强制，payload 面不存在可机械证伪的漂移，**该项目作废**。）
 
 ### 续会话 18 · Web 控制台请求路径 ↔ allowlist 封闭守卫（D-A-235）
 
@@ -4244,3 +4246,10 @@ KI-018 剩余 7 项仍属「需各自功能面或契约登记」的不可独立�
    查询串（`?…` 或裸 `${suffix}` 尾缀）剥离；
 3. 双向：console 路径必须命中 allowlist；另断言扫描面非平凡（≥3 条路径 + 必含 metadata），
    并有虚构路径的负向自证。
+
+**收口**：新增 4 项判据，实测 5 条 console 路径全部已登记（无实测缺陷，纯补封闭守卫）。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc22.log`），
+Python 单元 249 → **253 项 / 0 失败**；负向验证注入 `NegProbe.js` 虚构路径 → FAILED 点名，删除后全绿。
+**下一轮可选面（按价值排序）**：① `adapters/`（真实推送 / ASR SPI）本机无外部服务，维持 KI；
+② `deploy/` 脚本与 `docs/upgrade-and-backup-guide.md` 的命令 ↔ CLI 注册表一致性（CMD-F 族）尚无
+机械判据——可做；③ 备份包 manifest 字段 ↔ `docs/backup-restore.md` 表格逐项对账——可做。
