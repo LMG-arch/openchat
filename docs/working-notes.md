@@ -4962,3 +4962,11 @@ relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 
 其余文字（权限说明）一字不改；契约源零改动。
 
 **下一步**：改 11 页 → 新增 `tests/unit/test_route_doc_auth_guard.py` → 负向验证 → `dev check` → 合回 develop。
+
+**续会话 41 收口（D-A-259）**：单接口页第 9 项权限类别 ↔ allowlist `auth` 列守卫 + **11 页缺陷修复**。
+- 实测：135 页中 11 页 agent 面群接口页写 `auth: session`（契约 `agent_credential`，`agentOnly` 解析器下设备会话即 OCH-2001）。
+- 修复：11 页类别词改为契约值（11/11 行），权限叙述一字不改；**不反向改 allowlist**（会让 agent 面认证降级，属安全面变更）。
+- 判据：`tests/unit/test_route_doc_auth_guard.py` 8 项；负向验证还原一页 → 2 项 FAILED 并点名，还原后全绿。
+- 口径坑：第 9 项正文混着「owner 或 admin」这类叙述 → 只认 `auth:` 标注；但同格两个 `auth:` 标记必须判红。
+- 门禁：`dev check` ALL 13 STAGES GREEN / EXIT=0（dc47.log），Python 375 项 0 失败。
+- **未施工**：页第 10 项幂等（135 页全一致，无实测缺陷）。
