@@ -5289,3 +5289,25 @@ Python 单元 477 → **481 项 / 0 失败**、集成 23 项 OK、13 阶段逐�
 
 **下一轮开工点**：本轮已合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否双向完备；
 `dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md` 与 allowlist 是否也缺反向（索引里列了删掉的页）。
+
+## 续会话 56（2026-11-18）：index.md 链接完整性反向判据（D-A-273）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-272 已合入（`18902a5`，dc60 全绿 / Python 481 项）。
+
+**本轮目标**（承接上一轮「下一步」第 1 条）：`docs/api/index.md` 反向索引双向完备性。
+
+**实测结果（双向完备，零违约）**：index.md 135 个链接 / 135 个唯一文件 / 磁盘 135 页，坏链 0、未索引 0。
+
+**但判据有真实缺口**：`test_docs_api::test_index_references_every_route_doc` 只查「文件名出现在 index 文本里」，
+不查「index 里的链接指向真实文件」。实测两场景都全绿：① 插入 `routes/delete-api-app-v1-ghost-page.md`
+坏链；② 实际删掉 `get-api-server-v1-metadata.md` 模拟「页面删了、索引没同步」。
+
+**续会话 56 收口（D-A-273）**：`tests/unit/test_api_index_link_guard.py` **4 项**。
+- `test_every_index_link_points_to_existing_page`：坏链逐条点名。
+- `test_index_surface_is_not_trivial_and_alive`：≥100 链接 + 活体链接两侧在场 + 覆盖 ≥ 磁盘 90%。
+- `test_no_empty_or_directory_links`：防 `routes/.md` 这类空链。
+- `test_broken_link_detection_is_self_proving`：纯函数自证。
+- 负向验证：坏链 → FAILED 点名；删页面 → FAILED 点名；还原后 4 项全绿、零残留。
+
+**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
+`docs/api/index.md` 的「统一约定速览」段引用的 CFG / 错误码是否也有幽灵项（与 D-A-272 同族但不同文件）。
