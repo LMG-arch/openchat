@@ -3397,3 +3397,10 @@
 - **实测（先测后施工，零违约）**：`docs/api/index.md` 引 9 个 CFG 号（05/11/15/29/31/32/33/35/41）全部在册，幽灵 **0**；全仓规范性文档侧解析到 ≥20 个不同编号，幽灵 **0**。**零文档改动、零契约源改动**。
 - **负向验证（两处真实引用面各一次）**：① `docs/api/index.md` 插 `CFG-77` → FAILED 并点名 `{'CFG-77': {'docs/api/index.md'}}`；② 单接口页 `get-api-app-v1-conversations.md` 插 `CFG-88` → FAILED 并点名该页。两次均逐字节还原后 3 项全绿、`git status` 零残留。
 - **口径取舍（宁窄不宽，同 D-A-272）**：只判「编号是否存在」，不判「编号与变量名是否配对」——文档里的中文叙述无法机械配对，宽口径会产生大量假阳性；配对由源码侧 `test_cfg_reference_guard` 守。
+
+- **问题（索引正文点名的路由无人核，D-A-275）**：`docs/api/index.md` 的既有两条判据**都不检查索引自己点名的路由**——`test_docs_api::test_index_references_every_route_doc` 查「登记 → 索引」（页面文件名是否被索引），`test_api_index_link_guard` 查链接完整性（`routes/*.md` 是否指向真实文件）。实测取证：在 index.md 正文插入 `GET /api/app/v1/ghost-probe-resource` → `test_docs_api` + `test_api_index_link_guard` + `test_docs_cfg_reference_guard` 共 **17 项全部 OK**。后果：索引是第三方最先读的页面，白名单硬门禁要求「未登记即不存在」，而索引正文可以凭空造出未登记接口；把 `POST` 写成 `GET` 同样静默通过，按索引调用的第三方会拿到 404/405。
+- **决定**：新增 `tests/unit/test_api_index_route_pair_guard.py` 3 项——index.md 里每个「方法 + `/api/...` 路径」二元组必须命中 allowlist 的 `(method, path)`。**方法写错也算幽灵**（同一路径换方法必须判红）。
+- **依据**：① 与 D-A-272 / 273 / 274 同族收口——「文档声明的对外事实」必须双向有判据，此前索引只有「登记 → 索引」一个方向；② 索引正文的路由是第三方对接的第一手依据，写错方法比措辞不准危害更直接；③ 保留扫描面非平凡与活体断言，防解析口径失效后恒真（同 D-A-270 … 274）。
+- **口径取舍（实测否决的宽口径）**：只认**同一行内紧邻**的「方法 + 路径」写法；单独出现的路径片段不判——实测 index.md 里单独出现的 `/api/admin/v1`、`/api/errors`、`/api/events`、`/api/routes`、`/api/schemas` 等 **10 处全部是文档站栏目名**，宽口径会把它们全部判成幽灵（假阳性）。这是本轮最有信息量的取舍。
+- **实测（先测后施工，零违约）**：index.md 解析到 **16** 个不同二元组，全部命中 allowlist，幽灵 **0**；allowlist 135 路由。**零文档改动、零契约源改动**。
+- **负向验证（两个真实腐化方向）**：① 插 `GET /api/app/v1/ghost-probe-resource` → FAILED 并点名 `[('GET', '/api/app/v1/ghost-probe-resource')]`；② 把真实登记的 `POST /api/relay/v1/registrations` 在索引里写成 `GET` → FAILED 并点名 `[('GET', '/api/relay/v1/registrations')]`。两次均逐字节还原后 3 项全绿、`git status` 零残留。
