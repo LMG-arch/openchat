@@ -2690,3 +2690,31 @@
   `routing {}`（内联 30+ 装配参数）抽成模块函数后运行时枚举路由树，属 0.2.0 门禁增强
   （同 D-A-233），终态冻结期不为此重构生产装配。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；Python 单元 267 → **270 项**。
+
+### D-A-240 控制台调用点的认证类别必须与 allowlist 的 `auth` 列一致（2026-11-17）
+
+- **问题**：D-A-235 / 238 / 239 已把控制台调用点在路径、方法、幂等键三个维度封闭，allowlist 的
+  `auth` 列（none / session / agent_credential / admin / relay_credential）仍无判据：对 `auth: none`
+  的接口误带 `Authorization` 是**凭证外溢**，对要求凭证的接口漏带则运行期 401，两者门禁都不报红。
+- **核对（先测后施工）**：控制台 5 处字面量调用点全部 `auth: admin`（`POST /sessions`、
+  `GET moderation/reports`、`POST .../resolution` ×2、`POST|DELETE .../ban`），凭证由 `adminRequest`
+  统一注入或（登录）由请求体携带；`GET /api/server/v1/metadata`（`auth: none`）经 `api/client.js`
+  的变量实参辅助器发出、不带任何头 → **当前无实测缺陷**，故零业务代码改动，只补判据。
+- **决定**：新增 `tests/unit/test_console_auth_guard.py` 3 项，双向：
+  ① `auth: none` 的调用点不得携带凭证（`Authorization` 字面头或注入 Bearer 的辅助器）；
+  ② 要求凭证的调用点不得漏带；
+  ③ 扫描面非平凡（字面量调用点 ≥ 4、要求凭证的 ≥ 3）+ 凭证识别自证（三样例）。
+- **唯一例外（白名单，写死在判据里）**：`POST /api/admin/v1/sessions` 登记为 `auth: admin`，但它是
+  **登录交换**，凭证在请求体、登录时本就没有令牌——不做例外会把它判成 `missing_credential` 假阳性。
+  例外以 `CREDENTIAL_IN_BODY` 常量列明，新增条目必须在文件里写理由。
+- **负向验证（两次真实变异，均逐字节还原）**：
+  ① 把 `ModerationPage.vue` 的举报队列调用从 `adminRequest(...)` 改成裸 `fetch(...)` →
+  判据 `FAILED` 并点名 `missing_credential: GET /api/admin/v1/moderation/reports @ ...ModerationPage.vue`；
+  ② 注入 `web/console/src/api/NegAuthProbe.js`（对 `auth: none` 的 metadata 带 `Authorization`）→
+  判据 `FAILED` 并点名 `credential_leak: GET /api/server/v1/metadata @ ...NegAuthProbe.js`；
+  删除探针后 3 项全绿。
+- **口径诚实说明**：`credential_leak` 方向当前**没有活的字面量调用点**（metadata 走变量实参辅助器），
+  该方向由 ② 的负向探针证明非恒真，而非由现网调用点覆盖；若未来控制台直接字面量调用 `auth: none`
+  接口，判据自动生效。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  Python 单元 270 → **273 项**。

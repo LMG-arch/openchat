@@ -4384,3 +4384,5 @@ allowlist 的**`auth` 列**（none / session / agent_credential / admin / relay_
 调用点必须不带 `Authorization`（直接 `fetch` 写头，或走注入 Bearer 的 `adminRequest` 均判红）；
 ② 要求凭证的调用点必须带（`adminRequest` 或字面头）。扫描面非平凡 + 负向自证。
 **下一步**：读守卫文件 → 加 `auth` 解析与判据 → 跑套件 → Python 全量 + `dev check`（dc27）→ D-A-240 / 进度表 → 合回 develop。
+
+- DA240 (console auth guard) DONE: dc27.log 13/13 GREEN, py 273, dec 45bc525. TODO next session: write zh progress bullet + merge hash.
