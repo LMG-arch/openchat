@@ -4162,3 +4162,20 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 计划：`_parse` 的 timeout 默认改为「未提供」，未传 `--timeout` 时读
   `OCH_CLI_COMMAND_TIMEOUT_SECONDS`；两者皆缺或非正数 → 退出码 2 并点名变量；显式参数优先。
 - 测试辅助器对既有 97 处调用点 `setdefault` 一个测试超时；另加 CFG-61 专项 4 项。
+
+### 续会话 15 · KI-018 第五笔接线（CFG-62 / CFG-63 契约目录，D-A-232）
+
+- 开工事实：工作树有上一轮遗留的**未提交半截实现**（contractgen 四处改动），
+  其中 `diff.py` 的 `run_diff` / `run_baseline` 打印引用了**未定义的 `path`**（一走到该分支即
+  `NameError`）。本轮补齐并修正，未整文件改写。
+- 已落地（提交 `63e01ba`，分支 `feature/T-P8-08-cfg-contracts-dir`）：
+  `contractgen.model.contracts_dir` / `generated_dir` 为唯一解析点（空值回落默认、相对按仓库根、
+  绝对原样），generate / check / diff / validate 全走该点；`load_contract_model` 前置检查
+  源目录存在、生成物目录不得等于源目录（点名变量 + 「只读」理由）；抽出 `baseline_path`。
+- 判据：新增 `tests/unit/test_contractgen_dirs.py` 8 项（默认值 / 相对 / 绝对 / 模型读到被覆盖目录的
+  探针 version / generate 写进被覆盖目录且仓库生成物清单不变 / 源目录缺失点名 / 同目录拒绝 /
+  负向自证）；配置守卫 `UNWIRED` 移除两项 → 实测 registered 64 / used 54 / unwired 10
+  （not-wired 剩 7 项，api-parameter 3 项）。
+- 已实测：新用例 13 项 OK；`tests.contract.test_contract_pipeline` **23 项 OK**（中段 CK-02 FAILED
+  为负向探针预期输出）；`contract check` 144 文件逐字节复现；`contract diff` 零变更。
+- 下一步：跑完整 Python 单元 + `dev check` 取 13 阶段全绿 → 进度表证据 → 合回 develop。
