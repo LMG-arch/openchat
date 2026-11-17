@@ -4372,3 +4372,15 @@ D-A-238 的证据日志，已被覆盖，原文不可恢复；D-A-238 的绿色�
 **下一轮可选面**：① 控制台写请求的**方法**与 allowlist 的 `idempotent` 标记之外的列（如 `auth`
 类别：前端是否对 `auth: none` 接口误发凭证）尚无判据，可做；② 备份包 manifest 嵌套字段属文档
 颗粒度非缺陷（已登记暂缓）；③ 路由树运行期枚举需 `Main.kt` 结构性重构，0.2.0 再做。
+
+### 续会话 22 · 控制台调用点的认证类别必须与 allowlist 一致（D-A-240，进行中）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；断点卡「下一任务编号：无」。
+**缺口定位**：D-A-235 / 238 / 239 把控制台调用点在图（路径）、方法、幂等键三个维度上封闭，
+allowlist 的**`auth` 列**（none / session / agent_credential / admin / relay_credential）仍无判据：
+前端对 `auth: none` 的接口误带 `Authorization` 属凭证外溢；对要求凭证的接口漏带则运行期 401，
+两种都不会让任何门禁报红。
+**决定**：在既有 `tests/unit/test_console_routes_guard.py` 增 `auth` 维度（双向）：① `auth: none`
+调用点必须不带 `Authorization`（直接 `fetch` 写头，或走注入 Bearer 的 `adminRequest` 均判红）；
+② 要求凭证的调用点必须带（`adminRequest` 或字面头）。扫描面非平凡 + 负向自证。
+**下一步**：读守卫文件 → 加 `auth` 解析与判据 → 跑套件 → Python 全量 + `dev check`（dc27）→ D-A-240 / 进度表 → 合回 develop。
