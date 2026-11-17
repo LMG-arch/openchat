@@ -5393,3 +5393,30 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 **下一轮开工点**：本轮已合回 develop。后续可查：`docs/self-registration-guide.md` 的四道风控闸
 （CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与
 `compat.baseline.json` 是否双向完备。
+
+## 续会话 60（2026-11-18）：文档面 CFG 编号 ↔ 变量名配对判据（D-A-277）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-276 已合入（`beac8e3`，dc64 全绿 / Python 494 项）。
+工作区有一份**上一会话遗留的未跟踪文件** `tests/unit/test_docs_cfg_name_pair_guard.py`（草稿，D-A-277 尚未登记）。
+
+**本轮目标**（承接上一轮「下一步」第 2 条 c/u 族缺口，先收遗留草稿）：文档里 `CFG-n` 与 `OCH_*` 的**配对**无判据。
+
+**实测口径纠偏（关键）**：草稿用「同一行内同现即比对」的宽口径，实测报 2 处假阳性——
+`docs/backup-restore.md:252`（CFG-10 指向了 `OCH_DATA_DIR` 内部）与 `docs/deployment.md:84`
+（CFG-10 … 默认 `<OCH_DATA_DIR>/../openchat-backups`）：`OCH_DATA_DIR` 是上下文而非配对对象。
+收窄为「**紧邻**」口径（编号与变量名之间只允许空白 / 反引号 / 顿号 / 冒号 / 括号 / `|`）后：
+**13 处紧邻配对全部正确，问题 0**。
+
+**续会话 60 收口（D-A-277）**：`tests/unit/test_docs_cfg_name_pair_guard.py` **3 项**。
+- `test_cfg_number_and_variable_name_are_paired`：紧邻配对逐处核对，张冠李戴点名「写的 / 应为」。
+- `test_scan_surface_is_not_trivial_and_alive`：字典 ≥50 / 紧邻配对 ≥10 / 活体 `CFG-27` 及登记名逐字同现。
+- `test_pair_detection_is_self_proving`：纯函数自证（对调 / 写错 / 编号不存在 / **夹叙述必须跳过**）。
+- 负向验证：自注册指南 CFG-27 变量名改成 CFG-28 的名字 → FAILED 2 项点名；还原后 3 项全绿、零残留。
+
+**门禁证据（D-A-277）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`；
+13 阶段逐段 `[PASS]`、Python 单元 494 -> **497 项 / 0 失败**、契约 23 项 OK）。
+注意：首跑因分支名 `feature/T-P8-08` 不合 R69（须 `feature/T-P8-08-<slug>`）在阶段 13 判 exit 4，
+已 `git branch -m` 为 `feature/T-P8-08-cfg-name-pair-guard` 后重跑全绿。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：`docs/version-migration.md` 的 additive / 破坏性
+两表与 `contracts/compat.baseline.json` 是否双向完备。
