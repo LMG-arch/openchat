@@ -4142,3 +4142,16 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 未接 CFG-60（--token 明文 → --token-env，涉及约 97 处调用点，需单独立项）与
   CFG-61（超时变必填影响全体命令）：理由写入 D-A-229。
 - 下一步：更新 01-progress → 跑 dev check → 合回 develop。
+
+### 续会话 13 · KI-018 第三笔接线（CFG-60 CLI 凭证环境变量，D-A-230）
+
+- 规格附录 I CFG-60 明确：CLI **没有** `--token` 明文参数，只允许 `--token-env <name>`
+  或 `OCH_CLI_TOKEN_ENV` 指定变量名。此前实现以 `--token` 明文传凭证（会进 shell 历史 / 日志）。
+- 已改：`bizcmd` 新增 `--token-env`，显式拒绝 `--token`（退出码 2，错误文案不含凭证值）；
+  凭证只从环境变量读取，所指变量不存在时点名失败；`OCH_CLI_TOKEN_ENV` 作为缺省变量名。
+- `commands.py` 50 + 7 处 usage 字符串改为 `--token-env <name>`。
+- 测试 `_run` 辅助器把旧 `--token X` 本地转成「设置测试环境变量 + --token-env」，
+  另外新增 `TokenEnvTest` 4 项判据（明文拒绝 / 命名变量 / CFG-60 缺省 / 变量缺失点名）。
+- 下一步：跑两个 CLI 测试套件 → 配置守卫快照移除 `OCH_CLI_TOKEN_ENV` → 文档与 D-A-230 → dev check。
+- **已落地**：`test_biz_cli` + `test_biz_cli_families` 50 项全绿；守卫与发布文档 29 项全绿；
+  代码提交 `f751774`（分支 feature/T-P8-08-token-env）。等待 dev check（dc17）证据后合回 develop。
