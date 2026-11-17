@@ -352,7 +352,7 @@ class OpenInterfaceContractTest {
                 error["code"]!!.jsonPrimitive.content shouldBe expectedCode
                 error["message"]!!.jsonPrimitive.content.isNotBlank() shouldBe true
                 error["doc_url"]!!.jsonPrimitive.content shouldBe
-                    "docs/api/errors#${expectedCode.lowercase()}"
+                    "contracts/generated/docs/api/errors.md#${expectedCode.lowercase()}"
                 // HTTP 状态与错误码登记映射一致
                 response.status.value shouldBe OchErrorCode.valueOf(
                     expectedCode.replace("-", "_"),

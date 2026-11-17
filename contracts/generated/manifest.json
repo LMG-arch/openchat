@@ -9,7 +9,7 @@
   "event_contract_version": 1,
   "files": {
     "README.md": "b07d5e8f65a94128e55a8e579afeccf8fd15e23ffc410bf7601434f564c14ade",
-    "docs/api/errors.md": "829c9c958b6319cd7bdfc944267a7892c25fb2570c449a30e17799086f6490a3",
+    "docs/api/errors.md": "a55c762d24f6a187fa2805237bcae511d9dd567d1dfefbfb8774059265ad5aea",
     "docs/api/events.md": "9d174bf935065c38e7c6b1e8bf08476602b0c045892656574f9efdf0f6942fcc",
     "docs/api/schemas.md": "76b4b47d009b6a02b7bc79a6f158e534d06539d4189a9c23efc8c0f93618c118",
     "kotlin/openchat/contracts/ApiVersions.kt": "9c032ab1ba2d1737d2e0c4a6382ae12c7dd88708b7762f75bb35f17224430246",

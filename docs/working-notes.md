@@ -4575,3 +4575,47 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 指向生成物目录之外——属**前缀口径**问题（生成物在 `contracts/generated/docs/api/`），
 需先裁定对外 `doc_url` 的公开前缀，按最保守方案暂不动。**若无新的实测缺陷面，按终态冻结口径
 不施工，只登记结论。**
+
+### 续会话 30 · `error.doc_url` 指向的文档与锚点必须真实存在（D-A-248）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `55076f1` 上 `dev check` 全绿
+（`dc35.log`，Python 307 项）。
+**实测缺陷（两处叠加，同一行代码）**：`server/jvm/.../ServerRoutes.kt:110` 构造
+`docUrl = "docs/api/errors#och-xxxx"`，而交付物里：
+① **文件不存在**——`docs/api/` 只有 `index.md` 与 `routes/`，错误码生成物在
+`contracts/generated/docs/api/errors.md`（`docs/api/responses` 之类的别名也不存在）；
+② **锚点不存在**——即使找到生成物，它只有 `## auth（码段 2xxx…）` 这类**按类**标题，
+41 个 `och-xxxx` 锚点一个都没有；`index.md` 自己写的是
+「`contracts/generated/docs/api/errors.md`（生成）」。
+后果：客户端按 `doc_url` 打开得到 404 或跳到页首，**每个 OCH 错误响应都带着一个坏链接**；
+`OpenInterfaceContractTest` 只断言字符串等于同一常量（自证循环），`test_biz_cli` / `test_server_cli`
+只在自己的假响应里写同一字面量 → 三处判据都不接触真实文件，故长期未被发现。
+**决定（最保守：让链接真的能打开，不改对外信封形状）**：
+① 生成器 `contractgen/docs.py::_errors_md` 在每个错误码行首插入稳定锚点
+`<a id="och-1001"></a>`，使 41 个码各有可跳转目标（表格布局不变，仍是 6 列）；
+② `ServerRoutes` 的 `docUrl` 改为 `contracts/generated/docs/api/errors#och-xxxx`（真实存在且被
+`index.md` 公开指向的路径）；
+③ `OpenInterfaceContractTest` 断言同步改，并新增「解析 doc_url → 文件存在 + 锚点存在」的判据；
+④ 新增 `tests/unit/test_error_doc_url_guard.py`：从 Kotlin 源码抽出 `docUrl` 模板 →
+断言前缀指向的文件存在 → 断言 41 个登记码在该文件里都有锚点 → 负向自证。
+**已完成（续会话 30 施工）**：
+① `contractgen/docs.py::_errors_md` 每行插入 `<a id="och-xxxx"></a>` 稳定锚点（表格仍 6 列）；
+② `contract generate` 重生成 → **仅 2 个生成物变化**（`docs/api/errors.md` +`manifest.json` 哈希），
+   用 `SOURCE_DATE_EPOCH` 固定到原时间戳，`contract check` **144 文件逐字节复现**；
+③ `ServerRoutes.docUrl` → `contracts/generated/docs/api/errors.md#och-xxxx`（路径真实存在且被
+   `docs/api/index.md` 公开指向）；`OpenInterfaceContractTest` / `test_biz_cli` / `test_server_cli`
+   的 doc_url 字面量同步；
+④ 新增 `tests/unit/test_error_doc_url_guard.py` 4 项（从 Kotlin 源码抽 `docUrl` 模板 → 前缀必须
+   解析到真实文件 / 41 码锚点一一对应且无多余锚点 / 导览指向生成物且不得出现手写副本 /
+   虚构前缀与码自证）。
+**负向验证**：把 `docUrl` 还原成旧值 → 2 项 FAILED 并点名源文件；还原后 4 项全绿（修复前必红实证）。
+**受影响用例**：`test_biz_cli` + `test_server_cli` + `test_error_doc_url_guard` +
+`test_error_code_docs_guard` 合跑 **62 项全绿**。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc36.log`，
+13 阶段逐段 `[PASS]`；Python 单元 307 → **311 项 / 0 失败**；`contract check` 144 文件逐字节复现）。
+
+**下一轮可选面**：① 其它**响应载体里的链接 / 枚举串**（如 `Retry-After` 语义说明、
+`agent-guide` 的端点表）已由 D-A-244 / D-A-247 / D-A-248 三族覆盖，剩余面是**值域**而非路径；
+② 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，维持 0.2.0 增强）；
+③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
