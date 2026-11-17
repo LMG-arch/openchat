@@ -4524,3 +4524,28 @@ Python 单元 293 → **298 项 / 0 失败**）。
 ② 服务端 Ktor `route(apiPath) { ... }` 实现侧注册面（需解析前缀参数，结构化解析风险高于收益，
 D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 28 · 文档编号真实性 + 配对守卫（D-A-246）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `7f4e308` 上 `dev check`
+**ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/dc33.log`，13 阶段 `[PASS]`，Python 298 项）。
+**缺口定位**：D-A-237 守「源码字面量 `CFG-n` ↔ 变量名配对」、D-A-245 守「文档变量名必须已登记」，
+中间缺口是**编号本身**：文档写 `CFG-99` / `KI-999` 时全绿，运维照编号查不到东西。
+**实测（无缺陷）**：`CFG-nn` 0 处越界、`KI-nnn` 0 处未登记；紧邻口径 13 组配对全等 → **零文档改动，只补判据**。
+**口径坑（实测 5 处假阳性）**：宽口径「同行同现 CFG-n 与任意变量名」会把
+`backup-restore.md` / `deployment.md` 的「由 CFG-10 `OCH_BACKUP_DIR` 指定 | 目录必须在 `OCH_DATA_DIR` 之外」
+与 `known-issues.md` 并列叙述多变量的两行判成张冠李戴 → 收窄为**紧邻**（CFG-n 后紧跟反引号变量名）。
+**同轮关闭**：文档事件名面**不造判据**——15 个点分名里 5 个是审计记录名 / 响应字段 / YAML 键 / 文件名，
+需语义区分，机械正则必造假阳性。
+**判据（5 项）**：`tests/unit/test_docs_cfg_ki_reference_guard.py`。
+**负向验证**：`docs/neg-probe.md` 注入 → 3 项同时 FAILED 并逐条点名；删除后 5 项全绿。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc34.log`，
+13 阶段逐段 `[PASS]`；Python 单元 298 → **303 项 / 0 失败**；CK-01 `150 schema defs / 41 error codes /
+66 event types / 135 allowlisted routes`；CK-10 `135 routes / 63 cli names / 0 pending`；
+`contract check` 144 文件逐字节复现）。
+
+**下一轮可选面**：① `contracts/asyncapi` 与 `docs/events-guide.md` 的心跳 / 超时口径已一致（D-A-245 已核）；
+② 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，D-A-233 维持 0.2.0 增强）；
+③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记；④ `deploy/` 的 `CFG-n` 引用已由本守卫的
+文档面覆盖，非文档资产（shell / 编排）的 CFG 引用面尚未扫——实测 `deploy/` 下 `CFG-` 字面量
+为零，无须守卫。**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

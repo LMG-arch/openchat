@@ -2851,3 +2851,43 @@
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动，
   配置字典 64 项未变；Python 单元 293 → **298 项**；`dev check`
   **ALL 13 STAGES GREEN / `EXIT=0`**（`dc32.log`）。
+
+### D-A-246 文档点名的 `CFG-nn` / `KI-nnn` 编号必须真实存在，且编号与变量名必须配对（2026-11-18）
+
+- **问题**：D-A-237 只查**源码字面量**里的「`CFG-n` + 变量名」配对；D-A-245 只查**文档里的变量名**
+  是否已登记。两者之间的缺口是**编号本身**：文档写 `CFG-99`（拼错 / 越界）或 `KI-999`
+  （指向不存在的缺陷条目）时门禁全绿——`deployment.md` / `backup-restore.md` /
+  `known-issues.md` 是运维与事后复核的唯一书面依据，照编号去查字典 / 缺陷表只会一无所获，
+  而且看的人会先怀疑「是不是字典过期了」。
+- **实测（先测后施工，结论：当前无实测缺陷）**：机械扫描 `docs/*.md`（排除四份纯过程日志）
+  → **`CFG-nn` 引用 0 处越界**、**`KI-nnn` 引用 0 处指向未登记条目**；
+  按「`CFG-n` 紧跟反引号变量名」的**紧邻口径**取到 **13 组配对，逐组与字典相等，0 处张冠李戴**。
+  故本轮**零文档内容改动**（无缺陷即不施工），只补判据。
+- **决定**：新增 `tests/unit/test_docs_cfg_ki_reference_guard.py` 5 项：
+  ① 文档 `CFG-nn` 必须存在于 `config_dict.json`；② 文档 `KI-nnn` 必须存在于
+  `docs/known-issues.md` **主表单元格**（`^\|\s*KI-nnn\s*\|`），用主表而非全文是为了避免
+  「正文里自己写一句 `KI-999`」自我证明成「已登记」；③ 紧邻配对的变量名必须等于该编号登记名；
+  ④ 扫描面非平凡（CFG ≥8、紧邻配对 ≥8、必含 `CFG-10` / `CFG-16` / `CFG-23` 与 `KI-018`、
+  主表行数 ≥18）+ 四个排除项文件真实存在；⑤ 虚构编号与隔字不成对的自证（判据非恒真）。
+- **口径取舍（关键，避免造假阳性）**：配对只认「`CFG-n` 后（可隔空白 / 全角或半角括号）紧跟着
+  反引号变量名」。宽口径（同行同现 `CFG-n` 与任意变量名）实测有 **5 处假阳性**：
+  `backup-restore.md` 的「由 CFG-10 `OCH_BACKUP_DIR` 指定 | 目录必须在 `OCH_DATA_DIR` **之外**」、
+  `deployment.md` 的同类句、`known-issues.md` 里并列叙述多个 CFG 变量的两行——都是正常上下文，
+  按宽口径判红等于**逼人改正确的文档**。宁窄不宽（与 D-A-237「宁留空不造假阳性」同口径）。
+- **同轮关闭的相邻面（结论：无需判据）**：曾疑「文档点名的**事件类型**必须已登记」，实测
+  `docs/` 事件行上的 15 个点分名中 11 个命中 `events.yaml`（66 个 id），其余 5 个为
+  **非事件对象**：`backup.unencrypted` 是**备份包内审计记录**名（`BackupService` 写入
+  `audit/backup-audit.jsonl`，不是事件总线事件）、`meta.rate_limit` 是**响应字段**、
+  `info.version` 是 asyncapi 的 **YAML 键**、`bizcmd.py` / `commands.py` / `config_dict.json`
+  是文件名。按「只认实测缺陷」口径**不造事件名文档判据**：区分「事件名 / 字段名 / 文件名」
+  需要语义判断，机械正则必然造假阳性（D-A-237 同理）。
+- **负向验证（真实变异，逐字节还原）**：注入 `docs/neg-probe.md`
+  （`CFG-99` + `KI-999` + `CFG-23` 后紧跟 `OCH_GROUP_MAX_PER_ACCOUNT`）→ **3 项同时 FAILED**，
+  分别点名 `{'CFG-99': {'neg-probe.md'}}`、`{'KI-999': {'neg-probe.md'}}`、
+  `CFG-23 应为 OCH_GROUP_MAX_MEMBERS 却写成 OCH_GROUP_MAX_PER_ACCOUNT @ neg-probe.md`；
+  删除探针后 5 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  零文档内容改动（只新增一个单测文件）；Python 单元 298 → **303 项**；
+  `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc34.log`，13 阶段逐段 `[PASS]`；
+  CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`；
+  CK-10 `135 routes / 63 cli names / 0 pending`；`contract check` 144 文件逐字节复现）。
