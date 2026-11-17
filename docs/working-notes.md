@@ -4887,3 +4887,19 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 
 **下一步**：应用补齐（约 116 处状态声明）→ `contract generate` / `check` / `diff` → 判据
 `tests/unit/test_route_doc_response_guard.py` → 负向验证 → 全量 `dev check`。
+
+**续会话 39 收口（D-A-257）**：单接口页错误码状态 ↔ OpenAPI operation responses 一致性守卫 + 缺陷修复。
+- 实测缺陷：**13 组 (方法, 状态) 组合 / 156 处页面实例**——页面第 8 项承诺的错误码状态，在对应
+  operation 的 `responses` 里根本没声明（409 / 422 / 400 / 403 / 415 / 429 六类）。
+  按契约生成的客户端只为已声明状态产出分支 → 第三方拿到 409 落进「未知状态码」路径。
+- 修复：**118 行纯新增零删除**（agent 55 / app 55 / admin 2 / relay 6），只补缺失状态，
+  组件取同文件多数派，不新造组件与语义；relay 两处 422 沿用同文件既有 `badRequest`。
+- 判据：`tests/unit/test_route_doc_response_guard.py` 3 项；负向验证还原修复前四个 openapi →
+  **156 处违约被逐条点名**，`cp` 还原后全绿。
+- 契约：CHG-025 登记（additive），`contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
+- 放弃面：asyncapi 载荷字段 ↔ `events.yaml`（后者 66 条只有 id/version/summary，零载荷字段，判据必恒真）。
+
+**下一轮可选面（有实测缺陷才施工）**：① `contracts/openapi` 的 operation `summary` / `description`
+里点名的事件名是否已登记（D-A-252 已覆盖反引号点分名，未覆盖操作描述里的自然语言提及）；
+② 页第 7 项「响应字段」与 `data` schema 属性名一致性（需先裁定嵌套对象展开深度，未裁定不施工）。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
