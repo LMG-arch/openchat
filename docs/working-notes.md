@@ -4866,3 +4866,24 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 
 **下一步**：写机械探针实测量级 → 有实测缺陷才修（改文档或改契约源，均 additive）→ 无缺陷则只补判据。
 
+
+**续会话 39 口径调整（D-A-257）**：原计划的 asyncapi 载荷字段面实测**不成立**——`contracts/events.yaml`
+的 66 个事件条目只有 `id / version / summary` 三个键（**零载荷字段登记**），asyncapi 侧只有一个
+`EventEnvelope` message（载荷统一走 `event-envelope.schema.json`），两侧没有可机械比对的字段集合。
+据此放弃该面（不造恒真判据），转向同族中**实测成立**的一面：
+
+**本轮施工面：单接口页第 8 项点名的错误码，其 HTTP 状态必须在对应 OpenAPI operation 的 `responses` 中声明**
+- 为何是缺陷：页面（135 页）是第三方错误处理的书面依据，写着「OCH-4003（版本门，409）」；
+  实现侧版本门是**全局**的（`executeStandardRead` 对全部读路由校验 `X-Openchat-Api-Version`，
+  `WritePipeline` 第 1 步对全部写路由校验，不一致即 `OCH_4003`）。而 OpenAPI operation 只声明
+  200/400/401/403/… ，缺 409 / 422 等 → 按契约生成的客户端**没有该分支**，
+  第三方拿到 409 会落进「未知状态码」路径。
+- 实测（机械扫描 135 页 × 135 operation）：**22 组 (方法, 状态, 错误码) 违约 / 156 处页面实例**，
+  按状态分布：409（OCH-4001/4002/4003/4004）4 个 operation、422（OCH-1001/1007）4 个、
+  400（OCH-1002/1005）2 个、403（OCH-3004/3005）1 个、415（OCH-1006）1 个、429（OCH-5001）2 个。
+- 修复口径（最保守、纯 additive）：**只补缺失状态**，不删不改既有 responses；每个状态引用哪个
+  `#/components/responses/*` 组件，取**同文件内其它 operation 的多数派**（不新造组件、不新造语义）；
+  只处理「页面第 8 项点名了该码」的情形，不推测页面未点名的错误。
+
+**下一步**：应用补齐（约 116 处状态声明）→ `contract generate` / `check` / `diff` → 判据
+`tests/unit/test_route_doc_response_guard.py` → 负向验证 → 全量 `dev check`。
