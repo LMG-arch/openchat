@@ -5309,5 +5309,8 @@ Python 单元 477 → **481 项 / 0 失败**、集成 23 项 OK、13 阶段逐�
 - `test_broken_link_detection_is_self_proving`：纯函数自证。
 - 负向验证：坏链 → FAILED 点名；删页面 → FAILED 点名；还原后 4 项全绿、零残留。
 
-**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
+**门禁证据（D-A-273）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc61.log`；
+Python 单元 481 -> **485 项 / 0 失败**、契约 23 项 OK、13 阶段逐段 `[PASS]`）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
 `docs/api/index.md` 的「统一约定速览」段引用的 CFG / 错误码是否也有幽灵项（与 D-A-272 同族但不同文件）。
