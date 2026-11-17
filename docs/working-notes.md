@@ -5284,5 +5284,8 @@ Python 单元 475 → **477 项 / 0 失败**、集成 23 项 OK、13 阶段逐�
 - 负向验证：`OCH-9999` + `media.ghost_probe_event` → FAILED 2 项逐条点名，还原后 4 项全绿、零残留。
 - 实测零违约：41 码 / 66 事件**双向**都完备，零文档改动。
 
-**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）
-是否双向完备；`dev trace` 可追溯链在 CLI 侧是否有等价元守卫。
+**门禁证据（D-A-272）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc60.log`；
+Python 单元 477 → **481 项 / 0 失败**、集成 23 项 OK、13 阶段逐段 `[PASS]`）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否双向完备；
+`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md` 与 allowlist 是否也缺反向（索引里列了删掉的页）。
