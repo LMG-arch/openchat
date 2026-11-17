@@ -4823,3 +4823,26 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 3. 用 `SOURCE_DATE_EPOCH` 固定时间戳重生成，`contract check` 必须仍逐字节复现。
 
 **下一步**：改契约源 → `contract generate` / `check` → 新判据（`tests/unit/test_openapi_ref_guard.py`）→ 负向验证 → `dev check`。
+
+**续会话 38 收口（D-A-256）**：契约源内部引用悬空修复 + 判据落地。
+- 实测缺陷：5 个不同悬空组件名 / 17 处使用点（admin 缺 `parameters/client`（5 处）、`status`、`cursor`、
+  `limit`、`responses/capacity`（5 处）；app 与 agent 各缺 `parameters/cursor` / `limit`（各 2 处））。
+- 修复：app / agent 补 `cursor` / `limit` 组件（schema 复用 `common.schema.json` 的 `Cursor`）；
+  app `listMomentFeed`、agent `agentListMomentFeed` / `agentListPersonalSpace` 补分页参数引用
+  （实现侧 `MomentRoutes` 早已 `allowedQueryParams = setOf("cursor","limit")`，属契约声明面缺漏）；
+  admin 补 `client` / `status` / `cursor` / `limit` 与 `capacity`（429，与 app / agent 同名响应逐字同形）；
+  `contracts/CHANGELOG.md` 登记 CHG-024（additive）。
+- 判据：`tests/unit/test_openapi_ref_guard.py` 4 项（内部引用必须可解析 / 扫描面非平凡且必含本轮五条
+  活体悬空项 / 兄弟文件引用不参与 / 纯函数负向自证）。
+- 负向验证：还原修复前三个 openapi → 判据 FAILED 并逐条点名 **9 处文件级悬空**，`cp` 还原后 4 项全绿。
+- **门禁首跑踩到的坑（已修，非判据放宽）**：CHANGELOG 里写 `` `components.parameters` `` 会被 D-A-252
+  的事件守卫当成点分事件名判红（它扫契约源全部反引号点分名）——按「改文档不改判据」改成散文
+  「components 的 parameters 段」，事件守卫与契约 `contract check` 均复绿。
+- 生成物：`SOURCE_DATE_EPOCH=1794832176` 重生成，仅 `manifest.json` 一个哈希变化，
+  `contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
+
+**下一轮可选面（按终态冻结口径，有实测缺陷才施工）**：① `contracts/asyncapi` 的 message payload
+与 `events.yaml` 载荷字段一致性（本轮只查了 asyncapi 的内部引用，未查载荷字段 —— 需先裁定
+「oneOf / $ref 展开深度」口径）；② 单接口页第 6 项与 OpenAPI 参数 / body 属性的一致性
+（本轮探针实测仅剩 relay `relay_type` 枚举值被误算为字段名，属措辞，不施工）。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
