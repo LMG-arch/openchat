@@ -2594,3 +2594,25 @@
   → 判据 `FAILED` 并点名该路径；删除后 4 项全绿。
 - **影响面**：零业务代码 / 路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；Python 单元 249 → **253 项**。
 
+### D-A-236 运维文案与控制台点名的 CLI 命令必须真实注册（2026-11-17）
+
+- **问题**：CK-10 只守「allowlist 接口 ↔ CLI 命令」，**文案里写的命令没有任何判据**。实测缺陷：
+  `web/console/src/pages/ServerSettingsPage.vue` 的可见文案指引运维执行
+  `openchatctl admin storage show`，但命令注册表 80 项里只有 `admin login`——该命令从未注册，
+  照做必然退出码 2；同文件头部注释引用了同一不存在命令。用户界面把不存在的入口当成现有能力。
+- **决定**：① 文案与注释改为真实口径——数据根以部署配置 `OCH_DATA_DIR` 为准，数据根下
+  `openchat.db` 与 `media/` 即存储占用；设置修改接口继续按「未登记不实现」等待 `/api/admin/v1`
+  登记，**不新增 CLI 命令**（新增命令必须先有 allowlist 登记行，白名单硬门禁）；② 新增封闭守卫
+  `tests/unit/test_cli_references_guard.py` 5 项——运维面（`web/console/src`、`deploy/`、README、
+  `docs/upgrade-and-backup-guide.md` / `backup-restore.md` / `release.md`）里 `openchatctl <命令>`
+  必须命中 `commands.COMMAND_NAMES`；扫描面非平凡（≥3 个首词且必含 `server` / `dev`）；虚构命令
+  自证；调度器内置 `help` 单列放行；中文散文不误报（正则只收 ASCII 词）。
+- **依据**：CLAUDE.md 白名单硬门禁 + 手册 6.11「禁止只能靠直接调接口完成的管理动作」的对偶——
+  也不允许拿不存在的命令冒充管理入口。
+- **排除面**：`docs/worklog.md` / `working-notes.md` / `decisions-auto.md` / `01-progress.md`
+  是只追加的过程日志（记录当时做过什么，不回改历史），不在运维面扫描范围；它们出现旧命令名
+  不构成「运维照做会失败」的指引。
+- **负向验证**：用 `git show HEAD:` 取修复前的 `ServerSettingsPage.vue` 原文过守卫 →
+  `unregistered_refs` 返回 `admin storage show`（如实复现缺陷）；修复后 5 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；前端仅文案；Python 单元 253 → **258 项**。
+

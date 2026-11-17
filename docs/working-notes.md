@@ -4271,3 +4271,10 @@ Python 单元 249 → **253 项 / 0 失败**；负向验证注入 `NegProbe.js` 
 - 负向自证：虚构命令必须被判未注册。
 
 **下一步**：改 2 处文案 → 写守卫 → Python 单元 + `dev check` → D-A-236 / 进度表 → 合回 develop。
+
+**收口**：文案已改（`OCH_DATA_DIR` 口径）；守卫 5 项全绿，用 `git show HEAD:` 取修复前原文复算
+如实复现 `admin storage show` 未注册。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`/d/work/toolchain/tmp/dc23.log`），Python 单元 253 → **258 项 / 0 失败**。
+**下一轮可选面**：① 备份包 manifest 字段 ↔ `docs/backup-restore.md` 表格逐项对账（可做，静态可判）；
+② `deploy/` 脚本引用的环境变量 ↔ 附录 I（D-A-224 扫描已覆盖，无需重复）；③ `docs/error-codes.md`
+之外的管理面文档（`docs/operations*`）与 allowlist 的 CMD-F 映射对账。
