@@ -57,6 +57,8 @@ def _run(name: str, argv: list[str]) -> int:
     # CFG-60：生产 CLI 只接受环境变量名（不接受明文 --token）。测试把旧的
     # `--token <值>` 转成「设置测试环境变量 + --token-env」，以便逐条断言
     # 真实线上行为（Authorization 头、幂等键、退出码）而不在命令行出现明文。
+    # CFG-61：生产 CLI 要求显式超时；测试统一给一个 30 秒默认值（专项用例另行覆盖）。
+    os.environ.setdefault("OCH_CLI_COMMAND_TIMEOUT_SECONDS", "30")
     argv = list(argv)
     if "--token" in argv:
         index = argv.index("--token")
@@ -558,6 +560,7 @@ class TokenEnvTest(unittest.TestCase):
 
     @staticmethod
     def _call(argv: list[str]) -> int:
+        os.environ.setdefault("OCH_CLI_COMMAND_TIMEOUT_SECONDS", "30")
         return commands.find("conversation list")[4](argv, REPO_ROOT)
 
     def test_plaintext_token_is_rejected(self):
@@ -596,6 +599,56 @@ class TokenEnvTest(unittest.TestCase):
                 code = self._call(["--server", "http://127.0.0.1:1", "--token-env", "NOPE_VAR"])
         self.assertEqual(2, code)
         self.assertIn("NOPE_VAR", stderr.getvalue())
+
+
+class TimeoutConfigTest(unittest.TestCase):
+    """CFG-61 `OCH_CLI_COMMAND_TIMEOUT_SECONDS`：缺失或非正整数必须报错（禁止无限等待）。"""
+
+    @staticmethod
+    def _call(argv: list[str]) -> int:
+        return commands.find("conversation list")[4](argv, REPO_ROOT)
+
+    def test_missing_timeout_fails_naming_the_variable(self):
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ,
+                             {"OCH_CLI_COMMAND_TIMEOUT_SECONDS": "", "TOK_T": "t"}):
+            with contextlib.redirect_stderr(stderr):
+                code = self._call(
+                    ["--server", "http://127.0.0.1:1", "--token-env", "TOK_T"])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_COMMAND_TIMEOUT_SECONDS", stderr.getvalue())
+
+    def test_non_positive_timeout_is_rejected(self):
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ,
+                             {"OCH_CLI_COMMAND_TIMEOUT_SECONDS": "0", "TOK_T": "t"}):
+            with contextlib.redirect_stderr(stderr):
+                code = self._call(
+                    ["--server", "http://127.0.0.1:1", "--token-env", "TOK_T"])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_COMMAND_TIMEOUT_SECONDS", stderr.getvalue())
+
+    def test_env_timeout_is_used_for_real_requests(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ,
+                                 {"OCH_CLI_COMMAND_TIMEOUT_SECONDS": "7", "TOK_T": "t"}):
+                self.assertEqual(0, _quiet(lambda: self._call(
+                    ["--server", server.url, "--token-env", "TOK_T"])))
+            self.assertEqual(1, len(server.requests))
+        finally:
+            server.close()
+
+    def test_explicit_timeout_wins_over_invalid_env(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ,
+                                 {"OCH_CLI_COMMAND_TIMEOUT_SECONDS": "0", "TOK_T": "t"}):
+                self.assertEqual(0, _quiet(lambda: self._call(
+                    ["--server", server.url, "--token-env", "TOK_T", "--timeout", "30"])))
+            self.assertEqual(1, len(server.requests))
+        finally:
+            server.close()
 
 
 if __name__ == "__main__":

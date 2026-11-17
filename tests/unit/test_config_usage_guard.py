@@ -103,10 +103,6 @@ UNWIRED = {
         "not-wired",
         "日志脱密保留期无清理作业实现（v0.1.0 无日志保留任务）；运维设置后静默无效（KI-018）。",
     ),
-    "OCH_CLI_COMMAND_TIMEOUT_SECONDS": (
-        "not-wired",
-        "openchatctl 超时按命令自带 `--timeout` 参数解析，未读取本变量做全局默认；运维设置后静默无效（KI-018）。",
-    ),
     "OCH_CONTRACTS_DIR": (
         "not-wired",
         "契约工具以模块常量 `contractgen.model.CONTRACTS_DIR = REPO_ROOT / \"contracts\"` 定位契约源，"

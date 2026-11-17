@@ -31,7 +31,6 @@ from pathlib import Path
 
 from .servercmd import (
     API_VERSION,
-    DEFAULT_TIMEOUT_SECONDS,
     EXIT_BUSINESS,
     EXIT_ENV,
     EXIT_OK,
@@ -191,7 +190,8 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
         "server": None,
         "token": None,
         "json": False,
-        "timeout": DEFAULT_TIMEOUT_SECONDS,
+        # CFG-61（KI-018 / D-A-231）：超时必须显式提供（--timeout 或环境变量），没有内置默认值。
+        "timeout": None,
         "surface": _default_surface(spec),
         "event_type": [],
         "member": [],
@@ -285,8 +285,17 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
         # 管理面显式开关（D-A-196）：`--admin` 即管理员令牌入口，不再靠 --surface 猜
         parsed["surface"] = "admin"
 
+    timeout_source = "--timeout"
+    if parsed["timeout"] is None:
+        timeout_source = "OCH_CLI_COMMAND_TIMEOUT_SECONDS"
+        parsed["timeout"] = os.environ.get("OCH_CLI_COMMAND_TIMEOUT_SECONDS", "").strip() or None
+    if parsed["timeout"] is None:
+        print(f"openchatctl {spec.name}: 缺少超时：请用 --timeout <秒> 或设置 "
+              f"OCH_CLI_COMMAND_TIMEOUT_SECONDS（禁止无限等待）", file=sys.stderr)
+        return None
     if not _positive_float(parsed["timeout"]):
-        print(f"openchatctl {spec.name}: --timeout 需要一个正数（秒）", file=sys.stderr)
+        print(f"openchatctl {spec.name}: {timeout_source} 需要一个正数（秒）: "
+              f"{parsed['timeout']}", file=sys.stderr)
         return None
     parsed["timeout"] = float(parsed["timeout"])
 

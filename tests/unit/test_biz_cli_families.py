@@ -49,6 +49,7 @@ def _run(name: str, argv: list[str]) -> int:
     entry = commands.find(name)
     assert entry is not None, name
     # CFG-60：生产 CLI 不接受明文 --token；测试在本地把旧写法转成 --token-env。
+    os.environ.setdefault("OCH_CLI_COMMAND_TIMEOUT_SECONDS", "30")
     argv = list(argv)
     if "--token" in argv:
         index = argv.index("--token")

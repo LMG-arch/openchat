@@ -4155,3 +4155,10 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 下一步：跑两个 CLI 测试套件 → 配置守卫快照移除 `OCH_CLI_TOKEN_ENV` → 文档与 D-A-230 → dev check。
 - **已落地**：`test_biz_cli` + `test_biz_cli_families` 50 项全绿；守卫与发布文档 29 项全绿；
   代码提交 `f751774`（分支 feature/T-P8-08-token-env）。等待 dev check（dc17）证据后合回 develop。
+
+### 续会话 14 · KI-018 第四笔接线（CFG-61 CLI 命令超时，计划）
+
+- 规格附录 I CFG-61：整数秒；**缺失或非正整数时命令报错**，禁止无限等待；不得覆盖 CFG-15 上限。
+- 计划：`_parse` 的 timeout 默认改为「未提供」，未传 `--timeout` 时读
+  `OCH_CLI_COMMAND_TIMEOUT_SECONDS`；两者皆缺或非正数 → 退出码 2 并点名变量；显式参数优先。
+- 测试辅助器对既有 97 处调用点 `setdefault` 一个测试超时；另加 CFG-61 专项 4 项。
