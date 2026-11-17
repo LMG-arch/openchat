@@ -2923,4 +2923,5 @@
   ② 文档里的迁移编号 `M0nn` 5 处全部存在于 37 个迁移文件；③ 文档里的计数口径
   （`135 routes` / `66 event types` / `41 error codes` / `CFG-01—64` / `37 迁移`）逐条与真实值一致。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
-  零文档内容改动（只新增一个单测文件）；Python 单元 303 → **307 项**。
+  零文档内容改动（只新增一个单测文件）；Python 单元 303 → **307 项**；
+  `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc35.log`，13 阶段逐段 `[PASS]`）。

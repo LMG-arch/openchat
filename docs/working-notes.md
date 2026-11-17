@@ -4566,7 +4566,8 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 5 处全存在；③ 文档计数口径（135 routes / 66 events / 41 errors / CFG-01—64 / 37 迁移）与真实值一致。
 **判据（4 项）**：`tests/unit/test_docs_cli_flags_guard.py`。
 **负向验证**：`docs/neg-probe.md`（`--fabricated-probe`）→ FAILED 并点名；删除后 4 项全绿。
-**下一步**：跑 `dev check`（写 `dc35.log`）→ 提交 → 合回 `develop` → 补进度表。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc35.log`，
+13 阶段逐段 `[PASS]`；Python 单元 303 → **307 项 / 0 失败**）。
 
 **下一轮可选面**：① 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，维持 0.2.0 增强）；
 ② KI-018 剩余 7 项配置变量均需先有功能面或契约登记；③ `contracts/generated/docs/api/errors.md`
