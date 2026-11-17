@@ -14,7 +14,7 @@
 | 10 | 幂等 | 不适用（只读接口，无需幂等键） |
 | 11 | 分页 | keyset 游标分页（手册 2.6，禁止 offset）：排序键 = COALESCE(last_message_at, created_at) 倒序、conversation_id 倒序；next_cursor 绑定本页末项排序边界，HMAC 签名防伪造 |
 | 12 | 限流与超时 | 读接口暂未挂请求速率中间件（读限流随 T-P5-03 资源保护批次评估）；接口超时 OCH_API_REQUEST_TIMEOUT_MS（CFG-15） |
-| 13 | 事件副作用 | 无（conversation.created / message.created 事件的推送投递随 T-P2-05+ 接线） |
+| 13 | 事件副作用 | 无（`conversation.direct_created` / `message.created` 事件的推送投递随 T-P2-05+ 接线） |
 | 14 | 删除 / 撤回语义 | 不涉及（撤回 / 删除标记随 T-P2-03 additive 扩展摘要形态） |
 | 15 | 审计 | 读操作不属手册 2.13 业务审计对象；未读数与已读位置由服务端推导 / 存储，不经客户端上报 |
 | 16 | 契约测试编号 | CT-08：会话列表含摘要 / 未读 / 已读位置且只含自身会话；守卫失效用例：limit 超限 OCH-1004、未登记参数 OCH-1005、伪造游标 OCH-4004（AppRoutesTest） |
