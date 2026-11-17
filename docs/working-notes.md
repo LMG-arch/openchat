@@ -4575,3 +4575,28 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 指向生成物目录之外——属**前缀口径**问题（生成物在 `contracts/generated/docs/api/`），
 需先裁定对外 `doc_url` 的公开前缀，按最保守方案暂不动。**若无新的实测缺陷面，按终态冻结口径
 不施工，只登记结论。**
+
+### 续会话 30 · `error.doc_url` 指向的文档与锚点必须真实存在（D-A-248）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `55076f1` 上 `dev check` 全绿
+（`dc35.log`，Python 307 项）。
+**实测缺陷（两处叠加，同一行代码）**：`server/jvm/.../ServerRoutes.kt:110` 构造
+`docUrl = "docs/api/errors#och-xxxx"`，而交付物里：
+① **文件不存在**——`docs/api/` 只有 `index.md` 与 `routes/`，错误码生成物在
+`contracts/generated/docs/api/errors.md`（`docs/api/responses` 之类的别名也不存在）；
+② **锚点不存在**——即使找到生成物，它只有 `## auth（码段 2xxx…）` 这类**按类**标题，
+41 个 `och-xxxx` 锚点一个都没有；`index.md` 自己写的是
+「`contracts/generated/docs/api/errors.md`（生成）」。
+后果：客户端按 `doc_url` 打开得到 404 或跳到页首，**每个 OCH 错误响应都带着一个坏链接**；
+`OpenInterfaceContractTest` 只断言字符串等于同一常量（自证循环），`test_biz_cli` / `test_server_cli`
+只在自己的假响应里写同一字面量 → 三处判据都不接触真实文件，故长期未被发现。
+**决定（最保守：让链接真的能打开，不改对外信封形状）**：
+① 生成器 `contractgen/docs.py::_errors_md` 在每个错误码行首插入稳定锚点
+`<a id="och-1001"></a>`，使 41 个码各有可跳转目标（表格布局不变，仍是 6 列）；
+② `ServerRoutes` 的 `docUrl` 改为 `contracts/generated/docs/api/errors#och-xxxx`（真实存在且被
+`index.md` 公开指向的路径）；
+③ `OpenInterfaceContractTest` 断言同步改，并新增「解析 doc_url → 文件存在 + 锚点存在」的判据；
+④ 新增 `tests/unit/test_error_doc_url_guard.py`：从 Kotlin 源码抽出 `docUrl` 模板 →
+断言前缀指向的文件存在 → 断言 41 个登记码在该文件里都有锚点 → 负向自证。
+**下一步**：改生成器 → `contract generate` 重新生成（含 manifest 哈希）→ 改 ServerRoutes 与测试 →
+新守卫 → `dev check`。
