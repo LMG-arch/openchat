@@ -5117,3 +5117,24 @@ relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 
 第 17 项兼容策略——均无机器可读登记面，机械比对必造假阳性。
 **下一轮开工点**：下一任务编号仍为无（70 完成 / 10 环境缺席）；本轮 `feature/T-P8-08-route-doc-idempotency`
 合入后 `develop` 为最新，工作树零未提交改动。若下轮实测无缺陷，按终态冻结口径只登记结论，不造判据。
+
+## 续会话 48（2026-11-18）：单接口页第 9 项「权限」↔ allowlist `auth` 列（D-A-266）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席），继续终态维护。
+
+**本轮目标**：页第 9 项「权限」↔ `contracts/routes.allowlist.yaml` 的 `auth` 列（唯一登记面）。
+
+**实测（结论：零违约 → 只补判据，零文档改动）**：135 页逐条对齐——`admin` 5 / `agent_credential` 63 /
+`session` 58 / `relay_credential` 4 / `none` 5，第 9 项 `auth: <值>` 与 allowlist 全部逐字相等（`BAD 0`）。
+
+**收口（D-A-266）**：`tests/unit/test_route_doc_permission_guard.py` 9 项。
+- 负向验证：`get-api-app-v1-conversations` session→admin、`post-api-app-v1-auth-sessions` none→session
+  → FAILED 2 项并两侧点名，还原后 9 项全绿。
+- **首版过宽已收窄**：初版要求认证类页在第 3 项逐字点名 auth 类型 → 实测 84 页只写泛化「已认证（…）」
+  被判假阳性；另有 2 页第 3 项不含认证字样但第 9 项已正确点名。收窄为「第 9 项是权限唯一登记面」，
+  第 3 项只做否定侧（声称开放 ⇒ 必须 none）核对。
+- 门禁：`dev check` ALL 13 STAGES GREEN / EXIT=0（dc54.log），Python 433 → 442 项 0 失败，集成 23 项 OK。
+
+**未覆盖的页列**：第 3 项前置条件（否定侧已守）、第 12 项限流语义面、第 14 项删除/撤回语义、第 17 项兼容策略。
+**下一轮开工点**：下一任务编号仍为无；本轮 `feature/T-P8-08-route-doc-permission` 合入后 `develop` 为最新，
+工作树零未提交改动。若下轮实测无缺陷，按终态冻结口径只登记结论，不造判据。

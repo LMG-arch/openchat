@@ -384,3 +384,11 @@
 - **负向验证（真实变异两个方向）**：写页第 10 项改「不适用」+ 读页第 10 项改「幂等键必填」→ 判据 FAILED 并两侧各点名一条（活体断言同时判红）；`cp` 备份逐字节还原后 11 项全绿、`git status` 零残留。
 - **门禁证据（D-A-265）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc53.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 422 → **433 项 / 0 失败**、集成 23 项 OK）；分支 `feature/T-P8-08-route-doc-idempotency`（`caa68cf` 笔记 / `df6b9e2` 判据 / `0304c26` 裁决），合回 `develop`。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。剩余未覆盖页列：第 3 项前置条件、第 12 项限流语义面、第 14 项删除/撤回语义、第 17 项兼容策略——均无机器可读登记面。**下轮开工点**：`develop` 为最新，工作树零未提交改动；按终态冻结口径只登记实测结论，不造判据。
+
+- **2026-11-18 终态维护（单接口页第 9 项「权限」↔ allowlist `auth` 列逐字守卫，D-A-266）**：不新增 T 编号。手册 3.1 第 9 项要求写明接口权限，`contracts/routes.allowlist.yaml` 的 `auth` 列是权限唯一登记面；既有守卫链覆盖第 1 / 4 / 5 / 8 / 10 / 11 / 12 / 13 / 15 / 16 / 18 项，**第 9 项始终无判据**——权限矩阵层面可整列写错而门禁全绿（CK-10 只查路由存在性）。
+- **实测（先测后施工，零违约）**：135 页 ↔ 135 条 allowlist 逐条对齐——`admin` 5 / `agent_credential` 63 / `session` 58 / `relay_credential` 4 / `none` 5，第 9 项 `auth: <值>` 与 allowlist **全部逐字相等**（`BAD 0`）。**零页面改动、零契约源改动**，只把核对固化为判据。
+- **判据**（`tests/unit/test_route_doc_permission_guard.py` **9 项**）：① 扫描面非平凡（≥130 页 / ≥130 路由 / auth 值集合必须恰为 5 个登记值 / 三类各 ≥3 样本）+ 三类活体页断言；② 逐页核对并点名页面与实际 `auth` 值；③ 7 项纯函数负向自证（权限写错 / 缺 `auth:` 声明 / 未登记 auth 值 / 全角冒号必须放行 / 开放语义与 auth 矛盾 / 缺第 9 项）。
+- **口径取舍（首版过宽已收窄，如实登记）**：初版要求认证类页面在第 3 项逐字点名 auth 类型，实测 **84 页**只写泛化「已认证（…）」→ 被判假阳性；另有 2 页（`post-api-admin-v1-sessions` / `post-api-relay-v1-heartbeats`）第 3 项不含认证字样但第 9 项已正确点名。收窄为「第 9 项是权限唯一登记面」，第 3 项只做**否定侧**（声称开放 ⇒ 必须 `none`）核对——不以判据逼迫改文档（同 D-A-263 / 264 / 265）。
+- **负向验证（真实变异两个方向）**：`get-api-app-v1-conversations`（session→admin）+ `post-api-app-v1-auth-sessions`（none→session）→ FAILED 2 项并点名两侧值（后者额外触发第 3 项开放语义矛盾分支）；`cp` 逐字节还原后 9 项全绿、`git status` 零残留。
+- **门禁证据（D-A-266）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc54.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 433 → **442 项 / 0 失败**、集成 23 项 OK）；分支 `feature/T-P8-08-route-doc-permission`（`0253968` 判据 / `7e60658` 裁决），合回 `develop`。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。剩余未覆盖页列：第 3 项前置条件（仅否定侧已守）、第 12 项限流语义面、第 14 项删除/撤回语义、第 17 项兼容策略——均无机器可读登记面。
