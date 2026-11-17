@@ -5314,3 +5314,26 @@ Python 单元 481 -> **485 项 / 0 失败**、契约 23 项 OK、13 阶段逐段
 
 **下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
 `docs/api/index.md` 的「统一约定速览」段引用的 CFG / 错误码是否也有幽灵项（与 D-A-272 同族但不同文件）。
+
+## 续会话 57（2026-11-18）：规范性文档 CFG 引用反向判据（D-A-274）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-273 已合入（`f0013f5`，dc61 全绿 / Python 485 项）。
+
+**本轮目标**（承接上一轮「下一步」第 2 条）：`docs/api/index.md`「统一约定速览」段的 CFG / 错误码引用是否有幽灵项。
+
+**实测结果（零违约）**：index.md 引 CFG-05/11/15/29/31/32/33/35/41 共 9 个、错误码 6 个
+（OCH-1002/1005/3003/4001/4003/4004），**全部在册，幽灵 0**。
+
+**但判据不对称（真实缺口）**：错误码侧有 `test_error_code_docs_guard` 做全仓反向；
+CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`test_route_doc_ratelimit_guard`
+只看第 12 项、`test_config_docs` 只看 config/ 覆盖。实测在 index.md 插 `CFG-77`，四个相关
+守卫**全 OK**。
+
+**续会话 57 收口（D-A-274）**：`tests/unit/test_docs_cfg_reference_guard.py` **3 项**。
+- `test_docs_only_reference_registered_cfg_numbers`：幽灵编号逐文件点名。
+- `test_scan_surface_is_not_trivial_and_alive`：≥50 字典项 / ≥20 文档引用 / 活体 CFG-11+CFG-15 两侧在场。
+- `test_ghost_detection_is_self_proving`：纯函数自证。
+- 负向验证：index.md 插 `CFG-77`、单接口页插 `CFG-88` → 各自 FAILED 并点名文件；还原后 3 项全绿、零残留。
+
+**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
+`docs/api/index.md` 引用的路由路径（`/api/...`）是否也有幽灵项（与 D-A-274 同族但对象是路径字符串）。
