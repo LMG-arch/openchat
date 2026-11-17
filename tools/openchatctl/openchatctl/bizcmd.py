@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.parse
@@ -228,12 +229,22 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
                   f"（{_OPTION_TEXT.get(key, '')}）", file=sys.stderr)
             return None
 
+    # CFG-59 `OCH_CLI_DEFAULT_SERVER_URL`（KI-018 / D-A-229）：没带 `--server` 时取本变量；
+    # 空值合法（仍须显式 `--server`），非法 URL 点名变量名报错，禁止回落到本机回环地址。
+    server_source = "--server"
     if not parsed["server"]:
-        print(f"openchatctl {spec.name}: 缺少必填参数 --server <url>", file=sys.stderr)
+        default_server = os.environ.get("OCH_CLI_DEFAULT_SERVER_URL", "").strip()
+        if default_server:
+            parsed["server"] = default_server
+            server_source = "OCH_CLI_DEFAULT_SERVER_URL"
+    if not parsed["server"]:
+        print(f"openchatctl {spec.name}: 缺少必填参数 --server <url>"
+              f"（或设置 OCH_CLI_DEFAULT_SERVER_URL）", file=sys.stderr)
         return None
     server = parsed["server"].rstrip("/")
     if not (server.startswith("http://") or server.startswith("https://")):
-        print(f"openchatctl {spec.name}: --server 必须是 http(s) URL: {server}", file=sys.stderr)
+        print(f"openchatctl {spec.name}: {server_source} 必须是 http(s) URL: {server}",
+              file=sys.stderr)
         return None
     parsed["server"] = server
 

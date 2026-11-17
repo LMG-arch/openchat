@@ -12,9 +12,11 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -496,6 +498,48 @@ class CliWiringCheckTest(unittest.TestCase):
         self.assertEqual(set(), cli_names - set(commands.COMMAND_NAMES))
         for name in pending:
             self.assertIn(name.split(" ")[0], ck_checks.PENDING_CLI_FAMILIES, name)
+
+
+class DefaultServerUrlTest(unittest.TestCase):
+    """CFG-59 `OCH_CLI_DEFAULT_SERVER_URL`（KI-018 / D-A-229）。"""
+
+    def test_env_supplies_server_when_flag_omitted(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ, {"OCH_CLI_DEFAULT_SERVER_URL": server.url}):
+                self.assertEqual(0, _quiet(lambda: _run(
+                    "conversation list", ["--token", "tok-1"])))
+            self.assertEqual("/api/agent/v1/conversations", server.requests[0]["path"])
+        finally:
+            server.close()
+
+    def test_explicit_flag_wins_over_env(self):
+        server = _Loopback()
+        try:
+            with mock.patch.dict(os.environ,
+                                 {"OCH_CLI_DEFAULT_SERVER_URL": "https://ignored.invalid"}):
+                self.assertEqual(0, _quiet(lambda: _run(
+                    "conversation list", ["--server", server.url, "--token", "t"])))
+            self.assertEqual(1, len(server.requests))
+            self.assertEqual("/api/agent/v1/conversations", server.requests[0]["path"])
+        finally:
+            server.close()
+
+    def test_invalid_env_url_names_the_variable(self):
+        with mock.patch.dict(os.environ, {"OCH_CLI_DEFAULT_SERVER_URL": "ftp://bad"}):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = _run("conversation list", ["--token", "t"])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_DEFAULT_SERVER_URL", stderr.getvalue())
+
+    def test_empty_env_still_requires_explicit_flag(self):
+        with mock.patch.dict(os.environ, {"OCH_CLI_DEFAULT_SERVER_URL": ""}):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = _run("conversation list", ["--token", "t"])
+        self.assertEqual(2, code)
+        self.assertIn("--server", stderr.getvalue())
 
 
 if __name__ == "__main__":
