@@ -4,7 +4,31 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
-## [0.1.0] - 2026-11-16（KI-011 设备推送令牌登记面：`/accounts/me/push_tokens` additive）
+## [0.1.0] - 2026-11-18（OpenAPI 内部 `$ref` 悬空修复：分页与管理面组件补齐，D-A-256）
+
+- **变更 ID**：CHG-024
+- **日期**：2026-11-18
+- **关联任务 ID**：T-P8-08（终态维护，按门禁守卫族方法施工，不新增 T 编号，D-A-256）
+- **影响 FG / CT**：FG-13 / CT-13（动态流与个人空间分页）、FG-17 / CT-17（管理员举报队列）、
+  FG-18（管理面请求头）、CT-02 / CT-03（契约有效性）
+- **变更内容**：内部 `$ref` 悬空修复，纯文档片段补齐，零业务面变更——
+  - `openchat.app.v1.yaml` / `openchat.agent.v1.yaml`：`components.parameters` 补 `cursor` / `limit`
+    （此前只在部分 operation 里以内联 `- name: cursor` 形式出现，`$ref` 形态从未定义）；
+  - app `listMomentFeed`、agent `agentListMomentFeed` / `agentListPersonalSpace` 三个动态读
+    operation 补 `cursor` / `limit` 引用（实现侧 `MomentRoutes` 早已
+    `allowedQueryParams = setOf("cursor","limit")`，属契约与实现的声明面缺漏）；
+  - `openchat.admin.v1.yaml`：`components.parameters` 补 `client` / `status` / `cursor` / `limit`，
+    `components.responses` 补 `capacity`（429，与 app / agent 同名响应逐字同形）。
+- **是否破坏性**：否（additive：只新增 components 定义与 operation 参数引用；135 条路由、
+  全部 schema、错误码字典、事件字典、allowlist 一字不改）
+- **版本处理**：契约版本维持 0.1.0；CK-12 判定 additive；`contract diff` 零破坏性变更；
+  `SOURCE_DATE_EPOCH=1794832176` 重生成后 `contract check` 144 文件逐字节复现
+- **门禁新增**：`tests/unit/test_openapi_ref_guard.py` 4 项——每个内部
+  `#/components/<section>/<name>` 必须解析到真实组件；扫描面非平凡（≥5 文件 / ≥20 引用 /
+  必含本轮五条悬空项）；兄弟文件引用不参与；纯函数负向自证。修复前实测有 9 处文件级悬空
+  （5 个不同组件名 / 17 处使用点），修复后归零。
+
+
 
 - **变更 ID**：CHG-023
 - **日期**：2026-11-16
