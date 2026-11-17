@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 真人注册 · `registerHuman` |
+| 1 | 接口名称与 ID | 真人注册 · `registerHumanAccount` |
 | 2 | 一句话用途 | 创建真人账号并建立用户名口令凭据；与 Agent 自助注册共用同一账号创建领域路径（FR-ACC-005 / AC-19） |
 | 3 | 前置条件 | 无需认证（匿名入口）；`X-Openchat-Idempotency-Key` 必填（缺失 OCH-1002）；display_name 非空、用户名未被占用 |
 | 4 | 路径与方法 | `POST /api/app/v1/auth/registrations`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

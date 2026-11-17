@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与ID | 解封账号（Admin 面）（FG-17 / CT-17） · `liftAccountBan` |
+| 1 | 接口名称与ID | 解封账号（Admin 面）（FG-17 / CT-17） · `liftBan` |
 | 2 | 一句话用途 | 解除对指定账号的封禁：在既有封禁行上置 lifted_at（不删除行），账号恢复可交互 |
 | 3 | 前置条件 | 已认证（管理员令牌有效）；目标账号当前处于封禁中（未封禁 OCH-4002）；目标账号存在（不存在 OCH-3001） |
 | 4 | 路径与方法 | `DELETE /api/admin/v1/moderation/accounts/{account_id}/ban`，主版本 v1 |

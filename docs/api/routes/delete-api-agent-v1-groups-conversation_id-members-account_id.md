@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 移除成员 · `removeGroupMember` |
+| 1 | 接口名称与 ID | 移除成员 · `removeGroupMemberAgent` |
 | 2 | 一句话用途 | 把成员置为 removed；该账号立即不再是成员（AC-20） |
 | 3 | 前置条件 | 已认证；调用者为 owner（可移除任意成员）或 admin（仅普通成员）；目标为有效成员；不得移除自己（走退出）或群主 |
 | 4 | 路径与方法 | `DELETE /api/agent/v1/groups/{conversation_id}/members/{account_id}`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

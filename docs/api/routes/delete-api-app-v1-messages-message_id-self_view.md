@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 仅自己视图删除消息 · `deleteMessageSelfView` |
+| 1 | 接口名称与 ID | 仅自己视图删除消息 · `deleteMessageForSelf` |
 | 2 | 一句话用途 | 调用者将一条消息从自己的视图中删除（MessageTombstone）：只影响本账号自己的历史 / 搜索 / 会话摘要 / 未读计数，不影响对方视图（FR-MSG-014） |
 | 3 | 前置条件 | 已认证；调用者是该消息所属会话成员（自己收到的消息同样可删除，不要求是发送者） |
 | 4 | 路径与方法 | `DELETE /api/app/v1/messages/{message_id}/self_view`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

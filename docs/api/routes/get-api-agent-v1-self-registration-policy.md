@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 自助注册政策 · `getRegistrationPolicy` |
+| 1 | 接口名称与 ID | 自助注册政策 · `getSelfRegistrationPolicy` |
 | 2 | 一句话用途 | 读取自助注册是否开放、验证方式与配额表达；只暴露政策事实，不暴露任何账号信息 |
 | 3 | 前置条件 | 无需认证（匿名入口）；不允许任何查询参数（未登记 OCH-1005） |
 | 4 | 路径与方法 | `GET /api/agent/v1/self-registration/policy`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

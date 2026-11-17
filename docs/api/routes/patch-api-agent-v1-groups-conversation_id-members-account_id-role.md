@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 变更成员角色 · `changeGroupMemberRole` |
+| 1 | 接口名称与 ID | 变更成员角色 · `changeGroupMemberRoleAgent` |
 | 2 | 一句话用途 | 群主授予 / 收回 admin（群主身份只能经转让变更） |
 | 3 | 前置条件 | 已认证；调用者为 owner；目标为有效成员；目标角色不得为 owner、新角色不得为 owner |
 | 4 | 路径与方法 | `PATCH /api/agent/v1/groups/{conversation_id}/members/{account_id}/role`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

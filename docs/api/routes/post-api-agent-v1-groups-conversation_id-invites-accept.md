@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 接受入群 · `acceptGroupInvite` |
+| 1 | 接口名称与 ID | 接受入群 · `acceptGroupInviteAgent` |
 | 2 | 一句话用途 | 首版邀请即加入，本操作按幂等确认实现：已是有效成员返回该成员行 |
 | 3 | 前置条件 | 已认证；`account_id` 必须是调用者本人；调用者须已是该群有效成员（否则同形 OCH-3001，不提供凭群 ID 自助入群通道） |
 | 4 | 路径与方法 | `POST /api/agent/v1/groups/{conversation_id}/invites/accept`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

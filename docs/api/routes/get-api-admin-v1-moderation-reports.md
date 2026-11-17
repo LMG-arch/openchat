@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与ID | 管理员举报队列（Admin 面）（FG-17 / CT-17） · `listModerationReports` |
+| 1 | 接口名称与ID | 管理员举报队列（Admin 面）（FG-17 / CT-17） · `adminListReports` |
 | 2 | 一句话用途 | 分页读取待办与已处置举报队列，供人工处置（FR-GOV-002：不做自动处置，处置由管理员发起） |
 | 3 | 前置条件 | 已认证（管理员令牌有效）；无路径参数 |
 | 4 | 路径与方法 | `GET /api/admin/v1/moderation/reports`，主版本 v1 |

@@ -4903,3 +4903,40 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 里点名的事件名是否已登记（D-A-252 已覆盖反引号点分名，未覆盖操作描述里的自然语言提及）；
 ② 页第 7 项「响应字段」与 `data` schema 属性名一致性（需先裁定嵌套对象展开深度，未裁定不施工）。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+## 续会话 40（2026-11-18）：单接口页第 1 项「接口 ID」↔ OpenAPI `operationId` 守卫（D-A-258）
+
+**开工定位**：`docs/01-progress.md` 断点卡「下一任务编号 = 无」（70 完成 / 10 环境缺席），按终态维护口径继续清偿实测缺陷面，不新增 T 编号。
+
+**先测后施工（实测抓到的真实缺陷）**：手册 3.1 十八项第 1 项要求「中文功能名 + **稳定接口 ID**」，而此前所有守卫都不看这一列：D-A-254 只守第 4 项二元组、第 18 项 CLI 名与页面错误码，D-A-255 只守第 5 项请求头，D-A-257 只守第 8 项错误码状态。实测 135 页逐页比对 `(method, path)` → 契约 `operationId`：**27 页**第 1 项写的 ID 与契约不一致，且这些名字在全仓（`.kt` / `.yaml` / 其它 `docs/`）**除本页外零命中**——即**页面自己造的 ID**，第三方按页面写的接口 ID 去 OpenAPI / SDK 里找必然找不到（生成客户端的方法名全部来自 `operationId`）。
+
+典型形态三类：
+- 语义改名：`listGroups`（契约 `listMyGroups` / `listMyGroupsAgent`）、`adminLogin`（`issueAdminSession`）、`resolveModerationReport`（`resolveReport`）、`liftAccountBan`（`liftBan`）、`listModerationReports`（`adminListReports`）；
+- 漏 agent 后缀：agent 面 10 余页写通用名（`createGroup` / `dissolveGroup` / `renameGroup` / `listRelations` …），契约是 `…Agent` 变体（app / agent 双面对等的既有命名约定）；
+- 动作措辞漂移：`deleteMessageSelfView`（`deleteMessageForSelf`）、`registerHuman`（`registerHumanAccount`）。
+
+**裁决 D-A-258**：页面第 1 项 ID 是「稳定接口 ID」的唯一书面载体，**必须等于**该页 `(method, path)` 在对应 surface OpenAPI 里的 `operationId`（app / agent 双面对等沿用既有 `…Agent` 后缀，不新造命名）。修复只改 27 页第 1 项的反引号 ID 为契约真实值，中文功能名一字不改；契约源零改动。
+
+**判据**：`tests/unit/test_route_doc_op_id_guard.py`——页面第 1 项必须恰好一个反引号 ID 且等于契约 operationId；扫描面非平凡（135 页 / 135 operation / 必含本轮三类活体）；负向自证。
+
+**下一步**：改 27 页 → 新判据 → 负向验证 → `dev check` 全绿 → 提交并合回 `develop`。
+
+**续会话 40 收口（D-A-258）**：单接口页第 1 项「稳定接口 ID」↔ 契约 `operationId` 一致性守卫 + **27 页真实缺陷修复**。
+- 实测缺陷：135 页逐页比对「第 4 项二元组 → 契约 operationId」与「第 1 项反引号 ID」，**27 页不一致**，
+  且这些名字在全仓除本页外零命中（页面自造）：语义改名 `listGroups` / `adminLogin` / `resolveModerationReport` /
+  `liftAccountBan` / `listModerationReports`、agent 面漏 `Agent` 后缀 10 余页、动作措辞漂移
+  `deleteMessageSelfView` / `registerHuman` / `registerHumanAccount`。
+- 修复：27 页第 1 项 ID 改为契约真实值（27 insertions / 27 deletions），中文功能名一字不改；契约源零改动
+  （契约是唯一真相源，页面是派生物；反向改 operationId 属破坏性变更）。
+- 判据：`tests/unit/test_route_doc_op_id_guard.py` 8 项（逐页相等并点名 / 双向封闭无孤儿无自造 / 非平凡 +
+  修复前自造名不得回潮 / 5 项纯函数负向自证）。负向验证：还原 `get-api-app-v1-groups.md` → FAILED 并点名
+  「接口 ID 写作 `listGroups`，契约真实 operationId 为 `listMyGroups`」，`cp` 还原后全绿。
+- 发现并规避的口径坑：app / agent **双面对等的 11 对接口共用同一 `operationId`**（`listBlocks` /
+  `blockAccount` / `requestMediaUpload` / `getMediaAsset` …），故双向封闭只查「无孤儿 ID」与「无自造 ID」，
+  不查「一个 ID 只能被一页点名」（那会把契约既有形状判成缺陷）。
+
+**下一轮可选面（有实测缺陷才施工）**：① 页第 7 项「响应字段」与 `data` schema 属性名一致性
+（初测 63 个不同字段名、5 个疑似不匹配：`online` / `expired` / `ok` / `unregistered` / `agent`，需先裁定
+relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 2 项「一句话用途」与 operation `summary` 语义一致性
+（自然语言，机械比对必造假阳性，不造判据）。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

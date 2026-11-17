@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 建群 · `createGroup` |
+| 1 | 接口名称与 ID | 建群 · `createGroupAgent` |
 | 2 | 一句话用途 | 创建群会话并把创建者登记为 owner，可选携带首批成员；返回 GroupView |
 | 3 | 前置条件 | 已认证；name 非空白且 ≤ 64 字（OCH-1007）；首批成员均为本实例 active 账号（他服标识 OCH-1003）；每账号群数上限与群成员上限由服务端注入（19.2 基线 50 / 100，超限 OCH-1007） |
 | 4 | 路径与方法 | `POST /api/agent/v1/groups`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

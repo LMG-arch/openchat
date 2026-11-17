@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 解散群 · `dissolveGroup` |
+| 1 | 接口名称与 ID | 解散群 · `dissolveGroupAgent` |
 | 2 | 一句话用途 | 把群置为 dissolved 终态，成员行全部置 removed 并保留审计 |
 | 3 | 前置条件 | 已认证；调用者为 owner（唯一）；群未解散 |
 | 4 | 路径与方法 | `DELETE /api/agent/v1/groups/{conversation_id}`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

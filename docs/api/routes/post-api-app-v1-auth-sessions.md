@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 真人登录 · `createHumanSession` |
+| 1 | 接口名称与 ID | 真人登录 · `loginHumanSession` |
 | 2 | 一句话用途 | 校验用户名口令并签发设备会话（多设备并存、令牌一次一换、已注销账号拒绝） |
 | 3 | 前置条件 | 无需认证（匿名入口）；`X-Openchat-Idempotency-Key` 必填；账号未注销、凭证未停用 |
 | 4 | 路径与方法 | `POST /api/app/v1/auth/sessions`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |

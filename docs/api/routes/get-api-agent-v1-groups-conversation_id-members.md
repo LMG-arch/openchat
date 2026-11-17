@@ -2,7 +2,7 @@
 
 | # | 项目 | 内容 |
 |---|---|---|
-| 1 | 接口名称与 ID | 群成员列表 · `listGroupMembers` |
+| 1 | 接口名称与 ID | 群成员列表 · `listGroupMembersAgent` |
 | 2 | 一句话用途 | 读取群成员记录；默认只返回有效成员，可选附带退出 / 移除历史行供审计 |
 | 3 | 前置条件 | 已认证；调用者必须是当前有效成员；conversation_id 为 UUID v7 |
 | 4 | 路径与方法 | `GET /api/agent/v1/groups/{conversation_id}/members`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |
