@@ -4,6 +4,33 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-18（单接口页错误码状态在 operation responses 中补齐，D-A-257）
+
+- **变更 ID**：CHG-025
+- **日期**：2026-11-18
+- **关联任务 ID**：T-P8-08（终态维护，按门禁守卫族方法施工，不新增 T 编号，D-A-257）
+- **影响 FG / CT**：全部 FG 的接口错误面；CT-02 / CT-03（契约有效性）、CT-07 / CT-08 / CT-13 /
+  CT-17 / CT-19（分领域错误判据）
+- **变更内容**：为「单接口页第 8 项点名错误码」的 OpenAPI operation 补齐缺失的 HTTP 状态声明
+  （**118 行纯新增，零删除零修改**）：
+  - `openchat.agent.v1.yaml` / `openchat.app.v1.yaml`：各补 55 条状态声明；
+    `openchat.admin.v1.yaml` 补 2 条；`openchat.relay.v1.yaml` 补 6 条
+    （`registrations` / `heartbeats` 的 422 与 `endpoints/current` / `registrations/current` 的 400 / 429）；
+  - 每个状态引用哪个 `#/components/responses/*` 组件，取**同文件内其它 operation 的多数派**
+    （不新造组件、不新造状态语义）；relay 两处 422 沿用同文件既有 `badRequest` 组件。
+- **缺陷描述**：按 OpenAPI 生成的客户端只为**已声明状态**产出分支。页面（135 页）是第三方错误处理的
+  书面依据，写着「`OCH-4003`（版本门，409）」，实现侧版本门是全局的
+  （`AppRoutes.executeStandardRead` 对全部读路由、`WritePipeline` 第 1 步对全部写路由校验
+  `X-Openchat-Api-Version`，不一致即 `OCH_4003` / 409），而 operation 未声明 409 时第三方拿到 409
+  会落进「未知状态码」路径，**错误处理分支永远进不去**。实测 **13 组 (方法, 状态) 组合 / 156 处页面实例**。
+- **是否破坏性**：否（additive：只新增 `responses` 条目；135 条路由、全部 schema、错误码字典、
+  事件字典、allowlist 一字不改；`contract diff` 零破坏性变更）
+- **版本处理**：契约版本维持 0.1.0；`SOURCE_DATE_EPOCH=1794832176` 重生成后
+  `contract check` 144 文件逐字节复现
+- **门禁新增**：`tests/unit/test_route_doc_response_guard.py` 3 项——页面第 8 项点名错误码的字典状态
+  必须在该 operation 的 `responses` 中声明；扫描面非平凡（≥130 页 / ≥130 operation / ≥300 次判定 /
+  必含本轮三条活体缺失项）；纯函数负向自证。修复前实测 156 处违约，修复后归零。
+
 ## [0.1.0] - 2026-11-18（OpenAPI 内部 `$ref` 悬空修复：分页与管理面组件补齐，D-A-256）
 
 - **变更 ID**：CHG-024
