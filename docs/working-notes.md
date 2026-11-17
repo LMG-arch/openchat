@@ -4798,3 +4798,28 @@ Python 单元 345 → **352 项 / 0 失败**；`dev check` **ALL 13 STAGES GREEN
 `idempotent` 的一致性（本轮已覆盖第 5 项头声明，第 10 项是文字承诺，机械判据易造假阳性）；
 ③ 第 8 项错误码已由 D-A-254 的「必须已登记」覆盖，语义（状态 / 可重试）在契约源侧由 D-A-250 同族方法可扩。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 38 · 契约源 OpenAPI 内部 `$ref` 必须可解析（D-A-256，含真实缺陷修复）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `d4ac3eb`；Python 单元 352 项全绿。
+**本轮扫描面**：`contracts/openapi/*.yaml` 的**内部**引用 `#/components/<section>/<name>`。此前没有一条门禁解析它：
+CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 只比对生成物逐字节复现（生成器原样照抄 `$ref`）；
+`contract validate` 只查 `$defs` / 错误码 / 事件登记面。悬空引用 = 生成物照抄 + 第三方用 OpenAPI 生成客户端时解析失败。
+
+**实测缺陷（机械扫描共 5 个不同悬空引用 / 17 处使用点）**：
+- `openchat.admin.v1.yaml`：`parameters/client`（5 处）、`parameters/status`、`parameters/cursor`、`parameters/limit`、
+  `responses/capacity`（5 处；该文件 components.responses 只有 badRequest / unauthorized / forbidden / conflict / platform）
+- `openchat.agent.v1.yaml`：`parameters/cursor`（2 处）、`parameters/limit`（2 处）
+- `openchat.app.v1.yaml`：`parameters/cursor`（2 处）、`parameters/limit`（2 处）
+
+**影响面（为何是真实缺陷而非措辞）**：`grep cursor:` 在 `contracts/openapi/*.yaml` 的 components 段**零命中** ——
+分页参数只在 operation 的 `parameters` 里以 `$ref` 形式出现，**从未定义**；admin 文件连 `client` 头都未定义。
+按 OpenAPI 规范，`$ref` 指向不存在的组件即文档无效（`swagger-cli validate` / 代码生成器直接报错退出），
+而 `get-api-*-v1-reports.md` 等页面第 6 项却把 `cursor` / `limit` 当作已登记查询参数写给第三方。
+
+**修复口径（最保守：只补缺失组件定义，零路由 / 字段 / 错误码 / 事件变更）**
+1. admin / agent / app 三个文件补 `components.parameters.cursor` / `limit` / `status`，admin 另补 `client`；
+2. admin 补 `components.responses.capacity`（429，与 app / agent 的同名响应逐字同形）；
+3. 用 `SOURCE_DATE_EPOCH` 固定时间戳重生成，`contract check` 必须仍逐字节复现。
+
+**下一步**：改契约源 → `contract generate` / `check` → 新判据（`tests/unit/test_openapi_ref_guard.py`）→ 负向验证 → `dev check`。
