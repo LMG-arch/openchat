@@ -4549,3 +4549,28 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 ③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记；④ `deploy/` 的 `CFG-n` 引用已由本守卫的
 文档面覆盖，非文档资产（shell / 编排）的 CFG 引用面尚未扫——实测 `deploy/` 下 `CFG-` 字面量
 为零，无须守卫。**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 29 · 文档命令行的旗标必须已注册（D-A-247）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `28f5a42` 上 `dev check`
+全绿（`dc34.log`，Python 303 项）。
+**缺口定位**：D-A-236 守「文档点名的 CLI **命令**必须已注册」，**旗标**无判据——
+`openchatctl server info --server <base_url> --json` 写成 `--jsno` 时门禁全绿，运维只拿到退出码 2。
+**实测（无缺陷）**：`docs/*.md` 16 个 `openchatctl` 命令行片段 → 4 处旗标 / 2 个不同旗标
+（`--server` / `--json`）全部已注册 → **零文档改动，只补判据**。
+**口径坑**：裸旗标提及（`known-issues.md` KI-018 里的 `--token` / `--status` 等 14 个，以及
+选项表里的逐个列举）**不参与判定**——片段不以 `openchatctl` 开头，无法归因到子命令，
+按它判红等于逼人删正确说明。副产品：`--token` 在实现里只出现在「退出码 2 拒绝」分支，
+写进可运行命令行会如实判红，属期望行为。
+**同轮排除**：① 相对链接 18 条全可解析（已有 `test_docs_links.py`）；② 文档迁移编号 `M0nn`
+5 处全存在；③ 文档计数口径（135 routes / 66 events / 41 errors / CFG-01—64 / 37 迁移）与真实值一致。
+**判据（4 项）**：`tests/unit/test_docs_cli_flags_guard.py`。
+**负向验证**：`docs/neg-probe.md`（`--fabricated-probe`）→ FAILED 并点名；删除后 4 项全绿。
+**下一步**：跑 `dev check`（写 `dc35.log`）→ 提交 → 合回 `develop` → 补进度表。
+
+**下一轮可选面**：① 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，维持 0.2.0 增强）；
+② KI-018 剩余 7 项配置变量均需先有功能面或契约登记；③ `contracts/generated/docs/api/errors.md`
+的锚点被 `ServerRoutes` 的 `doc_url` 引用（`docs/api/errors#och-xxxx`），而该 URL 路径在仓库里
+指向生成物目录之外——属**前缀口径**问题（生成物在 `contracts/generated/docs/api/`），
+需先裁定对外 `doc_url` 的公开前缀，按最保守方案暂不动。**若无新的实测缺陷面，按终态冻结口径
+不施工，只登记结论。**
