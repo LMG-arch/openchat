@@ -4408,7 +4408,39 @@ allowlist 的**`auth` 列**（none / session / agent_credential / admin / relay_
 `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc28.log`，13 阶段逐段 `[PASS]`，
 Python 单元 273 → **277 项 / 0 失败**，CK-13 扫 694 跟踪文件）。中段 `CK-02 / CK-08 FAILED` 为守卫负向探针的
 预期输出，非回归。
-**下一轮可选面**：① 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
+### 续会话 24 · mock-agent 发出的 `/api/...` 路径必须已登记（D-A-242）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；上一轮 `dev check` 全绿（`dc28.log`，Python 277 项）。
+**缺口定位**：D-A-235—241 五条守卫全部只扫 `web/console/src`。而 **AC-03 的验收依赖 `tools/mock-agent`
+这个真实外部进程**（独立于 App、java -jar 拉起、Webhook + WS 双通道 + REST 回复），它自己拼接服务端路径。
+若它写错路径，门禁全绿、只有运行期 E2E 才 404 —— 白名单硬门禁在「验收工具自身」上敞着。
+**先测后施工**：实测 mock-agent main 源集共 **3 条** `/api/...` 字面量
+（`/api/agent/v1/messages` 回复、`/api/agent/v1/webhooks/subscriptions` 订阅、
+`/api/agent/v1/media/{}/content` 受控读取），**全部已在 allowlist 登记 → 当前无实测缺陷**，
+故零业务代码改动，只补判据。
+**决定**：新增 `tests/unit/test_mock_agent_routes_guard.py` 4 项①路径必须已登记（点名路径 + 文件）；
+②扫描面非平凡（≥3 且必含回复 / 订阅两条「活体」路径）；③虚构探针自证；④归一化两样例
+（`${ref.mediaId}` → `{}`、查询串截断）。**只看路径不看方法**：mock-agent 用
+`HttpRequest(path = …, method = …)` 构建器写法，方法在另一实参上，按位置猜会造假阳性；
+方法维度由运行期 E2E（未登记方法 405）承担。
+**下一步**：Python 全量单元 → `dev check`（新日志 dc29）→ D-A-242 + 进度表 → 合回 develop。
+
+**收口**：4 项全绿；注入 `NegProbe.kt`（`/api/agent/v1/fabricated-probe`）→ FAILED 并点名路径与文件，
+删除后全绿。
+
+**同轮第二面（中继控制面）**：`relay/server` 用 Ktor DSL 直接注册 `/api/relay/v1/*`，CK-03 只比对
+allowlist ↔ OpenAPI，实现侧注册无枚举判据（D-A-233 定为 0.2.0 增强）。实测 4 条中继路由
+（`POST registrations` / `DELETE registrations/current` / `POST heartbeats` / `GET endpoints/current`）
+**全部已登记 → 无实测缺陷**。新增 `tests/unit/test_relay_routes_guard.py` 4 项：`(方法, 归一路径)`
+必须命中登记对 / 扫描面非平凡且必含注册与注销两条活体路由 / 虚构探针自证 / 方法参与判据自证。
+**负向验证**：注入 DSL 形式的 `NegRelayProbe.kt` → FAILED 并点名 `POST /api/relay/v1/fabricated-probe`，
+删除后 4 项全绿。**坑**：`sorted(routes)` 对 `(method, path)` 元组做 `", ".join` 会 TypeError（首跑遇到），
+断言消息里要先格式化再拼接。
+
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc29.log`，
+Python 单元 277 → **285 项 / 0 失败**）。
+**下一轮可选面**：① `adapters/`（media-asr / push 模拟适配器）零 `/api/` 字面量（实测），无须守卫；
+② 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
 路由 / 字段 ↔ allowlist」已由 D-A-235—241 覆盖完毕；② KI-018 剩余 7 个配置变量均需先有功能面或契约登记，
 本机无可独立接线项；③ 路由树运行期枚举需 `Main.kt` 结构性重构（0.2.0）；④ 备份包 manifest 嵌套字段属
 文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
