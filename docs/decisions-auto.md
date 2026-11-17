@@ -2544,3 +2544,32 @@
   生成到 `OchErrorCode` 枚举构造参数（`httpStatus` / `retryable`），运行时直接读生成值，
   **不存在实现侧手写状态映射**，因此没有 KI-017 那类「字典 409 / 实现 503」的漂移面。
 - **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 契约内容改动；不放宽任何 AC / CT。
+
+### D-A-234 变量名真实性：报错文案与保护备份清单不得点名未登记变量（2026-11-17）
+
+- **问题**：机械扫描 `server|relay|tools|adapters|deploy` 主源集的 `OCH_[A-Z0-9_]+` 字面量与配置字典
+  64 项对账（排除 `OCH_\d{4}` 错误码形态），实测两处「名字不可用」缺陷：
+  ① `GroupMemberService` 的群成员上限报错写 `OCH_MEMBER_MAX_PER_GROUP`——字典与实现都不存在此变量，
+  真正生效的是 CFG-23 `OCH_GROUP_MAX_MEMBERS`，运维照文案设置永远静默无效；
+  ② `RestoreService.createProtectionBackup` 把保护备份清单的 `key_env_name` **硬编码**为
+  `OCH_BACKUP_PASSPHRASE`，而规格 CFG-58 明文「`OCH_BACKUP_KEY_ENV` 的值即变量名，变量名进备份」，
+  该名字既未登记也未文档化、还未必是操作者配置的那个；日后恢复该保护包时提示按错误变量名设口令，
+  灾难恢复会一直解不开。（第三处 `OCH_RELAY_*` 仅是 KDoc 通配写法，非变量名，不动。）
+- **决定**：① 文案改为 `OCH_GROUP_MAX_MEMBERS`（并标注 CFG-23）；② `RestoreOptions` / `MigrationOptions`
+  新增 `keyEnvName`（语义 = CFG-58 的**值**），保护备份原样写入清单；缺失或空白即
+  `RestoreException` 点名 CFG-58 / `OCH_BACKUP_KEY_ENV` 并拒绝落盘（fail closed，与 CFG-58
+  「缺失时备份命令失败并点名变量名」同口径），**不再捏造变量名**；③ 加密包无口令的提示区分
+  「清单记录的变量名」与「本机 CFG-58」，清单未记录时不留 `null` 字样。
+- **依据**：规格 v1.1.3 附录 I CFG-58（变量名进备份、密钥值不进备份；缺失或所指变量不存在时命令失败
+  并点名变量名）+ CLAUDE.md 白名单硬门禁（未登记配置项不得被当成可用变量）。
+- **判据只加不减**：新增 `tests/unit/test_config_name_literals_guard.py` 5 项——主源集非错误码形态
+  `OCH_` 名字必须命中字典（剥注释后扫描，防 KDoc 通配写法误报）、扫描面非平凡且必须真的扫到
+  `OCH_DATA_DIR` / `OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL`、虚构名字判定自证、注释不算变量名、
+  `OCH_MEMBER_MAX_PER_GROUP` 回归（字典与源码均不得再出现）。`RestoreServiceTest` 19 → 20 项：
+  保护备份用例断言 `key_env_name` 等于调用方给出的名字；新增「缺 keyEnvName 时点名 CFG-58、
+  零字节不变、不产生 `pre-restore-*` 目录、文案不出现虚构名」用例。
+- **负向验证**：临时注入 `server/group/.../ProbeNegative.kt` 含 `OCH_FABRICATED_PROBE` →
+  守卫 `FAILED` 并点名该名字与文件；删除后 5 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；`RestoreOptions` / `MigrationOptions`
+  为模块内构造参数（库内 API），新增字段带默认值，既有调用点不受影响——但**未提供 `keyEnvName` 的恢复
+  现在会失败**，这是把「静默记错变量名」改成「显式点名 CFG-58」，属 fail closed 收紧，不是能力回退。

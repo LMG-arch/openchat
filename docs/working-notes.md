@@ -4219,3 +4219,11 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
   `OCH_[A-Z0-9_]+` 字面量，非错误码形态必须命中配置字典 64 项之一，负向自证虚构变量名必红。
 
 **下一步**：改代码 → 改/补测试 → Python 单元 → `dev check` → 进度表 + decisions-auto → 合回 develop。
+
+**续会话 17 收口**：代码提交 `ea6c710`；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`/d/work/toolchain/tmp/dc21.log`，13 阶段逐段 `[PASS]`），Python 单元 244 → **249 项 / 0 失败**；
+`server:backup:test` / `server:group:test` / `server:jvm:test` 全 BUILD SUCCESSFUL。
+KI-018 剩余 7 项仍属「需各自功能面或契约登记」的不可独立接线项，本轮未动。
+**下一轮可做项（按最保守顺序）**：① 同类扫描面扩到 `web/console`（前端调用的接口是否都在 allowlist）属
+已登记门禁缺口，需运行时路由枚举，0.2.0 再做；② 事件 payload 字段 ↔ 契约 schema 的一致性尚无机械判据，
+但静态解析 Kotlin 构造易脆，可靠做法需在测试里用真实发射事件做 schema 校验，建议单独一轮。
