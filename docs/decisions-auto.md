@@ -2966,3 +2966,19 @@
   `test_error_code_docs_guard` 合跑 **62 项全绿**；Python 单元 307 → **311 项**；
   `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc36.log`，13 阶段逐段 `[PASS]`；
   `contract check` 144 文件逐字节复现）。
+### D-A-249 · 文档里「方法 + 接口路径」二元组必须已登记（终态维护，不新增 T 编号）
+
+- **问题（同一族两处盲区，叠加在同一份文档上）**：`test_docs_api_paths_guard.py`（D-A-244）把「文档里写的接口路径必须已登记」固化为判据，但**只比对路径**，方法维度被显式注释排除（理由：方法散落在 `curl -X`、表格列与相邻行，按位置推断会造假阳性）。这条口子留下两处可被真实踩中的盲区：
+  1. **集合写法不被扫描** —— 该守卫的路径正则只认**字面 surface**（`server|app|agent|group|relay|admin`），而 `docs/agent-guide.md` 用「`GET` / `PATCH /api/{app,agent}/v1/accounts/status`」与「`POST` / `DELETE` / `GET /api/{app,agent}/v1/accounts/deletion`」这种**花括号集合**写法描述成对接口（同一 surface 两个入口）。把端点改成 `/api/{app,agent}/v1/fabricated` 时，旧守卫**一个字符都匹配不到**，门禁全绿，第三方照做只收到 404。
+  2. **方法维度无判据** —— 把 `PATCH` 写成 `POST`、或对只登记 `GET` 的路径写 `DELETE`，同样全绿，运行期 405；而这正是该文档最容易被「顺手改一行」改坏的地方。
+- **先测后施工（结论：当前无活体缺陷，但盲区是结构性的）**：机械扫描 `docs/*.md`（排除四份纯过程日志）→ 集合写法 **3 处**（`agent-guide.md` ×2、`known-issues.md` ×1），展开后 **17 个** `(method, path)` 二元组、含方法的行 23 行；逐对对照 allowlist **全部已登记**，故本轮**零文档内容改动**，只补判据（同 D-A-235 / 243 / 244 / 247 的「无缺陷即只补判据」口径）。
+- **判据（`tests/unit/test_docs_api_methods_guard.py` 4 项，双向封闭）**：
+  1. 每个抽出的 `(方法, 归一路径)` 必须命中 allowlist 登记对（集合写法**递归展开**后逐条比对）；
+  2. 扫描面非平凡（≥12）且必含三条「**只有集合展开才存在**」的活体二元组（`PATCH /api/app/v1/accounts/status`、`POST|DELETE /api/agent/v1/accounts/deletion`）+ 两条字面活体二元组（`GET /api/server/v1/metadata`、`POST /api/relay/v1/registrations`）+ 四个排除项文件真实存在；
+  3. 集合展开样例 + 归一化四形态（`{param}` / `<param>` / `:param` / `${expr}`）+ **旧守卫盲区自证**（断言旧正则对集合写法零匹配，把「为什么需要这条守卫」变成可执行事实）；
+  4. 虚构二元组与集合虚构端点自证 + 「方法不在紧邻位置不归因」防假阳性自证。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 247）**：只认**紧邻路径之前**、由反引号 / 空白 / `/` / `,` / `、` 连接的方法串；方法单列一栏的表格形态**不归因** —— 那种碎片无法确定方法归属，猜它只会造假阳性，其字面路径仍由 D-A-244 覆盖，两者互补而不重复。
+- **实现坑（首跑实测 3 项 FAILED，已修）**：必须先**展开集合再归一化**——初版先 `normalize` 会把 `{app,agent}` 直接压成 `{}`，集合信息丢失后只剩一条 `/api/{}/v1/accounts/status`，与 allowlist 永远不等；同时方法串正则要用 `((?:METHOD)[\s`/,、]*)+$` 这种「方法名 + 连接符」的重复组，写成「方法 + 分隔符 + 空白」会把 `METADATA` 这类后缀误切成方法（`META` 不是路径，但相邻 `DELETE` 会丢）。
+- **负向验证（真实变异）**：注入 `docs/neg-probe.md`（`POST` 打在只登记 `GET` 的 `/api/server/v1/metadata` + `DELETE /api/{app,agent}/v1/fabricated-set-probe`）→ **1 项 FAILED 并精确点名 3 个二元组**（`POST /api/server/v1/metadata`、`DELETE /api/app/v1/fabricated-set-probe`、`DELETE /api/agent/v1/fabricated-set-probe`）与文档名；删除探针后 4 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；Python 单元 311 → **315 项 / 0 失败**。
+
