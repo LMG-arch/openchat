@@ -489,6 +489,9 @@ class AiToAiConversationTest {
         "OCH_EVENT_PULL_MAX_COUNT" -> "200"
         "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT" -> "8"
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" -> "false"
+        "OCH_GROUP_MAX_MEMBERS" -> "100"
+        "OCH_GROUP_MAX_PER_ACCOUNT" -> "50"
+        "OCH_LOG_LEVEL" -> "info"
         else -> null
     }
 

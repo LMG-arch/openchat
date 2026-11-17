@@ -14,7 +14,15 @@ import openchat.core.conversation.GroupMembershipQuery
  *   最后消息序号（M028 `group_conversation` + M029 `group_member`）。
  */
 
-/** 群限制（19.2 冻结基线 100 人 / 每账号 50 群；部署者可按第 19 节调整，启动期装配注入）。 */
+/**
+ * 群限制（CFG-23 单群成员上限 / CFG-24 每账号群数上限，19.2 冻结基线 100 人 / 50 群）。
+ *
+ * 两个上限**只由装配层按附录 I 配置注入**（`OchRuntimeConfig.groupMaxMembers` /
+ * `groupMaxPerAccount`，缺失或非正整数即启动失败），核心服务不读配置、**不写死兜底**，
+ * 也不自带基线常量——`KI-018 / D-A-228` 之前这里曾以 `BASELINE_*` 常量写死 100 / 50，
+ * 导致运维按附录 I 调整 `OCH_GROUP_MAX_MEMBERS` 后静默无效（既不生效也不报错），
+ * 该常量已随接线删除，避免「配置与常量并存、以常量悄悄取胜」的二义性。
+ */
 data class GroupLimits(
     val maxMembersPerGroup: Int,
     val maxGroupsPerAccount: Int,
@@ -22,12 +30,6 @@ data class GroupLimits(
     init {
         require(maxMembersPerGroup > 0) { "群成员上限必须为正: $maxMembersPerGroup" }
         require(maxGroupsPerAccount > 0) { "每账号群数上限必须为正: $maxGroupsPerAccount" }
-    }
-
-    companion object {
-        /** 19.2 基线值。仅作为装配层缺省建议，核心服务不读配置、不写死兜底（D-A-016 先例）。 */
-        const val BASELINE_MAX_MEMBERS_PER_GROUP = 100
-        const val BASELINE_MAX_GROUPS_PER_ACCOUNT = 50
     }
 }
 

@@ -67,6 +67,10 @@ private const val WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS = 5L
  */
 fun main() {
     val config = OchRuntimeConfig.fromEnv(System.getenv()::get)
+    // 日志级别（CFG-56 / KI-018 / D-A-228）：装配期把 logback 根级别设为已登记级别，
+    // 使运维按附录 I 设置的 `OCH_LOG_LEVEL` 真实生效（此前零读取点，设置后静默无效）。
+    // 级别本身已在 OchRuntimeConfig 校验为已登记枚举，未登记值到不了这里。
+    applyLogLevel(config.logLevel)
     val dataRoot = DataRoot.of(Path.of(config.dataDir), resolvedFrom = "OCH_DATA_DIR")
     // 单实例边界（规格 10.6 / AC-29 / D-A-156）：先占数据根独占锁，再打开数据库。
     // 同一数据根被第二个进程打开时在这里就 OCH-4006 失败（冲突 / 409，D-A-216），
@@ -95,7 +99,7 @@ fun main() {
             "moment=${config.paginationMomentDefaultLimit}" +
             "${if (config.paginationMomentLimitIsFallback) " ← CFG-43 未配置，回落 CFG-39" else ""}), " +
             "recall_window=${config.recallWindowSeconds}s, " +
-            "group(max_members=${GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP}, max_per_account=${GroupLimits.BASELINE_MAX_GROUPS_PER_ACCOUNT}), " +
+            "group(max_members=${config.groupMaxMembers}, max_per_account=${config.groupMaxPerAccount}), " +
             "agent(rest=conversations/messages/moments/webhooks/usage, auth=agent_credential-only), " +
             "deletion(cooldown=${config.accountDeletionCooldownSeconds}s, confirm_ttl=" +
             "${openchat.core.account.AccountDeletionService.DEFAULT_CONFIRMATION_TTL_SECONDS}s), " +
@@ -256,13 +260,10 @@ fun buildOpenchatServer(
     // MomentService.requireViewable 收敛单点（T-P4-03），事件接收面取当前可见全集。
     val momentInteractions = MomentInteractionService(db, moments)
 
-    // 群与群成员领域服务（T-P6-01 / T-P6-02 / FR-GRP-001—003）：成员上限 100 人、每账号
-    // 群数上限 50 群取 19.2 冻结基线，启动期装配注入（附录 I 无群相关变量，D-A-096）；
+    // 群与群成员领域服务（T-P6-01 / T-P6-02 / FR-GRP-001—003）：成员上限取 CFG-23、每账号
+    // 群数上限取 CFG-24（KI-018 接线，D-A-228；此前写死 19.2 基线常量导致运维配置静默无效）；
     // 超限由领域层 OCH-1007 明确拒绝，不静默截断（FR-GRP-002）。
-    val groupLimits = GroupLimits(
-        maxMembersPerGroup = GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP,
-        maxGroupsPerAccount = GroupLimits.BASELINE_MAX_GROUPS_PER_ACCOUNT,
-    )
+    val groupLimits = groupLimitsOf(config)
     val groups = GroupService(db, groupLimits)
     val groupMembers = GroupMemberService(db, groupLimits)
     // 注册与关系（T-P6-11 / FG-02 / FG-03 / FG-07 / AC-19 / AC-34）：
@@ -695,4 +696,33 @@ fun buildOpenchatServer(
         }
     }
     return server
+}
+
+/**
+ * 群容量上限的装配口径（CFG-23 / CFG-24，KI-018 接线 / D-A-228）。
+ *
+ * 单独抽成函数是为了让「配置 → 领域限制」这一步可被机械断言：此前装配层直接取
+ * `GroupLimits.BASELINE_*` 常量，运维按附录 I 调整 `OCH_GROUP_MAX_MEMBERS` /
+ * `OCH_GROUP_MAX_PER_ACCOUNT` 既不生效也不报错（KI-018）；常量已删除，唯一来源是配置。
+ */
+internal fun groupLimitsOf(config: OchRuntimeConfig): GroupLimits =
+    GroupLimits(
+        maxMembersPerGroup = config.groupMaxMembers,
+        maxGroupsPerAccount = config.groupMaxPerAccount,
+    )
+
+/**
+ * 把 CFG-56 `OCH_LOG_LEVEL` 应用到 logback 根 logger（KI-018 接线 / D-A-228）。
+ *
+ * 口径：
+ * - 只设根级别，不覆盖任何 logger 的显式配置，也不改日志格式与脱密规则
+ *   （「任何级别都不得打印凭证 / 密钥 / 消息正文」由 CK-13 与脱密门禁承担）；
+ * - logback 未在 classpath 时（理论上不会，`server:jvm` 已依赖 logback-classic）
+ *   直接返回，不影响启动——日志级别不是业务功能的前置条件。
+ */
+internal fun applyLogLevel(level: openchat.core.obs.OpenchatLogLevel) {
+    val context = org.slf4j.LoggerFactory.getILoggerFactory() as? ch.qos.logback.classic.LoggerContext
+        ?: return
+    context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).level =
+        ch.qos.logback.classic.Level.valueOf(level.name.uppercase())
 }

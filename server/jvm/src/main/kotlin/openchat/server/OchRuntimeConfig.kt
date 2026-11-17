@@ -17,6 +17,8 @@ import java.util.Base64
  *   CFG-14 Webhook 单次投递超时（T-P2-06，缺失或非正整数启动失败）、
  *   CFG-16 WebSocket 心跳间隔 / CFG-19 事件补拉上限 / CFG-33 单账号 WS 连接数上限
  *   （T-P2-07，缺失或非正整数启动失败）；
+ * - KI-018 接线（D-A-228）：CFG-23 群成员上限 / CFG-24 每账号群数上限（缺失或非正整数启动失败，
+ *   取代此前的 `GroupLimits.BASELINE_*` 常量写死）、CFG-56 日志级别（缺失或未登记级别启动失败）；
  * - CFG-26 仅在 CFG-25 开启时必填（缺失即启动失败，禁止降级为无需验证）；
  * - CFG-42 / CFG-44 可空为合法降级：未配置时回落 CFG-39 并在启动日志记一条（规格 I.4 / I.10 明文登记）；
  * - CFG-02 缺省回退 base_url 主机名（规格 I.4 明文登记的回退来源）；
@@ -89,6 +91,19 @@ data class OchRuntimeConfig(
     val sessionExpiresSeconds: Long,
     /** CFG-30 `OCH_CREDENTIAL_MAX_PER_ACCOUNT` 每账号 Agent 凭证数量上限（份）。 */
     val credentialMaxPerAccount: Int,
+    /**
+     * CFG-23 `OCH_GROUP_MAX_MEMBERS` 单个群成员人数上限（人，19.2 冻结值 100）。
+     * KI-018 接线：此前群上限写死常量 `GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP`，
+     * 运维按附录 I 调高 / 调低都不生效且无提示；现由装配层读取并注入领域服务。
+     */
+    val groupMaxMembers: Int,
+    /** CFG-24 `OCH_GROUP_MAX_PER_ACCOUNT` 每账号可创建群数上限（个，19.2 冻结值 50）。KI-018 同上。 */
+    val groupMaxPerAccount: Int,
+    /**
+     * CFG-56 `OCH_LOG_LEVEL` 运行日志级别（已登记枚举，规格 2023 行）。
+     * 未登记取值即启动失败并列出可用值，**禁止用「全量调试」兜底**。
+     */
+    val logLevel: openchat.core.obs.OpenchatLogLevel,
 ) {
     companion object {
 
@@ -194,6 +209,25 @@ data class OchRuntimeConfig(
                 "OCH_EVENT_PULL_MAX_COUNT", required("OCH_EVENT_PULL_MAX_COUNT")).toInt()
             val wsConnectionsPerAccount = requirePositive(
                 "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT", required("OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT")).toInt()
+            // CFG-23 / CFG-24（KI-018 接线）：群容量上限必须显式配置，缺失或非正整数启动失败。
+            // 此前 Main 直接取 GroupLimits.BASELINE_* 常量，运维设置本变量静默无效。
+            val groupMaxMembers = requirePositive(
+                "OCH_GROUP_MAX_MEMBERS", required("OCH_GROUP_MAX_MEMBERS")).toInt()
+            val groupMaxPerAccount = requirePositive(
+                "OCH_GROUP_MAX_PER_ACCOUNT", required("OCH_GROUP_MAX_PER_ACCOUNT")).toInt()
+            // CFG-56（KI-018 接线）：日志级别必须是已登记枚举值；缺失或未登记即启动失败，
+            // 禁止静默回落默认级别（规格 2027 行「禁止用『全量调试』兜底」）。
+            val logLevelRaw = required("OCH_LOG_LEVEL").trim()
+            var logLevel = openchat.core.obs.OpenchatLogLevel.fromWire(logLevelRaw)
+            if (logLevel == null) {
+                if (logLevelRaw.isNotEmpty()) {
+                    problems.add(
+                        "OCH_LOG_LEVEL 未登记: $logLevelRaw" +
+                            "（可用值: ${openchat.core.obs.OpenchatLogLevel.registeredValues().joinToString(", ")}）",
+                    )
+                }
+                logLevel = openchat.core.obs.OpenchatLogLevel.INFO
+            }
             if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
                 paginationMaxLimit < paginationDefaultLimit
             ) {
@@ -381,6 +415,9 @@ data class OchRuntimeConfig(
                 passwordHashParams = passwordHashParams,
                 sessionExpiresSeconds = sessionExpiresSeconds,
                 credentialMaxPerAccount = credentialMaxPerAccount,
+                groupMaxMembers = groupMaxMembers,
+                groupMaxPerAccount = groupMaxPerAccount,
+                logLevel = logLevel,
                 relayType = relayType,
                 relayUrl = relayUrl,
             )

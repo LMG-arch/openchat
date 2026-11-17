@@ -89,11 +89,6 @@ UNWIRED = {
         "not-wired",
         "主动消息开关默认值在 v0.1.0 无实现面（无主动消息域），仅有字典与示例声明；运维设置后静默无效（KI-018）。",
     ),
-    "OCH_GROUP_MAX_MEMBERS": (
-        "not-wired",
-        "群成员上限目前取常量 `GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP = 100`（GroupModels.kt），"
-        "未接本变量——运维把上限调高 / 调低都不生效（KI-018）。",
-    ),
     "OCH_BACKUP_ENCRYPTION_ENABLED": (
         "api-parameter",
         "同一语义已实现为 `BackupOptions.encryptionEnabled`（默认 true，D-A-149—152 的 AES-256-GCM 路径），"
@@ -103,10 +98,6 @@ UNWIRED = {
         "api-parameter",
         "同一语义已实现为 `RestoreOptions.preRestoreCopies`（默认 1，构造即校验 ≥1，D-A-153），"
         "由调用方显式传入；不读环境变量。",
-    ),
-    "OCH_LOG_LEVEL": (
-        "not-wired",
-        "日志级别由日志框架配置决定，服务端未读取本变量；运维设置后静默无效（KI-018）。",
     ),
     "OCH_LOG_PRIVACY_RETENTION_DAYS": (
         "not-wired",

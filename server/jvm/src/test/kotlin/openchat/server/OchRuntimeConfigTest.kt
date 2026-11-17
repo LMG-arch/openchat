@@ -43,6 +43,10 @@ class OchRuntimeConfigTest {
         "OCH_EVENT_PULL_MAX_COUNT" to "200",
         "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT" to "8",
         "OCH_FEDERATION_DISABLED_NOTICE_ENABLED" to "true",
+        // CFG-23 / CFG-24 / CFG-56（KI-018 接线 / D-A-228）：群容量上限与日志级别改为必填
+        "OCH_GROUP_MAX_MEMBERS" to "100",
+        "OCH_GROUP_MAX_PER_ACCOUNT" to "50",
+        "OCH_LOG_LEVEL" to "info",
     )
 
     private fun env(name: String): String? = fullEnv[name]
@@ -72,6 +76,68 @@ class OchRuntimeConfigTest {
         config.wsConnectionsPerAccount shouldBe 8
         config.momentMaxChars shouldBe 2000
         config.momentMaxImages shouldBe 9
+        // KI-018 / D-A-228：群上限与日志级别确实来自配置，而非写死常量
+        config.groupMaxMembers shouldBe 100
+        config.groupMaxPerAccount shouldBe 50
+        config.logLevel shouldBe openchat.core.obs.OpenchatLogLevel.INFO
+    }
+
+    @Test
+    fun `group limits are read from cfg 23 and cfg 24 instead of baseline constants`() {
+        val config = OchRuntimeConfig.fromEnv {
+            when (it) {
+                "OCH_GROUP_MAX_MEMBERS" -> "500"
+                "OCH_GROUP_MAX_PER_ACCOUNT" -> "12"
+                else -> env(it)
+            }
+        }
+        config.groupMaxMembers shouldBe 500
+        config.groupMaxPerAccount shouldBe 12
+
+        // 装配链末端：领域限制确实取自配置（而非任何残留常量）。
+        val limits = groupLimitsOf(config)
+        limits.maxMembersPerGroup shouldBe 500
+        limits.maxGroupsPerAccount shouldBe 12
+    }
+
+    @Test
+    fun `group limit missing or non positive fails startup naming the variable`() {
+        shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { if (it == "OCH_GROUP_MAX_MEMBERS") null else env(it) }
+        }.message!!.contains("OCH_GROUP_MAX_MEMBERS")
+
+        shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { if (it == "OCH_GROUP_MAX_PER_ACCOUNT") "0" else env(it) }
+        }.message!!.contains("OCH_GROUP_MAX_PER_ACCOUNT")
+    }
+
+    @Test
+    fun `configured log level is applied to the logging backend`() {
+        // CFG-56 接线判据：不只「读进配置」，还要真实作用到日志后端（此前零读取点，设置后静默无效）。
+        val context = org.slf4j.LoggerFactory.getILoggerFactory()
+            as? ch.qos.logback.classic.LoggerContext ?: return
+        val root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+        val previous = root.level
+        try {
+            applyLogLevel(openchat.core.obs.OpenchatLogLevel.WARN)
+            root.level shouldBe ch.qos.logback.classic.Level.WARN
+            applyLogLevel(openchat.core.obs.OpenchatLogLevel.DEBUG)
+            root.level shouldBe ch.qos.logback.classic.Level.DEBUG
+        } finally {
+            root.level = previous
+        }
+    }
+
+    @Test
+    fun `unregistered log level fails startup listing registered values`() {
+        val failure = shouldThrow<ConfigValidationException> {
+            OchRuntimeConfig.fromEnv { if (it == "OCH_LOG_LEVEL") "verbose" else env(it) }
+        }
+        val message = failure.message!!
+        message.contains("OCH_LOG_LEVEL")
+        openchat.core.obs.OpenchatLogLevel.registeredValues().forEach { wire ->
+            require(message.contains(wire)) { "应列出可用级别 $wire，实际:\n$message" }
+        }
     }
 
     @Test
@@ -156,6 +222,7 @@ class OchRuntimeConfigTest {
             "OCH_WS_HEARTBEAT_SECONDS", "OCH_EVENT_PULL_MAX_COUNT", "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT",
             "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
             "OCH_PASSWORD_HASH_PARAMS", "OCH_SESSION_EXPIRES_SECONDS", "OCH_CREDENTIAL_MAX_PER_ACCOUNT",
+            "OCH_GROUP_MAX_MEMBERS", "OCH_GROUP_MAX_PER_ACCOUNT", "OCH_LOG_LEVEL",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }
