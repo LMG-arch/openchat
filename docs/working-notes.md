@@ -4598,5 +4598,17 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 ③ `OpenInterfaceContractTest` 断言同步改，并新增「解析 doc_url → 文件存在 + 锚点存在」的判据；
 ④ 新增 `tests/unit/test_error_doc_url_guard.py`：从 Kotlin 源码抽出 `docUrl` 模板 →
 断言前缀指向的文件存在 → 断言 41 个登记码在该文件里都有锚点 → 负向自证。
-**下一步**：改生成器 → `contract generate` 重新生成（含 manifest 哈希）→ 改 ServerRoutes 与测试 →
-新守卫 → `dev check`。
+**已完成（续会话 30 施工）**：
+① `contractgen/docs.py::_errors_md` 每行插入 `<a id="och-xxxx"></a>` 稳定锚点（表格仍 6 列）；
+② `contract generate` 重生成 → **仅 2 个生成物变化**（`docs/api/errors.md` +`manifest.json` 哈希），
+   用 `SOURCE_DATE_EPOCH` 固定到原时间戳，`contract check` **144 文件逐字节复现**；
+③ `ServerRoutes.docUrl` → `contracts/generated/docs/api/errors.md#och-xxxx`（路径真实存在且被
+   `docs/api/index.md` 公开指向）；`OpenInterfaceContractTest` / `test_biz_cli` / `test_server_cli`
+   的 doc_url 字面量同步；
+④ 新增 `tests/unit/test_error_doc_url_guard.py` 4 项（从 Kotlin 源码抽 `docUrl` 模板 → 前缀必须
+   解析到真实文件 / 41 码锚点一一对应且无多余锚点 / 导览指向生成物且不得出现手写副本 /
+   虚构前缀与码自证）。
+**负向验证**：把 `docUrl` 还原成旧值 → 2 项 FAILED 并点名源文件；还原后 4 项全绿（修复前必红实证）。
+**受影响用例**：`test_biz_cli` + `test_server_cli` + `test_error_doc_url_guard` +
+`test_error_code_docs_guard` 合跑 **62 项全绿**。
+**下一步**：`dev check`（写 `dc36.log`）→ 提交 → 合回 `develop` → 补进度表。

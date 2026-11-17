@@ -2925,3 +2925,42 @@
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   零文档内容改动（只新增一个单测文件）；Python 单元 303 → **307 项**；
   `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc35.log`，13 阶段逐段 `[PASS]`）。
+
+### D-A-248 `error.doc_url` 必须指向真实存在的文件与锚点（2026-11-18，实测缺陷修复）
+
+- **问题（实测缺陷，两处叠加在同一行代码）**：`server/jvm/src/main/kotlin/openchat/server/ServerRoutes.kt`
+  构造 `docUrl = "docs/api/errors#och-xxxx"`，而交付物里
+  ① **文件不存在**——`docs/api/` 只有 `index.md` 与 `routes/`（135 份逐接口文档），错误码全表在
+  `contracts/generated/docs/api/errors.md`；
+  ② **锚点不存在**——即使打开生成物，它只有 `## auth（码段 2xxx…）` 这类**按类**标题，
+  41 个 `och-xxxx` 锚点一个都没有。
+  后果：**每个 OCH 错误响应都携带一个打不开的链接**（404 或跳到页首），而 `doc_url` 正是
+  `error.schema.json` 必填、手册 2.4 规定的排障入口；客户端按它排障会先怀疑文档站故障。
+- **为何长期未被发现（三处判据都不接触真实文件）**：`OpenInterfaceContractTest` 断言
+  `doc_url == "docs/api/errors#<code>"`——与实现里的同一常量**自证循环**；
+  `tests/unit/test_biz_cli.py` / `test_server_cli.py` 只在各自的假响应 JSON 里写同一字面量。
+  三者都只比较字符串，没有一处解析路径或锚点。
+- **决定（最保守：让链接真的能打开，不改对外信封形状）**：
+  ① 生成器 `contractgen/docs.py::_errors_md` 在每个错误码单元格行首插入稳定锚点
+  `<a id="och-1001"></a>`，41 个码各有可跳转目标；表格仍是 6 列、字段顺序不变，
+  逐字节可复现（`SOURCE_DATE_EPOCH` 固定后 `contract check` 144 文件全绿）；
+  ② `ServerRoutes.docUrl` 改为 `contracts/generated/docs/api/errors.md#och-xxxx`
+  —— 真实存在、且 `docs/api/index.md` 本就公开指向该生成物的路径（导览表「错误码参考」行）；
+  ③ `OpenInterfaceContractTest` 断言同步，`test_biz_cli` / `test_server_cli` 的假响应字面量跟随
+  真实口径（只是测试替身，不改语义）；
+  ④ 新增 `tests/unit/test_error_doc_url_guard.py` 4 项封闭守卫（见下）。
+- **判据（4 项，全部从 Kotlin 源码反查真实文件）**：
+  ① 从 `server/jvm/src/main/kotlin/**` 抽 `docUrl = "<prefix>#..."` 模板，`<prefix>` 必须解析到
+  仓库内真实文件；② 该文件必须为 **41 个登记码**各提供一个 `<a id="och-xxxx">` 锚点，且
+  不得含字典外锚点（多一个少一个都红）；③ 导览必须指向生成物，且仓库里不得出现手写
+  `docs/api/errors.md` 副本（副本会与生成物漂移，把判据引到假目标上）；
+  ④ 虚构前缀 / 虚构码自证（判据非恒真）。
+- **负向验证（真实变异，逐字节还原）**：把 `ServerRoutes` 的 `docUrl` 还原成旧值
+  `docs/api/errors#...` → **2 项同时 FAILED**，分别报「文件不存在」与「前缀不存在」并点名源文件；
+  还原后 4 项全绿。**修复前必红**由此实证，非事后附会。
+- **影响面**：`contracts/` 契约**源**零改动（`errors.yaml` / schemas / allowlist 未动）——
+  仅生成器与生成物变化：`contracts/generated/docs/api/errors.md`（+41 行锚点）与
+  `contracts/generated/manifest.json`（该文件 sha256）两处；`contract check` **144 文件逐字节复现**、
+  `contract diff` 零契约变更（无新增码 / 路由 / 字段 / 事件 / `OCH_*` 变量 / 迁移）。
+  受影响用例：`test_biz_cli` + `test_server_cli` + `test_error_doc_url_guard` +
+  `test_error_code_docs_guard` 合跑 **62 项全绿**；Python 单元 307 → **311 项**。
