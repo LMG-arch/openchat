@@ -3376,3 +3376,10 @@
 - **决定**：在元守卫补 2 项，把「跳过 / 清空」与「删除 / 改名」等价对待。① `test_no_guard_is_skipped_or_expected_to_fail`：守卫文件文本命中 `@unittest.skip` / `skipIf` / `skipUnless` / `raise unittest.SkipTest` / `@unittest.expectedFailure` / `pytest.mark.skip` / `pytest.mark.xfail` 任一即判红并点名标记；② `test_guard_files_actually_contain_runnable_tests`：用 `unittest.TestLoader.loadTestsFromName` **真实收集**每个守卫文件的用例数，`< MIN_TESTS_PER_FILE = 3` 判红，导入异常同样判红。
 - **依据**：① 规格「不得放宽 AC / CT 判据、不删除失败用例」的精神同样约束**静默跳过**——跳过与删除对第三方等价；② 用**真实收集数**而非字符串计数：把 `def test_` 改名为 `_probe_` 后标签仍留在 docstring 里被引用，字符串口径会静默放行（本轮负向验证已证实该差异）；③ 口径保持「宁窄不宽」，只判「能不能跑」，不判各守卫语义强弱（后者无法机械度量，同 D-A-264 … D-A-270）。
 - **负向验证（两类真实腐化）**：① `@unittest.skip("probe")` 加在 `test_route_doc_response_guard.py` 类上 → `FAILED 2 项`（skip 标记 + 收集数归零）；② `test_route_doc_paging_guard.py` 的 10 处 `def test_` 改名为 `_probe_` → `FAILED 2 项`、收集数 12 → 2。两次均逐字节 `cp` 还原，还原后 7 项全绿、`git status` 零残留。零业务代码改动、零契约源改动、零页面改动。
+
+- **问题（文档 ↔ 登记表只有单向判据，D-A-272）**：`tests/unit/test_docs_api.py` 的两条判据只断言「登记表里的每一条都在文档里出现」，**不检查文档里出现的是否都在登记表里**。实测取证：把 `OCH-9999` 插进 `docs/error-codes.md` 表首行、把 `media.ghost_probe_event` 插进 `docs/events-guide.md` 第 2 节 media 行，`test_docs_api` **10 项全部 OK**。后果：① 错误码文档对外承诺一个服务端永不返回的码，客户端会为它写恢复分支、运维会为它建告警；② 事件导览列出永不发生的事件，消费方按它做订阅与容量规划。
+- **决定**：新增 `tests/unit/test_docs_registry_reverse_guard.py` 4 项补齐反向——文档里出现的每个错误码 / 事件类型必须能在 `contracts/` 找到。**只补反向**，正向仍由 `test_docs_api` 承担，避免同一口径两处断言产生歧义。
+- **依据**：① 「幽灵登记项」比「遗漏登记项」更危险——遗漏会被既有单向判据与 CK-10 发现，幽灵项**没有任何机器判据**，只在第三方集成时才暴露为「按文档实现了但服务端从不返回」；② 白名单硬门禁的精神是「未登记即不存在」，文档作为对外承诺面同样不能凭空生成登记表里没有的东西；③ 作用域限定在**事件导览第 2 节分组表**与**错误码文档的码标记**，不用全文正则扫点号 token——实测全文扫描会命中 `meta.rate_limit`（HTTP meta 字段）、`events.yaml`（文件名）等非事件 token，属假阳性，宽口径会逼改合法文档。
+- **实测（先测后施工，零违约）**：错误码前向 41/41、反向幽灵 **0**；事件前向 66/66、反向幽灵 **0**。**零文档改动、零契约源改动**。
+- **负向验证（两个方向各一次）**：插入 `OCH-9999` + `media.ghost_probe_event` → `FAILED 2 项` 逐条点名（`['OCH-9999']` / `['media.ghost_probe_event']`）；`cp` 逐字节还原后 4 项全绿、`git status` 零残留。
+- **保留双向活体与扫描面非平凡**：登记侧 ≥30 码 / ≥50 事件、文档侧 ≥30 码 / ≥50 事件，且 `OCH-1001` 与 `message.created` 必须两侧在场——防解析规则失效后判据变成恒真（同 D-A-270 / 271 的元守卫思路）。
