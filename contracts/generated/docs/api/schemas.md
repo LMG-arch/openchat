@@ -295,7 +295,7 @@
 | limit | 是 | integer | 当前资源保护限额（每分钟请求数等）；来源 OCH_LIMIT_REQUESTS_PER_MINUTE（CFG-31）等，阈值对所有账号一致（H11） |
 | remaining | 是 | integer | 本窗口剩余可用量 |
 | reset_after_seconds | 否 | integer | 窗口重置剩余秒数 |
-| retry_after_seconds | 否 | integer | 建议退避秒数；来源 OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS（CFG-35） |
+| retry_after_seconds | 否 | integer | 建议退避秒数；来源 OCH_LIMIT_RETRY_AFTER_SECONDS（CFG-35） |
 
 ## ResponseEnvelope
 

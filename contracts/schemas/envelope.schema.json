@@ -27,7 +27,7 @@
         "retry_after_seconds": {
           "type": "integer",
           "minimum": 0,
-          "description": "建议退避秒数；来源 OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS（CFG-35）"
+          "description": "建议退避秒数；来源 OCH_LIMIT_RETRY_AFTER_SECONDS（CFG-35）"
         }
       }
     },
