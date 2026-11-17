@@ -4427,8 +4427,20 @@ Python 单元 273 → **277 项 / 0 失败**，CK-13 扫 694 跟踪文件）。�
 
 **收口**：4 项全绿；注入 `NegProbe.kt`（`/api/agent/v1/fabricated-probe`）→ FAILED 并点名路径与文件，
 删除后全绿。
-**下一轮可选面**：① `adapters/`（media-asr / push 模拟适配器）与 `relay/` 的 `/api/...` 字面量同族守卫尚未做，
-可机械照搬本轮口径；② 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
+
+**同轮第二面（中继控制面）**：`relay/server` 用 Ktor DSL 直接注册 `/api/relay/v1/*`，CK-03 只比对
+allowlist ↔ OpenAPI，实现侧注册无枚举判据（D-A-233 定为 0.2.0 增强）。实测 4 条中继路由
+（`POST registrations` / `DELETE registrations/current` / `POST heartbeats` / `GET endpoints/current`）
+**全部已登记 → 无实测缺陷**。新增 `tests/unit/test_relay_routes_guard.py` 4 项：`(方法, 归一路径)`
+必须命中登记对 / 扫描面非平凡且必含注册与注销两条活体路由 / 虚构探针自证 / 方法参与判据自证。
+**负向验证**：注入 DSL 形式的 `NegRelayProbe.kt` → FAILED 并点名 `POST /api/relay/v1/fabricated-probe`，
+删除后 4 项全绿。**坑**：`sorted(routes)` 对 `(method, path)` 元组做 `", ".join` 会 TypeError（首跑遇到），
+断言消息里要先格式化再拼接。
+
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc29.log`，
+Python 单元 277 → **285 项 / 0 失败**）。
+**下一轮可选面**：① `adapters/`（media-asr / push 模拟适配器）零 `/api/` 字面量（实测），无须守卫；
+② 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
 路由 / 字段 ↔ allowlist」已由 D-A-235—241 覆盖完毕；② KI-018 剩余 7 个配置变量均需先有功能面或契约登记，
 本机无可独立接线项；③ 路由树运行期枚举需 `Main.kt` 结构性重构（0.2.0）；④ 备份包 manifest 嵌套字段属
 文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

@@ -2742,3 +2742,34 @@
   `/api/server/v1/fabricated-literal @ web\console\src\api\NegLiteralProbe.js`；删除后 4 项全绿。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   Python 单元 273 → **277 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc28.log`）。
+
+### D-A-242 控制台之外的两处调用面：mock-agent 与中继控制面（2026-11-17）
+
+- **问题**：D-A-235—241 六条守卫全部只扫 `web/console/src`。两个同样自己拼接服务端路径的
+  第一方组件长期无判据：
+  ① **`tools/mock-agent`**——AC-03 的验收依赖它作为独立于 App 的真实外部进程（`java -jar` 拉起、
+     Webhook HTTPS + WS 双通道、REST 回复）。它写错路径时门禁全绿，只有运行期 E2E 才 404，
+     等于白名单硬门禁在「验收工具自身」上敞开。
+  ② **`relay/server`**——Ktor DSL 直接注册 `/api/relay/v1/*`；CK-03 只比对 allowlist ↔ OpenAPI，
+     实现侧路由注册无枚举判据（D-A-233 已判为 0.2.0 增强），中继端写未登记路径同样不报红。
+- **核对（先测后施工）**：mock-agent main 源集 3 条字面量（回复 `POST messages`、订阅
+  `webhooks/subscriptions`、受控读取 `media/{}/content`）**全部已登记**；中继 4 条
+  （`POST registrations` / `DELETE registrations/current` / `POST heartbeats` /
+  `GET endpoints/current`）**全部已登记**，两处**当前均无实测缺陷**，故零业务代码改动，只补判据。
+- **决定**：新增两支守卫
+  ① `tests/unit/test_mock_agent_routes_guard.py`（4 项）：路径必须已登记 / 扫描面非平凡且必含
+     回复与订阅两条「活体」路径 / 虚构探针自证 / 归一化两样例（`${ref.mediaId}` → `{}`、查询串截断）。
+     **只看路径不看方法**——mock-agent 用 `HttpRequest(path = …, method = …)` 构建器写法，方法在
+     另一实参上，按位置猜会造假阳性；方法维度由运行期 E2E（未登记方法 405）承担。
+  ② `tests/unit/test_relay_routes_guard.py`（4 项）：`(方法, 归一路径)` 必须命中 allowlist 登记对 /
+     扫描面非平凡且必含注册与注销两条活体路由 / 虚构探针自证 / 「方法参与判据」自证。
+     这里方法可从 DSL 名直接读出，故按二元组判，比路径维度更严。
+- **负向验证（两次真实变异，均逐字节还原）**：① 注入
+  `tools/mock-agent/.../NegProbe.kt`（`/api/agent/v1/fabricated-probe`）→ FAILED 并点名路径与文件；
+  ② 注入 `relay/server/.../NegRelayProbe.kt`（Ktor `post("/api/relay/v1/fabricated-probe")`）→
+  FAILED 并点名 `POST /api/relay/v1/fabricated-probe`。删除后 8 项全绿。
+- **口径说明**：中继守卫只认 `get|post|patch|delete|put("字面量")` 形式；若未来改用参数化路径
+  常量，正则不会命中——但那类写法同样会逃过 CK-03 的静态解析，届时应按 D-A-233 的
+  「路由树运行期枚举」一并处理，而非在本守卫里加脆弱的跨行推断。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  Python 单元 277 → **285 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc29.log`）。
