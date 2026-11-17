@@ -3046,3 +3046,24 @@
 - **负向验证（真实变异）**：把 `contracts/CHANGELOG.md` 的 `contract generate` 改成 `contract fabricated-probe` → 判据 FAILED 并精确点名 `{'contract fabricated-probe': {'contracts/CHANGELOG.md'}}`；`git checkout` 逐字节还原后 5 项全绿。
 - **影响面**：本轮**零契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 331 → **336 项 / 0 失败**。
 
+### D-A-254 · `docs/api/routes/*.md` 的「路径与方法」必须与 allowlist 逐条一致（终态维护，不新增 T 编号）
+
+- **问题（同一族守卫的最后一个空白扫描面）**：135 个单接口文档页（`docs/api/routes/`）是「12.4 每个资源补齐契约信息」的唯一书面载体，三处既有判据**都不看页面内容**：
+  ① `test_docs_api`（T-P5-05）只断言 18 项标签齐全、逐项非空；
+  ② CK-07 只比对「allowlist ↔ 文件名 slug」（`ck_checks.route_doc_rel`）；
+  ③ `test_docs_api_paths_guard`（D-A-244）与 `test_docs_api_methods_guard`（D-A-249）都只扫 **`docs/*.md` 顶层**（`DOCS.glob("*.md")`）——**135 个子目录页一个都没进扫描面**。
+- **后果**：把某页第 4 项（「路径与方法」）写成 `PATCH /api/app/v1/conversations`（该路径只登记 `GET`）或整个改成虚构端点时，`dev check` 全绿；第三方照着这 135 页写请求只会收到 404 / 405，而同目录的第 8 项里写的 `OCH-xxxx` 也在 D-A-225 的扫描面之外（那条也只扫顶层）。
+- **先测后施工（结论：当前无实测缺陷，只补判据）**：135 页 → 135 个 `(方法, 路径)` 二元组**全部已登记**；页面文件名与内容二元组**逐页相等**（0 处不符）；第 18 项 CLI 名 **135/135 命中** allowlist `cli` 列；页面内 **29 个**不同错误码**全部已登记**（41 码字典中另外 12 条属后台异步 / 平台内部，接口页确不列，故阈值取 ≥28 而非 41）。**零文档改动**。
+- **判据（`tests/unit/test_route_doc_pair_guard.py` 9 项）**：
+  1. 每页第 4 项必须恰好含**一个** `(方法, 路径)`，且**命中 allowlist 登记对**、且**与文件名 slug 相等**（违约点名文件名与二元组）；
+  2. 每页第 18 项必须点名 allowlist 该路由的 `cli` 命令名（该列非空时）；
+  3. 页面内出现的每个 `OCH-xxxx` 必须在 `contracts/errors.yaml` 登记；
+  4. 扫描面非平凡（≥130 页 / ≥130 二元组 / ≥28 码，并断言三条活体：`GET /api/app/v1/conversations`、`POST /api/admin/v1/moderation/reports/{report_id}/resolution`、`OCH-3001`）；
+  5. slug 函数必须与 `ck_checks.route_doc_rel` **逐字同形**（防两套口径各自漂移）；
+  6. 负向自证 4 项（虚构二元组 / **路径已登记但方法写成同前缀另一方法** / 文件名不符 / 虚构错误码），全部走纯函数、不改仓库文件。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 247 / 249 / 250 / 251 / 252 / 253）**：
+  - 只认第 4 项里的**反引号**二元组；第 16 项的 `server/jvm/...` 源码路径、第 13 项的事件名**不参与**——那是措辞不是路径声明，按它们判红等于逼人删掉正确说明；
+  - **不查**第 8 项错误码与第 4 项接口的语义匹配（一个接口并列十几个码，机械匹配必造假阳性），只查「码是否登记」；
+  - **不查** FG / CT 编号是否出现在标题或第 1 / 16 项：实测 92 / 17 页写作叙述式（「移除成员」而非 `FG-10`），属措辞。
+- **负向验证（真实变异）**：把 `docs/api/routes/get-api-app-v1-conversations.md` 第 4 项的 `GET` 改成 `PATCH` → **2 项同时 FAILED**，精确点名 `二元组 PATCH /api/app/v1/conversations 未登记` 与 `与文件名不符（应为 get-api-app-v1-conversations.md）`；`cp` 备份逐字节还原后 9 项全绿（`git status` 零改动实证）。
+- **影响面**：本轮**零文档 / 契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 336 → **345 项 / 0 失败**。
