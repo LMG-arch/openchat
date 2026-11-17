@@ -206,6 +206,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
     post:
       operationId: sendConversationMessage
@@ -255,6 +256,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/conversations/{conversation_id}/read_position:
     patch:
@@ -299,6 +301,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/messages:
     post:
@@ -345,6 +348,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/sync:
     get:
@@ -432,6 +436,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/messages/{message_id}/self_view:
     delete:
@@ -473,6 +478,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/messages/search:
     get:
@@ -524,6 +530,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/media/uploads:
     post:
@@ -567,6 +574,8 @@ paths:
         "413": { $ref: "#/components/responses/capacity" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "415": { $ref: "#/components/responses/capacity" }
 
   /api/app/v1/media/uploads/{media_id}/content:
     post:
@@ -618,6 +627,7 @@ paths:
         "415": { $ref: "#/components/responses/capacity" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/media/{media_id}:
     get:
@@ -656,6 +666,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
     delete:
       operationId: deleteMediaAsset
@@ -696,6 +707,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/media/{media_id}/content:
     get:
@@ -730,6 +742,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/moments:
     post:
@@ -777,6 +790,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     get:
       operationId: listMomentFeed
       tags: [moment]
@@ -812,6 +826,7 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/moments/{moment_id}:
     get:
@@ -850,6 +865,7 @@ paths:
         "404": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: deleteMoment
       tags: [moment]
@@ -887,6 +903,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/accounts/{account_id}/moments:
     get:
@@ -927,6 +945,7 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/moments/{moment_id}/audience:
     patch:
@@ -976,6 +995,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/moment_drafts:
     get:
@@ -1011,6 +1031,7 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     post:
       operationId: saveMomentDraft
       tags: [moment]
@@ -1050,6 +1071,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: deleteMomentDraft
       tags: [moment]
@@ -1079,6 +1101,8 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/interactions/likes:
     post:
@@ -1166,6 +1190,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/app/v1/interactions/comments:
     post:
@@ -1210,6 +1235,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/app/v1/interactions/comments/{comment_id}:
     delete:
@@ -1250,6 +1276,8 @@ paths:
         "404": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups:
     post:
       operationId: createGroup
@@ -1291,6 +1319,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     get:
       operationId: listMyGroups
       tags: [group]
@@ -1323,6 +1352,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}:
     get:
       operationId: getGroup
@@ -1361,6 +1391,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: renameGroup
       tags: [group]
@@ -1405,6 +1436,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: dissolveGroup
       tags: [group]
@@ -1443,6 +1475,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/members:
     get:
       operationId: listGroupMembers
@@ -1485,6 +1518,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/members/{account_id}/role:
     patch:
       operationId: changeGroupMemberRole
@@ -1535,6 +1569,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/members/{account_id}:
     delete:
       operationId: removeGroupMember
@@ -1579,6 +1614,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/invites:
     post:
       operationId: inviteGroupMember
@@ -1624,6 +1660,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/invites/accept:
     post:
       operationId: acceptGroupInvite
@@ -1669,6 +1706,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/groups/{conversation_id}/leave:
     post:
       operationId: leaveGroup
@@ -1708,6 +1746,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/accounts/status:
     get:
       operationId: getAccountStatus
@@ -1740,6 +1779,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: updateAccountStatus
       tags: [account]
@@ -1812,6 +1853,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: updateAccountProfile
       tags: [account]
@@ -1927,6 +1970,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/accounts/me/push_tokens/{token_id}:
     delete:
       operationId: revokePushToken
@@ -1967,6 +2012,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/accounts/deletion/confirmation:
     post:
       operationId: issueDeletionConfirmation
@@ -2108,6 +2154,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/reports:
     post:
       operationId: submitReport
@@ -2182,6 +2230,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/reports/{report_id}:
     delete:
       operationId: withdrawReport
@@ -2287,6 +2337,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/app/v1/interactions/blocks/{account_id}:
     delete:
       operationId: unblockAccount
@@ -2396,6 +2448,8 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "403": { $ref: "#/components/responses/forbidden" }
   /api/app/v1/relations/requests:
     post:
       operationId: createRelationRequest
@@ -2506,3 +2560,4 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }

@@ -3128,3 +3128,40 @@
   `cp` 备份逐字节还原后 4 项全绿。
 - **影响面**：3 个契约源文件补组件定义 + 1 个生成物哈希 + CHANGELOG 一条 + 1 个新判据文件；
   零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动。
+
+### D-A-257 · 单接口页点名错误码的 HTTP 状态必须在 OpenAPI operation responses 中声明（终态维护，不新增 T 编号，含真实缺陷修复）
+
+- **问题**：此前三条错误码判据都不碰「operation 是否声明该状态」——D-A-225 守「文档里的 `OCH-nnnn`
+  必须已登记」与 `docs/error-codes.md` 逐行相等；D-A-250 守「文档就地叙述的状态 / 可重试性与字典一致」；
+  D-A-254 守单接口页第 4 项二元组、第 18 项 CLI 名与页面内错误码**是否登记**；CK-03 只比对
+  allowlist 与 OpenAPI 的（方法, 路径）。于是「页面承诺的 HTTP 状态在契约 operation 里根本没声明」全绿。
+- **为何是真实缺陷**：按 OpenAPI 生成的客户端**只为已声明状态产出分支**。135 页是第三方错误处理的
+  书面依据，写着「`OCH-4003`（版本门，409）」，而实现侧版本门是**全局**的
+  （`AppRoutes.executeStandardRead` 对全部读路由校验 `X-Openchat-Api-Version`，
+  `WritePipeline` 第 1 步对全部写路由校验，不一致即 `OCH_4003` / 409）；operation 未声明 409 时，
+  第三方拿到 409 会落进「未知状态码」路径，错误处理分支永远进不去。
+- **实测（机械扫描 135 页 × 135 operation）**：**13 组 (方法, 状态) 组合 / 156 处页面实例**违约，
+  按状态分布 409（`OCH-4001` / `4002` / `4003` / `4004`）、422（`OCH-1001` / `1007`）、
+  400（`OCH-1002` / `1005`）、403（`OCH-3004` / `3005`）、415（`OCH-1006`）、429（`OCH-5001`）。
+  relay 侧 422 经核对实现真实存在（`RelayRegistry.requireKnownRelayType` 抛 `OCH-1007` / 422）。
+- **修复（最保守、纯 additive，118 行零删除零修改）**：只补缺失状态声明，每个状态引用哪个
+  `#/components/responses/*` 组件取**同文件内其它 operation 的多数派**（不新造组件、不新造状态语义）；
+  relay 的 `registrations` / `heartbeats` 422 沿用同文件既有 `badRequest` 组件；只处理「页面第 8 项
+  点名了该码」的情形，不推测页面未点名的错误。
+- **放弃的相邻面（实测不成立，不为「有活可干」造判据）**：原计划的 `contracts/asyncapi` 载荷字段
+  与 `events.yaml` 一致性——`events.yaml` 的 66 个事件条目只有 `id / version / summary` 三个键
+  （**零载荷字段登记**），asyncapi 侧只有一个 `EventEnvelope` message（载荷统一走
+  `event-envelope.schema.json`），两侧没有可机械比对的字段集合，按原口径构造判据必然恒真。
+- **判据（`tests/unit/test_route_doc_response_guard.py` 3 项）**：① 每页第 8 项点名错误码的字典状态
+  必须在该 operation 的 `responses` 中声明，违约点名页面 / 二元组 / 错误码 / 状态 / 实际声明集；
+  ② 扫描面非平凡（≥130 页 / ≥130 operation / ≥300 次判定 / 字典 ≥40，必含本轮三条活体缺失项
+  `GET /api/app/v1/relations` 的 409、`POST /api/relay/v1/heartbeats` 的 422、
+  `GET /api/admin/v1/moderation/reports` 的 422）；③ 纯函数负向自证。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 249 / 250 / 254 / 255 / 256）**：只看第 8 项的错误码与
+  其字典状态，不读页面括号里手写的状态数字（D-A-250 查「写没写错」，本判据查「契约有没有声明」，
+  两者互补）；不要求 operation 只声明页面点名的状态（多声明是契约的防御性冗余）。
+- **负向验证（真实变异）**：把四个 openapi 还原成修复前原文 → 判据 FAILED 并逐条点名 **156 处**违约
+  （含 `delete-api-agent-v1-accounts-me-push_tokens-token_id.md` 的 `OCH-4003` / 409 等），
+  `cp` 备份逐字节还原后 3 项全绿（修复前必红实证，非事后附会）。
+- **影响面**：4 个契约源文件 118 行纯新增 + 1 个生成物哈希 + CHANGELOG 一条（CHG-025）+ 1 个新判据；
+  零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动。

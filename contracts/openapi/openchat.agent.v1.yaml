@@ -251,6 +251,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/conversations/{conversation_id}/read_position:
     patch:
@@ -375,6 +376,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/messages/{message_id}/self_view:
     delete:
@@ -413,6 +415,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/messages/search:
     get:
@@ -461,6 +464,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/sync:
     get:
@@ -536,6 +540,7 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "403": { $ref: "#/components/responses/forbidden" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
     post:
       operationId: agentCreateWebhookSubscription
@@ -618,6 +623,7 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "403": { $ref: "#/components/responses/forbidden" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/webhooks/deliveries/{event_id}/replay:
     post:
@@ -660,6 +666,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/usage:
     get:
@@ -751,6 +758,8 @@ paths:
         "413": { $ref: "#/components/responses/capacity" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "415": { $ref: "#/components/responses/capacity" }
 
   /api/agent/v1/media/uploads/{media_id}/content:
     post:
@@ -802,6 +811,7 @@ paths:
         "415": { $ref: "#/components/responses/capacity" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/media/{media_id}:
     get:
@@ -840,6 +850,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
     delete:
       operationId: deleteMediaAsset
@@ -880,6 +891,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/media/{media_id}/content:
     get:
@@ -914,6 +926,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/moments:
     post:
@@ -960,6 +973,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     get:
       operationId: agentListMomentFeed
       tags: [moment]
@@ -994,6 +1008,7 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/moments/{moment_id}:
     get:
@@ -1032,6 +1047,7 @@ paths:
         "404": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: agentDeleteMoment
       tags: [moment]
@@ -1069,6 +1085,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/accounts/{account_id}/moments:
     get:
@@ -1110,6 +1128,7 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/moments/{moment_id}/audience:
     patch:
@@ -1157,6 +1176,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/moment_drafts:
     get:
@@ -1191,6 +1211,7 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     post:
       operationId: agentSaveMomentDraft
       tags: [moment]
@@ -1229,6 +1250,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: agentDeleteMomentDraft
       tags: [moment]
@@ -1258,6 +1280,8 @@ paths:
         "401": { $ref: "#/components/responses/unauthorized" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/interactions/likes:
     post:
@@ -1345,6 +1369,7 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
 
   /api/agent/v1/interactions/comments:
     post:
@@ -1390,6 +1415,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
 
   /api/agent/v1/interactions/comments/{comment_id}:
     delete:
@@ -1429,6 +1455,8 @@ paths:
         "404": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups:
     post:
       operationId: createGroupAgent
@@ -1470,6 +1498,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     get:
       operationId: listMyGroupsAgent
       tags: [group]
@@ -1502,6 +1531,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}:
     get:
       operationId: getGroupAgent
@@ -1540,6 +1570,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: renameGroupAgent
       tags: [group]
@@ -1584,6 +1615,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     delete:
       operationId: dissolveGroupAgent
       tags: [group]
@@ -1622,6 +1654,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/members:
     get:
       operationId: listGroupMembersAgent
@@ -1664,6 +1697,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/members/{account_id}/role:
     patch:
       operationId: changeGroupMemberRoleAgent
@@ -1714,6 +1748,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/members/{account_id}:
     delete:
       operationId: removeGroupMemberAgent
@@ -1758,6 +1793,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/invites:
     post:
       operationId: inviteGroupMemberAgent
@@ -1803,6 +1839,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/invites/accept:
     post:
       operationId: acceptGroupInviteAgent
@@ -1848,6 +1885,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/groups/{conversation_id}/leave:
     post:
       operationId: leaveGroupAgent
@@ -1887,6 +1925,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/accounts/status:
     get:
       operationId: getAccountStatusAgent
@@ -1919,6 +1958,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: updateAccountStatusAgent
       tags: [account]
@@ -1992,6 +2033,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
     patch:
       operationId: updateAccountProfileAgent
       tags: [account]
@@ -2108,6 +2151,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/accounts/me/push_tokens/{token_id}:
     delete:
       operationId: revokePushTokenAgent
@@ -2148,6 +2193,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/accounts/deletion/confirmation:
     post:
       operationId: issueDeletionConfirmationAgent
@@ -2289,6 +2335,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/reports:
     post:
       operationId: submitReport
@@ -2363,6 +2411,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/reports/{report_id}:
     delete:
       operationId: withdrawReport
@@ -2468,6 +2518,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/interactions/blocks/{account_id}:
     delete:
       operationId: unblockAccount
@@ -2543,6 +2595,7 @@ paths:
         "422": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "403": { $ref: "#/components/responses/forbidden" }
   /api/agent/v1/self-registration/policy:
     get:
       operationId: getSelfRegistrationPolicy
@@ -2571,6 +2624,7 @@ paths:
         "400": { $ref: "#/components/responses/badRequest" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/relations/requests:
     post:
       operationId: createAgentRelationRequest
@@ -2680,3 +2734,4 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }

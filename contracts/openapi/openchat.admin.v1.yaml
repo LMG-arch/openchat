@@ -181,6 +181,8 @@ paths:
         "403": { $ref: "#/components/responses/forbidden" }
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "409": { $ref: "#/components/responses/conflict" }
   /api/admin/v1/moderation/reports/{report_id}/resolution:
     post:
       operationId: resolveReport

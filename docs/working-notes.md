@@ -4847,3 +4847,59 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 「oneOf / $ref 展开深度」口径）；② 单接口页第 6 项与 OpenAPI 参数 / body 属性的一致性
 （本轮探针实测仅剩 relay `relay_type` 枚举值被误算为字段名，属措辞，不施工）。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 39 · asyncapi 事件载荷字段 ↔ events.yaml 载荷登记一致性（D-A-257）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `0edf497`（D-A-256 已合入）；Python 单元 356 项全绿。
+**本轮扫描面（上一轮笔记「可选面 ①」）**：`contracts/asyncapi/openchat.events.v1.yaml` 的 message payload
+与 `contracts/events.yaml` 的载荷登记。上一轮只查了 asyncapi 的**内部引用可解析**（D-A-256），
+**载荷字段**从未核对：asyncapi 是第三方订阅事件的唯一机器可读依据，`events.yaml` 是事件登记的唯一真相源，
+两者出现字段分歧时门禁全绿，订阅方按 asyncapi 反序列化就会丢字段 / 拿不到必填字段。
+
+**裁定口径（最保守，先定再测）**：
+1. 只比对「同一个事件类型」在 `events.yaml` 里登记的载荷字段集合与 asyncapi message 的 payload **顶层** 属性集合；
+2. `$ref` 展开只跟同文件 `#/components/messages/...` 与 `../schemas/*.schema.json#/$defs/...` 一层到顶层的
+   `properties`（不递归展开嵌套对象——payload 的嵌套结构由 schema 自身负责，机械深度展开易造假阳性）；
+3. 只判**方向**：`events.yaml` 登记为必填的字段必须出现在 payload 里；payload 多出的可选字段不判红
+   （允许 additive 扩展，与附录 D「载荷变化只允许新增可选字段」一致）；
+4. 事件名对照只认 asyncapi 里 message 的 `name` / channel 键与 `events.yaml` 的 `id` 逐字相等。
+
+**下一步**：写机械探针实测量级 → 有实测缺陷才修（改文档或改契约源，均 additive）→ 无缺陷则只补判据。
+
+
+**续会话 39 口径调整（D-A-257）**：原计划的 asyncapi 载荷字段面实测**不成立**——`contracts/events.yaml`
+的 66 个事件条目只有 `id / version / summary` 三个键（**零载荷字段登记**），asyncapi 侧只有一个
+`EventEnvelope` message（载荷统一走 `event-envelope.schema.json`），两侧没有可机械比对的字段集合。
+据此放弃该面（不造恒真判据），转向同族中**实测成立**的一面：
+
+**本轮施工面：单接口页第 8 项点名的错误码，其 HTTP 状态必须在对应 OpenAPI operation 的 `responses` 中声明**
+- 为何是缺陷：页面（135 页）是第三方错误处理的书面依据，写着「OCH-4003（版本门，409）」；
+  实现侧版本门是**全局**的（`executeStandardRead` 对全部读路由校验 `X-Openchat-Api-Version`，
+  `WritePipeline` 第 1 步对全部写路由校验，不一致即 `OCH_4003`）。而 OpenAPI operation 只声明
+  200/400/401/403/… ，缺 409 / 422 等 → 按契约生成的客户端**没有该分支**，
+  第三方拿到 409 会落进「未知状态码」路径。
+- 实测（机械扫描 135 页 × 135 operation）：**22 组 (方法, 状态, 错误码) 违约 / 156 处页面实例**，
+  按状态分布：409（OCH-4001/4002/4003/4004）4 个 operation、422（OCH-1001/1007）4 个、
+  400（OCH-1002/1005）2 个、403（OCH-3004/3005）1 个、415（OCH-1006）1 个、429（OCH-5001）2 个。
+- 修复口径（最保守、纯 additive）：**只补缺失状态**，不删不改既有 responses；每个状态引用哪个
+  `#/components/responses/*` 组件，取**同文件内其它 operation 的多数派**（不新造组件、不新造语义）；
+  只处理「页面第 8 项点名了该码」的情形，不推测页面未点名的错误。
+
+**下一步**：应用补齐（约 116 处状态声明）→ `contract generate` / `check` / `diff` → 判据
+`tests/unit/test_route_doc_response_guard.py` → 负向验证 → 全量 `dev check`。
+
+**续会话 39 收口（D-A-257）**：单接口页错误码状态 ↔ OpenAPI operation responses 一致性守卫 + 缺陷修复。
+- 实测缺陷：**13 组 (方法, 状态) 组合 / 156 处页面实例**——页面第 8 项承诺的错误码状态，在对应
+  operation 的 `responses` 里根本没声明（409 / 422 / 400 / 403 / 415 / 429 六类）。
+  按契约生成的客户端只为已声明状态产出分支 → 第三方拿到 409 落进「未知状态码」路径。
+- 修复：**118 行纯新增零删除**（agent 55 / app 55 / admin 2 / relay 6），只补缺失状态，
+  组件取同文件多数派，不新造组件与语义；relay 两处 422 沿用同文件既有 `badRequest`。
+- 判据：`tests/unit/test_route_doc_response_guard.py` 3 项；负向验证还原修复前四个 openapi →
+  **156 处违约被逐条点名**，`cp` 还原后全绿。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc45.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 356 → **359 项 / 0 失败**、CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`、CK-07 `135 route entries required, 135 present`、`contract check` 144 文件逐字节复现）；分支 `feature/T-P8-08-asyncapi-payload`（`9844810` 笔记 / `6e65cb9` 口径调整 / `94400e3` 修复+判据 / `1c4a9af` 裁决 / `0e79db8` 进度 / `f770ebb` 笔记收口），合回 `develop`。- 契约：CHG-025 登记（additive），`contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
+- 放弃面：asyncapi 载荷字段 ↔ `events.yaml`（后者 66 条只有 id/version/summary，零载荷字段，判据必恒真）。
+
+**下一轮可选面（有实测缺陷才施工）**：① `contracts/openapi` 的 operation `summary` / `description`
+里点名的事件名是否已登记（D-A-252 已覆盖反引号点分名，未覆盖操作描述里的自然语言提及）；
+② 页第 7 项「响应字段」与 `data` schema 属性名一致性（需先裁定嵌套对象展开深度，未裁定不施工）。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
