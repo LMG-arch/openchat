@@ -23,12 +23,14 @@ import time
 from pathlib import Path
 
 from .kotlin import KotlinRenderer
-from .model import ContractModel, load_contract_model
+from .model import ContractModel, contracts_dir, load_contract_model
+from .model import generated_dir as model_generated_dir
 from .validate import validate_contract_sources
 
 
 def generated_dir(root: Path) -> Path:
-    return Path(root) / "contracts" / "generated"
+    """CFG-63（KI-018 / D-A-232）：生成物目录由 `OCH_CONTRACTS_GENERATED_DIR` 决定。"""
+    return model_generated_dir(root)
 
 GENERATOR = f"openchatctl contractgen"
 
@@ -85,10 +87,10 @@ def build_generation(model: ContractModel, generated_at: str) -> dict[str, bytes
 
     sources = {}
     for source_dir, suffix in (("openapi", ".yaml"), ("asyncapi", ".yaml"), ("schemas", ".schema.json")):
-        for path in sorted((model.root / "contracts" / source_dir).glob(f"*{suffix}")):
+        for path in sorted((contracts_dir(model.root) / source_dir).glob(f"*{suffix}")):
             sources[f"{source_dir}/{path.name}"] = _sha256(path.read_bytes())
     for name in ("errors.yaml", "events.yaml", "routes.allowlist.yaml", "version.yaml"):
-        path = model.root / "contracts" / name
+        path = contracts_dir(model.root) / name
         sources[name] = _sha256(path.read_bytes())
 
     manifest = {
@@ -154,6 +156,6 @@ def run_generate(root: Path | None = None) -> int:
         return 4
     files = build_generation(model, generated_at_utc())
     write_generation(model, files)
-    print(f"contract generate: wrote {len(files)} files to contracts/generated/ "
+    print(f"contract generate: wrote {len(files)} files to {generated_dir(model.root)} "
           f"(contract {model.contract_version})")
     return 0

@@ -9,6 +9,7 @@ beyond PyYAML + jsonschema, which live in the toolchain directory.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +18,29 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-CONTRACTS_DIR = REPO_ROOT / "contracts"
+
+
+def _resolve_dir(root: Path, env_name: str, default: Path) -> Path:
+    """CFG-62 / CFG-63（KI-018 / D-A-232）：目录可由环境变量覆盖，空值取字典默认值。
+
+    相对路径按仓库根解析；绝对路径原样使用。读取点本身只做路径解析，
+    配置有效性（源目录必须存在、生成物目录不得与源目录相同）由
+    `load_contract_model` 统一前置检查并点名变量。
+    """
+    raw = os.environ.get(env_name, "").strip()
+    path = Path(raw) if raw else default
+    return path if path.is_absolute() else Path(root) / path
+
+
+def contracts_dir(root: Path) -> Path:
+    """契约源目录（CFG-62 `OCH_CONTRACTS_DIR`，默认 `contracts/`）。"""
+    return _resolve_dir(Path(root), "OCH_CONTRACTS_DIR", Path("contracts"))
+
+
+def generated_dir(root: Path) -> Path:
+    """契约生成物目录（CFG-63 `OCH_CONTRACTS_GENERATED_DIR`，默认 `contracts/generated/`）。"""
+    return _resolve_dir(Path(root), "OCH_CONTRACTS_GENERATED_DIR", Path("contracts") / "generated")
+
 
 OPENAPI_SURFACES = {
     "app": "openchat.app.v1.yaml",
@@ -96,24 +119,25 @@ class ContractModel:
                 problems.append(f"{path.name}: JSON parse error: {exc}")
                 return None
 
-        version = load_yaml(self.root / "contracts" / "version.yaml") or {}
+        base = contracts_dir(self.root)
+        version = load_yaml(base / "version.yaml") or {}
         self.contract_version = str(version.get("contract_version", ""))
         self.event_contract_version = version.get("event_contract_version")
 
-        for path in sorted((self.root / "contracts" / "schemas").glob("*.schema.json")):
+        for path in sorted((base / "schemas").glob("*.schema.json")):
             doc = load_json(path)
             if doc is not None:
                 self.schemas[path.name.removesuffix(".schema.json")] = doc
 
         for surface, filename in OPENAPI_SURFACES.items():
-            doc = load_yaml(self.root / "contracts" / "openapi" / filename)
+            doc = load_yaml(base / "openapi" / filename)
             if doc is not None:
                 self.openapi[surface] = doc
 
-        self.asyncapi = load_yaml(self.root / "contracts" / "asyncapi" / ASYNCAPI_FILE)
-        self.errors_doc = load_yaml(self.root / "contracts" / "errors.yaml")
-        self.events_doc = load_yaml(self.root / "contracts" / "events.yaml")
-        self.allowlist_doc = load_yaml(self.root / "contracts" / "routes.allowlist.yaml")
+        self.asyncapi = load_yaml(base / "asyncapi" / ASYNCAPI_FILE)
+        self.errors_doc = load_yaml(base / "errors.yaml")
+        self.events_doc = load_yaml(base / "events.yaml")
+        self.allowlist_doc = load_yaml(base / "routes.allowlist.yaml")
         return problems
 
     # ---- cross-file accessors ----------------------------------------------
@@ -240,6 +264,13 @@ def _property_type_expr(spec: dict) -> str:
 
 def load_contract_model(root: Path | None = None) -> ContractModel:
     root = Path(root) if root else REPO_ROOT
+    source = contracts_dir(root)
+    generated = generated_dir(root)
+    if not source.is_dir():
+        raise ContractError(f"OCH_CONTRACTS_DIR 指向的契约源目录不存在: {source}")
+    if source.resolve() == generated.resolve():
+        raise ContractError(
+            "OCH_CONTRACTS_GENERATED_DIR 不得与 OCH_CONTRACTS_DIR 指向同一目录（生成物目录只读）")
     model = ContractModel(root=root, contract_version="", event_contract_version=None)
     problems = model.load()
     if problems:
