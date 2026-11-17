@@ -4439,8 +4439,33 @@ allowlist ↔ OpenAPI，实现侧注册无枚举判据（D-A-233 定为 0.2.0 �
 
 **门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc29.log`，
 Python 单元 277 → **285 项 / 0 失败**）。
-**下一轮可选面**：① `adapters/`（media-asr / push 模拟适配器）零 `/api/` 字面量（实测），无须守卫；
+**下一轮可选面**：① 部署资产（deploy/）同族守卫尚未做，可照搬本轮口径；
 ② 控制台**只读**接口的 `auth` 纬度已封闭（D-A-240），剩余可做面是「控制台文案提到的
 路由 / 字段 ↔ allowlist」已由 D-A-235—241 覆盖完毕；② KI-018 剩余 7 个配置变量均需先有功能面或契约登记，
 本机无可独立接线项；③ 路由树运行期枚举需 `Main.kt` 结构性重构（0.2.0）；④ 备份包 manifest 嵌套字段属
 文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 25 · 部署资产里的 /api/... 路径必须已登记（D-A-243）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；分支 `feature/T-P8-08-deploy-guard` 上已有
+`3a040b5`（守卫文件本体），本轮接手核实、负向验证、补决策与门禁。
+**缺口定位**：D-A-235—242 覆盖 `web/console/src` / `tools/mock-agent` / `relay/server`，
+但**部署资产零判据**：容器健康检查、systemd / Windows 服务、编排文件都在生产环境直接打服务端，
+写未登记路径 → 门禁全绿、容器起来后健康检查失败（最贵的一类故障）。
+`deploy/container/healthcheck.sh` 注释已承诺「必须打已登记路由」，此前无人守。
+**实测**：`deploy/` 下 `/api/...` 字面量只有 `/api/server/v1/metadata` 一条，已登记 → **无实测缺陷**，
+零部署资产改动，只补判据。
+**判据（4 项）**：路径必须已登记 / 扫描面非平凡且必含 healthcheck 探测路径 / 虚构路径自证 /
+归一化两样例（`${base_url}` 前缀不计入、`${id}` 与 `{id}` 均归一为 `{}`、查询串截断）。
+**只看路径不看方法**：健康检查用裸 `/dev/tcp` 手写请求行、编排用 command 数组，方法散落各处，
+按位置推断会造假阳性。
+**负向验证**：注入 `deploy/.negprobe/probe.sh`（`curl -fsS ".../api/server/v1/fabricated-probe"`）
+→ FAILED 并点名路径与文件，删除探针目录后 4 项全绿。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc30.log`，
+Python 单元 285 → **289 项 / 0 失败**）。
+
+**下一轮可选面**：① `server/jvm` 的 Ktor `route("/api/...")` DSL 注册面（CK-03 只比对
+allowlist ↔ OpenAPI，实现侧注册无枚举判据；D-A-233 判为 0.2.0 增强，但中继面 D-A-242 已证明
+按 DSL 名可机械判二元组，服务端面可同法尝试）；② `adapters/`（media-asr / push）实测零
+`/api/` 字面量，无须守卫；③ KI-018 剩余 7 个配置变量均需先有功能面或契约登记，本机无可独立接线项；
+④ 备份包 manifest 嵌套字段属文档颗粒度非缺陷。**若下轮无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
