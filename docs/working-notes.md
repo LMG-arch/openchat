@@ -4686,3 +4686,14 @@ CFG-35 的真实登记名是 `OCH_LIMIT_RETRY_AFTER_SECONDS`（`OchRuntimeConfig
    任意变量名」会把 `server.schema.json` 的「`OCH_MEDIA_TRANSCRIBE_ADAPTER`（CFG-13）或 `OCH_PUSH_ADAPTER`（CFG-45）」
    判成张冠李戴（两个名字各自紧跟自己的编号，是正确写法）。
 **下一步**：落盘守卫 → 负向验证（把真名还原成旧名必须红）→ 全量门禁 → 合回 develop。
+
+**续会话 33 收口（D-A-251）**：守卫 7 项已落地；真实缺陷已修（契约源 1 行描述 + 3 个生成物重生成，
+`contract check` 144 文件逐字节复现）；负向验证 4 项 FAILED 点名幽灵名，还原后全绿；
+Python 单元 320 → **327 项 / 0 失败**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc40.log`）；
+分支 `feature/T-P8-08-contract-cfg-ref`（`d11142b` / `5f88f4d`）。
+
+**下一轮可选面**：① `contracts/` 的**事件名**引用（`events.yaml` 登记 66 项）在 schema / openapi 描述里出现时
+无「必须已登记」判据——D-A-246 已论证文档侧会造假阳性（事件名 / 字段名 / 文件名混淆），但契约源侧
+形态更规整（反引号包裹的点分名），可尝试先测后施工；② 生成物里的注释文案随源变化已由
+`contract check` 逐字节守住，无需另立判据；③ 响应体字段名 → schema `$defs` 需先裁定机械识别口径。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
