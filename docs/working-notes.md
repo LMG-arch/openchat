@@ -4847,3 +4847,22 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 「oneOf / $ref 展开深度」口径）；② 单接口页第 6 项与 OpenAPI 参数 / body 属性的一致性
 （本轮探针实测仅剩 relay `relay_type` 枚举值被误算为字段名，属措辞，不施工）。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 39 · asyncapi 事件载荷字段 ↔ events.yaml 载荷登记一致性（D-A-257）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `0edf497`（D-A-256 已合入）；Python 单元 356 项全绿。
+**本轮扫描面（上一轮笔记「可选面 ①」）**：`contracts/asyncapi/openchat.events.v1.yaml` 的 message payload
+与 `contracts/events.yaml` 的载荷登记。上一轮只查了 asyncapi 的**内部引用可解析**（D-A-256），
+**载荷字段**从未核对：asyncapi 是第三方订阅事件的唯一机器可读依据，`events.yaml` 是事件登记的唯一真相源，
+两者出现字段分歧时门禁全绿，订阅方按 asyncapi 反序列化就会丢字段 / 拿不到必填字段。
+
+**裁定口径（最保守，先定再测）**：
+1. 只比对「同一个事件类型」在 `events.yaml` 里登记的载荷字段集合与 asyncapi message 的 payload **顶层** 属性集合；
+2. `$ref` 展开只跟同文件 `#/components/messages/...` 与 `../schemas/*.schema.json#/$defs/...` 一层到顶层的
+   `properties`（不递归展开嵌套对象——payload 的嵌套结构由 schema 自身负责，机械深度展开易造假阳性）；
+3. 只判**方向**：`events.yaml` 登记为必填的字段必须出现在 payload 里；payload 多出的可选字段不判红
+   （允许 additive 扩展，与附录 D「载荷变化只允许新增可选字段」一致）；
+4. 事件名对照只认 asyncapi 里 message 的 `name` / channel 键与 `events.yaml` 的 `id` 逐字相等。
+
+**下一步**：写机械探针实测量级 → 有实测缺陷才修（改文档或改契约源，均 additive）→ 无缺陷则只补判据。
+
