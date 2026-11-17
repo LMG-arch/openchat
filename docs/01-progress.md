@@ -478,3 +478,14 @@
 - **负向验证（两类真实腐化）**：① 把 `message.created` 从 `message` 挪到 `media` → **FAILED** 并点名（`media` 文档多出 + `message` 文档缺少）；② 整行删除 `| relay |` 组 → **FAILED** 并点名 `relay` 组「文档缺少」全部 4 个事件。两次均逐字节还原后 3 项全绿、`git status` 零残留。
 - **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮笔记提的「`events-guide.md` 第 3 节起点名的路由是否需同类判据」——查得**已有** `test_docs_api_paths_guard.py`（D-A-244）扫全部 `docs/*.md` 的 `/api/...` 路径，本文件 3 个二元组实测全真实、幽灵 0，**无需新增**。另核 `retryable` / HTTP 逐行比对已有 `test_error_code_docs_guard`；`event_version` 实测 66/66 全为 1，与文档「全部为 event_version 1」一致。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/self-registration-guide.md` 的四道风控闸（CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与 `compat.baseline.json` 是否双向完备。
+
+- **2026-11-18 终态维护（文档面 CFG 编号 ↔ 变量名配对判据，D-A-277）**：不新增 T 编号。文档面已有两条判据各守一侧——`test_docs_cfg_reference_guard`（D-A-274）只判「`CFG-n` 编号存在」、`test_docs_config_name_guard`（D-A-245）只判「`OCH_*` 变量名存在」，**两者都不检查编号与变量名是否指向同一配置项**。缺陷后果：文档可写「CFG-27 `OCH_REG_RATE_LIMIT_PER_SOURCE`」这类张冠李戴——编号存在、变量名也存在，两条判据分别看都「正确」，而运维按编号改一个值、按名字改另一个值，两边都不是文档想表达的那道配额闸。
+- **实测（先测后施工，零违约）**：把 `docs/self-registration-guide.md` 第 16 / 28 行的 CFG-27 与 CFG-28 变量名对调 → `test_docs_cfg_reference_guard` + `test_docs_config_name_guard` 共 **8 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_docs_cfg_name_pair_guard.py` **3 项**）：① 规范性文档里「`CFG-n` **紧邻** `OCH_*`」的每一处，变量名必须是配置字典登记名，张冠李戴逐处点名「写的 / 应为」；② 扫描面非平凡 + **活体**（字典 ≥50、紧邻配对 ≥10、`CFG-27` 及其登记名在自注册指南逐字同现）；③ `pair_problems()` 纯函数自证（对调 / 写错名 / 编号不存在 / **中间夹叙述必须跳过**）。
+- **口径取舍（实测否决的宽口径，本轮最有信息量）**：只认**紧邻**配对，编号与变量名之间夹中文叙述即跳过。宽口径（同一行同现即比对）实测报 **2 处假阳性**：`docs/backup-restore.md:252`「CFG-10 指向了 `OCH_DATA_DIR` 内部」与 `docs/deployment.md:84`「CFG-10 … 默认 `<OCH_DATA_DIR>/../openchat-backups`」——`OCH_DATA_DIR` 是上下文而非配对对象，两处叙述都对。宽口径会逼改 2 处合法文档而零信息增量（同 D-A-262 / 265 / 274 教训）。
+- **对称性依据**：D-A-274 收口时写明「配对由源码侧 `test_cfg_reference_guard` 守」，但那份判据（D-A-237）只扫 `server/ relay/ tools/ adapters/ deploy/` 的字符串字面量，**文档面从未有配对判据**——同类缺陷两侧标准不一。
+- **实测零违约**：全仓规范性文档解析 **13 处**紧邻配对（跨 11 文件），配对全对、问题 **0**。
+- **负向验证（真实变异）**：`docs/self-registration-guide.md` 第 16 行 `CFG-27 \`OCH_REG_DAILY_QUOTA_PER_SOURCE\`` 改为 `OCH_REG_RATE_LIMIT_PER_SOURCE` → **FAILED 2 项**并点名「应为 `OCH_REG_DAILY_QUOTA_PER_SOURCE`」；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **门禁证据（D-A-277）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 494 → **497 项 / 0 失败**、契约 23 项 OK）。
+- **过程记录**：首跑阶段 13 判 exit 4（分支名 `feature/T-P8-08` 不合 R69 简化 Git Flow，须 `feature/T-P8-08-<slug>`），`git branch -m` 后重跑全绿；另收口了上一会话遗留的未跟踪草稿文件（本轮改写成完整判据）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/version-migration.md` 的 additive / 破坏性两表与 `contracts/compat.baseline.json` 是否双向完备。
