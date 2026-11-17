@@ -4896,7 +4896,7 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
   组件取同文件多数派，不新造组件与语义；relay 两处 422 沿用同文件既有 `badRequest`。
 - 判据：`tests/unit/test_route_doc_response_guard.py` 3 项；负向验证还原修复前四个 openapi →
   **156 处违约被逐条点名**，`cp` 还原后全绿。
-- 契约：CHG-025 登记（additive），`contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc45.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 356 → **359 项 / 0 失败**、CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`、CK-07 `135 route entries required, 135 present`、`contract check` 144 文件逐字节复现）；分支 `feature/T-P8-08-asyncapi-payload`（`9844810` 笔记 / `6e65cb9` 口径调整 / `94400e3` 修复+判据 / `1c4a9af` 裁决 / `0e79db8` 进度 / `f770ebb` 笔记收口），合回 `develop`。- 契约：CHG-025 登记（additive），`contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
 - 放弃面：asyncapi 载荷字段 ↔ `events.yaml`（后者 66 条只有 id/version/summary，零载荷字段，判据必恒真）。
 
 **下一轮可选面（有实测缺陷才施工）**：① `contracts/openapi` 的 operation `summary` / `description`
