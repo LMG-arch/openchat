@@ -4179,3 +4179,7 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 已实测：新用例 13 项 OK；`tests.contract.test_contract_pipeline` **23 项 OK**（中段 CK-02 FAILED
   为负向探针预期输出）；`contract check` 144 文件逐字节复现；`contract diff` 零变更。
 - 下一步：跑完整 Python 单元 + `dev check` 取 13 阶段全绿 → 进度表证据 → 合回 develop。
+- **已收口（2026-11-17 续会话 15）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc19.log`，
+  13 阶段逐段 `[PASS]`；CK-10 `135 routes / 63 cli names / 0 pending`）。已合回 `develop`
+  `f94fb71`；KI-018 现存 7 项 not-wired（`OCH_API_REQUEST_TIMEOUT_MS` / 两项事件保留 /
+  三项 DND 与主动消息 / 日志保留）均需各自功能面或契约登记，不属可独立接线的纯配置项。
