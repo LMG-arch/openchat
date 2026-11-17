@@ -3371,3 +3371,8 @@
 - **负向验证（两类真实腐化各跑一次）**：① `rm tests/unit/test_route_doc_paging_guard.py` → **FAILED 2 项**（文件数不足 + 分页列无覆盖）；② 把 `test_route_doc_audit_guard.py` 的 `LABEL_AUDIT` 改成 `"审计 "`（尾随空格）→ **FAILED 2 项**（标签与模板不符 + 该列无覆盖）。两次均 `cp` 逐字节还原后 5 项全绿、`git status` 零残留。
 - **口径取舍（宁窄不宽）**：只校验**标签字符串层面的对应关系**，不校验各守卫判定逻辑的强弱——后者无法机械度量（同 D-A-264 … D-A-269 对语义面的取舍）。元守卫的价值在于：一旦有人删守卫或改错标签，**立刻判红**，而不是等第三方发现那一列早已无人守。
 - **影响面**：1 个新判据文件；零文档页 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量 / `contracts/` / 既有守卫改动。
+
+- **问题（判据集可被「静默停摆」，D-A-271）**：D-A-270 的元守卫只校验三件事——守卫文件存在、`LABEL_*` 值属于 18 项模板、标签常量被引用 ≥2 次。这三条都**不涉及用例是否真的执行**，于是 `@unittest.skip("...")` 或 `@unittest.expectedFailure` 一加，整列判据立刻停摆而门禁照样报 OK。实测取证：`tests/unit/test_route_doc_response_guard.py` 类上加 `@unittest.skip` 后，7 项元判据**全绿**、输出 `Ran 8 tests ... OK (skipped=3)`——第 6 项「响应字段」实际已零保护，而所有既有判据（含 13 阶段门禁）无一报警。
+- **决定**：在元守卫补 2 项，把「跳过 / 清空」与「删除 / 改名」等价对待。① `test_no_guard_is_skipped_or_expected_to_fail`：守卫文件文本命中 `@unittest.skip` / `skipIf` / `skipUnless` / `raise unittest.SkipTest` / `@unittest.expectedFailure` / `pytest.mark.skip` / `pytest.mark.xfail` 任一即判红并点名标记；② `test_guard_files_actually_contain_runnable_tests`：用 `unittest.TestLoader.loadTestsFromName` **真实收集**每个守卫文件的用例数，`< MIN_TESTS_PER_FILE = 3` 判红，导入异常同样判红。
+- **依据**：① 规格「不得放宽 AC / CT 判据、不删除失败用例」的精神同样约束**静默跳过**——跳过与删除对第三方等价；② 用**真实收集数**而非字符串计数：把 `def test_` 改名为 `_probe_` 后标签仍留在 docstring 里被引用，字符串口径会静默放行（本轮负向验证已证实该差异）；③ 口径保持「宁窄不宽」，只判「能不能跑」，不判各守卫语义强弱（后者无法机械度量，同 D-A-264 … D-A-270）。
+- **负向验证（两类真实腐化）**：① `@unittest.skip("probe")` 加在 `test_route_doc_response_guard.py` 类上 → `FAILED 2 项`（skip 标记 + 收集数归零）；② `test_route_doc_paging_guard.py` 的 10 处 `def test_` 改名为 `_probe_` → `FAILED 2 项`、收集数 12 → 2。两次均逐字节 `cp` 还原，还原后 7 项全绿、`git status` 零残留。零业务代码改动、零契约源改动、零页面改动。
