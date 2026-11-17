@@ -2887,4 +2887,7 @@
   `CFG-23 应为 OCH_GROUP_MAX_MEMBERS 却写成 OCH_GROUP_MAX_PER_ACCOUNT @ neg-probe.md`；
   删除探针后 5 项全绿。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
-  零文档内容改动（只新增一个单测文件）；Python 单元 298 → **303 项**。
+  零文档内容改动（只新增一个单测文件）；Python 单元 298 → **303 项**；
+  `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc34.log`，13 阶段逐段 `[PASS]`；
+  CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`；
+  CK-10 `135 routes / 63 cli names / 0 pending`；`contract check` 144 文件逐字节复现）。

@@ -4539,7 +4539,10 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 需语义区分，机械正则必造假阳性。
 **判据（5 项）**：`tests/unit/test_docs_cfg_ki_reference_guard.py`。
 **负向验证**：`docs/neg-probe.md` 注入 → 3 项同时 FAILED 并逐条点名；删除后 5 项全绿。
-**下一步**：跑 `dev check` 取全绿证据（写 `dc34.log`），提交 → 合回 `develop` → 补进度表。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc34.log`，
+13 阶段逐段 `[PASS]`；Python 单元 298 → **303 项 / 0 失败**；CK-01 `150 schema defs / 41 error codes /
+66 event types / 135 allowlisted routes`；CK-10 `135 routes / 63 cli names / 0 pending`；
+`contract check` 144 文件逐字节复现）。
 
 **下一轮可选面**：① `contracts/asyncapi` 与 `docs/events-guide.md` 的心跳 / 超时口径已一致（D-A-245 已核）；
 ② 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，D-A-233 维持 0.2.0 增强）；
