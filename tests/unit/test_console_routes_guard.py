@@ -36,6 +36,17 @@ TEMPLATE_EXPR = re.compile(r"\$\{[^}]*\}")
 # 只有前缀、没有具体资源的字符串是 base 声明（`fetch(`/api/admin/v1${path}`)`），不是一次调用
 BASE_ONLY = re.compile(r"/api/(server|app|agent|group|relay|admin)/v1(/\{\})?")
 
+# 请求调用点：浏览器 `fetch(` 与控制台的本地辅助器 `adminRequest(`（D-A-238）
+CALL_SITE = re.compile(r"\b(fetch|adminRequest)\s*\(")
+# 调用点选项里的方法字面量：`{ method: 'POST', … }`
+METHOD_LITERAL = re.compile(r"""method\s*:\s*['"`](\w+)['"`]""")
+# 调用点的第一个实参（字符串 / 模板字面量；变量实参不算调用点）
+FIRST_ARG = re.compile(r"""^\s*[`'"]([^`'"\\]*)""")
+
+# `fetch` 的缺省方法是 GET（浏览器语义），`adminRequest` 的缺省方法同样是 GET
+DEFAULT_METHOD = "GET"
+ADMIN_BASE = "/api/admin/v1"
+
 
 def normalize(path: str) -> str:
     """把登记行与代码里的路径归一成同一形态：参数一律 `{}`，去掉查询串与尾斜杠。
@@ -70,6 +81,31 @@ def registered_paths() -> set[str]:
     return {normalize(route["path"]) for route in data["routes"]}
 
 
+def registered_pairs() -> set[tuple[str, str]]:
+    """登记面：(方法, 归一路径) 二元组（D-A-238 新增维度）。"""
+    data = yaml.safe_load(ALLOWLIST.read_text(encoding="utf-8"))
+    return {
+        (str(route["method"]).upper(), normalize(route["path"]))
+        for route in data["routes"]
+    }
+
+
+def _call_arguments(text: str, open_index: int) -> str:
+    """按括号配对切出调用实参，避免跨调用点读到相邻请求的 `method:`。"""
+    depth = 0
+    index = open_index
+    while index < len(text):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_index : index + 1]
+        index += 1
+    return text[open_index:]
+
+
 def console_paths() -> dict[str, set[str]]:
     """控制台里出现的完整接口路径 → 出处文件集合。"""
     found: dict[str, set[str]] = {}
@@ -95,6 +131,41 @@ def console_paths() -> dict[str, set[str]]:
             if BASE_ONLY.fullmatch(normalized):
                 continue
             found.setdefault(normalized, set()).add(where)
+    return found
+
+
+def console_calls() -> dict[tuple[str, str], set[str]]:
+    """控制台的 (方法, 归一路径) 调用点 → 出处文件集合（D-A-238 新增维度）。
+
+    只认第一实参是字符串 / 模板字面量的调用点：`fetch(path, …)` 这类转发辅助函数里的变量实参
+    不是一次具体调用，按方法猜测会造假阳性；它们的字面量路径仍由 `console_paths` 覆盖。
+    """
+    found: dict[tuple[str, str], set[str]] = {}
+    for path in sorted(CONSOLE_SRC.rglob("*")):
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        text = path.read_text(encoding="utf-8")
+        where = str(path.relative_to(REPO_ROOT))
+        for site in CALL_SITE.finditer(text):
+            arguments = _call_arguments(text, site.end() - 1)
+            match = FIRST_ARG.match(arguments[1:])
+            if match is None:
+                continue
+            raw = match.group(1)
+            if not raw.startswith("/"):
+                continue
+            if raw.startswith("/api/"):
+                full = raw
+            elif site.group(1) == "adminRequest":
+                full = ADMIN_BASE + raw
+            else:
+                continue
+            normalized = normalize(full)
+            if BASE_ONLY.fullmatch(normalized):
+                continue
+            method_match = METHOD_LITERAL.search(arguments)
+            method = method_match.group(1).upper() if method_match else DEFAULT_METHOD
+            found.setdefault((method, normalized), set()).add(where)
     return found
 
 
@@ -125,6 +196,57 @@ class ConsoleRoutesGuardTest(unittest.TestCase):
         """负向自证：虚构路径必须被判定为未登记，否则判据恒真。"""
         registered = registered_paths()
         self.assertNotIn(normalize("/api/admin/v1/fabricated-probe"), registered)
+
+    def test_every_console_call_pair_is_registered(self):
+        """方法维度：路径登记了但方法没登记，运行期是 405，前端同样无提示。"""
+        registered = registered_pairs()
+        self.assertGreaterEqual(len(registered), 100, "路由白名单规模异常偏小，守卫口径可疑")
+        used = console_calls()
+        unknown = {pair: sorted(where) for pair, where in used.items() if pair not in registered}
+        self.assertEqual(
+            unknown,
+            {},
+            "控制台以未登记的方法调用接口（路径未登记或方法未登记，运行期均为 404 / 405）："
+            + "; ".join(
+                f"{method} {path} @ {', '.join(where[:3])}"
+                for (method, path), where in sorted(unknown.items())
+            ),
+        )
+
+    def test_method_scan_is_not_trivial(self):
+        used = console_calls()
+        self.assertGreaterEqual(len(used), 5, "控制台方法维度扫描面过窄，正则可能写坏")
+        for expected in (
+            ("POST", "/api/admin/v1/sessions"),
+            ("GET", "/api/admin/v1/moderation/reports"),
+            ("POST", "/api/admin/v1/moderation/reports/{}/resolution"),
+            ("POST", "/api/admin/v1/moderation/accounts/{}/ban"),
+            ("DELETE", "/api/admin/v1/moderation/accounts/{}/ban"),
+        ):
+            self.assertIn(
+                expected,
+                used,
+                f"方法维度扫描面漏掉了真实存在的 {expected[0]} {expected[1]}",
+            )
+
+    def test_path_scan_covers_method_scan(self):
+        """两个维度必须看到同一批调用点，否则方法维度会静默漏检。"""
+        method_paths = {path for _, path in console_calls()}
+        self.assertTrue(method_paths, "方法维度零调用点，判据会恒真")
+        self.assertLessEqual(method_paths, set(console_paths()))
+
+    def test_unregistered_method_on_registered_path_is_reported(self):
+        """负向自证：路径存在但方法未登记必须判红——这正是 D-A-238 补上的维度。"""
+        registered = registered_pairs()
+        sessions = normalize("/api/admin/v1/sessions")
+        self.assertIn(sessions, registered_paths(), "前提失效：sessions 路径应已登记")
+        self.assertIn(("POST", sessions), registered, "前提失效：POST sessions 应已登记")
+        self.assertNotIn(("GET", sessions), registered, "GET sessions 未登记，方法维度应能判出")
+        self.assertNotIn(
+            ("PUT", normalize("/api/admin/v1/moderation/reports/{report_id}/resolution")),
+            registered,
+            "PUT 处置举报未登记，方法维度应能判出",
+        )
 
     def test_normalization_collapses_params_and_queries(self):
         self.assertEqual(
