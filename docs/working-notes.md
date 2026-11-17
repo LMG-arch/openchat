@@ -4838,6 +4838,7 @@ CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`；`contract check` 
 - **门禁首跑踩到的坑（已修，非判据放宽）**：CHANGELOG 里写 `` `components.parameters` `` 会被 D-A-252
   的事件守卫当成点分事件名判红（它扫契约源全部反引号点分名）——按「改文档不改判据」改成散文
   「components 的 parameters 段」，事件守卫与契约 `contract check` 均复绿。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc45.log`，13 阶段逐段 `[PASS]`），Python 单元 352 → **356 项 / 0 失败**；分支 `feature/T-P8-08-openapi-refs`（`4f05397` 笔记 / `b19aba0` 修复+判据 / `1187819` 裁决 / `cdb606f` CHANGELOG 措辞 / `fed3b39` 进度与笔记）。
 - 生成物：`SOURCE_DATE_EPOCH=1794832176` 重生成，仅 `manifest.json` 一个哈希变化，
   `contract check` 144 文件逐字节复现，`contract diff` 零破坏性变更。
 
