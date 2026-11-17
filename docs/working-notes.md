@@ -5265,3 +5265,27 @@ Python 单元 475 → **477 项 / 0 失败**、集成 23 项 OK、13 阶段逐�
 **下一轮开工点**：本轮已合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否双向完备；
 `dev trace` 可追溯链在 CLI 侧是否也有等价元守卫；`docs/events-guide.md` / `docs/error-codes.md` 的「登记 ↔ 文档」
 是否也是单向（只查缺、不查多）。
+
+## 续会话 55（2026-11-18）：文档 ↔ 登记表反向判据（D-A-272）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-271 已合入（`be3b990`，dc59b 全绿 / Python 477 项）。
+
+**本轮目标**（承接上一轮「下一步」第 3 条）：`docs/error-codes.md` / `docs/events-guide.md` 的
+「登记 ↔ 文档」是否只查缺不查多。
+
+**实测缺口（先测后施工）**：`test_docs_api` 的两条判据是单向的（只查「登记项都在文档里」）。
+插入 `OCH-9999` 到错误码表、插入 `media.ghost_probe_event` 到事件分组表 → `test_docs_api` **10 项全 OK**。
+
+**作用域的实测取舍**：初版想用全文正则扫点号 token，实测会命中 `meta.rate_limit`（HTTP meta 字段）、
+`events.yaml` / `codes.md`（文件名），全是假阳性。收窄为「错误码文档的 `OCH-\\d{4}` 标记」+
+「事件导览第 2 节分组表单元格内以 / 分隔的事件 ID」——两处都是真实的对外承诺面。
+
+**续会话 55 收口（D-A-272）**：`tests/unit/test_docs_registry_reverse_guard.py` **4 项**。
+- 负向验证：`OCH-9999` + `media.ghost_probe_event` → FAILED 2 项逐条点名，还原后 4 项全绿、零残留。
+- 实测零违约：41 码 / 66 事件**双向**都完备，零文档改动。
+
+**门禁证据（D-A-272）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc60.log`；
+Python 单元 477 → **481 项 / 0 失败**、集成 23 项 OK、13 阶段逐段 `[PASS]`）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否双向完备；
+`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md` 与 allowlist 是否也缺反向（索引里列了删掉的页）。

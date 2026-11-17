@@ -437,3 +437,11 @@
 - **负向验证（两类真实腐化各跑一次）**：① `@unittest.skip("probe")` 加在 `test_route_doc_response_guard.py` 类上 → **FAILED 2 项**；② `test_route_doc_paging_guard.py` 的 10 处 `def test_` 改名为 `_probe_` → **FAILED 2 项**、收集数 12 → 2。两次均 `cp` 逐字节还原，还原后 7 项全绿、`git status` 零残留。
 - **门禁证据（D-A-271）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc59b.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 475 → **477 项 / 0 失败**、集成 23 项 OK）。首跑 `dc59.log` 因未注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 在阶段 7 崩 `FileNotFoundError`（外层 EXIT=0 有误导性），改用 `run-devcheck-da271.bat` 包装器后取得完整证据。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）双向完备性；`dev trace` 可追溯链在 CLI 侧是否有等价元守卫。
+
+- **2026-11-18 终态维护（文档 ↔ 登记表的反向判据，D-A-272）**：不新增 T 编号。`tests/unit/test_docs_api.py` 的两条判据是**单向**的——只断言「登记表里的每一条都在文档里出现」，不检查「文档里出现的是否都在登记表里」。缺陷后果：① `docs/error-codes.md` 可凭空多出一行 `OCH-9999`，对外承诺一个服务端永不返回的错误码（客户端为它写恢复分支、运维为它建告警）；② `docs/events-guide.md` 第 2 节分组表可凭空多出事件类型，消费方为永不发生的事件做订阅与容量规划。
+- **实测（先测后施工，取证完整）**：把 `OCH-9999` 插进错误码表首行、把 `media.ghost_probe_event` 插进事件分组表 media 行 → `test_docs_api` **10 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_docs_registry_reverse_guard.py` **4 项**）：① `docs/error-codes.md` 全文出现的错误码必须全部登记在 `contracts/errors.yaml`，幽灵即判红并点名；② `docs/events-guide.md` 第 2 节分组表的事件类型必须全部登记在 `contracts/events.yaml`；③ 扫描面非平凡 + **双向活体**（`OCH-1001` / `message.created` 必须两侧在场，防解析失效后恒真）；④ `phantom()` 纯函数自证（幽灵判红 / 合法放行，不依赖改仓库文件）。
+- **作用域取舍（实测否决的宽口径，如实登记）**：初版拟用全文正则扫「点号 token」当事件类型，实测会命中 `meta.rate_limit`（HTTP meta 字段）、`events.yaml` / `codes.md`（文件名）等非事件 token，属假阳性；宽口径会逼 7 处合法文档改写法而零信息增量。收窄为「错误码文档的 `OCH-` 码标记」+「事件导览第 2 节分组表单元格内以 `/` 分隔的事件 ID」——两处都是真实的对外承诺面。
+- **实测零违约**：错误码前向 41/41、反向幽灵 **0**；事件前向 66/66、反向幽灵 **0**。
+- **负向验证（两个方向各一次）**：插入 `OCH-9999` + `media.ghost_probe_event` → **FAILED 2 项**逐条点名（`['OCH-9999']` / `['media.ghost_probe_event']`）；`cp` 逐字节还原后 4 项全绿、`git status` 零残留。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）双向完备性；`dev trace` 可追溯链在 CLI 侧是否有等价元守卫。
