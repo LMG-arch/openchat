@@ -2636,3 +2636,30 @@
   → 判据 `FAILED` 并点名；删除后 5 项全绿。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；Python 单元 258 → **263 项**。
 
+
+### D-A-238 控制台守卫收紧到「方法 + 路径」二元组（2026-11-17）
+
+- **问题**：D-A-235 的 `tests/unit/test_console_routes_guard.py` 只比对**路径**：前端对登记为
+  `GET` 的路径发 `DELETE` 仍然通过守卫，运行期收到 405（或 404），用户点进页面才失败。
+  白名单硬门禁的「未登记一律不实现」在方法维度上是敞开的——这是同一门禁的残留缺口，非新功能。
+- **核对（先测后施工）**：解析 allowlist 的 `(method, path)` 登记对与 `web/console/src` 的
+  `fetch(...)` / `adminRequest(...)` 调用点，实测 5 组调用点**全部已登记**
+  （`GET metadata` / `POST sessions` / `GET moderation/reports` /
+  `POST reports/{}/resolution` / `POST|DELETE accounts/{}/ban`），**当前无实测缺陷**；
+  故本轮零业务代码改动，只补判据。
+- **决定**：既有守卫 4 → **8 项**，新增方法维度：
+  ① `test_every_console_call_pair_is_registered`——每个 `(方法, 归一路径)` 必须命中登记对；
+  ② `test_method_scan_is_not_trivial`——扫描面 ≥ 5 且必含上述五类真实调用，防正则写坏后恒真；
+  ③ `test_path_scan_covers_method_scan`——方法维度看到的调用点必须被路径维度覆盖，否则方法维度会静默漏检；
+  ④ `test_unregistered_method_on_registered_path_is_reported`——负向自证：
+  `GET /api/admin/v1/sessions` 与 `PUT .../resolution` 未登记，判据必须能判出。
+- **解析口径**：只认**第一实参是字符串 / 模板字面量**的调用点——`fetch(path, …)` 这类转发辅助函数
+  的变量实参不是一次具体调用，按变量推断方法只会造假阳性；它们的字面量路径仍由原路径判据覆盖。
+  调用实参按**括号配对**切出，避免把相邻请求的 `method:` 读成自己的（同 D-A-217 的顺序解析教训）。
+  缺省方法按 GET：浏览器 `fetch` 语义为 GET，控制台 `adminRequest(path, { method = 'GET' … })`
+  显式声明 GET。
+- **负向验证**：注入 `web/console/src/api/NegMethodProbe.js`
+  （`fetch('/api/admin/v1/moderation/reports', { method: 'DELETE' })`）→
+  判据 `FAILED` 并精确点名 `DELETE /api/admin/v1/moderation/reports @ web\console\src\api\NegMethodProbe.js`；
+  删除后 8 项全绿。原「虚构路径」负向自证保留。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；Python 单元 263 → **267 项**。
