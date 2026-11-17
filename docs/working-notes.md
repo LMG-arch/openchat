@@ -4514,9 +4514,13 @@ backup-restore / relay-deployment / upgrade-and-backup-guide / agent-guide）写
 **门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc32.log`，
 Python 单元 293 → **298 项 / 0 失败**）。
 
-**下一轮可选面**：① 文档里的 `CFG-n` 编号 ↔ 变量名配对（D-A-237 只查源码字面量，
-`docs/*.md` 的 15 处「CFG-n + 变量名」同现未查；实测 `backup-restore.md` 的 CFG-10 行同段
-提到 `OCH_DATA_DIR` 属正常上下文，需按「同行且 CFG-n 紧邻」口径判定，风险是假阳性）；
-② 服务端 Ktor `route(apiPath) { ... }` 实现侧注册面（结构化解析，风险高于收益，暂缓）；
-③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。**若无新的实测缺陷面，按终态冻结口径
-不施工，只登记结论。**
+**收口（同一轮内完成）**：分支 `feature/T-P8-08-docs-config-guard` → `04ba78a`（文档改名 + 守卫）
+→ `935ce5f`（D-A-245 决策与笔记）→ `858cbf9`（进度表补记）→ 合回 `develop` `dec2f29`。
+
+**下一轮可选面（同轮已核，避免重复勘察）**：① 文档里的 `CFG-n` ↔ 变量名**配对**面已用
+「`CFG-n` 后紧邻反引号变量名」的严格口径机械核对 **13 处全部匹配、0 缺陷**（宽口径 15 处里的
+`backup-restore.md` / `deployment.md` CFG-10 行同段提到 `OCH_DATA_DIR` 属正常上下文，
+`known-issues.md` 两行同段提多个 CFG 变量属并列叙述 → 宽口径是假阳性，不据此造判据）；
+② 服务端 Ktor `route(apiPath) { ... }` 实现侧注册面（需解析前缀参数，结构化解析风险高于收益，
+D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
