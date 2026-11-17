@@ -3165,3 +3165,47 @@
   `cp` 备份逐字节还原后 3 项全绿（修复前必红实证，非事后附会）。
 - **影响面**：4 个契约源文件 118 行纯新增 + 1 个生成物哈希 + CHANGELOG 一条（CHG-025）+ 1 个新判据；
   零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动。
+
+### D-A-258 · 单接口页第 1 项「稳定接口 ID」必须等于契约 `operationId`（终态维护，不新增 T 编号，含真实缺陷修复）
+
+- **问题（同一族守卫最后一个未覆盖的列）**：手册 3.1 十八项模板第 1 项要求「中文功能名 + **稳定接口 ID**」。
+  此前三条守卫覆盖了 135 个单接口页的其它列——`test_route_doc_pair_guard`（D-A-254）守第 4 项二元组 /
+  第 18 项 CLI 名 / 页面内错误码**是否登记**；`test_route_doc_header_guard`（D-A-255）守第 5 项请求头；
+  `test_route_doc_response_guard`（D-A-257）守第 8 项错误码的状态是否在 operation `responses` 里声明。
+  **第 1 项的接口 ID 没有任何机械判据**：页面可以把 ID 写成契约里根本不存在的名字而 `dev check` 全绿。
+  接口 ID 是第三方在契约 / SDK / 日志里定位接口的唯一稳定键——按 OpenAPI 生成的客户端方法名**全部来自
+  `operationId`**，页面写的名字对不上时，接入方照着页面去找方法只会一无所获、排障时只能反猜。
+- **实测缺陷（先测后施工）**：机械逐页比对「第 4 项 `(方法, 路径)` → 对应 surface OpenAPI 的 `operationId`」
+  与「第 1 项反引号 ID」，135 页中 **27 页不一致**；且这些页面写的名字在全仓（`*.kt` / `*.yaml` /
+  其它 `docs/`）**除本页外零命中**——即页面自己造的 ID，不是任何实现侧标识符。三类形态：
+  ① **语义改名**：`listGroups`（契约 `listMyGroups` / `listMyGroupsAgent`）、`adminLogin`（`issueAdminSession`）、
+  `resolveModerationReport`（`resolveReport`）、`liftAccountBan`（`liftBan`）、`listModerationReports`（`adminListReports`）；
+  ② **漏 `Agent` 后缀**：agent 面 10 余页写通用名（`createGroup` / `dissolveGroup` / `renameGroup` /
+  `inviteGroupMember` / `listRelations` / …），契约是既有命名约定的 `…Agent` 变体
+  （app / agent 双面对等、`operationId` 必须唯一）；
+  ③ **动作措辞漂移**：`deleteMessageSelfView`（`deleteMessageForSelf`）、`registerHuman`（`registerHumanAccount`）、
+  `deleteMessageSelfView` / `delete-api-admin-…-ban` 一类的「页面直觉命名」。
+- **决定**：页面第 1 项的反引号 ID **必须等于**该页 `(方法, 路径)` 在对应 surface OpenAPI 的 `operationId`。
+  修复只改这 **27 页第 1 项的反引号 ID**（`27 files changed, 27 insertions(+), 27 deletions(-)`），
+  中文功能名一字不改；**契约源零改动**（不是「把契约改成页面写法」——契约是唯一真相源，页面是派生物）。
+- **依据**：规格「契约源 `contracts/` 为唯一真相源」+ 手册 3.1 第 1 项「稳定接口 ID」+ 手册 5.1 十八项
+  的机器可读核心；冲突裁决顺序 规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1。修复方向取「让页面服从契约」，
+  因为反向改 `operationId` 会破坏既有生成物、客户端与 Kotlin 侧标识符，属破坏性变更。
+- **判据（`tests/unit/test_route_doc_op_id_guard.py` 8 项）**：① 每页第 1 项必须恰好一个反引号 ID
+  且等于契约 `operationId`，违约点名「页面写的 ID / 契约真实 ID / 文件名」；② 扫描面非平凡
+  （≥130 页 / ≥130 operation / 页面 ID 去重 ≥120 / 页面二元组 ≥130，必含 `issueAdminSession`、
+  `createGroupAgent`、`deleteMessageForSelf` 三条活体，并断言修复前自造名 `adminLogin` / `listGroups` /
+  `liftAccountBan` **不得回潮**）；③ 双向封闭——每个 `operationId` 必须被某页点名（无孤儿接口），
+  且页面点名的 ID 必须在契约里真实存在（无自造 ID）；④ 5 项纯函数负向自证（虚构 ID / 漏 `Agent` 后缀 /
+  缺第 1 项 / 单元格内两个 ID / 正确 ID 必须通过）。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 247 / 249 / 250 / 251 / 252 / 253 / 254 / 255 / 257）**：
+  只认第 1 项里的**反引号**标识符——第 4 项二元组、第 16 项的源码路径（`server/jvm/...`）、第 13 项的事件名
+  都不是接口 ID，按它们判红等于逼人删掉正确说明；**不**要求 `operationId` 与页面文件一一对应
+  （实测 app / agent 双面对等的 11 对接口共用同一 `operationId`，如 `listBlocks` / `blockAccount` /
+  `requestMediaUpload`——那是契约既有形状，判「必须唯一被一页点名」会把契约形状判成缺陷，故双向封闭只查
+  「无孤儿 ID」与「无自造 ID」两个方向）。
+- **负向验证（真实变异）**：把 `docs/api/routes/get-api-app-v1-groups.md` 还原成修复前原文（第 1 项
+  `listGroups`）→ 判据 FAILED 并精确点名「`get-api-app-v1-groups.md: 接口 ID 写作 \`listGroups\`，
+  契约真实 operationId 为 \`listMyGroups\``」，`cp` 备份逐字节还原后 8 项全绿（**修复前必红**由此实证）。
+- **影响面**：27 个文档页各 1 行 + 1 个新判据文件；零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量 /
+  `contracts/` 改动；`contract check` 144 文件逐字节复现不受影响（未触碰契约源与生成物）。
