@@ -4717,3 +4717,24 @@ CK-04 守「实现 → 登记」、D-A-246 论证文档侧事件名不造判据�
 `test_error_code_docs_guard` 的「文档→字典」覆盖之一半，权威面已够；
 ③ 生成器自身的 `contracts/generated` 只读性已由 CK-02 逐字节守。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 35 · 契约源 CLI 命令引用守卫（D-A-253）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `28fdf0a` 上 Python 单元 331 项全绿。
+**本轮实测面（无活体缺陷，只补判据）**：D-A-236 的 CLI 命令引用守卫只扫运维面（控制台 / deploy / README /
+运维文档），**契约源自己不在扫描面内**；契约里确有 3 处命令引用（`contract generate` / `contract diff` /
+`privacy scan`）。先测后施工：反引号包裹的可归因片段 2 条，对照 80 项注册表全部命中。
+**施工**：`tests/unit/test_contract_cli_reference_guard.py` 5 项（必须已注册 / 扫描面非平凡 / 裸提及不参与 /
+裸提及点名的命令仍须真实存在 / 虚构命令自证）。
+**口径修正（首跑 FAILED 暴露）**：`privacy.yaml` 那处是**无反引号散文**，首版扫描按反引号抽取时只得到 2 条，
+与预设的 3 条活体引用冲突 → 按 D-A-247 取舍把裸提及移出判定集，改用「显式断言该命令真实存在」承担，
+避免逼人为了过判据去删正确说明。**这是本轮最重要的一处口径纠正**：预设的「活体覆盖清单」必须先实测确认
+形态（反引号 / 裸提及），否则会把「正确说明」判成缺陷。
+**负向验证**：`CHANGELOG.md` 的 `contract generate` → `contract fabricated-probe`，判据 FAILED 并点名
+`{'contract fabricated-probe': {'contracts/CHANGELOG.md'}}`；`git checkout` 还原后 5 项全绿。
+Python 单元 331 → **336 项 / 0 失败**；分支 `feature/T-P8-08-contract-cli-ref`。
+
+**下一轮可选面**：① 契约源里点名的 **schema `$defs` 名**（如 `AccountProfileView`）是否真实存在于任一
+schema 文件——形态规整（反引号 + PascalCase），可先测后施工；② 契约源点名的**错误码**已被 D-A-225 /
+CK 侧覆盖；③ 生成器 `contracts/generated` 只读性由 CK-02 逐字节守。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

@@ -3031,3 +3031,18 @@
 - **负向验证（真实变异）**：在 `contracts/schemas/envelope.schema.json` 的「窗口重置剩余秒数」描述里注入 `message.fabricated_probe` → 判据 FAILED 并精确点名 `{'message.fabricated_probe': {'contracts/schemas/envelope.schema.json'}}`；`git checkout` 逐字节还原后 4 项全绿。
 - **影响面**：本轮**零契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 327 → **331 项 / 0 失败**。
 
+### D-A-253 · 契约源点名的 openchatctl 命令必须真实注册（终态维护，不新增 T 编号）
+
+- **问题（D-A-236 的扫描面缺口）**：`test_cli_references_guard.py`（D-A-236）把「文案点名的 CLI 命令必须真实注册」固化为判据，并实测抓到真实缺陷（控制台「服务器设置」页指引 `openchatctl admin storage show`，而注册表只有 `admin login`，**按文案照做必然退出码 2**）。但它的扫描面只有**运维面**：`web/console/src` / `deploy/` / README / 运维文档 —— **`contracts/` 契约源自己从未在扫描面内**。
+- **契约源确实会点名命令**：`contracts/CHANGELOG.md`（「`openchatctl contract generate` 后 `contract check` 逐字节复现」）、`contracts/compat.baseline.json`（「`openchatctl contract diff` 与本文件比对」）、`contracts/privacy.yaml`（「`openchatctl privacy scan`（第二道）」）。契约是唯一真相源：命令名写错时门禁全绿，**照着契约做发布校验的人只拿到退出码 2**，与 D-A-236 抓到的形态完全同源，只是主体从「控制台文案」换成「契约文档」。
+- **先测后施工（结论：当前无实测缺陷，只补判据）**：契约源里**反引号包裹**的 `openchatctl` 片段共 **2 条**（`contract generate` / `contract diff`），逐条对照 **80 项**注册表**全部命中**，故本轮**零契约改动**。
+- **判据（`tests/unit/test_contract_cli_reference_guard.py` 5 项）**：
+  1. 契约源反引号点名的命令必须已注册（FAILED 时点名命令与源文件）；
+  2. 扫描面非平凡（≥2 且必含 `contract generate` / `contract diff`；注册表 ≥60 项）；
+  3. **裸提及（无反引号）不参与判定** —— `privacy.yaml` 的「`openchatctl privacy scan`（第二道）」实为**无反引号散文**（首版误判为反引号，实测 `line.count('`') == 0` 才发现），按 D-A-247 同一取舍：无法归因到具体子命令的碎片按它判红等于**逼人删掉正确说明**；
+  4. 但**裸提及点名的命令本身必须真实存在**（`privacy scan` 确在注册表内）——否则说明散文本身在说谎；
+  5. 虚构命令自证 + 命令名切分（取前两个词）样例。
+- **口径取舍（宁窄不宽，同 D-A-236 / 247 / 251 / 252）**：只扫 `contracts/` **源**（排除 `contracts/generated/`）；只认反引号片段；命令名取前两个词与注册表逐字比对。
+- **负向验证（真实变异）**：把 `contracts/CHANGELOG.md` 的 `contract generate` 改成 `contract fabricated-probe` → 判据 FAILED 并精确点名 `{'contract fabricated-probe': {'contracts/CHANGELOG.md'}}`；`git checkout` 逐字节还原后 5 项全绿。
+- **影响面**：本轮**零契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 331 → **336 项 / 0 失败**。
+
