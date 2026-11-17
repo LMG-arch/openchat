@@ -4114,3 +4114,21 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 测试面：`OchRuntimeConfigTest` 补三项取值 / 缺失 / 非法 / 未登记级别用例；4 个 JVM E2E 的
 `serverEnv` 映射补三个新必填变量；`tests/unit/test_config_usage_guard.py` 的 `UNWIRED` 快照移除
 `OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL`（已接线），`OCH_GROUP_MAX_PER_ACCOUNT` 本不在快照内。
+
+### 续会话 11 · KI-018 第一笔接线已落地（代码提交 2c59b8e，D-A-228）
+
+- CFG-23 `OCH_GROUP_MAX_MEMBERS` / CFG-24 `OCH_GROUP_MAX_PER_ACCOUNT`：`OchRuntimeConfig` 必填正整数
+  （缺失 / 非正整数启动失败并点名）；`GroupLimits.BASELINE_*` 常量删除；装配层 `groupLimitsOf(config)`
+  为唯一来源（可机械断言）。
+- CFG-56 `OCH_LOG_LEVEL`：新增 `openchat.core.obs.OpenchatLogLevel`（trace/debug/info/warn/error），
+  未登记值启动失败并列出可用值；`main()` 装配期 `applyLogLevel` 设 logback 根级别。
+- 测试：`OchRuntimeConfigTest` 18 → 22 项（含日志后端真实生效 / 群上限 500+12 装配链）；
+  4 个 JVM E2E `serverEnv` 补三项必填；`test_config_usage_guard.py` 的 `UNWIRED` 移除两项。
+  已实测：`:server:jvm:test :server:group:test :server:core:test` BUILD SUCCESSFUL；守卫 5 项 OK。
+- 文档：KI-018 描述更新为「15 项未接 / 已接 3 项」；D-A-228 已写入 decisions-auto。
+- CFG-15 `OCH_API_REQUEST_TIMEOUT_MS` 本轮按最保守方案不接（需先补契约超时登记 + 新错误码），
+  理由已写入 D-A-228，KI-018 保留该项。
+
+**下一步**：`dev check` 全绿证据写入 01-progress 断点卡 → commit → 合回 develop。
+之后若无新实测缺陷则维持终态冻结（下一条可做项：CFG-15 的前置契约登记属 additive 变更，
+须先按手册补 CHG 与错误码字典，不建议在无用户需求时自行开工）。

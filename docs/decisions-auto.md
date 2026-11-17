@@ -2404,3 +2404,34 @@
   `conversation_pre_m028`）」经复测**不成立**——全库扫描目标表名含 `_pre_m` 的外键为 0 条，
   三个 JVM 运行库均指向 `conversation`，且治理 / 迁移 / 约束用例持续成功写入 message。
   该条按假阳性更正，不施工；真实缺陷以上述 PRAGMA 未归位为准。
+
+## D-A-228（2026-11-17，续会话 11）：KI-018 第一笔接线——群容量上限（CFG-23 / CFG-24）与日志级别（CFG-56）
+
+- **问题（实测，前序 D-A-224 守卫已冻结）**：三个变量在 `config_dict.json` 与 `config/*.example`
+  登记齐备，但 `server/` 实现侧零读取点——运维按附录 I 设置后**既不生效也不报错**：
+  群成员上限被 `GroupLimits.BASELINE_MAX_MEMBERS_PER_GROUP = 100` 写死（调 500 仍拒第 101 人），
+  每账号群数上限同理；`OCH_LOG_LEVEL` 完全由 logback 配置决定，环境变量被静默忽略。
+- **规格依据（必填而非可选）**：规格 v1.1.3 附录 I —— CFG-23 / CFG-24 明文「缺失或非正整数时启动失败」；
+  CFG-56 明文「缺失或填未登记级别时启动失败；禁止用『全量调试』兜底」。
+  因此按「必填 + 点名失败」实现，**不提供静默默认值**（静默默认会让运维分不清「已生效」与「没读到」）。
+- **决定**：
+  ① `OchRuntimeConfig` 新增必填 `groupMaxMembers` / `groupMaxPerAccount`（`requirePositive`，
+     与 CFG-16 / CFG-38 同口径）与 `logLevel`（新增 `openchat.core.obs.OpenchatLogLevel`：
+     trace/debug/info/warn/error，未登记取值启动失败并列出可用值，口径同 `VerificationMethod`）；
+  ② 删除 `GroupLimits.BASELINE_*` 两个常量（配置接线后即成死代码，且「常量兜底」正是本缺陷的
+     根源——配置与常量并存时以常量悄悄取胜），19.2 基线值只以附录 I 字典默认值表达；
+     装配层抽出 `groupLimitsOf(config)`，使「配置 → 领域限制」可被机械断言；
+  ③ `main()` 装配期 `applyLogLevel(config.logLevel)` 设 logback 根级别，只影响「写多详细」，
+     不放宽任何脱密判据（凭证 / 密钥 / 正文禁打仍由 CK-13 与脱密门禁在产物侧承担）。
+- **判据（只加不减）**：`OchRuntimeConfigTest` 补 4 项——整配置装配断言三项取值 / 群上限改为 500 + 12
+  后 `groupLimitsOf` 同步 / 两项缺失或非正整数点名失败且未登记级别失败并逐条列出已登记值 /
+  日志级别真实作用到 logback 根 logger（WARN→DEBUG，测后还原）；4 个 JVM E2E 的 `serverEnv`
+  补三项必填变量；`test_config_usage_guard.py` 的 `UNWIRED` 移除 `OCH_GROUP_MAX_MEMBERS` /
+  `OCH_LOG_LEVEL`（双向封闭判据在此兑现：已接线却留在快照会红）。
+- **本轮不做 `OCH_API_REQUEST_TIMEOUT_MS`（CFG-15）及其理由**：其语义是「逐接口超时」，
+  但 `contracts/openapi` 尚无超时登记，且需要一个新的「服务器内部超时」错误码（现有 41 码无对应语义），
+  属需先补契约登记的 additive 变更。按最保守方案本轮**不接**：不做半截实现、不用未登记码；
+  后续做法 = 先补契约超时登记与错误码（CHG + 字典同步）→ 再在 Ktor 全局拦截器接线。
+  KI-018 保留该项在剩余清单内。
+- **零改动面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；只新增一项 CFG 读取实现
+  与 `openchat.core.obs` 枚举（非 API 面）。不放宽任何 AC / CT。
