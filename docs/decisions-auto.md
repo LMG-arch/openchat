@@ -2891,3 +2891,37 @@
   `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc34.log`，13 阶段逐段 `[PASS]`；
   CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`；
   CK-10 `135 routes / 63 cli names / 0 pending`；`contract check` 144 文件逐字节复现）。
+
+### D-A-247 文档里可运行的 `openchatctl` 命令行，其旗标必须已在 CLI 注册（2026-11-18）
+
+- **问题**：D-A-236 守住了「文档点名的 CLI **命令**必须真实注册」（真实缺陷：控制台文案指引
+  `openchatctl admin storage show`，注册表只有 `admin login`，照做必然退出码 2）。同一族的另一半
+  完全敞开：**旗标**。`docs/deployment.md` 的
+  `openchatctl server info --server <base_url> --json` 是运维唯一的实测依据，把 `--json` 写成
+  `--jsno` 或写个从未注册的旗标时门禁全绿，运维只会拿到用法错误（退出码 2），且第一反应是
+  怀疑服务端而不是文档。
+- **实测（先测后施工，结论：当前无实测缺陷）**：扫描面 `docs/*.md`（排除四份纯过程日志）共
+  **16 个**以 `openchatctl` 开头的可运行命令行片段，取出 **4 处旗标引用 / 2 个不同旗标**
+  （`--server` / `--json`，均出自 `deployment.md`）→ **全部已注册，0 处未注册**。
+  故零文档内容改动，只补判据。
+- **决定**：新增 `tests/unit/test_docs_cli_flags_guard.py` 4 项：
+  ① 命令行片段里的旗标必须已注册（点名旗标 + 文档名）；② 扫描面非平凡（命令行片段 ≥3、
+  注册面 ≥60、必含 `--server` / `--json`）+ 四个排除项文件真实存在；
+  ③ 裸旗标提及不当作命令行（逐条断言片段以 `openchatctl` 开头，且 `known-issues.md` 因只有
+  历史叙述里的裸旗标而不进入判定集）；④ 虚构旗标自证（`--jsno` / `--fabricated-probe`）。
+- **口径取舍（宁窄不宽）**：只认「反引号片段以 `openchatctl` 开头」的命令行。选项表 / 历史
+  叙述里逐个列旗标（`known-issues.md` KI-018 的 `--token`、`--status`、`--file` 等 14 个）不参与
+  判定——那类片段无法安全归因到具体子命令，按它判红等于逼人删掉正确的说明（D-A-237 /
+  D-A-245 同口径）。**副产品**：`--token` 在 `bizcmd` 里只出现在「一律以退出码 2 拒绝」的分支
+  （CFG-60 / D-A-230 已移除明文参数），因此若有人把它写进可运行命令行，本判据会如实判红——
+  这正是期望行为，不是误报。
+- **负向验证（真实变异，逐字节还原）**：注入 `docs/neg-probe.md`
+  （`` `openchatctl server info --server <base_url> --fabricated-probe` ``）→
+  `FAILED` 并点名 `{'--fabricated-probe': {'neg-probe.md'}}`；删除探针后 4 项全绿。
+- **同轮排除的相邻面（实测后判定无须判据）**：① `docs/` 相对 Markdown 链接 18 条
+  **全部可解析**，且已有 `tests/unit/test_docs_links.py` 承担（含「不许写仓库根相对路径」）；
+  ② 文档里的迁移编号 `M0nn` 5 处全部存在于 37 个迁移文件；③ 文档里的计数口径
+  （`135 routes` / `66 event types` / `41 error codes` / `CFG-01—64` / `37 迁移`）逐条与真实值一致。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  零文档内容改动（只新增一个单测文件）；Python 单元 303 → **307 项**；
+  `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc35.log`，13 阶段逐段 `[PASS]`）。
