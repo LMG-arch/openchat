@@ -4661,3 +4661,28 @@ Python 单元 311 → **315 项 / 0 失败**；分支 `feature/T-P8-08-docs-meth
 但它只出现在字典，字典 → CFG 字典的配对已由 `test_cfg_reference_guard.py` 覆盖源码侧，文档侧暂无活体样本；
 ③ 响应体字段名 → schema `$defs`（需先裁定机械识别口径）。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 33 · 契约源里的 CFG ↔ 变量名配对（D-A-251，实测缺陷修复）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `442c916` 上 Python 单元 320 项全绿。
+**本轮实测面**：D-A-234 守「**源码**里点名的变量必须真实登记」、D-A-237 守「**源码字面量**的 CFG↔变量配对」、
+D-A-245 守「**文档**里的变量必须已登记」、D-A-246 守「**文档**里的 CFG/KI 编号真实性」。**`contracts/` 契约源里的
+CFG↔变量名配对从未有判据** —— 而契约是唯一真相源，写错会经生成器传播到 Kotlin 模型注释与
+`contracts/generated/docs/api/schemas.md`，第三方按它去设环境变量时永不生效且无任何报错。
+
+**实测到 1 处真实缺陷**：`contracts/schemas/envelope.schema.json:30` 的 `RateLimitInfo.retry_after_seconds`
+描述写「来源 `OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS`（CFG-35）」——**该变量名在 64 项字典里不存在**，
+CFG-35 的真实登记名是 `OCH_LIMIT_RETRY_AFTER_SECONDS`（`OchRuntimeConfig.kt:155` 必填读取 + 4 个 JVM E2E 均设该名）。
+全仓只有 3 处引用它：契约源 1 处 + 两个生成物（`generated/kotlin/.../RateLimitInfo.kt`、
+`generated/docs/api/schemas.md`）——典型的**契约源单点漂移经生成器扩散**。
+
+**施工计划（最保守：只改契约注释文案，零契约面形状变更）**：
+① 改 `envelope.schema.json` 的该 description 为真实变量名并标注 CFG-35；
+② `SOURCE_DATE_EPOCH` 固定后重生成 → 预期仅 3 个文件变化（schema docs + Kotlin model + manifest 哈希）；
+③ 新增 `tests/unit/test_contract_cfg_reference_guard.py`：扫 `contracts/` 源（排除 `generated/`），
+   判据「`OCH_NAME` 紧邻 `（CFG-nn）` 时名字必须等于该 CFG 的登记名」+「任何 `CFG-nn` 必须在字典中」
+   + 「任何非错误码的 `OCH_*` 变量名必须已登记」+ 扫描面非平凡 + 虚构自证。
+   **口径关键（实测踩到假阳性）**：只能认**紧邻**（名字后紧跟「（CFG-nn）」），宽口径「CFG-nn 后若干字符内出现
+   任意变量名」会把 `server.schema.json` 的「`OCH_MEDIA_TRANSCRIBE_ADAPTER`（CFG-13）或 `OCH_PUSH_ADAPTER`（CFG-45）」
+   判成张冠李戴（两个名字各自紧跟自己的编号，是正确写法）。
+**下一步**：落盘守卫 → 负向验证（把真名还原成旧名必须红）→ 全量门禁 → 合回 develop。
