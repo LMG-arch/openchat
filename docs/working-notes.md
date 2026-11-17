@@ -4611,4 +4611,11 @@ D-A-233 维持 0.2.0）；③ KI-018 剩余 7 项配置变量均需先有功能�
 **负向验证**：把 `docUrl` 还原成旧值 → 2 项 FAILED 并点名源文件；还原后 4 项全绿（修复前必红实证）。
 **受影响用例**：`test_biz_cli` + `test_server_cli` + `test_error_doc_url_guard` +
 `test_error_code_docs_guard` 合跑 **62 项全绿**。
-**下一步**：`dev check`（写 `dc36.log`）→ 提交 → 合回 `develop` → 补进度表。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc36.log`，
+13 阶段逐段 `[PASS]`；Python 单元 307 → **311 项 / 0 失败**；`contract check` 144 文件逐字节复现）。
+
+**下一轮可选面**：① 其它**响应载体里的链接 / 枚举串**（如 `Retry-After` 语义说明、
+`agent-guide` 的端点表）已由 D-A-244 / D-A-247 / D-A-248 三族覆盖，剩余面是**值域**而非路径；
+② 服务端 Ktor `route(apiPath)` 实现侧注册面（结构化解析，维持 0.2.0 增强）；
+③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**

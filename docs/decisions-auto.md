@@ -2963,4 +2963,6 @@
   `contracts/generated/manifest.json`（该文件 sha256）两处；`contract check` **144 文件逐字节复现**、
   `contract diff` 零契约变更（无新增码 / 路由 / 字段 / 事件 / `OCH_*` 变量 / 迁移）。
   受影响用例：`test_biz_cli` + `test_server_cli` + `test_error_doc_url_guard` +
-  `test_error_code_docs_guard` 合跑 **62 项全绿**；Python 单元 307 → **311 项**。
+  `test_error_code_docs_guard` 合跑 **62 项全绿**；Python 单元 307 → **311 项**；
+  `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc36.log`，13 阶段逐段 `[PASS]`；
+  `contract check` 144 文件逐字节复现）。
