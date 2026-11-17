@@ -3017,3 +3017,17 @@
 - **负向验证（真实变异）**：把 description 还原成修复前的幽灵名 → **4 项同时 FAILED** 并点名 `('OCH_RESOURCE_PROTECTION_BACKOFF_SECONDS', 'CFG-35')` 与源文件；还原修复值后 7 项全绿（**修复前必红**由此实证，非事后附会）。
 - **影响面**：Python 单元 320 → **327 项 / 0 失败**；`contracts/` 契约源仅 1 行描述文案变化，无契约面语义变更。
 
+### D-A-252 · 契约源里点名的事件类型必须已在 events.yaml 登记（终态维护，不新增 T 编号）
+
+- **问题（契约源侧的事件引用空白）**：事件面已有三条判据，都不覆盖这一侧——`test_event_emission_guard.py`（D-A-214）守「**登记**的事件必须在**实现**里有引用点」（登记 → 实现）、CK-04 守「**代码**里出现的事件必须已登记」（实现 → 登记）、`test_docs_cfg_ki_reference_guard.py`（D-A-246）**明确论证过文档侧事件名不造判据**（文档行上的点分名混杂备份包内审计记录名、响应字段、asyncapi 的 YAML 键与文件名，区分需要语义判断，机械正则必造假阳性）。**`contracts/` 契约源自己点名的事件名无人守**：把 `message.created` 写成 `message.create` 时，生成器照抄进 OpenAPI 与 Kotlin 注释，**第三方订阅一个永不触发的事件名**，而 CK-04 只看代码侧、CK-03 只看路由，门禁全绿。
+- **契约源侧形态为什么可机械判定（与文档侧的关键差别）**：契约源里事件名一律写作**反引号包裹的纯点分小写名**（`` `message.created` ``），不含散文式并列，因此不必做 D-A-246 放弃的那种语义区分。
+- **先测后施工（结论：当前无实测缺陷，只补判据）**：机械扫描 `contracts/` 源（排除 `generated/`）反引号点分引用 **19 处**，其中 **8 处**是 `CHANGELOG.md` 里的**文件名字面量**（`openchat.agent.v1.yaml` / `openapi.app.v1.yaml` / `openapi.agent.v1.yaml` / `routes.allowlist.yaml`，4 个不同名）；排除文件名形态后 **11 处**引用覆盖 **8 个不同事件名**，逐条对照 `events.yaml` 的 **66 项**登记**全部命中**。
+- **判据（`tests/unit/test_contract_event_reference_guard.py` 4 项）**：
+  1. 契约源点名的每个事件必须已在 `events.yaml` 登记（未登记即 FAILED 并点名名字与源文件）；
+  2. 扫描面非平凡（≥6 且必含 `account.registered` / `message.created` / `relation.request_accepted` / `account.deletion_completed` 四条活体引用；登记表 ≥60 项）；
+  3. **文件名形态不算事件引用**（以 `.yaml` / `.yml` / `.json` / `.md` / `.sql` 结尾）—— 实测中它们占全部未命中项的 100%，不排除则判据恒假（这正是 D-A-246 放弃文档侧事件判据的同一类陷阱在契约侧的窄化形态）；
+  4. 虚构事件自证 + **裸点分串（无反引号）不参与判定**（散文归语义判断，机械判定必造假阳性）。
+- **口径取舍（宁窄不宽，同 D-A-246 / D-A-251）**：只扫 `contracts/` **源**（排除 `contracts/generated/`，生成物是派生物且必然跟随源，改它不算修复）；只认反引号包裹的点分名。
+- **负向验证（真实变异）**：在 `contracts/schemas/envelope.schema.json` 的「窗口重置剩余秒数」描述里注入 `message.fabricated_probe` → 判据 FAILED 并精确点名 `{'message.fabricated_probe': {'contracts/schemas/envelope.schema.json'}}`；`git checkout` 逐字节还原后 4 项全绿。
+- **影响面**：本轮**零契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 327 → **331 项 / 0 失败**。
+
