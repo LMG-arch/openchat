@@ -4195,3 +4195,27 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 下一步：完整 Python 单元 + `dev check` → 进度表证据 → 合回 develop。
 - **已收口（2026-11-17 续会话 16）**：`dev check` ALL 13 STAGES GREEN / `EXIT=0`（`dc20.log`），
   Python 单元 244 项 / 0 失败；合回 `develop` `b9f814d`。
+
+### 续会话 17 · 变量名真实性缺陷族（KI-018 邻域；D-A-234）
+
+**开工核对（机械扫描 `server|relay|tools|adapters|deploy` 的 `OCH_[A-Z0-9_]+` 字面量 ↔ 配置字典 64 项）**
+实测 91 个字面量：37 个「未登记」中 34 个是错误码常量（`OCH_1001` 形态，非配置变量，正常），
+真正的配置变量嫌疑 3 个，逐个核实后得两处**实测缺陷**：
+
+1. `GroupMemberService.kt:74` 报错文案写 `OCH_MEMBER_MAX_PER_GROUP=…`（**字典与代码里都不存在**，
+   实际生效变量是 CFG-23 `OCH_GROUP_MAX_MEMBERS`）→ 运维按文案去设变量永远不会生效。
+2. `RestoreService.kt:270` 恢复前保护备份把 `keyEnvName` **硬编码**成 `"OCH_BACKUP_PASSPHRASE"`，
+   而规格 CFG-58 明确「`OCH_BACKUP_KEY_ENV` 的值即变量名，变量名进备份」——清单里记下的是
+   一个从未登记、从未文档化、也未必是操作者配置的变量名；日后恢复该保护包时提示的「CFG-58 所指变量
+   X」是错的，灾难恢复时按错误变量名设置口令会一直解不开。
+   第三处 `OCH_RELAY_` 只是 KDoc 里的通配写法（`OCH_RELAY_*`），非变量名，不动。
+
+**本轮决定（最保守）**
+- 修 (1)：文案改为 `OCH_GROUP_MAX_MEMBERS`。
+- 修 (2)：`RestoreOptions` 增加 `keyEnvName: String? = null`（语义 = CFG-58 的**值**，即操作者配置的变量名），
+  保护备份改用它；缺失 / 空白即 `RestoreException` 点名 CFG-58 并拒绝落盘（fail closed，
+  与 CFG-58「缺失时备份命令失败并点名变量名」同口径），**不再捏造变量名**。
+- 新增封闭守卫 `tests/unit/test_config_name_literals_guard.py`：剥 Kotlin 注释后扫主源集
+  `OCH_[A-Z0-9_]+` 字面量，非错误码形态必须命中配置字典 64 项之一，负向自证虚构变量名必红。
+
+**下一步**：改代码 → 改/补测试 → Python 单元 → `dev check` → 进度表 + decisions-auto → 合回 develop。
