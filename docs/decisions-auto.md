@@ -2816,3 +2816,38 @@
   `/api/admin/v1/fabricated-docs-probe @ neg-probe.md`；删除后 4 项全绿。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   Python 单元 289 → **293 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc31.log`）。
+
+### D-A-245 文档点名的 `OCH_*` 配置变量必须已在配置字典登记（2026-11-18）
+
+- **问题**：D-A-234 只守住「**源码**里点名的变量必须真实登记」（真实缺陷：群上限报错文案写
+  `OCH_MEMBER_MAX_PER_GROUP`），**文档面**无任何判据。`docs/deployment.md` /
+  `backup-restore.md` / `relay-deployment.md` / `upgrade-and-backup-guide.md` /
+  `agent-guide.md` 是运维与第三方接入的唯一书面依据：写一个不存在或拼错的变量名时门禁全绿，
+  运维照做既不生效也不报错（与 KI-018 同一类「静默无效」故障，排障成本最高）。
+- **实测（先测后施工，抓到真实缺陷）**：机械扫描 `docs/*.md`（排除五份纯过程日志）得 51 个
+  不同变量名，逐条对照 `config_dict.json` 的 64 项 → **`docs/events-guide.md` 心跳条目写成
+  `OCH_WS_PING_INTERVAL_SECONDS`，字典与实现都不存在**；真实生效的是 CFG-16
+  `OCH_WS_HEARTBEAT_SECONDS`（`OchRuntimeConfig.kt` 必填读取、四个 JVM E2E 均设该名）。
+  同一事实在 `contracts/asyncapi/openchat.events.v1.yaml` 一直正确 → **文档单点漂移**，
+  故按字典改名而非新增变量。
+- **决定**：文档改为 CFG-16 登记名（D-A-237「CFG 编号 ↔ 变量名配对」在源码面的同族缺陷，
+  文档面由此补齐）；新增 `tests/unit/test_docs_config_name_guard.py` 5 项：
+  ① 文档变量必须已登记（点名变量 + 文档名）；② 扫描面非平凡（≥8）且必含四个运维活体变量
+  （`OCH_DATA_DIR` / `OCH_BACKUP_DIR` / `OCH_RELAY_URL` / `OCH_PUSH_ADAPTER`）+
+  CFG-16 真实名 `OCH_WS_HEARTBEAT_SECONDS`，并断言五个排除项文件真实存在（防「排除理由过期」
+  变成静默豁免）；③ 错误码 `OCH-4001`（连字符）、裸前缀 `OCH_RELAY_`（结尾下划线）、
+  占位写法 `OCH_xxx`（小写）均不计入变量名；④ 历史缺陷名 `OCH_WS_PING_INTERVAL_SECONDS` /
+  `OCH_MEMBER_MAX_PER_GROUP` 不得回潮且不得出现在文档；⑤ 虚构变量自证（判据非恒真）。
+- **口径取舍**：正则收紧为 `OCH_[A-Z][A-Z0-9_]*[A-Z0-9]\b`（至少两位、以字母数字结尾）。
+  首版宽正则会把 `relay-deployment.md` 里的集合写法 `OCH_RELAY_*` 与 `deployment.md` 里的
+  占位 `OCH_xxx` 判为未登记变量——**那是措辞不是缺陷**，收窄形态比加白名单更保守
+  （白名单会让「真的写错一个变量」也静默通过）。反向**不查**「字典每项都要在文档出现」
+  （文档颗粒度不是硬门禁面）。
+- **负向验证（两次真实变异，逐字节还原）**：① 注入 `docs/neg-probe.md`
+  （`OCH_FABRICATED_PROBE`）→ `FAILED` 并点名 `@ neg-probe.md`；② 用
+  `git show HEAD:docs/events-guide.md` 取**修复前原文**放进 `docs/neg-old-events.md` →
+  判据如实报 `OCH_WS_PING_INTERVAL_SECONDS`（证明修复确实是必要的，非事后附会）。
+  两次删除探针文件后 5 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动，
+  配置字典 64 项未变；Python 单元 293 → **298 项**；`dev check`
+  **ALL 13 STAGES GREEN / `EXIT=0`**（`dc32.log`）。

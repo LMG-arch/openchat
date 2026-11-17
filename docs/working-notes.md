@@ -4492,3 +4492,31 @@ allowlist ↔ OpenAPI，无实现侧枚举判据（D-A-233 判为 0.2.0 增强�
 风险高于收益，暂缓）；② `web/` 其余文件（非 console）已无 `/api/` 字面量；③ KI-018 剩余 7 项配置
 变量均需先有功能面或契约登记；④ 备份包 manifest 嵌套字段属文档颗粒度非缺陷。
 **若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
+
+### 续会话 27 · 文档里点名的 OCH_* 配置变量必须已登记（D-A-245）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；上一轮 `dev check` 全绿（`dc31.log`，Python 293 项）。
+**缺口定位**：D-A-234 守住「源码里点名的变量必须真实登记」，D-A-236 / D-A-244 守住文档里的
+CLI 命令与接口路径，但**文档里的 `OCH_*` 变量名**无判据。运维面五个文档（deployment /
+backup-restore / relay-deployment / upgrade-and-backup-guide / agent-guide）写错变量名时门禁全绿。
+**实测抓到真实缺陷**：`docs/events-guide.md` 心跳条目写 `OCH_WS_PING_INTERVAL_SECONDS`
+（字典与实现都没有），真实生效的是 CFG-16 `OCH_WS_HEARTBEAT_SECONDS`（`OchRuntimeConfig.kt`
+必填读取 + 四个 JVM E2E 都设该名）；`contracts/asyncapi/...yaml` 一直正确 → 文档单点漂移，
+按字典改名，不新增变量。
+**判据（5 项）**：文档变量必须已登记 / 扫描面非平凡（≥8，含 5 个活体名）+ 排除项真实存在 /
+错误码与裸前缀与 `OCH_xxx` 占位不计入 / 历史缺陷名不得回潮 / 虚构变量自证。
+**口径坑**：首版宽正则 `OCH_[A-Za-z0-9_]+` 会把 `OCH_RELAY_*`（集合写法）与 `OCH_xxx`
+（占位）误判未登记；收紧为 `OCH_[A-Z][A-Z0-9_]*[A-Z0-9]\b`（至少两位、字母数字结尾）比加
+白名单保守——白名单会让真正写错的变量也静默通过。
+**负向验证**：注入 `docs/neg-probe.md` → 点名 `OCH_FABRICATED_PROBE`；另用
+`git show HEAD:docs/events-guide.md` 原文放进 `docs/neg-old-events.md` → 点名
+`OCH_WS_PING_INTERVAL_SECONDS`（证明修复必要）。两次均删除探针后全绿。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc32.log`，
+Python 单元 293 → **298 项 / 0 失败**）。
+
+**下一轮可选面**：① 文档里的 `CFG-n` 编号 ↔ 变量名配对（D-A-237 只查源码字面量，
+`docs/*.md` 的 15 处「CFG-n + 变量名」同现未查；实测 `backup-restore.md` 的 CFG-10 行同段
+提到 `OCH_DATA_DIR` 属正常上下文，需按「同行且 CFG-n 紧邻」口径判定，风险是假阳性）；
+② 服务端 Ktor `route(apiPath) { ... }` 实现侧注册面（结构化解析，风险高于收益，暂缓）；
+③ KI-018 剩余 7 项配置变量均需先有功能面或契约登记。**若无新的实测缺陷面，按终态冻结口径
+不施工，只登记结论。**
