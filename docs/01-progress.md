@@ -470,3 +470,11 @@
 - **实测零违约**：index.md 解析到 **16** 个不同二元组，全部命中 allowlist（135 路由），幽灵 **0**。
 - **负向验证（两个真实腐化方向）**：① 插 `GET /api/app/v1/ghost-probe-resource` → **FAILED** 并点名 `[('GET', '/api/app/v1/ghost-probe-resource')]`；② 把真实登记的 `POST /api/relay/v1/registrations` 在索引里写成 `GET` → **FAILED** 并点名 `[('GET', '/api/relay/v1/registrations')]`。两次均逐字节还原后 3 项全绿、`git status` 零残留。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/events-guide.md` 第 3 节起中文叙述里点名的路由（非第 2 节分组表）是否也需要同类判据。
+
+- **2026-11-18 终态维护（事件导览分组归属判据，D-A-276）**：不新增 T 编号。`test_docs_api::test_every_registered_event_type_listed` 只断言「每个登记事件类型在文档里出现过」（**存在性**），`test_docs_registry_reverse_guard` 只补反向存在性（不得出现未登记事件）——**两者都不检查事件被写在哪个组**。缺陷后果：把 `message.created` 从 `message` 组挪到 `media` 组，`test_docs_api` + `test_docs_registry_reverse_guard` 共 **14 项全部 OK**；而分组是消费方**订阅与路由的依据**，错组会让接入方按错的业务域做权限、限流与告警分级。
+- **判据**（`tests/unit/test_events_guide_group_guard.py` **3 项**）：① 文档第 2 节「组 → 事件列表」必须与契约 `(group, event_id)` 映射**逐组相等**（组名与组内成员双向都不得有差），差异逐组点名「文档多出 / 文档缺少」；② 扫描面非平凡 + **活体**（≥8 组 / ≥50 事件、`message.created` 与 `account.registered` 两侧在场）；③ `group_diff()` 纯函数自证（挪组 / 增组 / 一致三类）。
+- **口径取舍（宁窄不宽，同 D-A-272 / 274 / 275）**：只比对**第 2 节分组表**，不看正文散落提及——正文叙述里的分组语境无法机械判定，宽口径会大量假阳性。
+- **实测零违约**：契约 **10 组 / 66 事件**，文档第 2 节解析 **10 组 / 66 事件**，逐组**零差异**。**零文档改动、零契约源改动**。
+- **负向验证（两类真实腐化）**：① 把 `message.created` 从 `message` 挪到 `media` → **FAILED** 并点名（`media` 文档多出 + `message` 文档缺少）；② 整行删除 `| relay |` 组 → **FAILED** 并点名 `relay` 组「文档缺少」全部 4 个事件。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮笔记提的「`events-guide.md` 第 3 节起点名的路由是否需同类判据」——查得**已有** `test_docs_api_paths_guard.py`（D-A-244）扫全部 `docs/*.md` 的 `/api/...` 路径，本文件 3 个二元组实测全真实、幽灵 0，**无需新增**。另核 `retryable` / HTTP 逐行比对已有 `test_error_code_docs_guard`；`event_version` 实测 66/66 全为 1，与文档「全部为 event_version 1」一致。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/self-registration-guide.md` 的四道风控闸（CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与 `compat.baseline.json` 是否双向完备。

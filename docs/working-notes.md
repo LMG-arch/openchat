@@ -5365,3 +5365,31 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 
 **下一轮开工点**：本轮已合回 develop。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；
 `docs/events-guide.md` 第 3 节起的中文叙述里点名的路由（非第 2 节分组表）是否也需要同类判据。
+
+## 续会话 59（2026-11-18）：事件导览分组归属判据（D-A-276）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-275 已合入（`9ef211f`，dc63 全绿 / Python 491 项）。
+
+**本轮目标**（承接上一轮「下一步」第 2 条）：`docs/events-guide.md` 第 3 节起点名的路由是否需同类判据。
+
+**该条为「非缺口」（如实登记，不重复施工）**：`tests/unit/test_docs_api_paths_guard.py`（D-A-244）
+已扫全部 `docs/*.md` 的 `/api/...` 路径；本文件 3 个二元组实测全部真实、幽灵 0。
+
+**转查中发现真实缺口**：事件**分组归属**无判据。`test_docs_api` 只判存在性、D-A-272 只判反向存在性，
+都不看事件写在哪个组。实测把 `message.created` 挪到 `media` 组 → 14 项相关守卫**全 OK**。
+
+**续会话 59 收口（D-A-276）**：`tests/unit/test_events_guide_group_guard.py` **3 项**。
+- `test_every_event_sits_in_its_registered_group`：逐组双向比对，差异逐组点名（多出 / 缺少）。
+- `test_scan_surface_is_not_trivial_and_alive`：≥8 组 / ≥50 事件 / 活体 `message.created`+`account.registered`。
+- `test_group_diff_is_self_proving`：纯函数自证（挪组 / 增组 / 一致）。
+- 负向验证：挪组 → FAILED 点名；整行删 `relay` 组 → FAILED 点名 4 个事件缺失；还原后 3 项全绿、零残留。
+
+**顺带核对（均非缺口）**：`retryable`/HTTP 逐行比对已有 `test_error_code_docs_guard`；`event_version`
+实测 66/66 全为 1，与文档「全部为 event_version 1」一致。
+
+**门禁证据（D-A-276）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc64.log`；
+13 阶段逐段 `[PASS]`、Python 单元 491 -> **494 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`docs/self-registration-guide.md` 的四道风控闸
+（CFG-25—28）描述与实现是否一致；`docs/version-migration.md` 的 additive / 破坏性两表与
+`compat.baseline.json` 是否双向完备。

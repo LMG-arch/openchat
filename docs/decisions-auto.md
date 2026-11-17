@@ -3404,3 +3404,11 @@
 - **口径取舍（实测否决的宽口径）**：只认**同一行内紧邻**的「方法 + 路径」写法；单独出现的路径片段不判——实测 index.md 里单独出现的 `/api/admin/v1`、`/api/errors`、`/api/events`、`/api/routes`、`/api/schemas` 等 **10 处全部是文档站栏目名**，宽口径会把它们全部判成幽灵（假阳性）。这是本轮最有信息量的取舍。
 - **实测（先测后施工，零违约）**：index.md 解析到 **16** 个不同二元组，全部命中 allowlist，幽灵 **0**；allowlist 135 路由。**零文档改动、零契约源改动**。
 - **负向验证（两个真实腐化方向）**：① 插 `GET /api/app/v1/ghost-probe-resource` → FAILED 并点名 `[('GET', '/api/app/v1/ghost-probe-resource')]`；② 把真实登记的 `POST /api/relay/v1/registrations` 在索引里写成 `GET` → FAILED 并点名 `[('GET', '/api/relay/v1/registrations')]`。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+
+- **问题（事件只判存在性，不判分组归属，D-A-276）**：`test_docs_api::test_every_registered_event_type_listed` 只断言「每个登记事件类型在文档里出现过」（存在性），`test_docs_registry_reverse_guard` 补了反向（文档不得出现未登记事件）。**两者都不检查事件被写在哪个组**。实测取证：把 `message.created` 从 `message` 组挪到 `media` 组 → `test_docs_api` + `test_docs_registry_reverse_guard` 共 **14 项全部 OK**。后果：分组是消费方**订阅与路由的依据**，错组会让接入方按错的业务域做权限、限流与告警分级。
+- **决定**：新增 `tests/unit/test_events_guide_group_guard.py` 3 项——文档第 2 节的「组 → 事件列表」必须与契约 `(group, event_id)` 映射**逐组相等**（组名与组内成员双向都不得有差）。
+- **依据**：① D-A-272 守住了「事件是否登记」，但分组是同一份契约里的**结构性事实**，两者缺一不可；② 分组错误不会体现为任何 ID 层面异常（ID 仍登记、仍出现、数量不变），只能靠结构比对发现；③ 保留扫描面非平凡 + 活体（`message.created` / `account.registered`）断言，防解析失效后恒真（同 D-A-270 … 275）。
+- **口径取舍（宁窄不宽）**：只比对**第 2 节分组表**，不看正文散落提及——正文叙述里的分组语境无法机械判定，宽口径会大量假阳性。
+- **实测（先测后施工，零违约）**：契约 10 组 / 66 事件，文档第 2 节解析 10 组 / 66 事件，**逐组零差异**。**零文档改动、零契约源改动**。
+- **负向验证（两类真实腐化）**：① 把 `message.created` 从 `message` 组挪到 `media` 组 → FAILED 并点名（`media` 文档多出 + `message` 文档缺少）；② 整行删除 `| relay |` 组 → FAILED 并点名 `relay` 组「文档缺少」全部 4 个事件。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：笔记里「`events-guide.md` 第 3 节起点名的路由是否需同类判据」——查得 **已有** `test_docs_api_paths_guard.py`（D-A-244）扫全部 `docs/*.md` 的 `/api/...` 路径（含本文件 3 个二元组，实测全真实），**无需新增**。另外核对 `retryable`/HTTP 逐行比对已由 `test_error_code_docs_guard` 承担、`event_version` 实测 66/66 全为 1 与文档一致。
