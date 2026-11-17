@@ -453,3 +453,12 @@
 - **负向验证（两个真实场景）**：① 手工插入坏链 → **FAILED 1 项**并点名 `routes/delete-api-app-v1-ghost-page.md`；② 实际删除 `get-api-server-v1-metadata.md` → **FAILED 1 项**并点名该文件。两次均逐字节还原后 4 项全绿、`git status` 零残留。
 - **覆盖边界如实登记**：本判据守「索引 → 文件」方向；「文件 → 索引」（漏索引）由 `test_docs_api` 正向判据守；索引里非 `routes/` 目录的链接不在本判据作用域（属索引结构，不是链接完整性）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md`「统一约定速览」段引用的 CFG / 错误码是否也有幽灵项（与 D-A-272 同族但不同文件）。
+
+- **2026-11-18 终态维护（规范性文档 CFG 引用反向判据，D-A-274）**：不新增 T 编号。错误码侧早有 `test_error_code_docs_guard` 做**全仓反向**（规范性文档不得出现未登记码），但 **CFG 编号侧没有对等判据**——`test_cfg_reference_guard` 只扫源码字符串字面量、`test_route_doc_ratelimit_guard` 只看单接口页第 12 项、`test_config_docs` 只校验 `config/` 示例覆盖。缺陷后果：文档把运维指向一个不存在的配置号，照着改必然改错变量或改不动——配置号是运维唯一的调整抓手，写错比措辞不准危害更直接。
+- **实测（先测后施工，取证完整）**：在 `docs/api/index.md`「统一约定速览」插入 `CFG-77` → `test_config_docs` / `test_cfg_reference_guard` / `test_contract_cfg_reference_guard` / `test_docs_api` **全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_docs_cfg_reference_guard.py` **3 项**）：① 规范性文档（`docs/**/*.md` 去掉四份过程日志）里每个 `CFG-n` 必须命中 `config_dict.json`，幽灵编号逐文件点名；② 扫描面非平凡 + **活体**（字典 ≥50 项、文档引用 ≥20 个不同编号、`CFG-11` 与 `CFG-15` 两侧在场，防解析失效后恒真）；③ `ghost_cfgs()` 纯函数自证（幽灵判出 / 合法放行，不依赖改仓库文件）。
+- **对称性依据（判据集不对称是本轮的核心发现）**：错误码有反向判据而配置号没有，属同一类缺陷两侧标准不一；沿用 `test_error_code_docs_guard` 的 `EXCLUDED_PROCESS_LOGS` 白名单常量与口径，避免出现两套标准。
+- **口径取舍（宁窄不宽，同 D-A-272）**：只判「编号是否存在」，不判「编号与变量名是否配对」——文档里的中文叙述无法机械配对，宽口径会产生大量假阳性；配对由源码侧 `test_cfg_reference_guard` 守。
+- **实测零违约**：`docs/api/index.md` 引 CFG-05/11/15/29/31/32/33/35/41 共 **9** 个全部在册，幽灵 **0**；错误码 6 个（OCH-1002/1005/3003/4001/4003/4004）另由 `test_error_code_docs_guard` 覆盖，幽灵 0。
+- **负向验证（两处真实引用面各一次）**：① `docs/api/index.md` 插 `CFG-77` → **FAILED** 并点名 `{'CFG-77': {'docs/api/index.md'}}`；② 单接口页 `get-api-app-v1-conversations.md` 插 `CFG-88` → **FAILED** 并点名该页。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`dev trace` 可追溯链在 CLI 侧是否有等价元守卫；`docs/api/index.md` 引用的路由路径（`/api/...`）是否也有幽灵项（与 D-A-274 同族但对象是路径字符串）。

@@ -3390,3 +3390,10 @@
 - **实测（先测后施工，零违约）**：index.md 135 个链接、135 个唯一文件、磁盘 135 页——**坏链 0**、未索引 0。**零文档改动、零契约源改动**。
 - **负向验证（两个真实场景）**：① 手工插入坏链 → FAILED 1 项并点名 `routes/delete-api-app-v1-ghost-page.md`；② 实际删除 `docs/api/routes/get-api-server-v1-metadata.md`（模拟页面被删、索引未同步）→ FAILED 1 项并点名该文件。两次均逐字节还原后 4 项全绿、`git status` 零残留。
 - **覆盖边界如实登记**：本判据守「索引 → 文件」方向；「文件 → 索引」（漏索引）由 `test_docs_api` 正向判据守；「索引链接指向非 routes 目录」不在本判据作用域（属索引结构，不是链接完整性）。
+
+- **问题（文档 CFG 引用无反向判据，D-A-274）**：错误码侧早有 `test_error_code_docs_guard` 做**全仓反向**（规范性文档不得出现未登记码），但 **CFG 编号侧没有对等判据**——`test_cfg_reference_guard` 只扫源码字符串字面量（`server/ relay/ tools/ adapters/ deploy/`），`test_route_doc_ratelimit_guard` 只看单接口页第 12 项这一列，`test_config_docs` 只校验 `config/` 示例对字典的覆盖。实测取证：在 `docs/api/index.md` 插入 `CFG-77` → `test_config_docs` / `test_cfg_reference_guard` / `test_contract_cfg_reference_guard` / `test_docs_api` **全部 OK**。后果：文档把运维指向不存在的配置号，照着改必然改错变量或改不动，且无门禁发现。
+- **决定**：新增 `tests/unit/test_docs_cfg_reference_guard.py` 3 项，把错误码侧已有的反向口径**对称**补到 CFG 侧——规范性文档（`docs/**/*.md` 去掉四份过程日志）里出现的每个 `CFG-n` 必须命中配置字典。
+- **依据**：① 同一类缺陷必须两侧同标准——错误码有反向判据而配置号没有，属判据集不对称；② 配置号是运维唯一的调整抓手，写错号比措辞不准危害更直接（改错变量可能直接影响线上行为）；③ 沿用 `test_error_code_docs_guard` 的 `EXCLUDED_PROCESS_LOGS` 白名单常量与口径，避免两套标准。
+- **实测（先测后施工，零违约）**：`docs/api/index.md` 引 9 个 CFG 号（05/11/15/29/31/32/33/35/41）全部在册，幽灵 **0**；全仓规范性文档侧解析到 ≥20 个不同编号，幽灵 **0**。**零文档改动、零契约源改动**。
+- **负向验证（两处真实引用面各一次）**：① `docs/api/index.md` 插 `CFG-77` → FAILED 并点名 `{'CFG-77': {'docs/api/index.md'}}`；② 单接口页 `get-api-app-v1-conversations.md` 插 `CFG-88` → FAILED 并点名该页。两次均逐字节还原后 3 项全绿、`git status` 零残留。
+- **口径取舍（宁窄不宽，同 D-A-272）**：只判「编号是否存在」，不判「编号与变量名是否配对」——文档里的中文叙述无法机械配对，宽口径会产生大量假阳性；配对由源码侧 `test_cfg_reference_guard` 守。
