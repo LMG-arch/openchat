@@ -4183,3 +4183,13 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
   13 阶段逐段 `[PASS]`；CK-10 `135 routes / 63 cli names / 0 pending`）。已合回 `develop`
   `f94fb71`；KI-018 现存 7 项 not-wired（`OCH_API_REQUEST_TIMEOUT_MS` / 两项事件保留 /
   三项 DND 与主动消息 / 日志保留）均需各自功能面或契约登记，不属可独立接线的纯配置项。
+
+### 续会话 16 · 生成物目录误配诊断（D-A-233）
+
+- `contract check` 在生成物目录不存在时点名实际路径 + `OCH_CONTRACTS_GENERATED_DIR`，
+  manifest 缺失时打印实际路径；CK-02 失败页脚改用实际目录。默认行为/文案不变。
+- 新增 3 项判据（目录不存在点名且无逐文件噪声 / manifest 缺失点名 / 默认目录仍绿），
+  相关套件 16 项 OK。
+- 核对结论：CK-03 实际只做 allowlist ↔ OpenAPI，实现侧注册无机械门禁；可靠做法需把 Main 的
+  `routing { }` 抽成模块函数后运行时枚举路由树，属 0.2.0 门禁增强，本轮不造脆弱静态解析器。
+- 下一步：完整 Python 单元 + `dev check` → 进度表证据 → 合回 develop。
