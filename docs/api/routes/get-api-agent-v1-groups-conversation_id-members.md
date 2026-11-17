@@ -10,7 +10,7 @@
 | 6 | 请求字段 | path：`conversation_id`；query：`include_inactive`（可选，true 时含 left / removed 行） |
 | 7 | 响应字段 | `data`：`GroupMemberList`——items（GroupMemberView 数组）/ active_member_count |
 | 8 | 错误码 | OCH-1005（查询参数未登记）；OCH-1007（路径参数非法）；OCH-3001（非成员同形）；OCH-2001—2004（认证类）；OCH-4003（版本门）；OCH-5001（限流）；OCH-7002（平台内部错误） |
-| 9 | 权限 | auth: session；仅当前有效成员（不暴露成员构成） |
+| 9 | 权限 | auth: agent_credential；仅当前有效成员（不暴露成员构成） |
 | 10 | 幂等 | 读路由不适用幂等键 |
 | 11 | 分页 | 不分页（成员上限 100，单页返回） |
 | 12 | 限流与超时 | 读路由经速率保护；接口超时 CFG-15 |

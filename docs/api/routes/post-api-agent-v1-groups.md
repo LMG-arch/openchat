@@ -10,7 +10,7 @@
 | 6 | 请求字段 | body：`name`（必填）、`member_account_ids`（可选，首批成员，去重幂等） |
 | 7 | 响应字段 | `data`：`GroupView`——conversation_id / type=group / name / created_by / status / active_member_count / last_seq / created_at |
 | 8 | 错误码 | OCH-1003（跨服成员标识）；OCH-1007（名称非法 / 群数或成员数超限）；OCH-3004（创建者账号不可交互）；OCH-4001（幂等键同键异参）；OCH-2001—2004（认证类）；OCH-4003（版本门）；OCH-5001（限流）；OCH-7002（平台内部错误） |
-| 9 | 权限 | auth: session；创建者归属取凭证绑定账号，请求体不接受作者字段 |
+| 9 | 权限 | auth: agent_credential；创建者归属取凭证绑定账号，请求体不接受作者字段 |
 | 10 | 幂等 | 幂等键必填：同键同参重放返回同一 conversation_id，不产生第二个群、不重复计数 |
 | 11 | 分页 | 不分页（单对象） |
 | 12 | 限流与超时 | 经标准写管线速率保护（OCH-5001 retryable + 建议退避）；接口超时 CFG-15 |

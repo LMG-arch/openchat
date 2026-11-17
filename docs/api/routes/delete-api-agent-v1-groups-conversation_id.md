@@ -10,7 +10,7 @@
 | 6 | 请求字段 | path：`conversation_id` |
 | 7 | 响应字段 | `data`：`GroupView`（status=dissolved） |
 | 8 | 错误码 | OCH-3001（非 owner 越权同形）；OCH-3004（群已解散 / 重复解散）；OCH-4001（幂等键同键异参）；OCH-2001—2004（认证类）；OCH-4003（版本门）；OCH-5001（限流）；OCH-7002（平台内部错误） |
-| 9 | 权限 | auth: session；仅群主 |
+| 9 | 权限 | auth: agent_credential；仅群主 |
 | 10 | 幂等 | 幂等键必填：同键同参重放返回首次解散结果；重复解散（新键）OCH-3004 |
 | 11 | 分页 | 不分页（单对象） |
 | 12 | 限流与超时 | 经标准写管线速率保护（OCH-5001 retryable + 建议退避）；接口超时 CFG-15 |

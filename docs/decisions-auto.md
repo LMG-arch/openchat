@@ -3209,3 +3209,16 @@
   契约真实 operationId 为 \`listMyGroups\``」，`cp` 备份逐字节还原后 8 项全绿（**修复前必红**由此实证）。
 - **影响面**：27 个文档页各 1 行 + 1 个新判据文件；零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量 /
   `contracts/` 改动；`contract check` 144 文件逐字节复现不受影响（未触碰契约源与生成物）。
+
+### D-A-259 · 单接口页第 9 项「权限」的 auth 类别必须等于 allowlist 的 auth 列（终态维护，不新增 T 编号，含真实缺陷修复）
+
+- **问题（守卫族里最后一个未覆盖的语义列）**：135 个单接口页的第 9 项「权限」是第三方判断「该带哪种凭证」的唯一书面依据。此前 D-A-254 守第 4 项二元组、第 18 项 CLI 名与页面错误码；D-A-255 守第 5 项请求头；D-A-257 守第 8 项错误码状态；D-A-258 守第 1 项接口 ID。**第 9 项的 `auth:` 类别无任何判据**——写错时门禁全绿，接入方照页面发的令牌在实现侧直接落 `OCH-2001`（入口类别不匹配），排障时先怀疑自己拿错令牌。
+- **实测缺陷（先测后施工）**：逐页取第 9 项 `auth: <类别>` 与 `contracts/routes.allowlist.yaml` 的 `auth` 列比对，135 页中 **11 页不一致**，**全部**是 `/api/agent/v1/groups*` 的 agent 面页面写成 `auth: session`：
+  `get-api-agent-v1-groups` / `-{conversation_id}` / `-{conversation_id}-members`、`post-api-agent-v1-groups` / `-{conversation_id}-invites` / `-invites-accept` / `-leave`、`patch-api-agent-v1-groups-{conversation_id}` / `-members-{account_id}-role`、`delete-api-agent-v1-groups-{conversation_id}` / `-members-{account_id}`。
+  allowlist 这 11 条全部登记 `auth: agent_credential`；实现侧 `Main.kt` 装配 agent 面时用 `CallerAuthResolver(agentOnly = true)`（`GroupRoutes.groupAgentV1` 与 app 面 `groupAppV1` 共用 `groupV1` 单份实现，差异**只在认证适配层**），设备会话与入口类别不匹配即 `OCH-2001`。形态与 D-A-255 同源：**Agent 面页面从 App 面复制后没改权限行**。
+- **决定**：第 9 项必须点名 `auth: <allowlist 的 auth 值>`。修复只改这 **11 页第 9 项的类别词**（`11 files changed, 11 insertions(+), 11 deletions(-)`），权限叙述文字（「仅群主」「owner 或 admin」等）一字不改；**契约源零改动**。
+- **依据**：契约源为唯一真相源 + 白名单硬门禁（`auth` 列是 allowlist 的机器可读登记项）；冲突裁决顺序 规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1。修复方向取「让页面服从 allowlist」，反向改 allowlist 会让 11 条 agent 面路由的认证降级成设备会话可入，属**安全面变更**，绝不可为让判据通过而放宽。
+- **判据（`tests/unit/test_route_doc_auth_guard.py` 8 项）**：① 每页第 9 项必须恰好一个 `auth: <类别>` 且等于 allowlist 该路由的 `auth`，违约点名页面 / 二元组 / 页面写的类别 / 契约登记类别；② 未登记类别（如 `device_session`）必须判红；③ **agent 面页面不得写 `auth: session`** 的独立回归判据（修复前形态不得回潮）；④ 扫描面非平凡（≥130 页 / ≥130 登记 / 页面类别 ≥4 类 / 活体断言 `GET /api/agent/v1/groups` = `agent_credential` 与 `GET /api/app/v1/groups` = `session`）；⑤ 5 项纯函数负向自证。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 247 / 249 / 250 / 251 / 252 / 253 / 254 / 255 / 257 / 258）**：只认 `auth:` 标注出的类别——第 9 项正文必然混着权限叙述（「owner 或 admin」「仅群主」），按裸类别词计数会把**正确说明**判成缺陷（同 D-A-255 的否定式教训）；但同一格里出现**两个 `auth:` 标记**属自相矛盾的声明，必须点名。**不**看重第 3 项「前置条件」：那里也会提到 `auth: agent_credential`（叙述用），混入判定面会把叙述写法与权限声明混淆。
+- **同轮实测但未施工的相邻面**：第 10 项「幂等」对照 allowlist 的 `idempotent` 列，135 页**全一致、当前无实测缺陷**，按「有实测缺陷才造判据」的口径本轮不造该判据（结论已登记 `docs/working-notes.md`，供后续复核，避免重复勘察）。
+- **影响面**：11 个文档页各 1 处词 + 1 个新判据文件；零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量 / `contracts/` 改动。
