@@ -4193,3 +4193,5 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 - 核对结论：CK-03 实际只做 allowlist ↔ OpenAPI，实现侧注册无机械门禁；可靠做法需把 Main 的
   `routing { }` 抽成模块函数后运行时枚举路由树，属 0.2.0 门禁增强，本轮不造脆弱静态解析器。
 - 下一步：完整 Python 单元 + `dev check` → 进度表证据 → 合回 develop。
+- **已收口（2026-11-17 续会话 16）**：`dev check` ALL 13 STAGES GREEN / `EXIT=0`（`dc20.log`），
+  Python 单元 244 项 / 0 失败；合回 `develop` `b9f814d`。
