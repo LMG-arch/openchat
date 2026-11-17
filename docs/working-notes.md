@@ -4132,3 +4132,13 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 **下一步**：`dev check` 全绿证据写入 01-progress 断点卡 → commit → 合回 develop。
 之后若无新实测缺陷则维持终态冻结（下一条可做项：CFG-15 的前置契约登记属 additive 变更，
 须先按手册补 CHG 与错误码字典，不建议在无用户需求时自行开工）。
+
+### 续会话 12 · KI-018 第二笔接线（CFG-59，D-A-229）
+
+- `bizcmd._parse`：缺 `--server` 时读 `OCH_CLI_DEFAULT_SERVER_URL`（空值合法仍报缺参）；
+  显式 `--server` 优先；非法 URL 报错点名实际来源；不回落回环地址。
+- 测试：`test_biz_cli.py` 新增 `DefaultServerUrlTest` 4 项（32 项全绿）；
+  配置守卫 `UNWIRED` 移除该项。
+- 未接 CFG-60（--token 明文 → --token-env，涉及约 97 处调用点，需单独立项）与
+  CFG-61（超时变必填影响全体命令）：理由写入 D-A-229。
+- 下一步：更新 01-progress → 跑 dev check → 合回 develop。
