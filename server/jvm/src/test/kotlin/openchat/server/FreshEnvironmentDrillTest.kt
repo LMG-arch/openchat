@@ -126,7 +126,7 @@ class FreshEnvironmentDrillTest {
                 outputDir = backupRoot,
                 encryptionEnabled = true,
                 passphrase = BACKUP_PASSPHRASE,
-                keyEnvName = "OCH_BACKUP_PASSPHRASE",
+                keyEnvName = "TEST_BACKUP_KEY_ENV",
                 appVersion = "0.1.0",
             ),
         )
@@ -152,6 +152,7 @@ class FreshEnvironmentDrillTest {
             RestoreOptions(
                 packageDir = backup.packageDir,
                 passphrase = BACKUP_PASSPHRASE,
+                keyEnvName = "TEST_BACKUP_KEY_ENV",
                 preRestoreCopies = 1,
                 backupOutputDir = backupRoot,
                 appVersion = "0.1.0",

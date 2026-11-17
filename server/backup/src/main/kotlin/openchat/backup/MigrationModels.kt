@@ -31,6 +31,8 @@ data class MigrationOptions(
     val packageDir: Path,
     /** 包为加密包时的口令（CFG-58 所指变量的值）。 */
     val passphrase: String? = null,
+    /** CFG-58（`OCH_BACKUP_KEY_ENV`）的值：口令来自哪个环境变量名，原样写进保护备份清单。 */
+    val keyEnvName: String? = null,
     /** 目标实例的数据根（搬迁落地位置）。 */
     val targetDataRoot: Path,
     /** 原实例的数据根（用于退役与「原实例是否仍活跃」判定；纯新机器上迁移时为 null）。 */

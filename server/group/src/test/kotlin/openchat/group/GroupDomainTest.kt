@@ -356,7 +356,7 @@ class GroupDomainTest {
                 }
             }
             failure.errorCode shouldBe OchErrorCode.OCH_1007
-            failure.message!! shouldContain "OCH_MEMBER_MAX_PER_GROUP=5"
+            failure.message!! shouldContain "OCH_GROUP_MAX_MEMBERS=5"
             // 拒绝后成员数不变（无部分成功）
             groups.byId(group.conversationId).activeMemberCount shouldBe 5
 

@@ -153,6 +153,7 @@ class MigrationWizard {
             RestoreOptions(
                 packageDir = options.packageDir,
                 passphrase = options.passphrase,
+                keyEnvName = options.keyEnvName,
                 preRestoreCopies = options.preRestoreCopies,
                 backupOutputDir = options.backupOutputDir,
                 appVersion = options.appVersion,

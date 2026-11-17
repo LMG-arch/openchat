@@ -139,7 +139,7 @@ class RestoreServiceTest {
         outputDir = outputDir,
         encryptionEnabled = true,
         passphrase = "correct horse",
-        keyEnvName = "OCH_BACKUP_PASSPHRASE",
+        keyEnvName = "TEST_BACKUP_KEY_ENV",
         chunkBytes = 8,
         appVersion = "0.1.0",
     )
@@ -147,6 +147,7 @@ class RestoreServiceTest {
     private fun restoreOptions(pkg: Path, outputDir: Path, copies: Int = 1) = RestoreOptions(
         packageDir = pkg,
         passphrase = "correct horse",
+        keyEnvName = "TEST_BACKUP_KEY_ENV",
         preRestoreCopies = copies,
         backupOutputDir = outputDir,
     )
@@ -387,6 +388,8 @@ class RestoreServiceTest {
             // 保护副本身必须加密，且能被验证器独立校验（证明它是真备份，不是空壳）
             val protectionManifest = BackupService.readManifestOf(protection)
             protectionManifest.encryption.enabled shouldBe true
+            // CFG-58：清单只记变量名，且必须记「实际配置的那个名字」，不得填字典未登记的虚构名字
+            protectionManifest.encryption.key_env_name shouldBe "TEST_BACKUP_KEY_ENV"
             BackupVerifier().verify(protection, "correct horse").passed shouldBe true
         } finally {
             runCatching { current.close() }
@@ -415,6 +418,42 @@ class RestoreServiceTest {
             error.message shouldContain "未提供备份口令"
             error.rolledBack shouldBe false
             Files.readAllBytes(target.dbFile).contentEquals(before) shouldBe true
+        } finally {
+            runCatching { current.close() }
+        }
+    }
+
+    /**
+     * CFG-58：清单记录的是「变量名」，所以变量名必须由调用方按实际配置给出。
+     * 缺失时必须点名 CFG-58 并拒绝落盘——不得填一个字典未登记的虚构名字（D-A-234）。
+     */
+    @Test
+    fun `restore without CFG-58 key env name refuses to invent one`() {
+        val (pkg, _) = sourceBackup(encrypted = false)
+        val restoreOut = newDir("out-nokeyenv")
+        val target = newDataRoot("target-nokeyenv")
+        val current = openDb(target)
+        try {
+            seedAccountWithSession(current, UuidV7.generate(), UuidV7.generate(), "d")
+            BackupService(current).createBackup(backupOptions(restoreOut))
+            val before = Files.readAllBytes(target.dbFile)
+
+            val error = shouldThrow<RestoreException> {
+                RestoreService(target).restore(
+                    restoreOptions(pkg, restoreOut, copies = 1).copy(keyEnvName = null),
+                    current = current,
+                )
+            }
+            error.message!! shouldContain "CFG-58"
+            error.message!! shouldContain "OCH_BACKUP_KEY_ENV"
+            error.message!!.contains("OCH_BACKUP_PASSPHRASE") shouldBe false
+            error.rolledBack shouldBe false
+            Files.readAllBytes(target.dbFile).contentEquals(before) shouldBe true
+            // 一个保护副本都不该产生（不能以编造的变量名落盘）
+            val created = Files.list(restoreOut).use { s ->
+                s.map { it.fileName.toString() }.toList()
+            }
+            created.filter { it.startsWith("pre-restore-") } shouldBe emptyList()
         } finally {
             runCatching { current.close() }
         }
