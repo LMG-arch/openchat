@@ -5232,3 +5232,32 @@ relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 
 
 **下一轮开工点**：本轮门禁全绿后合回 develop；此后可转向跨页面**一致性**元判据（如 135 页 ↔ allowlist
 双向完备性已由 CK-03/10 覆盖，可查漏）。
+
+## 续会话 54（2026-11-18）：元守卫堵住「跳过即取消判据」（D-A-271）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-270 已合入（`859a9f2`，dc58 全绿 / Python 475 项）。
+
+**本轮目标**：D-A-270 元守卫只校验「文件存在 / 标签属模板 / 标签被引用 ≥2 次」，**不校验用例是否真的执行**。
+
+**实测缺口（真实可取证的腐化）**：给 `test_route_doc_response_guard.py` 的类加 `@unittest.skip("probe")`
+→ 元守卫 **7 项全绿**、输出 `Ran 8 tests ... OK (skipped=3)`——第 6 项「响应字段」整列零保护，
+而 13 阶段门禁与全部既有守卫无一报警。
+
+**顺带考证（结论：非缺口，已有判据）**：怀疑「孤儿页面」（磁盘有页面但 allowlist 无该路由）无人守。
+实测 `cp` 一份页面为 `get-api-app-v1-ghost-probe.md` → `test_route_doc_pair_guard` 立刻判红
+（第 4 项二元组未登记 + 文件名不匹配）。allowlist ↔ 页面实测 135/135，双向零孤儿零缺失。**无需新增**。
+
+**续会话 54 收口（D-A-271）**：`tests/unit/test_route_doc_guard_meta.py` 5 → **7 项**。
+- `test_no_guard_is_skipped_or_expected_to_fail`：命中 skip/skipIf/skipUnless/SkipTest/expectedFailure/
+  pytest.mark.skip|xfail 任一即判红并点名标记。
+- `test_guard_files_actually_contain_runnable_tests`：`TestLoader.loadTestsFromName` **真实收集**，
+  `<3` 条判红、导入异常亦判红（不用字符串计数：改名 `_probe_` 后标签仍在 docstring 里被引用）。
+- 负向验证：① 加 skip → FAILED 2 项；② paging 守卫 10 处 `def test_` 改名 → FAILED 2 项、收集数 12→2。
+  两次 `cp` 逐字节还原后 7 项全绿、`git status` 零残留。
+
+**门禁陷阱（本轮再次踩到，已记录）**：直接 `PYTHONPATH=... python -m openchatctl dev check` 会因缺
+`OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 在阶段 7 崩 `FileNotFoundError`（外层 EXIT=0 有误导性）。
+必须用 `run-devcheck-daNNN.bat` 包装器（含三变量注入）。
+
+**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否
+双向完备；`dev trace` 可追溯链在 CLI 侧是否也有等价元守卫。
