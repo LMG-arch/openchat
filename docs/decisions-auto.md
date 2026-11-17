@@ -2794,3 +2794,25 @@
   「路由树运行期枚举」一并处理，而非在本守卫里加脆弱的跨行推断。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
   Python 单元 277 → **285 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc29.log`）。
+
+### D-A-244 文档里写的 /api/... 路径必须已登记（2026-11-17）
+
+- **问题**：D-A-236 只守住「文档里点名的 CLI 命令必须真实注册」，接口路径仍无判据。
+  `docs/agent-guide.md` / `deployment.md` / `error-codes.md` / `events-guide.md` 等是运维与
+  第三方接入的唯一书面依据：写一个未登记路径时门禁全绿，照做的人只会收到 404，还会先怀疑
+  是服务端故障（排障成本最高的形态）。
+- **核对（先测后施工）**：机械扫描 `docs/*.md`（排除四份纯过程日志），共 11 条不同的
+  `/api/...` 路径，逐条对照 allowlist **全部已登记 → 当前无实测缺陷**，故零文档改动，只补判据。
+- **决定**：新增 `tests/unit/test_docs_api_paths_guard.py` 4 项：① 文档路径必须已登记
+  （点名路径 + 文档名）；② 扫描面非平凡（≥8 条）且必含三条活体路径
+  `/api/server/v1/metadata`、`/api/agent/v1/webhooks/subscriptions`、
+  `/api/app/v1/auth/registrations`，并断言四个排除项文件真实存在（防「排除理由过期」）；
+  ③ 虚构路径自证；④ 归一化三样例（`{param}` 与 `<param>` 均归一为 `{}`、查询串截断）。
+- **口径取舍（刻意不做的事）**：**只看路径不看方法**——文档里的方法写在 `curl -X`、表格列或
+  示例之外，按位置推断会造假阳性；排除 `01-progress.md` / `working-notes.md` /
+  `decisions-auto.md` / `worklog.md` 四份纯过程日志（它们记载历史与虚构探针，属过程证据而非使用说明）。
+- **负向验证（真实变异，逐字节还原）**：注入 `docs/neg-probe.md`
+  （`GET /api/admin/v1/fabricated-docs-probe`）→ 判据 `FAILED` 并点名
+  `/api/admin/v1/fabricated-docs-probe @ neg-probe.md`；删除后 4 项全绿。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；
+  Python 单元 289 → **293 项**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc31.log`）。
