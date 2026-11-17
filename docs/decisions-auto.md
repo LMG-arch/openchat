@@ -2663,3 +2663,30 @@
   判据 `FAILED` 并精确点名 `DELETE /api/admin/v1/moderation/reports @ web\console\src\api\NegMethodProbe.js`；
   删除后 8 项全绿。原「虚构路径」负向自证保留。
 - **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `contracts/` 改动；Python 单元 263 → **267 项**。
+
+### D-A-239 控制台对 `idempotent: true` 接口的写调用必须带幂等键（2026-11-17）
+
+- **问题**：D-A-238 把控制台守卫收紧到 `(方法, 路径)` 二元组后，**幂等键**仍无任何判据——手册 2.7
+  要求写请求必带 `X-Openchat-Idempotency-Key`；allowlist 里明确标记 `idempotent: true` 的接口
+  （举报处置 `POST /api/admin/v1/moderation/reports/{report_id}/resolution` 等）若调用点漏带，
+  管理员双击「处置」或网络重试就会产生**重复业务结果**（两份处置记录 / 两次封禁），
+  而门禁不会报红：登记面正确、方法正确、路径正确，唯独缺键。
+- **核对（先测后施工）**：控制台 `ModerationPage.vue` 的 `adminRequest(path, { method, body, idempotent })`
+  辅助器已按开关写入 `X-Openchat-Idempotency-Key: console-<uuid>`；4 处写调用点（举报处置 / 封禁 /
+  解封 / 账号处置扩展）均传 `idempotent: true`，**当前无实测缺陷**。故本轮零业务代码改动，只补判据。
+- **决定**：既有守卫 8 → **11 项**，新增：
+  ① `test_write_calls_carry_idempotency_key`——登记为 `idempotent: true` 且在控制台被调用的写接口，
+  调用点必须带幂等键（直接 `fetch` 写头，或 `adminRequest` 传 `idempotent: true` 任一满足）；
+  ② `test_idempotency_scan_is_not_trivial`——幂等写调用 ≥ 3 且必含举报处置，防正则写坏后恒真；
+  ③ `test_missing_idempotency_detection_is_not_trivial`——负向自证：漏带的两种写法判红、
+  带上的两种写法放行（README 层面证明判据非恒真）。
+- **解析口径**：`idempotent: true` 只认 `adminRequest` 调用实参里的**同一次**调用（实参按括号配对切出，
+  同 D-A-238）；`fetch` 直接调用时必须在调用点写字面头——「辅助器内部写头」不算证据，
+  否则任何 `adminRequest` 调用都会被放行，判据退化为恒真。
+- **负向验证（真实变异）**：删掉 `ModerationPage.vue` 举报处置调用的 `idempotent: true`
+  → 判据 `FAILED` 并点名 `POST /api/admin/v1/moderation/reports/{}/resolution @ web\console\src\pages\ModerationPage.vue`；
+  逐字节还原（`git diff` 零差异）后 11 项全绿。
+- **未做（明确登记）**：CK-03 正方向「Ktor 实际注册路由 ⊆ allowlist」仍需把 `Main.kt` 的
+  `routing {}`（内联 30+ 装配参数）抽成模块函数后运行时枚举路由树，属 0.2.0 门禁增强
+  （同 D-A-233），终态冻结期不为此重构生产装配。
+- **影响面**：零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动；Python 单元 267 → **270 项**。
