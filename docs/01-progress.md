@@ -428,3 +428,12 @@
 - **负向验证（两类真实腐化各跑一次）**：① `rm tests/unit/test_route_doc_paging_guard.py` → **FAILED 2 项**（文件数不足 + 分页列无覆盖）；② `LABEL_AUDIT` 改成 `"审计 "` → **FAILED 2 项**（标签与模板不符 + 该列无覆盖）。两次均逐字节还原后 5 项全绿、`git status` 零残留。
 - **门禁证据（D-A-270）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc58.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 470 → **475 项 / 0 失败**、集成 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
+
+- **2026-11-18 终态维护（元守卫堵住「跳过即取消判据」，D-A-271）**：不新增 T 编号。D-A-270 的元守卫只校验三件事——守卫文件存在、`LABEL_*` 值属于 18 项模板、标签常量被引用 ≥2 次——**都不涉及用例是否真的执行**。缺陷后果：给任一守卫类加 `@unittest.skip("...")` 即让整列判据停摆，而元守卫、守卫链与 13 阶段门禁**全部照常报绿**，事后无人能发现那一列早已无人守。
+- **实测（先测后施工，取证完整）**：`tests/unit/test_route_doc_response_guard.py` 类上加 `@unittest.skip("probe")` → 7 项元判据**全绿**、输出 `Ran 8 tests ... OK (skipped=3)`；第 6 项「响应字段」实际零保护。**零业务代码改动、零契约源改动、零页面改动**。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：曾怀疑「孤儿页面」（磁盘有页面、allowlist 无该路由）无人守；实测 `cp` 出 `get-api-app-v1-ghost-probe.md` 后 `test_route_doc_pair_guard` 立刻判红（第 4 项二元组未登记 + 文件名不匹配）。allowlist ↔ 页面实测 **135/135**，双向零孤儿零缺失，**无需新增判据**。
+- **判据**（`tests/unit/test_route_doc_guard_meta.py` 5 → **7 项**）：① `test_no_guard_is_skipped_or_expected_to_fail`——守卫文件文本命中 `@unittest.skip` / `skipIf` / `skipUnless` / `raise unittest.SkipTest` / `@unittest.expectedFailure` / `pytest.mark.skip` / `pytest.mark.xfail` 任一即判红并点名标记；② `test_guard_files_actually_contain_runnable_tests`——用 `unittest.TestLoader.loadTestsFromName` **真实收集**每个守卫文件用例数，`< MIN_TESTS_PER_FILE = 3` 判红，导入异常同样判红。
+- **口径取舍（如实登记）**：用**真实收集数**而非字符串计数——负向验证证实把 `def test_` 改名为 `_probe_` 后标签仍留在 docstring 里被引用，字符串口径的「引用 ≥2 次」会静默放行。口径保持「宁窄不宽」，只判「能不能跑」，不判各守卫语义强弱（后者无法机械度量，同 D-A-264 … D-A-270）。
+- **负向验证（两类真实腐化各跑一次）**：① `@unittest.skip("probe")` 加在 `test_route_doc_response_guard.py` 类上 → **FAILED 2 项**；② `test_route_doc_paging_guard.py` 的 10 处 `def test_` 改名为 `_probe_` → **FAILED 2 项**、收集数 12 → 2。两次均 `cp` 逐字节还原，还原后 7 项全绿、`git status` 零残留。
+- **门禁证据（D-A-271）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc59b.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 475 → **477 项 / 0 失败**、集成 23 项 OK）。首跑 `dc59.log` 因未注入 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 在阶段 7 崩 `FileNotFoundError`（外层 EXIT=0 有误导性），改用 `run-devcheck-da271.bat` 包装器后取得完整证据。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）双向完备性；`dev trace` 可追溯链在 CLI 侧是否有等价元守卫。

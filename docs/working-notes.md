@@ -5259,5 +5259,9 @@ relay 面字段归属与嵌套展开深度，未裁定不施工）；② 页第 
 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 在阶段 7 崩 `FileNotFoundError`（外层 EXIT=0 有误导性）。
 必须用 `run-devcheck-daNNN.bat` 包装器（含三变量注入）。
 
-**下一轮开工点**：本轮门禁全绿后合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否
-双向完备；`dev trace` 可追溯链在 CLI 侧是否也有等价元守卫。
+**门禁证据（D-A-271）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc59b.log`；
+Python 单元 475 → **477 项 / 0 失败**、集成 23 项 OK、13 阶段逐段 `[PASS]`）。
+
+**下一轮开工点**：本轮已合回 develop。后续可查：`docs/api/index.md` 反向索引（页面 ↔ 索引）是否双向完备；
+`dev trace` 可追溯链在 CLI 侧是否也有等价元守卫；`docs/events-guide.md` / `docs/error-codes.md` 的「登记 ↔ 文档」
+是否也是单向（只查缺、不查多）。
