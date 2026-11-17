@@ -41,6 +41,21 @@ UNIT_DIR = REPO_ROOT / "tests" / "unit"
 GUARD_GLOB = "test_route_doc_*_guard.py"
 LABEL_CONST = re.compile(r'^LABEL_[A-Z_]+ = "([^"]+)"$', re.MULTILINE)
 MIN_GUARD_FILES = 15
+# 每个守卫文件至少要有这么多条用例；3 是当前最少的 test_route_doc_response_guard.py 的下限，
+# 再少即意味着某文件被掏空（只剩 1 条「什么也没断言」的用例也能让收集数非零）。
+MIN_TESTS_PER_FILE = 3
+
+# D-A-271：守卫可以「文件还在、标签没漂、但用例根本不执行」。这些写法都会让判据静默失效。
+SKIP_MARKERS = (
+    "@unittest.skip",
+    "@unittest.expectedFailure",
+    "unittest.skip(",
+    "unittest.skipIf(",
+    "unittest.skipUnless(",
+    "raise unittest.SkipTest",
+    "pytest.mark.skip",
+    "pytest.mark.xfail",
+)
 
 
 def template_labels() -> list[str]:
@@ -111,6 +126,41 @@ class RouteDocGuardMetaTest(unittest.TestCase):
             if dead:
                 unused[path.name] = dead
         self.assertEqual(unused, {}, "以下标签常量声明后从未使用（假覆盖）：" + repr(unused))
+
+    def test_no_guard_is_skipped_or_expected_to_fail(self):
+        """守卫用例必须真的会跑（D-A-271）。
+
+        此前元守卫只看「文件在不在 / 标签值对不对 / 标签有没有被引用」，给守卫类加
+        `@unittest.skip("...")` 就能让整列判据停摆而门禁仍报 OK（实测 3 项 skipped）。
+        跳过即等于删除，必须判红。
+        """
+        offenders = {}
+        for path in sorted(UNIT_DIR.glob(GUARD_GLOB)):
+            text = path.read_text(encoding="utf-8")
+            hits = [marker for marker in SKIP_MARKERS if marker in text]
+            if hits:
+                offenders[path.name] = hits
+        self.assertEqual(offenders, {}, "守卫用例被跳过 / 标记为预期失败（等于删除判据）：" + repr(offenders))
+
+    def test_guard_files_actually_contain_runnable_tests(self):
+        """每个守卫文件必须真的被用例收集器收到 ≥MIN_TESTS_PER_FILE 条用例（D-A-271）。
+
+        防两类腐化：① 用例函数被改名去掉 `test_` 前缀 → 收集数归零但文件仍在；
+        ② 文件被掏空成只剩 import。此时标签引用计数仍可能 ≥2（出现在 docstring 里），
+        所以必须用**真实收集**而不是字符串匹配来度量。
+        """
+        loader = unittest.TestLoader()
+        thin = {}
+        for path in sorted(UNIT_DIR.glob(GUARD_GLOB)):
+            module_name = "tests.unit." + path.stem
+            try:
+                count = loader.loadTestsFromName(module_name).countTestCases()
+            except Exception as exc:  # 守卫文件本身不可导入，同样是腐化
+                thin[path.name] = "导入失败：" + str(exc)
+                continue
+            if count < MIN_TESTS_PER_FILE:
+                thin[path.name] = count
+        self.assertEqual(thin, {}, "守卫文件可用例数不足（" + str(MIN_TESTS_PER_FILE) + " 条）：" + repr(thin))
 
 
 if __name__ == "__main__":
