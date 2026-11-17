@@ -4095,3 +4095,22 @@ ActorType 以外的 30 个 enum 上全部一致，无实测缺陷。**
 先接运维最常用三项 `OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL` / `OCH_API_REQUEST_TIMEOUT_MS`，
 逐项补测试并把 `tests/unit/test_config_usage_guard.py` 的 `not-wired` 快照同步收窄，
 其余 11 项保留登记（需各自功能面接线）。
+
+### 续会话 11 · KI-018 第一笔接线计划（本轮施工）
+
+范围（严格按「先接运维常用项」）：
+- **CFG-23 `OCH_GROUP_MAX_MEMBERS`** + **CFG-24 `OCH_GROUP_MAX_PER_ACCOUNT`**：改为 `OchRuntimeConfig`
+  必填正整数（缺失 / 非正整数启动失败并点名，与 CFG-38 / CFG-16 同口径），`Main.kt` 的
+  `groupLimits` 改取配置值；`GroupLimits.BASELINE_*` 两个常量删除（改配置后即成死代码，
+  且 19.2 基线值改为以 CFG-23/24 字典默认值表达）。启动日志输出实际生效值。
+- **CFG-56 `OCH_LOG_LEVEL`**：新增 `openchat.core.obs.OpenchatLogLevel` 枚举（trace/debug/info/warn/error
+  wire 值），`OchRuntimeConfig` 必填且必须命中枚举（未登记即启动失败并列出可用值，同
+  `VerificationMethod` 口径）；`main()` 装配期把 logback 根级别设为该值（`ch.qos.logback.classic.Logger`）。
+- **CFG-15 `OCH_API_REQUEST_TIMEOUT_MS` 本轮不做**：其「契约逐接口超时」面在 `contracts/openapi` 里
+  尚无登记，且超时需要一个新的「服务器内部超时」错误码（现有 41 码无对应语义），属需先补
+  契约登记的 additive 变更。按最保守方案**本轮不接**，KI-018 保留该项并在 decisions 写明后续做法
+  （补契约超时登记 + 新码 + 全局拦截器），不做半截实现、不用未登记码。
+
+测试面：`OchRuntimeConfigTest` 补三项取值 / 缺失 / 非法 / 未登记级别用例；4 个 JVM E2E 的
+`serverEnv` 映射补三个新必填变量；`tests/unit/test_config_usage_guard.py` 的 `UNWIRED` 快照移除
+`OCH_GROUP_MAX_MEMBERS` / `OCH_LOG_LEVEL`（已接线），`OCH_GROUP_MAX_PER_ACCOUNT` 本不在快照内。
