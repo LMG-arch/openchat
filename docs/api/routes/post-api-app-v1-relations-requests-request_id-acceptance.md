@@ -6,7 +6,7 @@
 | 2 | 一句话用途 | 接收方接受待处理申请并建立关系（同一实现 R06 / CT-21，两面行为与错误码一致） |
 | 3 | 前置条件 | 已认证；`X-Openchat-Idempotency-Key` 必填；申请存在且为 pending；调用者必须是接收方 |
 | 4 | 路径与方法 | `POST /api/app/v1/relations/requests/{request_id}/acceptance`，主版本 v1（路径 + `X-Openchat-Api-Version: v1`） |
-| 5 | 请求头 | X-Openchat-Api-Version（必填）；Authorization（必填，设备会话令牌）；X-Openchat-Request-Id（可选）；X-Openchat-Client（可选） |
+| 5 | 请求头 | X-Openchat-Api-Version（必填）；Authorization（必填，设备会话令牌）；X-Openchat-Idempotency-Key（必填，缺失 OCH-1002）；X-Openchat-Request-Id（可选）；X-Openchat-Client（可选） |
 | 6 | 请求字段 | path：`request_id`（必填，UUID v7）；无请求体 |
 | 7 | 响应字段 | `data`：`RelationRequestView`——status 变为 accepted，updated_at 更新 |
 | 8 | 错误码 | OCH-1002（缺幂等键，400）；OCH-1007（非法 UUID，422）；OCH-3001（申请不存在或非接收方，403，同形不区分）；OCH-4002（非 pending 状态，409）；OCH-4003（版本门，409）；OCH-5001（限流，429）；OCH-7002（平台内部错误，503） |

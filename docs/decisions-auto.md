@@ -3067,3 +3067,20 @@
   - **不查** FG / CT 编号是否出现在标题或第 1 / 16 项：实测 92 / 17 页写作叙述式（「移除成员」而非 `FG-10`），属措辞。
 - **负向验证（真实变异）**：把 `docs/api/routes/get-api-app-v1-conversations.md` 第 4 项的 `GET` 改成 `PATCH` → **2 项同时 FAILED**，精确点名 `二元组 PATCH /api/app/v1/conversations 未登记` 与 `与文件名不符（应为 get-api-app-v1-conversations.md）`；`cp` 备份逐字节还原后 9 项全绿（`git status` 零改动实证）。
 - **影响面**：本轮**零文档 / 契约内容改动**（只新增测试），零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量改动；Python 单元 336 → **345 项 / 0 失败**。
+### D-A-255 · 单接口文档页第 5 项「请求头」必须与 allowlist 的 `idempotent` / `auth` 一致（终态维护，不新增 T 编号，含真实缺陷修复）
+
+- **问题（同一族守卫的最后一个未覆盖项）**：135 个单接口文档页的第 5 项「请求头」此前**无任何机械判据**——`test_docs_api`（T-P5-05）只查 18 项标签齐全与逐项非空；`test_route_doc_pair_guard.py`（D-A-254）守住第 4 项二元组、第 18 项 CLI 名与页面内错误码；CK-03 只比对 allowlist ↔ OpenAPI 的 `(方法, 路径)`。而第 5 项是第三方写请求的**唯一书面依据**，服务端对它的要求是硬的：`WritePipeline.executeAuthorized` 第 3 步对**全部写接口**强制要求 `X-Openchat-Idempotency-Key`，缺失即以 `OCH-1002`（400）失败且**不自动兜底**（手册 2.3 / 2.7）；allowlist 88 条写路由的 `idempotent` 全为 `true`。
+- **实测抓到真实缺陷**：`post-api-app-v1-relations-requests.md` / `post-api-agent-v1-relations-requests.md` / `post-api-{app,agent}-v1-relations-requests-{request_id}-acceptance.md` **四页的第 5 项漏写 `X-Openchat-Idempotency-Key`**（只写 Api-Version / Authorization / Request-Id / Client），而同一页第 10 项又把幂等语义（同键重放返回同一申请、同键异参 `OCH-4001`）写得明明白白——**页面自相矛盾**：第三方照第 5 项照做必然 422，且完全拿不到文档承诺的幂等保证。四条路由（`RelationRoutes` 走 `executeStandardWrite`）在缺键时确实抛 `OCH_1002`。
+- **修复（最保守：只补文档措辞，零契约面变更）**：四页第 5 项在 `X-Openchat-Request-Id` 之前补「`X-Openchat-Idempotency-Key`（必填，缺失 OCH-1002）；」，与其余 84 条写路由页的写法**逐字同形**；第 8 项本就已列 `OCH-1002`，无需改。零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动。
+- **判据（`tests/unit/test_route_doc_header_guard.py` 7 项）**：
+  1. allowlist `idempotent is True` 的页面第 5 项必须点名 `X-Openchat-Idempotency-Key`；
+  2. `idempotent is not True` 的页面第 5 项**不得**点名该头（读接口要求幂等键是噪声，会诱使调用方在 GET 上带无用头）；
+  3. `auth == "none"` 的页面第 5 项**不得要求** `Authorization`（与 `test_console_auth_guard` 的 `credential_leak` 同族）；
+  4. 扫描面非平凡（页面 ≥130、写路由 ≥80 且**全部** `idempotent=true`、`auth=none` 路由 ≥4）+ 本次修复的两页回归断言；
+  5. 负向自证 4 项（漏写幂等键 / 读接口多要求幂等键 / 公开接口多要求凭证 / 合规格子必须通过）。
+- **口径取舍（宁窄不宽，同 D-A-237 / 245 / 247 / 249 / 250 / 251 / 252 / 253 / 254）**：
+  - 只认第 5 项**整格文本**里的子串，不解析头顺序与「必填 / 可选」措辞——实测各页写法在带不带反引号上不统一，按措辞判红等于逼人重写 135 页；
+  - **「Authorization 不需要（匿名入口）」不算「要求凭证」**：首跑就踩到这个假阳性——`get-api-agent-v1-self-registration-policy.md` 与 `post-api-app-v1-auth-registrations.md` 两页正是这种**正确**写法，按裸子串判红会把「本接口不需要凭证」这句正确说明判成缺陷（与 D-A-249 的方法串误切同族）。故新增 `requires_authorization()`：`Authorization` 后 12 字符内出现「不需要 / 无需 / 不得 / 不必 / 不应 / 禁止」即视为否定式说明，并配「裸要求仍判红」自证防止否定词表把真要求也放过；
+  - 不查第 3 项前置条件是否也提到幂等键（写法各异，第 5 项才是请求头的规范位置）。
+- **负向验证（真实变异，双次）**：① 把修复前的 `post-api-app-v1-relations-requests.md` 原文放回 → **2 项同时 FAILED**，精确点名 `幂等键又被漏写` 与 `idempotent=true 但「请求头」未点名 X-Openchat-Idempotency-Key`（**修复前必红由此实证，非事后附会**）；② `cp` 备份逐字节还原后 7 项全绿。
+- **影响面**：4 个文档页各 1 行措辞 + 1 个新判据文件；Python 单元 345 → **352 项 / 0 失败**；零路由 / 字段 / 事件 / 错误码 / 迁移 / `OCH_*` 变量 / `contracts/` 改动。

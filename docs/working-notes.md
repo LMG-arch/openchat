@@ -4764,3 +4764,37 @@ CK 侧覆盖；③ 生成器 `contracts/generated` 只读性由 CK-02 逐字节�
 `与文件名不符`；用 `cp` 备份逐字节还原后 9 项全绿（`git status` 零改动实证）。
 
 **下一步**：全量门禁 `dev check` → 合回 develop → 补 D-A-254 与进度表。
+
+### 续会话 37 · 单接口文档页「请求头」必须含幂等键（D-A-255，含真实缺陷修复）
+
+**开工事实**：无待开工 T 任务（70 完成 / 10 环境缺席）；`develop` HEAD `dc121bb`（D-A-254 已合入）上 Python 单元 345 项全绿。
+**本轮实测面**：D-A-254 守住了单接口页第 4 项二元组、第 18 项 CLI 名、页面内错误码，**第 5 项「请求头」仍无机判据**：
+`WritePipeline.executeAuthorized` 第 3 步对**全部写接口**硬性要求 `X-Openchat-Idempotency-Key`（缺失抛 `OCH_1002`），
+allowlist 88 条写路由 `idempotent` 全为 true；OpenAPI 135 条 operation 的头声明实测**全部一致**（135/135 对得上）。
+但把这 135 页第 5 项逐页对照 allowlist 的 `idempotent` 列后——**4 页漏写幂等键**（真实缺陷）。
+
+**实测缺陷**：`docs/api/routes/post-{app,agent}-v1-relations-requests.md` 与
+`...-relations-requests-request_id-acceptance.md` 四页的第 5 项只写了 `X-Openchat-Api-Version` / `Authorization` /
+`X-Openchat-Request-Id` / `X-Openchat-Client`，**没有 `X-Openchat-Idempotency-Key`**；而服务端管线对这两条路由
+（`RelationRoutes` 走 `executeStandardWrite`）在缺键时直接 `OCH_1002`（**400**，字典 `http_status: 400`）。第三方照这 4 页写请求必然 400，
+且幂等语义（同键重放返回同一申请 / 同键异参 OCH-4001）在第 10 项写得明明白白、第 5 项却要求不带键——**自相矛盾**。
+
+**修复（最保守：只补文档，不改契约面）**：四页第 5 项在 `X-Openchat-Request-Id` 之前补
+「`X-Openchat-Idempotency-Key`（必填，缺失 OCH-1002）」，与其余 84 条写路由页写法逐字同形。零契约 / 路由 / 字段改动。
+
+**判据**：新增 `tests/unit/test_route_doc_header_guard.py`：allowlist `idempotent=true` 的页面第 5 项必须点名该头 /
+非幂等页不得点名该头 / `auth: none` 页不得要求 Authorization / 扫描面非平凡 + 纯函数自证。
+
+**下一步**：修 4 页 → 跑新判据 → 负向验证 → 全量 `dev check` → 合回 develop → 补 D-A-255 与进度表。
+
+**续会话 37 收口（D-A-255）**：4 页已补正（`post-api-{app,agent}-v1-relations-requests{,-{request_id}-acceptance}.md`
+第 5 项补 `X-Openchat-Idempotency-Key`（必填，缺失 OCH-1002））；`tests/unit/test_route_doc_header_guard.py`
+7 项落地；负向验证把修复前原文放回 → 2 项 FAILED 并点名（修复前必红实证），还原后全绿；
+Python 单元 345 → **352 项 / 0 失败**；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc44.log`）；
+分支 `feature/T-P8-08-route-doc-headers`（`62c802e` 笔记 / `4334c9e` 修复+判据 / `c5a4362` 裁决与进度）。
+
+**下一轮可选面**：① 单接口页第 6 项「请求字段」与 schema 属性名的一致性（形态规整：反引号 snake_case），
+需先裁定「表格里以 `、` 并列的字段名」如何切分，未裁定前不施工；② 第 10 项「幂等」语义与 allowlist
+`idempotent` 的一致性（本轮已覆盖第 5 项头声明，第 10 项是文字承诺，机械判据易造假阳性）；
+③ 第 8 项错误码已由 D-A-254 的「必须已登记」覆盖，语义（状态 / 可重试）在契约源侧由 D-A-250 同族方法可扩。
+**若无新的实测缺陷面，按终态冻结口径不施工，只登记结论。**
