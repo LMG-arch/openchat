@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无新增事件（撤销不改账号生命周期状态；事件清单零新增） |
 | 14 | 删除 / 撤回语义 | 删除 account_deletion 冷却行与 account_deletion_confirmation 凭证行（申请事实作废，旧明文立即失效）；业务数据全程未删除 |
 | 15 | 审计 | 写路由记录 api_request 审计行（撤销动作本身留痕） |
-| 16 | 契约测试编号 | `AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
+| 16 | 契约测试编号 | CT-05（登记编号）：`AccountDeletionTest`（App 面：签发 → 申请 → 冷却 → 撤销 / 到期完成；路径不带 account_id 无越权入口） |
 | 17 | 兼容策略 | 撤销语义与 none 形态不放宽；已完成注销永不可撤销（13.7 终态） |
 | 18 | 对应 CLI 命令 | `account deletion`（routes.allowlist cli 登记） |

@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无 |
 | 14 | 删除 / 撤回语义 | 不适用（资料查询不改数据） |
 | 15 | 审计 | 读路由不产生 api_request 审计行 |
-| 16 | 契约测试编号 | `AccountProfileTest`（读写往返 / 只能读自身 / 未登记路径 404）；路由实现 `server/jvm/.../AccountProfileRoutes.kt` |
+| 16 | 契约测试编号 | CT-04（登记编号）：`AccountProfileTest`（读写往返 / 只能读自身 / 未登记路径 404）；路由实现 `server/jvm/.../AccountProfileRoutes.kt` |
 | 17 | 兼容策略 | AccountProfileView 字段只增不改不删；UpdateAccountProfileRequest 四字段封闭集不扩，新增字段走 additive 登记 |
 | 18 | 对应 CLI 命令 | `account profile`（routes.allowlist cli 登记） |

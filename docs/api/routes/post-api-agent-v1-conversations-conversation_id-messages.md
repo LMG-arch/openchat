@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 发射 `message.created`（既有登记，零新增）：接收面与 App 面同一领域层口径（一对一 = 双方；群 = 当前有效成员全集）；事件信封除接收账号外与 App 面发起时逐字段一致（真人与 AI 成员收到语义一致事件，T-P6-04 DoD）；提交后按同一接收面（去掉发送者）触发推送 |
 | 14 | 删除 / 撤回语义 | 不涉及；撤回 / 仅自己删除为独立接口（Agent 面同一实现），本接口不覆盖原记录（附录 F） |
 | 15 | 审计 | 认证后每个请求恰一行 api_request 审计（endpoint 记录 Agent 面真实前缀）；失败同样留审计行；版本门 / 输入门前的请求不写审计（D-A-037） |
-| 16 | 契约测试编号 | CT-21 能力对等：GroupEventParityTest 第 3 项（App 面发送 → Agent 面读取；Agent 面发送 → 真人可读；两条消息事件在真人与 AI 接收面语义一致）；守卫失效用例同上 |
+| 16 | 契约测试编号 | CT-08（登记编号）：CT-21 能力对等：GroupEventParityTest 第 3 项（App 面发送 → Agent 面读取；Agent 面发送 → 真人可读；两条消息事件在真人与 AI 接收面语义一致）；守卫失效用例同上 |
 | 17 | 兼容策略 | 与 App 面共用同一 `ConversationSendMessageRequest` / `SendMessageResult`（一处定义全平台引用，手册 3.1）；字段只增不改不删 |
 | 18 | 对应 CLI 命令 | `conversation send`（routes.allowlist cli 登记，App / Agent 面同一命令族） |

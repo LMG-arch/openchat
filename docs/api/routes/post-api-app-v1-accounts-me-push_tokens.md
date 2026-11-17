@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无（令牌登记不写业务事件：通知不是业务事实，规格 637 行） |
 | 14 | 删除 / 撤回语义 | 不适用（登记不改任何业务数据）；撤销见 DELETE 条目 |
 | 15 | 审计 | 写路由经标准写管线产生 api_request 审计行（source / credential_id 必填，H06） |
-| 16 | 契约测试编号 | `PushTokenTest`（登记 → 列表 → 撤销往返 / 跨账号抢占 OCH-4001 / 非法 platform 与 provider OCH-1007 / 撤销后不再收到通知 / 未配置推送零查表 / CT-21 双面一致）；路由实现 `server/jvm/.../PushTokenRoutes.kt` |
+| 16 | 契约测试编号 | CT-04（登记编号）：`PushTokenTest`（登记 → 列表 → 撤销往返 / 跨账号抢占 OCH-4001 / 非法 platform 与 provider OCH-1007 / 撤销后不再收到通知 / 未配置推送零查表 / CT-21 双面一致）；路由实现 `server/jvm/.../PushTokenRoutes.kt` |
 | 17 | 兼容策略 | RegisterPushTokenRequest 四字段封闭集不扩，新增字段走 additive 登记；PushTokenView 字段只增不改不删 |
 | 18 | 对应 CLI 命令 | `account push-token`（routes.allowlist cli 登记） |

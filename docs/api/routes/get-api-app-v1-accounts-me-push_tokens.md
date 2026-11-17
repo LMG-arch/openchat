@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | 无 |
 | 14 | 删除 / 撤回语义 | 不适用（查询不改数据） |
 | 15 | 审计 | 读路由不产生 api_request 审计行 |
-| 16 | 契约测试编号 | `PushTokenTest`（列表按账号隔离 / 不含令牌本体 / 撤销后 revoked_at 非空） |
+| 16 | 契约测试编号 | CT-04（登记编号）：`PushTokenTest`（列表按账号隔离 / 不含令牌本体 / 撤销后 revoked_at 非空） |
 | 17 | 兼容策略 | PushTokenList.items 结构只增不改不删 |
 | 18 | 对应 CLI 命令 | `account push-token`（routes.allowlist cli 登记） |

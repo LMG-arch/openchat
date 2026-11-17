@@ -17,6 +17,6 @@
 | 13 | 事件副作用 | `account.profile_updated`（既有登记，events.yaml 14 行）：接收面 = 账号自身，载荷含 account_id / profile_version / display_name / avatar_media_id / signature / bio / source / changed_at（D-A-110 口径，不向他人广播） |
 | 14 | 删除 / 撤回语义 | 不适用（资料更新不删除任何资源；清空字段传 null） |
 | 15 | 审计 | 写事务内由标准写管线写入 api_request 审计行（source / credential_id 如实登记） |
-| 16 | 契约测试编号 | `AccountProfileTest`（读写往返 / 空白 display_name OCH-1007 / 头像守卫同形 OCH-3001 / 乐观并发 OCH-4001 / 事件与审计；CT-21 双面一致） |
+| 16 | 契约测试编号 | CT-04（登记编号）：`AccountProfileTest`（读写往返 / 空白 display_name OCH-1007 / 头像守卫同形 OCH-3001 / 乐观并发 OCH-4001 / 事件与审计；CT-21 双面一致） |
 | 17 | 兼容策略 | AccountProfileView 字段只增不改不删；UpdateAccountProfileRequest 四字段封闭集不扩，新增字段走 additive 登记 |
 | 18 | 对应 CLI 命令 | `account profile`（routes.allowlist cli 登记） |
