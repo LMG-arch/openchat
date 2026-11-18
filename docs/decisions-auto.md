@@ -4051,3 +4051,37 @@
 - **探针复验（修复后）**：同一三步探针 → ①直推 develop 被拦、②detached 提交被拦
   （输出点名 detached HEAD）、③`develop` 顶端保持基线 `25eeeea` 未被改变。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是钩子正文、CK-14 执行器与新增判据。
+
+## D-A-303 `pre-commit` 在未出生分支上误拦 + `pre-merge-commit` 缺位（2026-11-18）
+
+- **问题**：D-A-302 的 detached 判定写成 `branch = git rev-parse --abbrev-ref HEAD; [ "$branch" = "HEAD" ]`。
+  该命令在 **unborn branch**（新鲜仓库、首次提交前）同样返回字面值 `HEAD`，
+  与 detached 无法区分 → 任何全新克隆/全新仓的**第一次提交都被永久阻断**。
+  实测 `D:/work/toolchain/probe_da303.sh`：修复前临时仓首次提交被拒（rc 非零）。
+- **同轮实测的第二个缺口**：`git merge --no-ff` 创建合并提交时**不运行 `pre-commit`**
+  （git >= 2.24 走 `pre-merge-commit`）。detached 上做合并提交，随后
+  `git checkout develop && git merge --ff-only <sha>` 同样落到受保护分支 ——
+  与 D-A-302 同一旁路形状，只是换了 git 入口。本仓此前没有 `pre-merge-commit`。
+- **决定**：
+  1. 钩子改用 `branch=$(git symbolic-ref -q --short HEAD) || branch=""`：命名分支（含未出生）
+     返回分支名，detached 返回空。空值一律拒绝（**无 MERGE_HEAD 例外**：detached 上合并
+     再 ff 到 develop 同样是绕过）。
+  2. 新增 `.githooks/pre-merge-commit`，同样用 symbolic-ref 判空并拒绝 detached 合并；
+     普通 feature 合并与在 develop 上合并 feature 不受影响（受保护分支判定仍在 pre-commit）。
+  3. `check_protected_branch_guard()` 判据改为要求 `symbolic-ref` + 显式空值处理 + 可读原因；
+     新增 `check_merge_guard()` 对 `pre-merge-commit` 同口径核验；
+     `REQUIRED_HOOKS` 加入 `pre-merge-commit`（存在 / 非空 / 纳入版本控制 / index 100755）。
+- **依据**：① `symbolic-ref -q --short HEAD` 是 git 提供的唯一区分「未出生命名分支」与
+  「detached」的手段，`rev-parse` 两者同形；② 合并入口是 pre-commit 的盲区，
+  规则必须挂在每个能产生提交的入口上；③ 「宁窄不宽」——静态判据只核三项文本特征，
+  不做脚本语义推断（同 D-A-272…302 口径）。
+- **判据**：`tests/unit/test_protected_branch_guard.py` 10 项（原 6 + 合并钩子活体 1 +
+  合并钩子负向 3）；`test_hooks_active_guard` 因 REQUIRED_HOOKS 扩项自动覆盖新钩子的
+  可执行位与 index 记录。
+- **探针复验（修复后，`probe_da303.sh`）**：
+  ① 未出生命名分支首次提交 → **成功**（不再误拦）；
+  ② detached 提交 → 拒绝，输出点名 detached HEAD；
+  ③ detached `merge --no-ff` → 拒绝，`MERGE_HEAD` 仍存在（合并未完成）。
+- **负向验证**：旧钩子正文（abbrev-ref 形态）喂给 `check_protected_branch_guard` 必红；
+  symbolic-ref 但无空值处理必红；有判定但无可读原因必红。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是钩子、CK-14 执行器与判据。
