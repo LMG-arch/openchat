@@ -54,6 +54,20 @@ _UTF16_NUL_RATIO = 0.4
 _UTF16_OTHER_NUL_RATIO = 0.05
 _PRINTABLE_RATIO = 0.85
 
+# BOM-less CJK-heavy text (D-A-310): the ratio heuristic above only holds for
+# ASCII-dominant text. CJK code units have non-NUL high bytes, so a UTF-16 or
+# UTF-32 file that is mostly Chinese has almost no NUL layout at all and was
+# classified as binary — an encoding-level bypass of the same family as
+# D-A-308/309. The fallback tries every BOM-less Unicode encoding and accepts
+# it only when the sample decodes with **zero** replacement characters and is
+# highly printable. Calibration (project venv): real text in any of the four
+# encodings gives ratio 1.0 / 0 replacements; random bytes as UTF-16 give 0.87
+# with replacements; random bytes as UTF-32 are 1.0 printable but every sample
+# character is U+FFFD; zero padding is 0.0 printable.
+_VALID_DECODE_PRINTABLE_RATIO = 0.95
+_BOMLESS_CANDIDATE_ENCODINGS = ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+_DECODE_SAMPLE_BYTES = 8192
+
 
 def _bom_encoding(data: bytes) -> str | None:
     for bom, encoding in _BOM_ENCODINGS:
@@ -70,23 +84,72 @@ def _mostly_printable(text: str) -> bool:
     return good / len(sample) >= _PRINTABLE_RATIO
 
 
-def _bomless_utf16_encoding(data: bytes) -> str | None:
-    if len(data) < 4 or len(data) % 2:
-        return None
-    pairs = len(data) // 2
-    even_nul = data[0::2].count(0) / pairs
-    odd_nul = data[1::2].count(0) / pairs
-    if odd_nul >= _UTF16_NUL_RATIO and even_nul <= _UTF16_OTHER_NUL_RATIO:
-        encoding = "utf-16-le"
-    elif even_nul >= _UTF16_NUL_RATIO and odd_nul <= _UTF16_OTHER_NUL_RATIO:
-        encoding = "utf-16-be"
-    else:
-        return None
-    try:
-        text = data.decode(encoding)
-    except UnicodeDecodeError:
-        return None
-    return encoding if _mostly_printable(text) else None
+def _decodes_as_text(data: bytes, encoding: str) -> bool:
+    """样本可无替换符解码且高可打印 = 该编码下的文本（D-A-310）。
+
+    只取前 `_DECODE_SAMPLE_BYTES` 字节以免整文件四次解码；末尾一个坏字符
+    可能来自样本截断切开了编码单元（UTF-16 代理对 / UTF-32 四字节组），
+    故只放宽**最后一个**字符，其余任何 U+FFFD 即判失败。
+
+    两道附加条件用于排除「任何字节流都能解码成可打印字符」的假阳性：
+    - UTF-16：全文件 NUL 比例必须 < 40%。真实 UTF-16 文本只有 ASCII 片段
+      产生 NUL，非 ASCII 文本（CJK / 西里尔等）NUL 极少；ASCII 为主时早已
+      被比例启发式接手，兜底只该处理「非 ASCII 为主」的文件。反例
+      `b"\\x00\\x01" * 64` NUL 比例 50%、解码为可打印的 U+0100，仍须排除。
+    - UTF-32：要求解码样本全部落在 BMP（ord ≤ 0xFFFF）且至少含一个字母
+      或数字。真实无 BOM UTF-32 中文 / 西里尔等文本都在 BMP；该条件排除
+      `b"\\x00\\x01" * 64` 这类四字节组恰好解成合法增补平面码位（U+10001）
+      的构造，随机字节则必然出现非法码位（U+FFFD）。
+    """
+    text = data[:_DECODE_SAMPLE_BYTES].decode(encoding, "replace")
+    body = text[:-1]
+    if not body or "�" in body:
+        return False
+    good = sum(1 for ch in body if ch.isprintable() or ch in "\r\n\t\f")
+    if good / len(body) < _VALID_DECODE_PRINTABLE_RATIO:
+        return False
+    if encoding in ("utf-16-le", "utf-16-be"):
+        return data.count(0) / len(data) < _UTF16_NUL_RATIO
+    return (
+        any(ch.isalnum() for ch in body)
+        and all(ord(ch) <= 0xFFFF for ch in body)
+    )
+
+
+def _bomless_text_encodings(data: bytes) -> tuple[str, ...]:
+    """无 BOM Unicode 文本的候选编码，返回**全部**干净解码视图（D-A-310）。
+
+    先跑 ASCII 导向的 NUL 比例启发式（快且精确）；失败后再用解码有效性
+    兜底。两种字节序都可能「干净解码成另一串 CJK」，无法只凭可打印率
+    判定哪一种是真实编码，故不做单选——调用方对每个视图都跑规则，避免
+    选错字节序时手机号在解码视图里消失。无 NUL 的 blob 不走本函数。
+    """
+    if len(data) < 4:
+        return ()
+    encodings: tuple[str, ...] = ()
+    if len(data) % 2 == 0:
+        pairs = len(data) // 2
+        even_nul = data[0::2].count(0) / pairs
+        odd_nul = data[1::2].count(0) / pairs
+        if odd_nul >= _UTF16_NUL_RATIO and even_nul <= _UTF16_OTHER_NUL_RATIO:
+            encodings = ("utf-16-le",)
+        elif even_nul >= _UTF16_NUL_RATIO and odd_nul <= _UTF16_OTHER_NUL_RATIO:
+            encodings = ("utf-16-be",)
+    if encodings:
+        try:
+            text = data.decode(encodings[0])
+        except UnicodeDecodeError:
+            encodings = ()
+        else:
+            if not _mostly_printable(text):
+                encodings = ()
+        if encodings:
+            return encodings
+    return tuple(
+        encoding
+        for encoding in _BOMLESS_CANDIDATE_ENCODINGS
+        if _decodes_as_text(data, encoding)
+    )
 
 
 def is_text_blob(data: bytes) -> bool:
@@ -97,13 +160,14 @@ def is_text_blob(data: bytes) -> bool:
     文本——UTF-16 / UTF-32 **就是**以 NUL 填充的合法文本载体，直接按二进制
     跳过等于「换个编码即整文件免检」（D-A-309）。因此带 BOM 的文本编码一律
     视为文本；无 BOM 的 UTF-16 用奇偶位 NUL 比例 + 可打印率双重启发式判定，
-    两者任一不满足即仍按二进制排除。
+    比例启发式对 CJK 为主的文件不成立，再以「零替换符 + 高可打印率」的
+    有效解码兜底（D-A-310）；两者都不成立才按二进制排除。
     """
     if _bom_encoding(data) is not None:
         return True
     if BINARY_MARKER not in data:
         return True
-    return _bomless_utf16_encoding(data) is not None
+    return bool(_bomless_text_encodings(data))
 
 
 def decode_texts(data: bytes) -> list[str]:
@@ -115,10 +179,15 @@ def decode_texts(data: bytes) -> list[str]:
     消失；latin-1 视图逐字节保留 ASCII，命中仍然可见。合法 UTF-16 的 ASCII
     片段在两个视图里不会同时误报（解码视图命中、字节视图因 NUL 插空而不命中）。
     """
-    encoding = _bom_encoding(data) or _bomless_utf16_encoding(data)
-    if encoding is None:
+    bom_encoding = _bom_encoding(data)
+    if bom_encoding is not None:
+        return [data.decode(bom_encoding, "replace"), data.decode("latin-1")]
+    encodings = _bomless_text_encodings(data)
+    if not encodings:
         return [data.decode("utf-8", "replace")]
-    return [data.decode(encoding, "replace"), data.decode("latin-1")]
+    views = [data.decode(encoding, "replace") for encoding in encodings]
+    views.append(data.decode("latin-1"))
+    return views
 
 
 def decode_text(data: bytes) -> str:
