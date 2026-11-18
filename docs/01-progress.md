@@ -673,3 +673,13 @@
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
 - **门禁证据（D-A-301）**：`dev check` **ALL 13 STAGES GREEN**（`D:/work/toolchain/devcheck-da301.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (601 test(s), 0 failed)`，Python 单元 597 → **601 项 / 0 失败**；CK-13 753 文件零命中；JVM 全模块 OVER）。develop 侧复验：`check_hooks_active` → `None`，`hook_index_modes` → 两钩子均 `100755`。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。钩子执行面现由三层判据共同守卫：`core.hooksPath` 指向仓内 `.githooks`（D-A-300）、脚本存在且非空（D-A-300）、index 模式为 `100755` 且已纳入版本控制（D-A-301）。
+
+### D-A-302 detached HEAD 绕过禁直推闸（2026-11-18）
+
+- **2026-11-18 终态维护（detached HEAD 可整体绕过禁直推闸，D-A-302）**：不新增 T 编号。D-A-300 守住了「钩子是否挂着」、D-A-301 守住了「钩子是否可执行」，本轮问第三层：**规则本身能否被一条命令绕开**。**实测成立**（`D:/work/toolchain/probe_da302{,.b}.sh`，临时仓装同一份钩子）：① develop 直接 commit 被拦；② `git checkout --detach` 后 commit —— `--abbrev-ref HEAD` 返回字面值 **`HEAD`**，与 `main` / `develop` 都不相等，**整段判定被跳过、提交成功**（`5396f42`）；③ `git checkout develop && git merge --ff-only 5396f42` → develop 顶端即该提交。**净结果：同一份变更落到受保护分支，禁直推闸一次都没执行**，且 D-A-300 / D-A-301 三层判据全绿（`hooksPath` 正常、钩子 `100755`、内容含 `develop` 字样）。
+- **修复**：① 钩子——`branch = HEAD` 且非 merge 提交时拒绝，并给出三条可读说明（绕过路径 / 请切 feature 分支 / `git switch -c` 命令）；**不采用「detached 一律放行」**：R69 针对的是结果（受保护分支落提交），detached 提交正是绕过的中间态。② 静态判据——`release_check.py` 新增 `check_protected_branch_guard()`，解析 `pre-commit` 正文要求「`HEAD` 比较」+「`detached` 可读原因」，缺则 CK-14 报红（静态核而非行为模拟：门禁里真去 commit 受保护分支会污染仓状态）。
+- **判据**（`tests/unit/test_protected_branch_guard.py` **6 项**）：detached 必拦且**不产生提交** / feature 分支照常可提交（**防过度修复**——一刀切会让人绕过整套钩子）/ develop 直推仍拦 / 端到端走完三步绕过后 develop 顶端不变 / 静态检查点名缺什么 / 真实仓含该判定。
+- **判据口径修正（记录以免下次误判）**：`git commit` 会把钩子 `exit 4` **归一为 1**，故判据须断言「非零 + 未产生提交 + 输出含原因」，不能断言 `rc==4`；本轮初版因此 2 项假失败，已修。
+- **负向验证（真实回退，已逐字节还原）**：换回修复前钩子（`4535927:.githooks/pre-commit`）→ detached 提交 **rc=0 成功**，1 项 FAILED + 2 项 ERROR；还原后 6 项全绿。**探针复验（修复后）**：三步全被拦，develop 顶端保持基线 `25eeeea`。
+- **门禁证据（D-A-302）**：`dev check` **ALL 13 STAGES GREEN**（`D:/work/toolchain/devcheck-da302.log`，13 阶段逐段 `[PASS]`、**零 `[FAIL]`**；`dev test unit: OK (607 test(s), 0 failed)`，Python 单元 601 → **607 项 / 0 失败**；CK-13 754 文件零命中；CK-14 OK）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。**下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
