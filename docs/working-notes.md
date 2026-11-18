@@ -6268,3 +6268,31 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 可能让人误以为「全干净」。可查：新建一个未跟踪文件写入命中，跑 `run_scan` 看是否 0 命中。
 开工第一步：读 `iter_scannable_files` 与手册 12.1 / 12.3 对「扫描面」的原文，确认是否要扩到
 「跟踪 + 工作区未忽略文件」；若属实现与契约不符才施工，否则登记为非缺口。
+
+## 续会话 82 开工（2026-11-18）：pre-commit 钩子不做内容脱敏扫描（D-A-299）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。上一轮 D-A-298 已合入 develop（`3735f3a`）。
+
+**上一轮「下一步」的实测结论（未跟踪文件）**：`iter_scannable_files()` 只扫 `git ls-files`，
+未跟踪文件与 .gitignore 路径都不在面内——但**已暂存**的文件会被扫到（`git ls-files` 含 index）。
+故「未跟踪文件不扫」属口径合理（R65 管的是提交内容），登记为非缺口，不再施工。
+
+**本轮真实缺口：pre-commit 钩子只查扩展名，不扫暂存内容**
+- `.githooks/pre-commit` 只做两件事：禁直推 main/develop、禁暂存 *.pem / *.env 等**文件名**。
+- 实测（`D:/work/toolchain/probe_da299c.py`，临时仓装同一份钩子）：暂存一个含合成号形的
+  `.md` 文件 → **commit rc=0，提交成功**（内容泄漏顺利进入历史）。
+- 硬约束 3 原文：「未脱密内容禁止进入任何提交及历史，禁止先上传再删除」；CK-13 是唯一执行者，
+  但它只在 `dev check` 里跑，**提交动作本身没有内容闸**。历史不可抹除，事后 `dev check` 抓到
+  也已形成既成事实。
+
+**设计（本轮施工）**
+1. `privacy.py` 新增 `staged_files()` / `staged_text()` / `scan_staged()`：
+   扫的是 **index 内容**（`git show :<path>`），不是工作区文件——提交进去什么就扫什么，
+   避免「工作区已改回去、暂存区仍是旧内容」的漏检；豁免键沿用 (file, rule, line)。
+2. `privacy scan --staged` 子选项，命中即 exit 4。
+3. `.githooks/pre-commit` 追加第 3 道：调用 staged 扫描；**工具不可用即 fail-closed（exit 4）**
+   并打印修复指引——R67 禁止全局关闭扫描，留一个「找不到 python 就跳过」的软通道等于后门。
+4. 判据 `tests/unit/test_privacy_scan_staged_guard.py`：暂存内容命中必红 / 工作区改回不影响
+   index 判定 / 未暂存文件不进入渲染 / 豁免按行生效 / 钩子脚本必须调用 staged 扫描（反软化）。
+
+**下一步**：先写 privacy.py 的三个函数与 CLI，再改钩子，最后补判据与负向验证。
