@@ -6438,3 +6438,31 @@ develop 上复验：`check_hooks_active` → None，`scan_tree` → 0 violations
 - 修复动作：`git update-index --chmod=+x .githooks/pre-commit .githooks/commit-msg`。
 
 **下一步**：先改 `release_check.py` 加 mode 校验并落 index 位，再补判据，再负向验证。
+
+## 续会话 84 收口（2026-11-18）：D-A-301 已合入 develop
+
+**本轮完成**：D-A-301 钩子可执行位已合回 `develop`（merge `5d2d820`，提交链
+`4c842f2` 设计 / `67edd7b` 实现 / `9890dbe` 决策 / `44267fd` 进展 / `a3ada93` 门禁证据）。
+
+**真实缺陷（本轮实际修复，不是造判据）**
+- `git ls-files -s .githooks/` 显示两钩子 index 模式长期是 **`100644`**（非可执行）；
+  工作区因 Windows `core.fileMode=false` 恒显示 `rwxr-xr-x`，两者不一致。
+- Linux 上 git 跳过不可执行钩子且**不报错** → 克隆后三道闸全部消失。
+- 修复：`git update-index --chmod=+x` 两钩子 → `100755`（develop 上已复验）。
+
+**落盘结果**
+- `release_check.py`：新增 `hook_index_modes()`（读 index 而非工作区）；
+  `check_hooks_active()` 增两道判定：未纳入版本控制必红 / index 非 `100755` 必红（含修复命令）。
+- `tests/unit/test_hooks_active_guard.py`：10 → **14 项**。
+
+**门禁证据**：`dev check` **ALL 13 STAGES GREEN**（`D:/work/toolchain/devcheck-da301.log`，
+零 `[FAIL]`；`dev test unit: OK (601 test(s), 0 failed)`；CK-13 753 文件零命中）；
+develop 复验 `check_hooks_active` → None、`hook_index_modes` → 均 `100755`。
+
+**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
+
+**下一轮可选开工点（未立项，供续跑参考）**
+1. `.githooks/commit-msg` 只校验首行 —— **本轮已判为非缺口**，不再施工（理由见 D-A-301）。
+2. `core.fileMode=false` 本身：本仓在 Windows 上关闭了文件模式跟踪，任何新钩子脚本都
+   可能重蹈 100644。可考虑在 `.githooks` 目录加 README 或 `dev check` 输出提示；
+   但这属「文档提醒」而非可机械判定的缺陷，暂不立项。
