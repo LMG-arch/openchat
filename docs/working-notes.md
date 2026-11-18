@@ -5714,3 +5714,44 @@ index.md「鉴权」行三类鉴权 ↔ allowlist `auth` 集合：CK-01 **已硬
 
 **下一轮开工点**：allowlist 的 `surface` 列与路径前缀一致性（实测 0 不一致，但疑无判据——
 把某条 app 路由 `surface` 写成 `relay` 开跑前先实测是否被抓）。
+
+## 续会话 71（2026-11-18）：allowlist `surface` 列判据（D-A-288 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-287 已合入（`a527fe9`，dc70 全绿 / Python 531 项）。
+
+**本轮目标**（承接上一轮「下一步」）：allowlist `surface` 列与路径前缀一致性。
+
+**实测（真实缺口）**：把 `/api/app/v1/conversations` 的 `surface: app` 改成 `surface: relay`
+→ 13 个守卫文件 **95 项全 OK**，`contract validate: OK (CK-01)`，`contract diff: OK`。
+全仓只有 `bizcmd.py` / `test_biz_cli.py` 读 `surface` 键，**无任何判据核它的取值**。
+
+**下一步**：`tests/unit/test_allowlist_surface_guard.py` 3 项——
+① surface ∈ 五类（server/app/agent/admin/relay）；
+② surface 必须与路径前缀一致（前缀 → surface 唯一映射，实测 135 条 0 不一致）；
+③ 非平凡 + 活体 + 纯函数自证（含空映射判红）。
+口径：不判「OpenAPI 文件里是否声明该 path」（那是 CK-03/CT 的职责，重复判定造双源）。
+
+## 续会话 71 收口（2026-11-18）：allowlist `surface` 列判据（D-A-288）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-287 已合入（`a527fe9`，dc70 全绿 / Python 531 项）。
+
+**实测（真实缺口）**：`/api/app/v1/conversations` 的 `surface: app` → `relay` 下，13 个守卫文件
+**95 项全 OK**、CK-01 OK、CK-12 `contract diff` 也报无变更。全仓只有 `bizcmd.py` / `test_biz_cli.py`
+读 `surface`（按值取用不校验）。`surface` 是契约面归属索引键，CK-01 只校验 auth / idempotent / 结构。
+
+**收口（D-A-288）**：`tests/unit/test_allowlist_surface_guard.py` **4 项**。
+- `surface ∈ {server, app, agent, admin, relay}`；且必须等于 `PREFIX_SURFACE` 由前缀推导的值。
+- 非平凡 + 活体（≥130 路由 / 五面各 ≥1 / app 与 agent 各 ≥50 / 两条活体路径）。
+- 可选前缀 `/api/group/v1` 下不得有路由（面归属取决于启用形态，不唯一）。
+- 自证含「空映射表时任何 surface 都判红」。
+- 口径：不判 OpenAPI 文件是否声明该 path（CK-03 / CT 职责，避免双源）；
+  `/ws/agent/v1` → `agent`（事件面不单列文件，实测分布吻合）。
+
+**实测数据（下轮可直接引用）**：135 条路由，agent 65 / app 60 / admin 5 / relay 4 / server 1，
+面与前缀不一致 0，可选前缀下路由 0。
+
+**门禁证据（D-A-288）**：`dev check` ALL 13 STAGES GREEN / EXIT=0（dc71；Python 531 -> **535 项 / 0 失败**）。
+
+**下一轮开工点**：allowlist 的 `cli` 列——CK-10 只判「非空 + 命令名已注册」，不判命令族与
+surface / fg 匹配（把 app 面路由的 `cli` 写成 `relay register`，命令名已注册、CK-10 全绿，
+但命令族与会话能力无关）。开跑前先实测是否真被抓。
