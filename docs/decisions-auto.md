@@ -3648,3 +3648,57 @@
   `test_route_doc_idempotency_guard.test_every_page_idempotency_matches_contract` 与
   `test_openapi_and_allowlist_agree` **2 项 FAILED** 并实名点名该 operation。**不造判据。**
   实测基线：135 个 operation / 88 个 `idempotent: true`，全部声明了该请求头，缺声明 **0**。
+
+- **问题（AsyncAPI 通道地址与消息引用零判定面，D-A-292）**：`contracts/asyncapi/openchat.events.v1.yaml`
+  是事件面的唯一契约源——`channels.*.address` 声明「往哪里订阅 / 往哪里回调」，
+  `channels.*.messages` 引用 `components.messages`。Agent 实时事件流的地址 `/ws/agent/v1`
+  在实现侧只出现一次（`server/jvm/.../AgentWebSocketRoutes.kt` 的 `webSocket("/ws/agent/v1")`），
+  其正确性完全依赖契约与实现**人工保持一致**。实测取证（先测后施工）：把 `agentWebSocket` 通道的
+  `address: /ws/agent/v1` 改成 `/ws/agent/v999` → `test_contract_event_reference_guard` /
+  `test_route_doc_event_guard` / `test_docs_config_name_guard` 共 **19 项全 OK**、
+  `contract validate: OK (CK-01)`、`contract diff: OK`。**没有任何一层核 AsyncAPI 的通道地址。**
+- **决定**：新增 `tests/unit/test_asyncapi_channel_guard.py` **4 项**——
+  ① 通道的 `address` 若是**绝对路径**（以 `/` 开头，即不依赖部署者填值的模板地址），必须命中
+  `routes.allowlist.yaml` 的 `prefixes` 之一，违约点名「通道名 / 地址 / 已登记前缀集合」；
+  ② 通道 `messages` 的每个 `$ref` 必须解析到同文件 `components.messages` 已声明的消息，
+  非 `#/components/messages/<名>` 形态的 `$ref` 亦判红（不给模糊匹配留绕过面）；
+  ③ 扫描面非平凡 + **活体**（≥2 个通道 / ≥2 处消息引用 / 活体通道 `agentWebSocket` 的地址必须是
+  `/ws/agent/v1` / 模板地址 `{agent_webhook_url}` 必须被正确跳过 / 前缀表 ≥5 且含 `/ws/agent/v1`）；
+  ④ 纯函数负向自证（未登记路径判红 / 已登记放行 / 模板地址跳过 / 空前缀表时任何绝对地址都判红 /
+  空文档不误报 / 悬空消息判红 / 错误形态的 `$ref` 判红）。
+- **依据**：① 后果具体——第三方照 AsyncAPI 连 `/ws/agent/v999` 会一直被拒（实现侧只有
+  `/ws/agent/v1`），而 `routes.allowlist.yaml` 的 `/ws/agent/v1` 前缀下没有路由条目与其对账，
+  两侧各自自洽、整体不通；排障方向会先怀疑 WebSocket 握手 / 鉴权，而不是契约笔误。
+  ② 门禁全绿的机制性原因——CK-01 只校验 OpenAPI（`contracts/openapi/*`），对 AsyncAPI 仅核
+  「是否存在 / `asyncapi` 版本字段」；CK-03 只比对 allowlist 与 OpenAPI 的（方法, 路径）；
+  既有事件守卫（D-A-252 `test_contract_event_reference_guard`、D-A-214 `test_event_emission_guard`）
+  守的是**事件名**（`message.created` 这类反引号点分名）与 `events.yaml` 的登记关系，
+  完全不碰 AsyncAPI 的 `channels` / `address` / `messages` 结构。③ 判据集对称性——本轮已连续补齐
+  allowlist 侧四个索引键（`fg` / `ct` D-A-287、`surface` D-A-288、`(method, path)` 唯一 D-A-289）、
+  OpenAPI 侧 tag 引用（D-A-290）与 security 方案（D-A-291），**AsyncAPI 侧结构完整性仍整片空白**，
+  而它是事件面唯一的机器可读契约。
+- **口径取舍（宁窄不宽，同 D-A-272 … 291）**：① **只判绝对路径地址**，不判
+  `{agent_webhook_url}` 这类模板地址——它由部署者填值，本机无法验证最终形态，强行校验必造假阳性
+  （自证里专测「模板地址被跳过」）；② **不判「实现里是否存在该路由」**——WebSocket 不登记在
+  `routes.allowlist.yaml` 的 `routes` 列表里（只有前缀），实现侧对应关系由
+  `AgentWebSocketRoutesTest` 守着，重复判定会造双源；③ 通道内 `messages` 的键是**该通道的局部名**
+  （实测 `eventEnvelope` 小写 e），真正的解析目标是 `$ref` 指向的
+  `#/components/messages/EventEnvelope`——**判引用目标而非局部名**，否则会因大小写差异造假阳性；
+  ④ 不判 `operations`（本仓 AsyncAPI 实测无该段）、不判 `servers.host`（部署者提供，规格 10.16 已明确）。
+- **实测零违约（修复前即零，本轮不改契约源）**：2 个通道（`agentWebhook` 模板地址 /
+  `agentWebSocket` = `/ws/agent/v1`）、2 处消息引用（均指向 `#/components/messages/EventEnvelope`）、
+  7 个已登记前缀，地址未登记 **0**、消息悬空 **0**。**零契约源 / 零文档 / 零生成物改动。**
+- **负向验证（两类真实变异，新旧对照）**：① `address: /ws/agent/v1` → `/ws/agent/v999`：
+  既有 19 项事件守卫 + CK-01 + CK-12 全 OK，新判据 **FAILED 2 项**（地址未登记 / 活体地址不符）；
+  ② 首个 `$ref: "#/components/messages/EventEnvelope"` → `GhostEnvelope`：既有全绿，
+  新判据 **FAILED 1 项**并实名点名「`channels.agentWebhook.messages.eventEnvelope` 的 `$ref`
+  指向未声明的消息 `GhostEnvelope`」。两次均 `cp` 逐字节还原后 4 项全绿、`git status` 零残留。
+- **同轮已登记的两个非缺口（避免下轮重做）**：① allowlist `idempotent` 列 ↔
+  `X-Openchat-Idempotency-Key` 参数——删参数后 `test_route_doc_idempotency_guard` 2 项 FAILED；
+  ② 跨文件 `$ref` → `../schemas/*.json#/$defs/<key>` 悬空子键——`contract validate` 直接 exit 4
+  （校验在 `tools/openchatctl/openchatctl/contractgen/validate.py:109`），基线 437 处跨文件引用、
+  悬空 0。
+- **门禁证据（D-A-292）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（13 阶段逐段 `[PASS]`；
+  契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 545 → **549 项 / 0 失败**、
+  契约 23 项 OK）。契约源零改动，无 CHG 登记需求。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。

@@ -5948,3 +5948,88 @@ Python 单元 541 → **545 项 / 0 失败**。
 的 `#/$defs/...` 子键是否存在**（D-A-256 只判同文件 components）。
 开跑前先变异实测：把某个 response 的 schema 引用改成
 `../schemas/common.schema.json#/$defs/Ghost`（不存在的 def），看守卫链是否抓得到。
+
+## 续会话 74 第二轮转查（2026-11-18）：idempotent 列 ↔ Idempotency-Key 参数 = 非缺口（勿重做）
+
+**实测**：把 `POST /api/app/v1/conversations/{conversation_id}/messages` 的
+幂等键参数引用整行删掉 →
+`test_route_doc_idempotency_guard.test_every_page_idempotency_matches_contract` +
+`test_openapi_and_allowlist_agree` **2 项 FAILED**，实名点名该 operation。
+→ **已有充分判定面，不造判据。** 已 `cp` 逐字节还原（`git status` 零残留）。
+
+**实测数据（下轮可直接引用）**：135 个 operation / 88 个 `idempotent: true`，
+全部都在 `parameters` 里声明了 `X-Openchat-Idempotency-Key`（经 `components.parameters.idempotencyKey`
+引用），缺声明 **0**。
+
+**门禁证据（D-A-291）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`devcheck-da291.log`），
+Python 单元 541 → **545 项 / 0 失败**。
+
+**下一轮开工点（优先级最高，直接开跑）**：OpenAPI `responses` 里 `content` 的
+`application/json` schema 引用必须可解析——D-A-256 的 `test_openapi_ref_guard` 已覆盖
+`#/components/...` 悬空面（实测 4 项全绿），但**未覆盖 `$ref` 跨文件指向 `../schemas/*.json`
+的 `#/$defs/...` 子键是否存在**（D-A-256 只判同文件 components）。
+开跑前先变异实测：把某个 response 的 schema 引用改成
+`../schemas/common.schema.json#/$defs/Ghost`（不存在的 def），看守卫链是否抓得到。
+
+## 续会话 75（2026-11-18）：两处非缺口实测 + AsyncAPI 频道面探针
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-291 已合入 develop（52f1dd6，dc74 全绿 / Python 545 项）。
+
+**本轮第一件事：两个「下一步」候选均已实测为非缺口（勿重做）**
+
+① **allowlist `idempotent` 列 ↔ operation 声明 `X-Openchat-Idempotency-Key`**
+删掉 `POST /api/app/v1/conversations/{conversation_id}/messages` 的幂等键参数引用整行 →
+`test_route_doc_idempotency_guard` 的 `test_every_page_idempotency_matches_contract` 与
+`test_openapi_and_allowlist_agree` **2 项 FAILED**。已有判定面。基线：135 op / 88 个
+`idempotent: true` 全部已声明、缺声明 0。
+
+② **跨文件 `$ref` 指向 `../schemas/*.json#/$defs/<key>` 的悬空子键**
+把 `parameters/apiVersion` 的 `ApiVersion` 改成 `GhostDef` →
+**CK-01 `contract validate` 直接 exit 4**，报
+`openapi/openchat.app.v1.yaml: $ref 'schemas/common.schema.json#/$defs/GhostDef' points to unknown $defs entry`。
+校验实现在 `tools/openchatctl/openchatctl/contractgen/validate.py:109`。
+基线：五份 OpenAPI 共 **437 处**跨文件 `$ref`，`$defs` 子键悬空 **0**。
+→ 两者都**不造判据**，`cp` 逐字节还原、`git status` 零残留。
+
+**说明**：`test_contractgen_dirs` 在该变异下 4 项 FAILED 属生成物未重生成的连带效应，
+不是独立判据面。
+
+**本轮拟施工方向（待探针确认）**：AsyncAPI 频道面 ↔ 实现 / allowlist 的 `/ws/agent/v1` 事件面。
+`contracts/asyncapi/openchat.events.v1.yaml` 声明 channels / operations，若其中声明的频道或
+消息在 allowlist / events.yaml 里无对应登记，则第三方按 AsyncAPI 订阅时会拿到不存在的通道。
+先做变异实测，绿了才施工。
+
+## 续会话 75 收口（2026-11-18）：AsyncAPI 通道地址 + 消息引用判据（D-A-292）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-291 已合入 develop（`52f1dd6`，dc74 全绿 / Python 545 项）。
+
+**先落盘的两个非缺口（勿重做）**
+1. allowlist `idempotent` ↔ `X-Openchat-Idempotency-Key`：删参数 → `test_route_doc_idempotency_guard` 2 项 FAILED。
+2. 跨文件 `$ref` → `../schemas/*.json#/$defs/<key>` 悬空：`contract validate` 直接 exit 4
+   （校验在 `tools/openchatctl/openchatctl/contractgen/validate.py:109`）。基线 437 处引用、悬空 0。
+
+**本轮缺口：AsyncAPI `channels.*.address` / `channels.*.messages` 零判定面**
+- 变异 `agentWebSocket.address` `/ws/agent/v1` → `/ws/agent/v999`：19 项事件守卫 + CK-01 + CK-12 全 OK。
+- 机制性原因：CK-01 只校验 OpenAPI；CK-03 只比对 allowlist ↔ OpenAPI；D-A-252 / D-A-214 守的是
+  **事件名** ↔ `events.yaml`，不碰 `channels` / `address` / `messages` 结构。
+
+**收口（D-A-292）**：`tests/unit/test_asyncapi_channel_guard.py` **4 项**。
+- `channel_address_problems()`：绝对路径地址必须在 allowlist `prefixes` 里；模板地址跳过。
+- `channel_message_problems()` + `iter_channel_messages()`：**核 `$ref` 指向的
+  `#/components/messages/<名>`**，不核通道内局部名（实测局部名是小写 `eventEnvelope`，
+  核局部名会因大小写差异造假阳性）；非该形态的 `$ref` 亦判红。
+- 非平凡 + 活体（2 通道 / 2 处引用 / `agentWebSocket` = `/ws/agent/v1` / 模板地址被跳过 / 前缀 ≥5）。
+- 纯函数自证 8 例（含「空前缀表时任何绝对地址都判红」「模板地址跳过」「错误形态 `$ref` 判红」）。
+- **零契约源改动**（修复前实测即零违约），无 CHG 登记。
+
+**负向验证**：地址变异 → FAILED 2 项（地址未登记 / 活体地址不符）；`$ref` 变异 → FAILED 1 项
+并实名点名 `channels.agentWebhook.messages.eventEnvelope`。`cp` 还原后 4 项全绿、零残留。
+
+**门禁证据（D-A-292）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`devcheck-da292.log`），
+Python 单元 545 → **549 项 / 0 失败**。
+
+**下一轮开工点**：`contracts/events.yaml` 的 `groups[].events[]` 与实际投递面的闭合度——
+既有守卫只守「事件名已登记」（存在性），不守 `groups` 分组里的事件是否被任何订阅入口
+（`/api/agent/v1/webhooks` 的 `event_types` 请求体、`SubscribeRequest` schema 的枚举）
+覆盖。若某分组下的事件在订阅 schema 的枚举里缺失，第三方**永远订阅不到该类事件**，
+而所有守卫仍绿。先做变异实测：把 `SubscribeRequest` 里某个事件枚举删掉，看守卫链是否抓得到。
