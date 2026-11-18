@@ -6605,4 +6605,11 @@ CK-13 内容扫描；D-A-299 的内容闸只挂在 `pre-commit`，而 `git merge
 **门禁首跑失败并修正（续会话 88）**：`devcheck-da304c.log` 有 1 项失败——
 `test_config_docs.PublishCheckTest`（publish check exit 4）。原因是新判据把密钥样本写成字面量，
 被 CK-13「密钥形赋值」命中本测试文件自身（D-A-295 同型自伤）。已改为运行时拼装并新增
-`test_probe_samples_are_not_literal_on_disk` 自证；22 项相关单测全绿。正在重跑 `devcheck-da304d.log`。
+`test_probe_samples_are_not_literal_on_disk` 自证；22 项相关单测全绿。
+
+**收口**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/devcheck-da304e.log`，
+`dev test unit: OK (617 test(s), 0 failed)`；CK-13 755 文件零命中；CK-14 OK）。探针
+`probe_da304.sh` 复验：`merge rc=1`、develop 顶端不变（`27925ef`）、`.env` 未入历史、
+bad commit 不在历史上。提交 `3c6027f`，合回 `develop` `be59509`。决策 D-A-304 与进度表已登记。
+**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席），无未解决阻塞。
+下一轮从「下一任务编号 = 无」继续找可选开工点（先实测缺口再施工，不造恒真判据）。
