@@ -5948,3 +5948,53 @@ Python 单元 541 → **545 项 / 0 失败**。
 的 `#/$defs/...` 子键是否存在**（D-A-256 只判同文件 components）。
 开跑前先变异实测：把某个 response 的 schema 引用改成
 `../schemas/common.schema.json#/$defs/Ghost`（不存在的 def），看守卫链是否抓得到。
+
+## 续会话 74 第二轮转查（2026-11-18）：idempotent 列 ↔ Idempotency-Key 参数 = 非缺口（勿重做）
+
+**实测**：把 `POST /api/app/v1/conversations/{conversation_id}/messages` 的
+幂等键参数引用整行删掉 →
+`test_route_doc_idempotency_guard.test_every_page_idempotency_matches_contract` +
+`test_openapi_and_allowlist_agree` **2 项 FAILED**，实名点名该 operation。
+→ **已有充分判定面，不造判据。** 已 `cp` 逐字节还原（`git status` 零残留）。
+
+**实测数据（下轮可直接引用）**：135 个 operation / 88 个 `idempotent: true`，
+全部都在 `parameters` 里声明了 `X-Openchat-Idempotency-Key`（经 `components.parameters.idempotencyKey`
+引用），缺声明 **0**。
+
+**门禁证据（D-A-291）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`devcheck-da291.log`），
+Python 单元 541 → **545 项 / 0 失败**。
+
+**下一轮开工点（优先级最高，直接开跑）**：OpenAPI `responses` 里 `content` 的
+`application/json` schema 引用必须可解析——D-A-256 的 `test_openapi_ref_guard` 已覆盖
+`#/components/...` 悬空面（实测 4 项全绿），但**未覆盖 `$ref` 跨文件指向 `../schemas/*.json`
+的 `#/$defs/...` 子键是否存在**（D-A-256 只判同文件 components）。
+开跑前先变异实测：把某个 response 的 schema 引用改成
+`../schemas/common.schema.json#/$defs/Ghost`（不存在的 def），看守卫链是否抓得到。
+
+## 续会话 75（2026-11-18）：两处非缺口实测 + AsyncAPI 频道面探针
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-291 已合入 develop（52f1dd6，dc74 全绿 / Python 545 项）。
+
+**本轮第一件事：两个「下一步」候选均已实测为非缺口（勿重做）**
+
+① **allowlist `idempotent` 列 ↔ operation 声明 `X-Openchat-Idempotency-Key`**
+删掉 `POST /api/app/v1/conversations/{conversation_id}/messages` 的幂等键参数引用整行 →
+`test_route_doc_idempotency_guard` 的 `test_every_page_idempotency_matches_contract` 与
+`test_openapi_and_allowlist_agree` **2 项 FAILED**。已有判定面。基线：135 op / 88 个
+`idempotent: true` 全部已声明、缺声明 0。
+
+② **跨文件 `$ref` 指向 `../schemas/*.json#/$defs/<key>` 的悬空子键**
+把 `parameters/apiVersion` 的 `ApiVersion` 改成 `GhostDef` →
+**CK-01 `contract validate` 直接 exit 4**，报
+`openapi/openchat.app.v1.yaml: $ref 'schemas/common.schema.json#/$defs/GhostDef' points to unknown $defs entry`。
+校验实现在 `tools/openchatctl/openchatctl/contractgen/validate.py:109`。
+基线：五份 OpenAPI 共 **437 处**跨文件 `$ref`，`$defs` 子键悬空 **0**。
+→ 两者都**不造判据**，`cp` 逐字节还原、`git status` 零残留。
+
+**说明**：`test_contractgen_dirs` 在该变异下 4 项 FAILED 属生成物未重生成的连带效应，
+不是独立判据面。
+
+**本轮拟施工方向（待探针确认）**：AsyncAPI 频道面 ↔ 实现 / allowlist 的 `/ws/agent/v1` 事件面。
+`contracts/asyncapi/openchat.events.v1.yaml` 声明 channels / operations，若其中声明的频道或
+消息在 allowlist / events.yaml 里无对应登记，则第三方按 AsyncAPI 订阅时会拿到不存在的通道。
+先做变异实测，绿了才施工。
