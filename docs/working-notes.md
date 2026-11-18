@@ -6330,3 +6330,28 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 **钩子自身的判据是否覆盖 `core.hooksPath` 被改指向的性质**未验证（`git config core.hooksPath`
 若被改到空目录，所有钩子静默失效）。开工第一步：实测把 `core.hooksPath` 改到临时空目录后
 钩子是否失效，确认 `dev check` 是否有「钩子已装且生效」的判据；无判据则新增。
+
+## 续会话 83 开工（2026-11-18）：钩子被静默旁路的判据（D-A-300）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-299 已合入 develop（`dbd86ba`）。
+
+**实测成立（`D:/work/toolchain/probe_da300.py`）**：
+- 本仓 `core.hooksPath = .githooks` 正常；
+- 临时仓把 `core.hooksPath` 指向**空目录** → 不合规提交信息（无 T 编号）**commit rc=0 成功**；
+- 指回真实 `.githooks` → rc=1 被拦。
+- 结论：D-A-299 建的三道闸（禁直推 / 禁密钥文件名 / CK-13 内容扫）**全部依赖一个 git 配置项**，
+  而 `dev check` 13 阶段里**没有任何一条**核「钩子是否真的生效」。
+
+**为什么这是缺口而不是洁癖**：钩子是最外层的硬约束执行面（硬约束 3、R69、R70）；
+配置项一改，三道闸同时消失且**无任何输出变化**——门禁照常全绿，只是什么都不拦了。
+这与 D-A-296…299 是同一族：「执行者缺席而无人察觉」。
+
+**设计（本轮施工）**
+- `release_check.py` 新增 `check_hooks_active(root)`：解析 `core.hooksPath`，
+  要求它指向仓内 `.githooks`；并要求 `pre-commit` / `commit-msg` 两个文件存在。
+- 接入 `run_release_check`（CK-14）：不满足即列入 problems → exit 4。
+- 判据 `tests/unit/test_hooks_active_guard.py`：
+  ① 真实仓通过；② hooksPath 指向空目录必红；③ hooksPath 未设置（默认 .git/hooks，
+  而仓内无安装物）必红；④ 钩子文件缺失必红；⑤ 纯函数负向自证；⑥ 活体（两个钩子内容含关键闸）。
+
+**下一步**：先写 release_check 的新函数并接进 CK-14，再补判据与负向验证。
