@@ -6484,3 +6484,31 @@ develop 复验 `check_hooks_active` → None、`hook_index_modes` → 均 `10075
 `git rev-parse --abbrev-ref HEAD`。在 **detached HEAD** 状态下该值为 `HEAD`，
 不等于 `develop` / `main` → 判定失效。若随后 `checkout develop && merge --ff-only`，
 等价于在 develop 上落了一个未经钩子的提交。待实测确认。
+
+## 续会话 85 施工（2026-11-18）：D-A-302 detached HEAD 绕过禁直推闸
+
+**实测成立（`D:/work/toolchain/probe_da302b.sh`，临时仓装同一份 pre-commit）**
+```
+1. 在 develop 直接 commit        -> pre-commit: direct commits on develop are forbidden（拦下）
+2. git checkout --detach; commit  -> branch now: [HEAD] -> 提交成功 5396f42
+3. git checkout develop; merge --ff-only 5396f42 -> develop 顶端 == 5396f42
+```
+**净结果：同一份变更落到了 develop 上，而禁直推闸一次都没执行。**
+
+**为什么是真缺口**：`pre-commit` 第 6 行只比较字面值 `main` / `develop`；
+detached 时 `git rev-parse --abbrev-ref HEAD` 返回 `HEAD`，两个分支名都不匹配 →
+整段判定被跳过。R69 明文禁止直推 main / develop，而「detached + ff-only」是同一条
+规则的最小旁路，且 **D-A-300 / D-A-301 两层判据都不会报**（`core.hooksPath` 正常、
+钩子存在且 100755、内容含 `develop` 关键字 —— 全绿）。
+
+**设计（本轮施工）**
+- `release_check.py` 新增 `check_protected_branch_guard(root)`：静态解析
+  `.githooks/pre-commit`，要求存在**detached HEAD 判定**——即脚本里必须出现
+  `--abbrev-ref` 结果与 `HEAD` 的比较，或 `--symbolic-full-name` / `rev-parse HEAD` 的
+  显式判空。缺则 CK-14 报红。
+- 修 `.githooks/pre-commit`：`branch = HEAD` 时改为**查 `git symbolic-ref -q HEAD`**，
+  拿不到（即真 detached）就按「不在任何分支」处理 → 拒绝提交并给出指引。
+- 判据 `tests/unit/test_protected_branch_guard.py`：detached 必红 / 正常分支不受影响 /
+  真实仓钩子必须含该判定 / 纯函数负向自证。
+
+**下一步**：先改 pre-commit 并实测三步绕过失效，再补判据与负向验证。
