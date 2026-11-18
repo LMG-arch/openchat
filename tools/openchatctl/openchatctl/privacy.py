@@ -37,30 +37,110 @@ EXEMPTIONS_PATH = Path("docs/privacy-exemptions.json")
 # 属另一项字典工作，不在本闸假装覆盖。
 BINARY_MARKER = b"\x00"
 
+# BOM-marked text encodings (D-A-309). UTF-32 first: its little-endian BOM
+# starts with the UTF-16 LE BOM prefix, so prefix order decides correctness.
+_BOM_ENCODINGS = (
+    (b"\xff\xfe\x00\x00", "utf-32-le"),
+    (b"\x00\x00\xfe\xff", "utf-32-be"),
+    (b"\xff\xfe", "utf-16-le"),
+    (b"\xfe\xff", "utf-16-be"),
+)
+
+# BOM-less UTF-16: ASCII text puts NUL in every high byte, so one parity is
+# NUL-dense and the other is not. Both thresholds must hold before we decode;
+# a decoded sample must also be mostly printable, otherwise real binary data
+# with a coincidental NUL layout would be misread as text.
+_UTF16_NUL_RATIO = 0.4
+_UTF16_OTHER_NUL_RATIO = 0.05
+_PRINTABLE_RATIO = 0.85
+
+
+def _bom_encoding(data: bytes) -> str | None:
+    for bom, encoding in _BOM_ENCODINGS:
+        if data.startswith(bom):
+            return encoding
+    return None
+
+
+def _mostly_printable(text: str) -> bool:
+    sample = text[:4096]
+    if not sample:
+        return False
+    good = sum(1 for ch in sample if ch.isprintable() or ch in "\r\n\t\f")
+    return good / len(sample) >= _PRINTABLE_RATIO
+
+
+def _bomless_utf16_encoding(data: bytes) -> str | None:
+    if len(data) < 4 or len(data) % 2:
+        return None
+    pairs = len(data) // 2
+    even_nul = data[0::2].count(0) / pairs
+    odd_nul = data[1::2].count(0) / pairs
+    if odd_nul >= _UTF16_NUL_RATIO and even_nul <= _UTF16_OTHER_NUL_RATIO:
+        encoding = "utf-16-le"
+    elif even_nul >= _UTF16_NUL_RATIO and odd_nul <= _UTF16_OTHER_NUL_RATIO:
+        encoding = "utf-16-be"
+    else:
+        return None
+    try:
+        text = data.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+    return encoding if _mostly_printable(text) else None
+
 
 def is_text_blob(data: bytes) -> bool:
-    """扫描面判据：无 NUL 即按文本扫描。
+    """扫描面判据：文本按内容识别，不按扩展名 / 编码表象跳过（D-A-308 / 309）。
 
-    非 UTF-8 文本（如 GBK 源文件）**不得**当作二进制跳过：解码失败只影响
-    显示，ASCII 形态的手机号 / 密钥赋值仍然可见；用 `errors="replace"` 继续扫，
-    避免「改个编码就整文件免检」的绕过面。
+    无 NUL 即按 UTF-8 扫描（含 GBK 等非 UTF-8 文本：用 `errors="replace"`
+    继续扫，ASCII 形态的手机号 / 密钥赋值仍然可见）。含 NUL 时仍可能是
+    文本——UTF-16 / UTF-32 **就是**以 NUL 填充的合法文本载体，直接按二进制
+    跳过等于「换个编码即整文件免检」（D-A-309）。因此带 BOM 的文本编码一律
+    视为文本；无 BOM 的 UTF-16 用奇偶位 NUL 比例 + 可打印率双重启发式判定，
+    两者任一不满足即仍按二进制排除。
     """
-    return BINARY_MARKER not in data
+    if _bom_encoding(data) is not None:
+        return True
+    if BINARY_MARKER not in data:
+        return True
+    return _bomless_utf16_encoding(data) is not None
+
+
+def decode_texts(data: bytes) -> list[str]:
+    """扫描视图；UTF-16 / UTF-32 返回「按编码解码」+「latin-1 原始字节」两份。
+
+    双视角是必需的：BOM 只是**声明**，字节未必真的符合声明。形如
+    `ff fe 1 3 9 0 ...`（UTF-16LE BOM 后直接跟原始 ASCII）的畸形文件，按
+    UTF-16LE 解码会把相邻 ASCII 字节两两拼成 CJK 字符，手机号在解码视图里
+    消失；latin-1 视图逐字节保留 ASCII，命中仍然可见。合法 UTF-16 的 ASCII
+    片段在两个视图里不会同时误报（解码视图命中、字节视图因 NUL 插空而不命中）。
+    """
+    encoding = _bom_encoding(data) or _bomless_utf16_encoding(data)
+    if encoding is None:
+        return [data.decode("utf-8", "replace")]
+    return [data.decode(encoding, "replace"), data.decode("latin-1")]
 
 
 def decode_text(data: bytes) -> str:
-    return data.decode("utf-8", "replace")
+    """主扫描视图（保留给调用方与既有判据；多视图走 `decode_texts`）。"""
+    return decode_texts(data)[0]
 
 
-def read_scannable_text(path: Path) -> str | None:
-    """工作区文件的扫描文本；读不到或为二进制时返回 None。"""
+def read_scannable_texts(path: Path) -> list[str] | None:
+    """工作区文件的全部扫描视图；读不到或为二进制时返回 None。"""
     try:
         data = path.read_bytes()
     except OSError:
         return None
     if not is_text_blob(data):
         return None
-    return decode_text(data)
+    return decode_texts(data)
+
+
+def read_scannable_text(path: Path) -> str | None:
+    """主扫描视图；语义同 `read_scannable_texts` 的首项。"""
+    texts = read_scannable_texts(path)
+    return None if texts is None else texts[0]
 
 
 def load_dictionary(root: Path) -> dict:
@@ -175,13 +255,14 @@ def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     results: list[tuple[str, str, int, str]] = []
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
-        text = read_scannable_text(path)
-        if text is None:
+        texts = read_scannable_texts(path)
+        if texts is None:
             continue  # binary asset; byte-level scan joins the dictionary work
-        for rule_name, line_no, snippet in scan_text(text, rules):
-            if (rel, rule_name, line_no) in exempt_keys:
-                continue
-            results.append((rel, rule_name, line_no, snippet))
+        for text in texts:
+            for rule_name, line_no, snippet in scan_text(text, rules):
+                if (rel, rule_name, line_no) in exempt_keys:
+                    continue
+                results.append((rel, rule_name, line_no, snippet))
     return results
 
 
@@ -218,12 +299,18 @@ def staged_files(root: Path) -> list[Path]:
     return files
 
 
-def staged_text(root: Path, rel: str) -> str | None:
-    """Index blob content of `rel`; None when it is binary / missing."""
+def staged_texts(root: Path, rel: str) -> list[str] | None:
+    """Index blob 的全部扫描视图；二进制 / 缺失时返回 None。"""
     data = staged_bytes(root, rel)
     if data is None or not is_text_blob(data):
         return None
-    return decode_text(data)
+    return decode_texts(data)
+
+
+def staged_text(root: Path, rel: str) -> str | None:
+    """Index blob 的主扫描视图；语义同 `staged_texts` 的首项。"""
+    texts = staged_texts(root, rel)
+    return None if texts is None else texts[0]
 
 
 def scan_staged(root: Path) -> tuple[int, list[tuple[str, str, int, str]]]:
@@ -238,13 +325,14 @@ def scan_staged(root: Path) -> tuple[int, list[tuple[str, str, int, str]]]:
     results: list[tuple[str, str, int, str]] = []
     for path in files:
         rel = path.relative_to(root).as_posix()
-        text = staged_text(root, rel)
-        if text is None:
+        texts = staged_texts(root, rel)
+        if texts is None:
             continue
-        for rule_name, line_no, snippet in scan_text(text, rules):
-            if (rel, rule_name, line_no) in exempt_keys:
-                continue
-            results.append((rel, rule_name, line_no, snippet))
+        for text in texts:
+            for rule_name, line_no, snippet in scan_text(text, rules):
+                if (rel, rule_name, line_no) in exempt_keys:
+                    continue
+                results.append((rel, rule_name, line_no, snippet))
     return len(files), results
 
 
