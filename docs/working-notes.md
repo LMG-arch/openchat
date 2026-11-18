@@ -6531,3 +6531,23 @@ detached 时 `git rev-parse --abbrev-ref HEAD` 返回 `HEAD`，两个分支名�
    则不会触发，但在 develop 上 `git merge <任意分支>` 是预期的放行路径——是否要区分
    「develop 合并 feature」与「develop 合并任意来源」尚无实测缺陷，先测再定。
 2. `commit-msg` 只校验首行 —— 已判为非缺口（D-A-301），不再施工。
+
+## 续会话 85 追加（2026-11-18）：D-A-302 过度拦截实测（D-A-303 施工）
+
+**开工定位**：下一任务编号 = 无。D-A-302 已合入 `develop`（`eaa8b07` / `2ec2ef6`）。
+
+**实测成立（`D:/work/toolchain/probe_da303.sh`，临时仓装同一份钩子）**：
+任何**新鲜仓库的首次提交**（unborn branch）都会被 D-A-302 的 detached 判定拦下 ——
+`git rev-parse --abbrev-ref HEAD` 在 unborn 时同样返回字面值 `HEAD`，与 detached 不可区分。
+D-A-302 的设计原写「查 `git symbolic-ref -q HEAD`」，实现只比较了 `branch = HEAD`，
+把「未出生分支」与「detached」混为一谈 → 在全新仓（feature 分支上做首次提交）会被永久阻断。
+
+**这是 D-A-302 修复引入的过度拦截**（D-A-302 自身判据的「防过度修复」面漏了它）。
+
+**修复**：`branch=$(git symbolic-ref -q --short HEAD) || branch=""`——
+unborn 命名分支返回分支名，detached 返回空。空则拒绝（**无 MERGE_HEAD 例外**：
+detached 上做 merge 再 ff 到 develop 同样是绕过）。受保护分支判定与合并放行不变。
+CK-14 静态判据改为要求 `symbolic-ref` + 空的显式处理（`-z`）+ `detached` 可读原因。
+
+**下一步**：改钩子 → 改 release_check → 改判据 → 探针三段复验（unborn 首次提交通过 /
+detached 拒绝 / detached merge 拒绝）→ dev check → 合回 develop。
