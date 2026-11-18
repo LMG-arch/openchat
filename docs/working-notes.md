@@ -6857,3 +6857,12 @@ Python 单元 664 → **674 项 / 0 失败**；CK-13 扫描面 813 → **815 tra
 **收口（续会话 95）**：实现+判据提交 `b1c4ece`、决策 `3b618de`、笔记与负向验证记录
 `557e832`；文档与本收口随合并前提交落盘。**下一任务编号 = 无**
 （80 个 T 任务全部收口：70 完成 / 10 环境缺席），无未解决阻塞。
+
+**D-A-311 值形态归一化（2026-11-19，续会话 96）**：不新增 T 编号，继续终态维护。
+全角数字与零宽 Cf 插入让 ASCII 规则失配、四道闸全部静默通过；修复为
+`privacy.py::_normalized_view()`（NFKC + 剔除 Cf）并在 `scan_text()` 双视图扫描、
+按 `(规则, 行号)` 去重。判据 `tests/unit/test_privacy_scan_value_form_guard.py`
+**13 项**全绿；负向回退 **7 FAILED + 2 ERROR**，逐字节还原。**环境要点**：单测与
+`dev check` 必须用 `D:/tools/python313/python.exe`（3.15 缺 `rpds` 扩展）。分支
+`feature/T-P8-08-nfkc-value-form`。**下一步**：跑全量 `dev check` 取 13 阶段全绿，
+补进度表门禁证据，提交并合回 `develop`。**下一任务编号 = 无**。
