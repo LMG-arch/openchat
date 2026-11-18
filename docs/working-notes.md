@@ -6720,3 +6720,18 @@ D-A-296…306「执行者缺席」同族——这次缺席的是**载体**：规
 
 **下一步**：定位 python + yaml 运行环境 → 探针实测 → 落 `privacy.py` / 钩子 /
 `release_check.py` → 判据 → `dev check` → 合回 develop。
+
+## 续会话 92 收口（2026-11-19）：D-A-307 已实现并验证（待合回）
+
+**本轮完成**：提交信息内容脱敏闸。`privacy scan --message`（复用同一规则集、无豁免）、
+`commit-msg` 内容闸（排在合并豁免之前、解释器缺失 exit 4、合并信息不豁免）、
+`release_check.check_commit_msg_guard()` 静态判据、`historical_commit_message_hits()` +
+`check_historical_commit_messages()` 接入 CK-14（规则集缺失即报，不静默跳过）。
+判据 `tests/unit/test_commit_msg_privacy_guard.py` 15 项；相关 58 项全绿。
+
+**负向验证**：`scan_message` 临时改为返回 `[]` → E2E 钩子判据 FAILED；`cmp` 逐字节还原。
+
+**门禁**：`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/devcheck-da307.log`，
+645 项单元 / 0 失败，CK-13 757 文件零命中）。实现+判据提交 `293f7b6`。
+
+**下一步**：docs 提交 → 合回 develop → 进度表补合并哈希。
