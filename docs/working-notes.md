@@ -6652,3 +6652,15 @@ CK-14 仍全绿。硬约束 3 明文禁止「进入任何提交及历史」，�
 - 9 项单测全绿（python315 无 yaml 依赖，用例只碰 release_check 的纯函数与 git）。
 
 **下一步**：`dev check` 全量门禁 → commit 文档 → 合回 develop → 进度表/决策登记。
+
+**收口（续会话 90）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/devcheck-da305.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (626 test(s), 0 failed)`，
+Python 单元 617 → **626 项 / 0 失败**；CK-13 全仓零命中；CK-14 OK）。分支
+`feature/T-P8-08-history-secret-guard`（`22a6f2d` / `8e58bf2` / `0694942`）合回 `develop`，合并提交
+**`467fc81`**。决策 D-A-305 与进度表已登记。**下一任务编号 = 无**（80 个 T 任务全部收口：
+70 完成 / 10 环境缺席），无未解决阻塞。
+
+**下一轮可选缺口（先实测再施工）**：`release_check` 的提交信息判据（R70「提交信息以 T-Px-yy: 开头」）
+只回溯 `git log --no-merges` 可见的历史——它其实已经扫全历史；真正未覆盖的是**提交正文**里的脱敏内容
+（D-A-305 只做路径级）。若要内容级历史扫描，先实测 `git log -p` 的代价与误报（合成样本仓），
+再决定是否立项；不要凭直觉造判据。
