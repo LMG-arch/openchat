@@ -5669,3 +5669,23 @@ pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处�
 **下一轮开工点**：本轮合回 develop 后，后续可查：index.md 第 2 节「鉴权方式」行点名的
 `auth=none` / 平台令牌 / agent 令牌三类与 `routes.allowlist.yaml` 每条路由的 `auth` 取值集合是否一致
 （`test_route_doc_header_guard` 只在单接口页三态上守，速览这行疑无判据）。
+
+## 续会话 70（2026-11-18）：allowlist 的 fg / ct 编号区间判据（D-A-287 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-286 已合入（`58286c2`，dc69 全绿 / Python 527 项）。
+
+**本轮目标**（承接上一轮「下一步」）：index.md「鉴权」行三类鉴权 ↔ allowlist 每条路由 `auth` 集合。
+→ **实测为非缺口**：`auth` 已被 CK-01 硬校验（`auth 'bogus_kind' not registered`，exit 4），
+且 7 类前缀 ↔ auth 期望集实测 **0 不一致**、`auth: none` 只有 5 条（metadata / 注册 / 登录 / agent 自注册×2）。
+`idempotent` 亦被 CK-01 拦（`write methods must be idempotent=true`）。故本轮**不造该判据**。
+
+**转查发现的真实缺口**：`routes.allowlist.yaml` 表头声明
+`fg 所属功能编号 FG-01—FG-21（手册第 5 节）`、`ct 契约测试编号 CT-01—CT-21`，
+但 **CK-01 与 12 个守卫（route_doc_* / console / deploy / relay / mock_agent / docs_api*）全不校验区间**。
+实测：把 `/api/app/v1/auth/registrations` 的 `fg: FG-02` 改成 `fg: FG-99` →
+12 个守卫 **OK** 且 `contract validate: OK (CK-01)`。同一处改成 `auth: bogus_kind` / `idempotent: false`
+则都被 CK-01 抓住 → 说明**只有 fg / ct 两列没有校验面**。
+
+**下一步（本轮要做的）**：`tests/unit/test_allowlist_fg_ct_range_guard.py` 4 项——
+① fg 必须在 FG-01—FG-21；② ct 必须在 CT-01—CT-21；③ 非平凡 + 活体；
+④ 纯函数自证（含空登记表判红）。口径：只判区间，不要求全覆盖（FG-06/12/16/18/20/21 无路由属合法）。
