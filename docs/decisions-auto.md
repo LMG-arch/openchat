@@ -4370,3 +4370,33 @@
   CK-14 OK）。环境要点：`dev check` 必须同时设置 `JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`
   与 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`，否则第 7 阶段 exit 9009。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+## D-A-314 扫描面读取失败必须以 exit 4 变红（2026-11-19）
+
+- **问题**：`privacy.read_scannable_texts()` 对任何 `OSError` 一律 `return None`，
+  把「读不了」和「二进制资产」混为一谈。被其它进程独占 / 权限拒绝的文件（Windows 上
+  运行中的日志、SQLite 数据库很常见）会静默掉出 CK-13 扫描面，`dev scan` /
+  `dev check` / `publish check` 照常判绿——扫描实现自身的失败被当成了排除条件。
+  与 D-A-308（扩展名）、D-A-309/310（编码）、D-A-311（值形态）、D-A-312（分隔符）、
+  D-A-313（未跟踪）同族：门禁的盲区必须让门禁变红。
+- **决定**：新增 `ScanReadError`。`FileNotFoundError`（扫描期间被删除的竞态）仍返回
+  `None`；其余 `OSError` 抛 `ScanReadError`。`run_scan` 与 `run_publish_check` 捕获后
+  打印路径与原因并以 exit 4 结束。`run_publish_check` 的 `stale_exemptions()` 同样会
+  读文件，故其异常元组一并纳入 `ScanReadError`，避免抛未捕获 traceback。
+  staged 闸只读 index（`git show :path`），不受工作区不可读影响，口径不变。
+- **依据**：规格 R63 / R65 与手册 12.4 要求 CK-13 覆盖「工作区、提交、历史」全链路；
+  无法读取的文件不能被证明干净，按最保守方案视为门禁失败而非排除。删除竞态属于
+  「该文件已不在扫描面」，与权限 / 独占失败在语义上不同。
+- **判据**：`tests/unit/test_privacy_scan_unreadable_guard.py` **10 项**——权限错抛
+  `ScanReadError` / `FileNotFoundError` 仍返回 None / 二进制仍返回 None /
+  `scan_tree` 向上抛 / `run_scan` exit 4 且输出路径 / `run_publish_check` exit 4 /
+  staged 闸只读 index / 干净仓照常绿灯 / 真实仓零命中且退出码 0 / 静态反回归。
+- **负向验证（真实回退）**：`git show develop:...privacy.py` 覆盖 → 10 项中
+  **3 FAILED + 2 ERROR**；逐字节还原后 10 项全绿。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da314.log`；`dev test unit: OK (716 test(s), 0 failed)`，
+  Python 单元 706 → **716 项 / 0 失败**；CK-13 扫描面 818 → **819 文件**零命中；
+  CK-14 OK）。环境要点：`dev check` 用 `D:\tools\python313\python.exe`，并设
+  `JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9` 与
+  `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。

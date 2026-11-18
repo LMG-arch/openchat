@@ -6919,3 +6919,16 @@ staged 模式不变（仍只读 index）。判据覆盖：未跟踪命中必暴�
 
 **下一步**：实现 → 判据（模拟 PermissionError 必 exit 4、删除竞态不误报、staged 口径、
 真实仓零影响）→ 负向验证 → `dev check` → 合回 develop。
+
+**收口（续会话 99）**：`read_scannable_texts()` 仅对 `FileNotFoundError` 返回 None，
+其余 `OSError` 抛 `ScanReadError`；`run_scan` / `run_publish_check` 捕获后 exit 4
+（`run_publish_check` 的异常元组同步纳入 `ScanReadError`，因 `stale_exemptions()`
+也读文件）。措辞修正：`_scan_report` 的 "tracked files" → "file(s)"，与 D-A-313
+的「跟踪 ∪ 未跟踪」扫描面一致。判据
+`tests/unit/test_privacy_scan_unreadable_guard.py` **10 项**全绿；负向回退
+**3 FAILED + 2 ERROR** 后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN /
+`EXIT=0`**（`D:/work/toolchain/devcheck-da314.log`；`dev test unit: OK
+(716 test(s), 0 failed)`，706 → **716**；CK-13 扫描面 818 → **819 文件**零命中；
+CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\python.exe`
+（3.15 无 `rpds.rpds`），并设 `JAVA_HOME` 与 `OPENCHATCTL_GRADLE_HOME`。
+**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
