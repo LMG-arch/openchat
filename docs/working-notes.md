@@ -6765,3 +6765,39 @@ staged 扫描（读 index blob）同口径；`staged_bytes()` 统一取 index �
 （`D:/work/toolchain/devcheck-da308.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (654 test(s), 0 failed)`，
 Python 单元 645 → **654 项 / 0 失败**；CK-13 扫描面 758 → **813 tracked 文件**、零命中；CK-14 OK）。
 实现+判据+文档提交 `212d2c5`。**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
+
+## 续会话 94（2026-11-19）：D-A-309 UTF-16 / UTF-32 文本不得免检
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-utf16-scan-guard`（接手上轮工作区半成品）。
+
+**本轮缺口**：D-A-308 把 CK-13 扫描面改为「无 NUL 即文本」。但 UTF-16 / UTF-32 **正是**
+以 NUL 填充的合法文本载体（ASCII 字符高字节恒 0x00）：UTF-16LE 编码的 `.txt` 让
+`is_text_blob()` 返回 False，`scan_tree()` / `scan_staged()` / `privacy scan`
+与提交钩子全部静默跳过、exit 0。合成手机号写成 UTF-16 即可整文件免检——这是
+D-A-308 修掉的「换扩展名免检」的编码版，同属硬约束 3 禁止的绕过面。
+
+**实现**（`privacy.py`）：
+- `_bom_encoding()`：UTF-32LE/BE 排在 UTF-16LE/BE 之前（UTF-32LE BOM `ff fe 00 00`
+  以 UTF-16LE BOM `ff fe` 开头，顺序决定正确性）。
+- `_bomless_utf16_encoding()`：奇偶字节 NUL 比例（一侧 ≥40%、另一侧 ≤5%）+
+  解码后可打印率 ≥85% 双重条件，避免把 NUL 布局偶然相似的二进制误读为文本。
+- `is_text_blob()`：BOM → 无 NUL → 无 BOM UTF-16 启发式，三级判定；真二进制仍排除。
+- `decode_texts()`：按识别编码解码 + **latin-1 原始字节视图**双视角（`decode_text` 保留为首视图）。
+- `read_scannable_texts()` / `staged_texts()`：树扫描与 staged 扫描对每个视图都跑规则。
+
+**门禁首跑抓到的真实绕过面**：既有判据 `test_non_utf8_text_is_not_treated_as_binary`
+用 `b"\xff\xfe" + ASCII` 造非 UTF-8 文本，恰好就是 UTF-16LE BOM。只看 BOM 解码时，
+相邻 ASCII 字节被两两拼成 CJK 字符，手机号在解码视图里消失 → 树扫描零命中。
+这正是「BOM 只是声明、字节未必符合声明」的畸形文件绕过面，已用 latin-1 双视角修复，
+并新增第 10 项判据 `test_bom_declaration_cannot_hide_ascii_bytes`。
+
+**判据**：`tests/unit/test_privacy_scan_encoding_guard.py` **10 项**——UTF-16LE / BE /
+UTF-32LE（带 BOM）必扫并命中 / 无 BOM UTF-16LE 必扫（删 BOM 不能绕过）/
+BOM 声明掩盖原始 ASCII 必命中（树 + staged）/ PNG 与 NUL 布局不符的二进制仍排除 /
+staged 读 index 的 UTF-16 泄漏 / 真实仓零命中且 UTF-8 口径不漂移 /
+钩子 e2e 拒提交且不产生对象 / 干净 UTF-16 照常提交。
+
+**负向验证**：`git show HEAD:...privacy.py` 覆盖 → 10 项中 **6 FAILED**；
+`cp` 逐字节还原、`cmp` 一致后 10 项全绿；相关 33 项（surface + commit-msg + encoding）全绿。
+
+**下一步**：`dev check` 全量门禁 → commit → 合回 develop → 进度表 / 决策登记。
