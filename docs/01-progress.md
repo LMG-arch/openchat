@@ -651,3 +651,12 @@
 - **负向验证（两类）**：`scan_staged` 改读工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED；均 `cp` 逐字节还原后 10 项全绿。**实仓验证**：暂存泄漏文件后 `git commit` 被钩子拦下（exit 4），提交未产生、零残留。
 - **门禁证据（D-A-299）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da299.log`，13 阶段逐段 `[PASS]`；CK-13 全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 577 → **587 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`core.hooksPath` 若被改指向空目录，所有钩子静默失效——`dev check` 目前无「钩子已装且生效」判据。
+
+### D-A-300 钩子生效性判据（2026-11-18）
+
+- **2026-11-18 终态维护（钩子生效性必须由门禁自己核，D-A-300）**：不新增 T 编号。D-A-296…299 逐条补了「执行者缺席」的缺口（禁直推 / 禁密钥文件名 / CK-13 提交前扫描），但三道闸全部住在一个 git 配置项背后：`core.hooksPath`。实测（`D:/work/toolchain/probe_da300.py`）：把它指向**空目录**后，提交信息**不含 T 编号**的提交仍 `rc=0` 成功；指回 `.githooks` 立刻 `rc=1` 被拦——而同一状态下 `dev check` **十三阶段全绿**，没有任何一条核「钩子是否真的生效」。硬约束 3 / R69 / R70 因此共享**一个可一键摘除的开关**，摘除后无任何输出变化。
+- **修复**：`release_check.py` 新增 `hook_config()` / `check_hooks_active()`——要求 `core.hooksPath` **已设置且指向仓内 `.githooks`**（未设置即落到 `.git/hooks`，本仓钩子不在那），并要求 `pre-commit` / `commit-msg` **存在且非空**；接入 `run_release_check`（CK-14），不满足即 problems → `exit 4`。选硬编码 `.githooks` 而非「任意已设置路径」：宽松判定会放过「指向只有 1 个钩子的目录」，等于把三道闸拆掉两道（宁窄不宽，与 D-A-272…299 一致）。
+- **判据**（`tests/unit/test_hooks_active_guard.py` **10 项**）：真实仓通过 / 指向空目录必红 / 未设置必红 / 指向其它目录必红 / 脚本缺失必红 / 脚本为空必红 / 失败信息必须点名原因（>20 字符禁含糊）/ **CK-14 端到端**把旁路列为 problem 且 `exit 4` / 两钩子内容仍含关键闸（`main` / `develop` / `privacy scan --staged` / `T-P` / `exit 4`，防「清成空壳但文件还在」）。
+- **负向验证（两类，均逐字节还原）**：① 真仓 `git config core.hooksPath D:/work/toolchain/emptyhooks` → 判据 FAILED 并点名「钩子闸被旁路，硬约束 3 / R69 / R70 无人执行」，还原后 10 项全绿；② 同状态下 CK-14 CLI 输出 `FAILED, 1 problem(s), exit 4` 并点名同一原因。
+- **夹具缺陷修正（记录在案以免下次误判）**：CK-14 端到端用例原先 `git init` 后直接调用，`rev-parse --abbrev-ref HEAD` 在无提交的仓里 `exit 128` → 用例 ERROR；补一个合规 seed 提交后通过。**不放宽判据**——被测性质是「钩子旁路必须被拦」，而非「空仓也必须能跑 CK-14」。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。Python 单元 587 → **597 项 / 0 失败**。
