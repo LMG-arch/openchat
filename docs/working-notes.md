@@ -6466,3 +6466,21 @@ develop 复验 `check_hooks_active` → None、`hook_index_modes` → 均 `10075
 2. `core.fileMode=false` 本身：本仓在 Windows 上关闭了文件模式跟踪，任何新钩子脚本都
    可能重蹈 100644。可考虑在 `.githooks` 目录加 README 或 `dev check` 输出提示；
    但这属「文档提醒」而非可机械判定的缺陷，暂不立项。
+
+## 续会话 85 开工（2026-11-18）：D-A-301 后续方向筛选
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-301 已合入 develop（`4535927`）。
+
+**先测后施工：两个候选均实测非缺陷（已排除，下轮勿重复勘察）**
+1. **行尾符 / `.gitattributes`**：`.gitattributes` 已有 `* text=auto eol=lf`，
+   index 内两钩子均 LF-only，工作区也 LF，`sh -n` 双钩子通过。`git` 的
+   「CRLF will be replaced by LF」只是提示，不是缺陷。
+2. **`deploy/container/healthcheck.sh` 在 index 里是 `100644`**：不是缺陷。
+   `Dockerfile:22-23` 是 `COPY` 后紧跟 `RUN chmod 0555`，容器内可执行位由
+   Dockerfile 显式设置；`HEALTHCHECK CMD ["/usr/local/bin/openchat-healthcheck.sh"]`
+   据此可执行。**这与 `.githooks/` 情况不同**——钩子没有 Dockerfile 替它加位。
+
+**待实测的新方向（本轮候选）**：`pre-commit` 的禁直推判定取
+`git rev-parse --abbrev-ref HEAD`。在 **detached HEAD** 状态下该值为 `HEAD`，
+不等于 `develop` / `main` → 判定失效。若随后 `checkout develop && merge --ff-only`，
+等价于在 develop 上落了一个未经钩子的提交。待实测确认。
