@@ -3818,3 +3818,37 @@
   与 `token: "short"` 被误判。三次均 `cp` 逐字节还原后 4 项全绿、`git status` 零残留
   （仅剩新测试文件）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
+
+## 2026-11-18（T-P8-08）D-A-296 豁免过期必须真正停止放行 + 判据夹具不得自带真实形态字面量
+
+- **问题**：`docs/privacy-exemptions.json` 是 CK-13 唯一的放行通道。实测（`D:/work/toolchain/probe_da296.py`）
+  同一处植入命中：未过期豁免 → 0 命中 / exit 0（正确）；**已过期豁免（2020-01-01）→ `expired_exemptions()`
+  报告 1 条，但 `scan_tree()` 仍 0 命中、`run_scan()`（CK-13 提交前门禁）仍 exit 0**。
+  根因：`scan_tree()` 用 `load_exemptions()` 的 `(file, rule)` 直接压制命中，从不看有效期；
+  `expired_exemptions()` 只被 `run_publish_check()`（第四道人工闸）打印，**不进 CK-13**。
+  后果：豁免一旦登记即永久有效，R67「到期须重新复核」在机械判据上形同虚设，过期豁免可以
+  无限期把真实泄漏挡在硬门禁之外，而门禁记录一律「no unredacted privacy content found」。
+- **我的决定**：`scan_tree()` 改用新增的 `active_exemptions()`——只认「有效期合法且未到期」的条目，
+  过期 / 格式非法者**不再压制命中**，命中重新暴露给 CK-13（exit 4）。
+  `parse_expiry()` 只认规范 `YYYY-MM-DD`：`date.fromisoformat` 在 3.11+ 会接受 `20271113`，
+  不收紧就等于留一条「把日期写坏」的绕过通道。到期日**含当日**（`expires >= today`），
+  与既有 `expired_exemptions()` 的 `expires < today` 逐字一致，不引入第二套时间语义。
+- **依据**：① 规格 R67 / 手册 12.4 明文「过期豁免自动失效、须重新复核」——原实现只报告不失效，
+  属实现与契约不符；② 硬约束 3：CK-13 失败退出码 4 禁止合并，过期豁免若仍放行，等于该硬门禁
+  可被一张旧清单静默旁路；③ 判据方向——既有测试只验「字段齐全」与「能报告过期」，
+  从不验「报告之后是否真的不再放行」，与 D-A-274 … 295 是同一类「判据只守住了一半」。
+- **判据**（`tests/unit/test_privacy_exemption_expiry_guard.py` 7 项）：未过期仍压制（对照，防判据过严）/
+  过期后命中重现且 CK-13 exit 4 / 到期日含当日、次日起失效 / 四种非法日期写法（含 `20271113`
+  与空串）均视为失效 / 无豁免表时既不放行也不崩 / 真实仓 `active_exemptions()` 与
+  `load_exemptions()` 逐条一致 / 活体（豁免 ≥5 条、rule 名在规则表内、日期可解析）。
+- **负向验证**：把 `scan_tree()` 临时改回 `load_exemptions()` → 3 项 FAILED（过期重现 / 当日边界 /
+  非法日期），`cp` 逐字节还原后 7 项全绿。
+- **同时收口一处自伤**：D-A-295 新增的探针测试把完整样本写成字面量，提交后 CK-13 扫到
+  11 处命中，`test_clean_repo_mechanical_gates_pass_and_lists_categories` 由绿转红
+  （`publish check` 0→4）。决定**不申请豁免**，改为运行时片段拼装（`_join`），并新增
+  `test_probe_samples_are_not_literal_on_disk` 自证「本文件正文零命中」；
+  `docs/working-notes.md` 里描述样本的整串数字/路径同步改为占位描述。现全仓 CK-13 命中 0。
+- **口径取舍（宁窄不宽，同 D-A-272 … 296）**：只判有效期的机械语义，不判 `reason` / `reviewer`
+  文案质量；不判「某文件登记过多类别是否滥用」（评审面，机械判据易假阳性）；
+  不为「过期」自动续期或提醒——到期即失效、由门禁逼人重新复核，是最保守的处置。
+- **零契约源改动**（`contracts/` 未动，无需 CHG 登记）；改的是执行器 `privacy.py` 与判据。

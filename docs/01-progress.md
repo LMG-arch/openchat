@@ -624,3 +624,10 @@
 - **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮「下一步」提示的 `cli` 列**已有充分判定面**——跨命令族（`relay register`）/ 同面错动词（`conversation create`）/ 跨资源同面（`message list`）三类变异均被 `test_biz_cli` + `test_route_doc_pair_guard` 抓住，`test_biz_cli` 已按 allowlist 校验命令族与 surface 隶属，**无需新增判据**。
 - **门禁证据（D-A-289）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc72.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 535 → **538 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：allowlist 的 `notes` 列与各 operation `summary` 的语义一致性（自由文本，造判据易假阳性，开工前先实测变异是否真能绿）。
+
+- **2026-11-18 终态维护（豁免过期强制失效 + 判据夹具零字面量，D-A-296）**：不新增 T 编号。`scan_tree()` 改用新增的 `active_exemptions()`，只认「有效期合法且未到期」的豁免；实测旧行为下**已过期（2020-01-01）豁免仍压制命中、CK-13 仍 exit 0**，而 `expired_exemptions()` 只被第四道 publish check 打印、不进硬门禁——R67「到期须重新复核」形同虚设。
+- **判据**（`tests/unit/test_privacy_exemption_expiry_guard.py` **7 项**）：未过期仍压制（对照）/ 过期后命中重现且 `run_scan` exit 4 / 到期日含当日、次日起失效 / 四种非法日期（含 `20271113`、空串）均视为失效 / 无豁免表既不放行也不崩 / 真实仓 `active_exemptions()` 与 `load_exemptions()` 逐条一致 / 活体（豁免 ≥5 条、rule 名在规则表内）。`parse_expiry()` 只认规范 `YYYY-MM-DD`——3.11+ 的 `date.fromisoformat` 接受 `20271113`，不收紧即留绕过通道。
+- **负向验证（真实回退）**：`scan_tree()` 临时改回 `load_exemptions()` → 3 项 FAILED（过期重现 / 当日边界 / 非法日期）；`cp` 逐字节还原后 7 项全绿、`git status` 零残留。
+- **顺带收口 D-A-295 自伤**：探针测试的字面量样本提交后被 CK-13 扫到 11 处命中（测试 8 + 笔记 3），`publish check` 测试由绿转红。**不申请豁免**，改运行时片段拼装并新增 `test_probe_samples_are_not_literal_on_disk` 自证零命中；笔记改占位描述。现全仓命中 **0**、publish check exit 0。
+- **门禁证据（D-A-296）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da296.log`，13 阶段逐段 `[PASS]`；CK-13 扫 749 个受管文件零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 556 → **564 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：豁免键为 (file, rule) 的**行级粒度**——给已豁免文件追加一处新的同类命中，CK-13 是否照常放行。
