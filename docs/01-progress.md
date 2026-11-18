@@ -556,3 +556,13 @@
 - **负向验证（两类真实变异，新旧对照）**：① `class: input` → `auth`：旧守卫链 7 个文件 **38 项全 OK**、新判据 **FAILED 1 项**并点名「OCH-1001 的码段是 1xxx，但 class `auth` 登记的段位是 2xxx」；② `http_status: 422` → `401`：新判据 **FAILED 1 项**并点名「class `input` 的 http_status 401 不在该类默认可选集 [400, 415, 422] 里」。两次均 `cp` 逐字节还原后 4 项全绿、`git status` 零残留。
 - **门禁证据（D-A-284）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc67.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 517 → **521 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：index.md 第 2 节「限流与超时」行点名的 `CFG-31` / `CFG-32` / `CFG-33` / `CFG-11` / `CFG-35` / `CFG-15` 与它们各自声称管的那类资源是否成对（D-A-277 / 278 只守「编号 ↔ 变量名」配对，不守「编号 ↔ 所管资源」）。
+
+- **2026-11-18 终态维护（index.md 限流行「资源 ↔ CFG 编号」成对判据，D-A-285）**：不新增 T 编号。`docs/api/index.md` 第 2 节「限流与超时」行是**五类资源保护**的全局承诺：「速率 CFG-31 / 存储 CFG-32 / WS 连接数 CFG-33 / 媒体大小 CFG-11 / 补拉 200 条」。D-A-274 / 245 / 277 / 278 把「编号 ↔ 变量名」这一层守全了，但**「编号 ↔ 它声称管的那类资源」从未有判据**；而本行只写编号、不写变量名（零个 `OCH_*` 字面量），D-A-277 / 278 的紧邻配对口径在这里**完全没有判定面**。
+- **实测（先测后施工）**：把「速率 CFG-31」与「WS 连接数 CFG-33」两处编号互换 → `test_docs_cfg_reference_guard` + `test_docs_cfg_name_pair_guard` + `test_docs_config_name_guard` + `test_docs_api` + `test_api_index_link_guard` + `test_api_index_header_name_guard` + `test_api_index_meta_field_guard` 共 **33 项全部 OK**。
+- **后果**：运维照速览调「速率」上限，改的却是 WS 连接数上限——5xxx 限流触发时怎么调都不生效，而连接数被无端收紧；两个编号各自都存在、都登记、都合法，唯独**指向错了资源**，单看每条判据都「正确」。
+- **判据**（`tests/unit/test_api_index_cfg_resource_pair_guard.py` **3 项**）：① 本行按「资源描述 + `CFG-n`」逐段解析，每段编号登记的变量名必须命中该资源的关键词白名单（速率 → `REQUESTS_PER_MINUTE`、存储 → `STORAGE_BYTES`、WS 连接数 → `WS_CONNECTIONS`、媒体大小 → `MEDIA_MAX_FILE_BYTES`）；② 扫描面非平凡 + **活体**（解析对 ≥4 组、字典 ≥50 项、`CFG-31` / `CFG-32` / `CFG-33` 两侧在场、四类全覆盖）；③ 纯函数负向自证（互换判红并点名两侧 / 未登记编号判红 / **空字典时任何编号都判红**）。
+- **口径取舍（宁窄不宽，同 D-A-272 … 284）**：只判显式成对的四类，不判「补拉 200 条」（常量承诺非配置项，无 `CFG-n` 可核）；不判本行 `CFG-35`（建议退避）与 `CFG-15`（接口超时）——它们跟在非资源语句后面、不在「五类资源保护」的枚举括号内，纳入会引入位置解析与假阳性；资源 → 关键词用 **4 条白名单**，不按 `OCH_LIMIT_` 前缀模糊匹配（同前缀下同时有速率 / 存储 / 连接数 / 退避，模糊匹配会退化成恒真）。
+- **实测零违约**：本行解析到 **4 组成对**、配置字典 **64 项**，配对错 **0**。**零文档改动、零契约源改动**。
+- **负向验证（真实变异，新旧对照）**：同一互换 → 旧守卫链 7 个文件 **33 项全 OK**、新判据 **FAILED 2 项**并实名点名「速率 的编号写作 CFG-33，但 CFG-33 登记的是 `OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT`」；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **门禁证据（D-A-285）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc68.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 521 → **524 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：index.md 第 2 节「入口前缀」行点名的七类前缀与 `contracts/routes.allowlist.yaml` 的 `prefixes` 是否逐字一致（现由 `test_docs_api` / CK-03 反向守「路由 → 前缀」，正向「速览列的前缀 → 契约登记」疑无判据）。
