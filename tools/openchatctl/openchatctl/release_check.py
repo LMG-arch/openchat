@@ -264,6 +264,82 @@ def check_historical_secret_paths(root: Path) -> str | None:
     )
 
 
+COMMIT_MSG_HOOK = ".githooks/commit-msg"
+
+
+def check_commit_msg_guard(root: Path, hook_text: str | None = None) -> str | None:
+    """commit-msg 钩子必须真的扫提交信息内容，且内容闸不能排在合并豁免之后。
+
+    静态核而非行为模拟：门禁里真去 commit 会污染仓状态（同 D-A-302 口径）。
+    """
+    text = hook_text
+    if text is None:
+        path = root / COMMIT_MSG_HOOK
+        if not path.exists():
+            return f"缺少提交信息钩子（CK-13 / R70）: {COMMIT_MSG_HOOK}"
+        text = path.read_text(encoding="utf-8")
+    if "privacy scan --message" not in text:
+        return (
+            "commit-msg 钩子未扫描提交信息内容（D-A-307）：privacy.yaml 的 metadata_carrier "
+            "明列 commit 文本，缺此闸则正文里的未脱密内容可直接进入历史。"
+        )
+    if "exit 4" not in text:
+        return "commit-msg 钩子的内容闸未以 exit 4 失败（fail-closed 被削弱）"
+    gate = text.find("privacy scan --message")
+    merge_exempt = text.find("Merge\\ *")
+    if merge_exempt != -1 and gate > merge_exempt:
+        return (
+            "commit-msg 的内容闸排在合并豁免之后：合并提交的信息将不经过 CK-13 "
+            "（合并信息同样是元数据载体）"
+        )
+    return None
+
+
+# Git record / field separators. Commit bodies are free text; \x1f / \x1e do not
+# occur in practice and survive the utf-8 decode (NUL-based formats are split by
+# `git log` line handling).
+MSG_RECORD_SEP = "\x1e"
+MSG_FIELD_SEP = "\x1f"
+
+
+def historical_commit_message_hits(root: Path) -> list[tuple[str, str, int, str]]:
+    """Scan every reachable commit message with the CK-13 rule set (D-A-307).
+
+    提交入口可被 `--no-verify` / fast-forward 合并绕过（D-A-305 同一教训），
+    故历史里已有的提交信息必须由门禁自己复核。只读 message、不读 patch，
+    实测 912 条历史零命中、代价可忽略。
+    """
+    from . import privacy
+
+    rules = privacy.load_rules(root)
+    out = git_output(root, "log", "--all", f"--format=%H{MSG_FIELD_SEP}%B{MSG_RECORD_SEP}")
+    hits: list[tuple[str, str, int, str]] = []
+    for record in out.split(MSG_RECORD_SEP):
+        record = record.strip("\n")
+        if not record.strip():
+            continue
+        sha, _, body = record.partition(MSG_FIELD_SEP)
+        for rule_name, line_no, snippet in privacy.scan_text(body, rules):
+            hits.append((sha.strip()[:12], rule_name, line_no, snippet))
+    return hits
+
+
+def check_historical_commit_messages(root: Path) -> str | None:
+    try:
+        hits = historical_commit_message_hits(root)
+    except FileNotFoundError:
+        # 规则集缺失即 CK-13 失败（privacy.load_rules 的口径），不能静默跳过历史闸。
+        return "CK-13 规则集缺失（contracts/privacy.yaml），历史提交信息无法扫描（D-A-307）"
+    if not hits:
+        return None
+    shown = "; ".join(f"{sha} [{rule}] line {line}" for sha, rule, line, _ in hits[:5])
+    more = " …" if len(hits) > 5 else ""
+    return (
+        f"历史提交信息中出现未脱密内容（硬约束 3 / CK-13 / D-A-307）: {shown}{more}。"
+        f"commit 文本属元数据载体，必须改写提交信息（filter-repo / rebase）后再合并。"
+    )
+
+
 def run_release_check(argv: list[str], root: Path | None = None) -> int:
     repo = root or Path.cwd()
     as_json = "--json" in argv
@@ -289,6 +365,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     if failure:
         problems.append(failure)
 
+    # 提交信息内容闸的规则面（D-A-307）：钩子挂着不代表它会读 commit 文本。
+    failure = check_commit_msg_guard(repo)
+    if failure:
+        problems.append(failure)
+
     # 前置面：历史判据必须真能看到历史。浅克隆下 `git log --all` 只覆盖截断后的
     # 提交，历史闸会静默判绿（D-A-306）。
     failure = check_history_coverage(repo)
@@ -298,6 +379,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # 结果面：提交入口可被 --no-verify / fast-forward 绕过，历史本身必须有判据
     # （硬约束 3 禁止内容进入「任何提交及历史」，D-A-305）。
     failure = check_historical_secret_paths(repo)
+    if failure:
+        problems.append(failure)
+
+    # 内容面：历史闸此前只查路径名（D-A-305），commit 文本本身从未被扫描（D-A-307）。
+    failure = check_historical_commit_messages(repo)
     if failure:
         problems.append(failure)
 

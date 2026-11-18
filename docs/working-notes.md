@@ -6691,3 +6691,47 @@ Python 单元 617 → **626 项 / 0 失败**；CK-13 全仓零命中；CK-14 OK�
 （`a1fa605` / 合并 `83d48d2`）。工作树零未提交改动。**下一任务编号 = 无**
 （80 个 T 任务全部收口：70 完成 / 10 环境缺席），当前分支 `develop`，无未解决阻塞。
 下一轮从「下一任务编号 = 无」继续找可选开工点，先实测缺口再施工，不造恒真判据。
+
+## 续会话 92（2026-11-19）：D-A-307 提交信息内容脱敏闸
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-commit-msg-privacy`。
+
+**本轮候选缺口**：`contracts/privacy.yaml` 的 `classification` 第 7 类 `metadata_carrier`
+明文把「**commit 文本**、PR / issue 描述、代码注释」列为 `allowed: redacted_only`，
+但四道 CK-13 闸全部只扫**文件内容**：`scan_tree`（工作区）、`scan_staged`（index）、
+`commit-msg` 钩子只校验首行 T 编号、CK-14 历史判据只查**路径名**（D-A-305）与
+首行格式（R70）。提交信息正文里的手机号形 / 密钥形赋值**零判定面**。这与
+D-A-296…306「执行者缺席」同族——这次缺席的是**载体**：规则集自己点名了 commit 文本，
+却没有一道闸读它。
+
+**设计**：
+- `privacy.py`：`scan_message_text(text, root)` 复用 `scan_text` 与同一份
+  `load_rules`；CLI 增 `privacy scan --message <file>`，命中 exit 4（与 `--staged` 同口径）。
+- `.githooks/commit-msg`：T 编号校验后追加内容闸，解释器不可用即 exit 4（fail-closed，
+  同 D-A-299 pre-commit 口径）；合并提交仍豁免格式校验，但**内容闸不豁免**。
+- `release_check.py`：`historical_message_hits(root)` 用 `git log --all --pretty=%H%x00%B%x00%x00`
+  扫全部历史提交信息（只读 message，不读 patch，代价可控），接入 CK-14。
+  静态判据 `check_commit_msg_guard()` 要求钩子调用 message 扫描。
+- 判据：临时仓 `--no-verify` 提交带命中正文必红 / 干净通过 / 钩子必须委托 /
+  解释器缺失段 exit 4 / 历史消息命中必红 / 真实仓零命中。
+
+**先测再施工**：开工前先跑一遍现有全历史提交信息扫描，确认零命中（否则不能直接接硬门禁，
+需先评估豁免口径）；再实测「钩子摘掉后带命中正文的提交能成功」以证明缺口真实。
+
+**下一步**：定位 python + yaml 运行环境 → 探针实测 → 落 `privacy.py` / 钩子 /
+`release_check.py` → 判据 → `dev check` → 合回 develop。
+
+## 续会话 92 收口（2026-11-19）：D-A-307 已实现并验证（待合回）
+
+**本轮完成**：提交信息内容脱敏闸。`privacy scan --message`（复用同一规则集、无豁免）、
+`commit-msg` 内容闸（排在合并豁免之前、解释器缺失 exit 4、合并信息不豁免）、
+`release_check.check_commit_msg_guard()` 静态判据、`historical_commit_message_hits()` +
+`check_historical_commit_messages()` 接入 CK-14（规则集缺失即报，不静默跳过）。
+判据 `tests/unit/test_commit_msg_privacy_guard.py` 15 项；相关 58 项全绿。
+
+**负向验证**：`scan_message` 临时改为返回 `[]` → E2E 钩子判据 FAILED；`cmp` 逐字节还原。
+
+**门禁**：`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/devcheck-da307.log`，
+645 项单元 / 0 失败，CK-13 757 文件零命中）。实现+判据提交 `293f7b6`。
+
+**下一步**：docs 提交 → 合回 develop → 进度表补合并哈希。

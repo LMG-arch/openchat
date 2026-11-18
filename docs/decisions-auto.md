@@ -4161,3 +4161,40 @@
   `dev test unit: OK (630 test(s), 0 failed)`，Python 单元 626 → **630 项 / 0 失败**；
   契约 23 项 OK）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+### D-A-307 提交信息内容必须过 CK-13（2026-11-19）
+
+- **问题**：`contracts/privacy.yaml` 的 `classification` 第 7 类 `metadata_carrier` 明文把
+  「commit 文本、PR / issue 描述、代码注释」列为 `allowed: redacted_only`，但四道 CK-13 闸
+  全部只扫**文件内容**：`scan_tree`（工作区）、`scan_staged`（index）、`commit-msg` 钩子只校验
+  首行 T 编号、CK-14 历史判据只查**路径名**（D-A-305）与首行格式（R70）。提交信息正文里的
+  手机号形 / 密钥形赋值零判定面；`--no-verify` 或 fast-forward 合并可把已存在的正文带进历史，
+  事后删除文件也无法消除。与 D-A-296…306「执行者缺席」同族，这次缺席的是**载体**——规则集
+  自己点名了 commit 文本，却没有一道闸读它。
+- **决定**：① `privacy.py` 新增 `scan_message()` 与 CLI `privacy scan --message <file>`，复用
+  同一份 `load_rules` / `scan_text`，命中 `exit 4`；提交信息**不适用豁免**（把
+  `.git/COMMIT_EDITMSG` 写进豁免表等于给整个提交信息面开永久免检，D-A-297 同型）。②
+  `.githooks/commit-msg` 在 T 编号校验前执行内容闸，解释器不可用即 `exit 4`（fail-closed，
+  R67）；合并提交仅豁免**格式**校验，**内容闸不豁免**（合并信息同样是元数据载体）。③
+  `release_check.py` 新增 `historical_commit_message_hits()`（`git log --all --format=%H…%B`，
+  只读 message、不读 patch）与 `check_historical_commit_messages()` 接入 CK-14；规则集缺失
+  按 CK-13 失败处理而非静默跳过。④ 静态判据 `check_commit_msg_guard()` 要求钩子调用
+  `privacy scan --message`、保留 `exit 4`、且内容闸**排在合并豁免之前**。
+- **依据**：硬约束 3「未脱密内容禁止进入任何提交及历史」；`contracts/privacy.yaml`
+  `metadata_carrier`；R65 / R67 / R70；CK-13 / CK-14。
+- **判据**：`tests/unit/test_commit_msg_privacy_guard.py` **15 项**——历史命中必被 CK-14
+  实名到提交 / 干净历史通过 / `--no-verify` 泄漏必红 / 真实仓历史零命中 / 钩子拒绝含命中
+  正文的提交且**不产生提交对象** / 干净提交照常通过（防过度修复）/ 合并提交不豁免内容闸 /
+  CLI 命中 exit 4 与干净 exit 0 / 缺文件与缺参数 fail-closed / 静态判据识别「闸被摘掉」与
+  「闸排在合并豁免之后」/ 探针样本非字面量自证（D-A-295 同型）。同时为
+  `test_history_secret_path_guard` / `test_shallow_history_guard` 的「全合规」夹具补
+  `contracts/privacy.yaml`，保持其「除被测条件外全绿」的口径。
+- **负向验证（真实回退，已逐字节还原）**：把 `scan_message` 的内容扫描临时改为返回 `[]` →
+  `test_hook_rejects_leaky_message_and_creates_no_commit` FAILED；`cmp` 还原后与备份逐字节
+  一致，相关 58 项全绿。
+- **门禁证据（D-A-307）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da307.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；
+  `dev test unit: OK (645 test(s), 0 failed)`，Python 单元 630 → **645 项 / 0 失败**；
+  CK-13 757 文件零命中；CK-14 OK）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。**下一任务编号仍为「无」**
+  （70 完成 / 10 环境缺席），无未解决阻塞。
