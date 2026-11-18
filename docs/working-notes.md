@@ -6642,4 +6642,13 @@ CK-14 仍全绿。硬约束 3 明文禁止「进入任何提交及历史」，�
 - 注意：不扫历史**内容**（`git log -p` 代价与误报都大），本轮只做路径级；内容级历史扫描
   若要做另立一条并先实测。
 
-**下一步**：读 `release_check.py` 集成点 → 落实现 → 判据 → 探针复验 → `dev check` → commit → 合回 develop。
+**实现已落盘并提交**（`22a6f2d`）：
+- `release_check.py`：`FORBIDDEN_PATH_PATTERNS` / `ALLOWED_PATH_PATTERNS`、`is_forbidden_path()`、
+  `historical_secret_paths()`（`git log --all --diff-filter=A --name-only`）、
+  `check_historical_secret_paths()` 接入 `run_release_check`（CK-14 → exit 4）。
+- `tests/unit/test_history_secret_path_guard.py` **9 项**：`--no-verify` 提交 `.env` 必红 /
+  干净历史通过 / `.env.example` 不误报 / `secrets/*` 必红 / 工作区已删但历史仍在必红 /
+  CK-14 端到端 exit 4 且点名 / 模式与 `.githooks/pre-commit` 逐条一致 / 真实仓历史干净。
+- 9 项单测全绿（python315 无 yaml 依赖，用例只碰 release_check 的纯函数与 git）。
+
+**下一步**：`dev check` 全量门禁 → commit 文档 → 合回 develop → 进度表/决策登记。
