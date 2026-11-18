@@ -301,8 +301,28 @@ def _normalized_view(text: str) -> str:
     return "".join(ch for ch in normalized if unicodedata.category(ch) != "Cf")
 
 
+_SEPARATOR_FOLD = re.compile(
+    r"(?<=[0-9])[ \t.\-()\u00a0\u2007\u2009\u202f\u2010-\u2015\u2212]+(?=[0-9])"
+)
+
+
+def _separator_folded_view(text: str) -> str:
+    """数字分隔符折叠视图（D-A-312）：只删除**两侧都是数字**的格式分隔符。
+
+    手机号常被格式化书写——`139-xxxx-xxxx`、`139.xxxx.xxxx`、
+    `(139) xxxx xxxx`、Word 自动替换出的 en dash、不断行 / 窄空格等。规则按
+    11 位连续数字书写时这些写法全部失配，而肉眼读出的仍是同一串号码，与
+    D-A-308（扩展名）、D-A-309/310（编码）、D-A-311（全角 / 零宽）同族。
+
+    只折叠夹在数字之间的分隔符，字母 / 中文之间的空格不动，避免改变
+    `key_shaped_assignment` 等规则的语义；换行符不在集合内，视图行号与原文
+    严格对齐，豁免键 (文件, 规则, 行号) 继续有效。
+    """
+    return _SEPARATOR_FOLD.sub("", text)
+
+
 def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple[str, int, str]]:
-    """按原始视图 + 归一化视图扫描，命中按 (规则, 行号) 去重。
+    """按原始 / 归一化 / 分隔符折叠视图扫描，命中按 (规则, 行号) 去重。
 
     去重保证「同一行同一规则」只报一次：ASCII 文本的归一化视图与原文相同
     （不做二次扫描），全角 / 零宽变体则只在归一化视图里命中。豁免键本就是
@@ -312,6 +332,9 @@ def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple
     normalized = _normalized_view(text)
     if normalized != text:
         views.append(normalized)
+    folded = _separator_folded_view(normalized)
+    if folded != normalized:
+        views.append(folded)
     hits: list[tuple[str, int, str]] = []
     seen: set[tuple[str, int]] = set()
     for view in views:
