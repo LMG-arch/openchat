@@ -29,16 +29,38 @@ EXIT_USAGE = 2
 PRIVACY_YAML = Path("contracts/privacy.yaml")
 EXEMPTIONS_PATH = Path("docs/privacy-exemptions.json")
 
-# File classes the scan must never silently skip (R63: 示例数据不是免检区).
-SCAN_EXTENSIONS = {
-    ".py", ".kt", ".kts", ".java", ".ts", ".tsx", ".js", ".jsx", ".json",
-    ".yaml", ".yml", ".md", ".txt", ".xml", ".gradle", ".html", ".css",
-    ".sh", ".bat", ".cmd", ".sql", ".properties", ".cfg", ".ini", ".toml",
-}
-SCAN_NAMES = {
-    "Dockerfile", ".gitignore", ".gitattributes", ".env.example",
-    ".editorconfig", "CHANGELOG.md", "README.md",
-}
+# 扫描面由**内容**判定，不再按扩展名白名单过滤（D-A-308）。
+# 旧白名单把 tracked 的 .vue / .ps1 / .service / *.example / 无扩展名脚本
+# （含 .githooks/* 自身）共 54 个文本文件整类排除在 CK-13 之外，而
+# privacy.yaml 的 metadata_carrier 明列「示例配置」「代码注释」不得免检（R63）。
+# 唯一排除项：含 NUL 字节的二进制资产——按行扫描对它无意义，字节级扫描
+# 属另一项字典工作，不在本闸假装覆盖。
+BINARY_MARKER = b"\x00"
+
+
+def is_text_blob(data: bytes) -> bool:
+    """扫描面判据：无 NUL 即按文本扫描。
+
+    非 UTF-8 文本（如 GBK 源文件）**不得**当作二进制跳过：解码失败只影响
+    显示，ASCII 形态的手机号 / 密钥赋值仍然可见；用 `errors="replace"` 继续扫，
+    避免「改个编码就整文件免检」的绕过面。
+    """
+    return BINARY_MARKER not in data
+
+
+def decode_text(data: bytes) -> str:
+    return data.decode("utf-8", "replace")
+
+
+def read_scannable_text(path: Path) -> str | None:
+    """工作区文件的扫描文本；读不到或为二进制时返回 None。"""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if not is_text_blob(data):
+        return None
+    return decode_text(data)
 
 
 def load_dictionary(root: Path) -> dict:
@@ -121,7 +143,11 @@ def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple
 
 
 def iter_scannable_files(root: Path) -> list[Path]:
-    """All tracked, text-shaped files; generated/ is scanned too (R63: no exemptions by directory)."""
+    """Every tracked text file; generated/ is scanned too (R63: no exemptions by directory).
+
+    以内容判定替代扩展名白名单（D-A-308）：任何 tracked 且不含 NUL 的文件都在
+    扫描面内，包括无扩展名脚本、前端 .vue / .ps1 / .service 与 *.example 示例配置。
+    """
     tracked = subprocess.run(
         ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True,
     ).stdout.decode("utf-8", "replace").split("\0")
@@ -132,7 +158,7 @@ def iter_scannable_files(root: Path) -> list[Path]:
         path = root / rel
         if not path.is_file():
             continue
-        if path.suffix.lower() in SCAN_EXTENSIONS or path.name in SCAN_NAMES:
+        if read_scannable_text(path) is not None:
             files.append(path)
     return files
 
@@ -149,9 +175,8 @@ def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     results: list[tuple[str, str, int, str]] = []
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        text = read_scannable_text(path)
+        if text is None:
             continue  # binary asset; byte-level scan joins the dictionary work
         for rule_name, line_no, snippet in scan_text(text, rules):
             if (rel, rule_name, line_no) in exempt_keys:
@@ -160,11 +185,23 @@ def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     return results
 
 
+def staged_bytes(root: Path, rel: str) -> bytes | None:
+    """Index blob bytes of `rel`; None when missing / not in index."""
+    blob = subprocess.run(
+        ["git", "show", f":{rel}"], cwd=root, capture_output=True,
+    )
+    if blob.returncode != 0:
+        return None
+    return blob.stdout
+
+
 def staged_files(root: Path) -> list[Path]:
-    """Files staged for the next commit (index content, not working tree).
+    """Files staged for the next commit whose **index content** is text.
 
     只取 **index** 里的文件：提交进去什么就扫什么。若改扫工作区，
     「工作区已清理、暂存区仍是旧内容」的提交会被误判为干净（R65 禁止先传再删）。
+    文本判定同样读 index（D-A-308）：按工作区扩展名过滤会让 .vue / 无扩展名
+    新文件在提交时整类跳过。
     """
     out = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
@@ -174,23 +211,19 @@ def staged_files(root: Path) -> list[Path]:
     for rel in out:
         if not rel:
             continue
-        path = root / rel
-        if path.suffix.lower() in SCAN_EXTENSIONS or path.name in SCAN_NAMES:
-            files.append(path)
+        data = staged_bytes(root, rel)
+        if data is None or not is_text_blob(data):
+            continue
+        files.append(root / rel)
     return files
 
 
 def staged_text(root: Path, rel: str) -> str | None:
     """Index blob content of `rel`; None when it is binary / missing."""
-    blob = subprocess.run(
-        ["git", "show", f":{rel}"], cwd=root, capture_output=True,
-    )
-    if blob.returncode != 0:
+    data = staged_bytes(root, rel)
+    if data is None or not is_text_blob(data):
         return None
-    try:
-        return blob.stdout.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+    return decode_text(data)
 
 
 def scan_staged(root: Path) -> tuple[int, list[tuple[str, str, int, str]]]:
@@ -226,9 +259,8 @@ def stale_exemptions(root: Path) -> list[str]:
     live = set()
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        text = read_scannable_text(path)
+        if text is None:
             continue
         for rule_name, line_no, _snippet in scan_text(text, rules):
             live.add((rel, rule_name, line_no))

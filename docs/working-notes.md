@@ -6736,3 +6736,27 @@ D-A-296…306「执行者缺席」同族——这次缺席的是**载体**：规
 
 **收口**：docs 提交 `b8943b8` 后合回 `develop`（合并提交 **`477ff26`**），进度表已补记合并哈希。
 当前分支 `develop`，工作树零未提交改动。**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席），无未解决阻塞。下一轮从「下一任务编号 = 无」继续找可选开工点，先实测缺口再施工，不造恒真判据。
+
+
+## 续会话 93（2026-11-19）：D-A-308 CK-13 扫描面按内容判定
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-scan-surface-content`。
+工作区接手上轮未提交的半成品（`privacy.py` + 新判据），本轮完成负向验证、门禁与登记。
+
+**本轮缺口**：`iter_scannable_files()` / `staged_files()` 只认 `SCAN_EXTENSIONS ∪ SCAN_NAMES`
+扩展名白名单。实测全仓 812 个 tracked 文件**全部是 UTF-8 文本**（0 二进制），白名单外
+**54 个文本文件**从未进入 CK-13：7 个 `.vue`、1 个 `.ps1`、1 个 `.service`、10 个 `*.example`、
+35 个无扩展名文件（含 `.githooks/*` 钩子脚本自身）。把合成号写进 `App.vue`，旧实现扫 758 文件
+零命中、exit 0。`privacy.yaml` 的 `metadata_carrier` 明列「示例配置」「代码注释」不得免检（R63）。
+
+**修复**：扫描面改按**内容**判定——`is_text_blob()`（无 NUL 即文本）/ `read_scannable_text()`；
+非 UTF-8 文本用 `errors="replace"` 继续扫，不当作二进制（改编码即免检是绕过面）。树扫描与
+staged 扫描（读 index blob）同口径；`staged_bytes()` 统一取 index 字节。删除扩展名白名单常量。
+
+**判据**：`tests/unit/test_privacy_scan_surface_guard.py` 9 项（五类旧盲区必扫 / NUL 二进制排除 /
+非 UTF-8 文本必扫 / 树+staged 两口径命中 / 真实仓扫描面 == tracked 文本 812 / 静态反回归 /
+钩子 e2e `.vue` 命中拒提交且不产生对象 / 干净 `.vue` 照常通过）。
+
+**负向验证**：`git show HEAD:...privacy.py` 覆盖后 9 项 **6 FAILED + 1 ERROR**；`cp` 逐字节还原。
+
+**下一步**：`dev check` 全量门禁 → commit → 合回 develop → 进度表/决策登记。
