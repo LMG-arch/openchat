@@ -57,6 +57,44 @@ def check_tag(tag: str) -> str | None:
     return f"tag 非语义化版本（R72）: '{tag}'"
 
 
+HOOKS_DIR = Path(".githooks")
+REQUIRED_HOOKS = ("pre-commit", "commit-msg")
+
+
+def hook_config(root: Path) -> str | None:
+    """`core.hooksPath` 的原始值；未设置为 None。"""
+    result = subprocess.run(
+        ["git", "config", "--get", "core.hooksPath"], cwd=root, capture_output=True,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8", "replace").strip() or None
+
+
+def check_hooks_active(root: Path) -> str | None:
+    """钩子必须真的处于生效状态——否则三道硬闸同时静默消失。
+
+    实测（`D:/work/toolchain/probe_da300.py`）：把 `core.hooksPath` 指向一个空目录，
+    不合规的提交（无 T 编号）照常 `commit rc=0` 成功，而 `dev check` 十三阶段全绿。
+    钩子是硬约束 3（提交前脱敏）、R69（禁直推）、R70（提交格式）的执行面，
+    执行面可以被一个配置项整体摘掉且无任何输出变化，等于这些约束无人守卫。
+    """
+    configured = hook_config(root)
+    if configured is None:
+        return ("core.hooksPath 未设置：钩子会落到 .git/hooks，而本仓的钩子装在 .githooks，"
+                "三道硬闸（禁直推 / 禁密钥文件名 / CK-13 提交前扫描）实际不生效（R69 / R70 / R65）")
+    if Path(configured).as_posix().rstrip("/") != HOOKS_DIR.as_posix():
+        return (f"core.hooksPath 指向 '{configured}'，不是本仓的 {HOOKS_DIR.as_posix()}："
+                f"钩子闸被旁路，硬约束 3 / R69 / R70 无人执行")
+    for name in REQUIRED_HOOKS:
+        path = root / HOOKS_DIR / name
+        if not path.is_file():
+            return f"缺少钩子脚本 {HOOKS_DIR.as_posix()}/{name}：对应硬闸不生效"
+        if path.stat().st_size == 0:
+            return f"钩子脚本为空 {HOOKS_DIR.as_posix()}/{name}：硬闸形同虚设"
+    return None
+
+
 def git_output(root: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=root, check=True, capture_output=True,
@@ -70,6 +108,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     branch = git_output(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
     failure = check_branch_name(branch)
+    if failure:
+        problems.append(failure)
+
+    # 钩子生效性：执行面被摘掉时，下面的规则再多也无人执行。
+    failure = check_hooks_active(repo)
     if failure:
         problems.append(failure)
 

@@ -6355,3 +6355,21 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
   而仓内无安装物）必红；④ 钩子文件缺失必红；⑤ 纯函数负向自证；⑥ 活体（两个钩子内容含关键闸）。
 
 **下一步**：先写 release_check 的新函数并接进 CK-14，再补判据与负向验证。
+
+## 续会话 83 实现收口（2026-11-18）：D-A-300 钩子生效判据
+
+**已完成**
+- `release_check.py`：`HOOKS_DIR` / `REQUIRED_HOOKS` / `hook_config()` / `check_hooks_active()`，
+  接入 `run_release_check`（CK-14），不满足即列入 problems → exit 4。
+- 判据 `tests/unit/test_hooks_active_guard.py` **10 项**。
+- 夹具修正：CK-14 端到端用例原先在 `git init` 后直接调用，HEAD 未出生导致 `rev-parse` 128
+  （夹具缺陷）；补一个合规 seed 提交，让唯一问题来自被旁路的钩子。
+- 解释器口径：本机须用 `D:/tools/python313/python.exe`（`D:/work/toolchain/pylib` 的
+  `rpds` 只对该版本构建，系统 python315 下 `ModuleNotFoundError: rpds.rpds`）。
+
+**负向验证（两类，均已还原）**
+- 真仓 `core.hooksPath` 临时指向 `D:/work/toolchain/emptyhooks` → 判据 1 项 FAILED，
+  点名「钩子闸被旁路，硬约束 3 / R69 / R70 无人执行」；还原为 `.githooks` 后全绿。
+- 同状态下 CK-14 CLI 输出 `FAILED, 1 problem(s), exit 4` 并点名同一原因（端到端）。
+
+**下一步**：全量 Python 单元回归 → `dev check` 十三阶段 → commit → 合回 develop → 更新进度表。
