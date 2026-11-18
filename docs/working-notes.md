@@ -5485,3 +5485,27 @@ CHG 编号无重复（001—025，缺口 004 / 019 为已合并叙述的 id，�
 **下一轮开工点**：本轮合回 develop 后，后续可查：单接口页第 7 项「响应字段」的字段名是否也在
 契约 `responses` schema 里（与第 6 项对称——`test_route_doc_response_guard`（D-A-257）只守
 第 8 项错误码的 HTTP 状态在 `responses` 里声明，不守响应字段名）。
+
+## 续会话 63（2026-11-18）：响应类型名判据（D-A-280）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-279 已合入（`af5e338`，dc65 全绿 / Python 505 项）。
+
+**本轮目标**（承接上一轮「下一步」）：第 7 项「响应字段」的类型名是否也在契约里。
+
+**实测（真实缺口）**：把 `get-api-app-v1-conversations.md` 第 7 项 `ConversationSummary` 改成
+`GhostProbeView` → 旧守卫链 **34 项全 OK**。而 137 个真实类型名全部命中 `$defs`（零违约）。
+
+**续会话 63 收口（D-A-280）**：`tests/unit/test_route_doc_response_type_guard.py` **3 项**。
+- 类型名（反引号大写驼峰）必须命中 `contracts/schemas/*.json` 的 `$defs`（150 个），幽灵逐页点名。
+- 非平凡 + 活体（`$defs` ≥120 / 类型名 ≥100 / `ConversationSummary` + `MessageView`）。
+- 负向验证：GhostProbeView → FAILED 1 项点名；还原后 3 项全绿、零残留。
+- **实测否决的宽口径**：「类型 == operation 200 data 直接类型」报 **11 页假阳性**（列表页 data 是
+  `*Page` 包装类型，页面正确描述的是页内 items 元素类型；逼改是降级）。
+
+**顺带修复**：D-A-279 改契约源后 CRLF → LF 导致 manifest 三行 sha256 漂移、CK-02 阶段 5 崩。
+按 `SOURCE_DATE_EPOCH=1794832176` 重生成 + 两次连跑验证逐字节确定。
+
+**门禁证据（D-A-280）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65；Python 单元 505 -> **508 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：第 5 项「请求头」点名的头名是否都在契约
+`parameters` 里（`test_route_doc_header_guard` 只守「必填头齐全」，不守头名是否为契约登记名）。
