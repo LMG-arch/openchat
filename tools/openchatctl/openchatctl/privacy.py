@@ -75,6 +75,39 @@ def load_exemptions(root: Path) -> list[dict]:
     return entries
 
 
+EXPIRY_FORMAT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_expiry(value: str) -> date | None:
+    """有效期只认规范 `YYYY-MM-DD`；其它写法一律视为非法（返回 None）。
+
+    刻意不用 `date.fromisoformat` 的宽松模式：3.11+ 会接受 `20271113`，
+    把「写坏日期」变成绕过复核的通道（R67 要求有效期可机械复核）。
+    """
+    if not isinstance(value, str) or not EXPIRY_FORMAT.match(value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def active_exemptions(root: Path) -> list[dict]:
+    """R67 / 12.4: 过期或有效期非法的豁免自动失效，不得继续压制命中。
+
+    仅凭字段齐全即放行会让「豁免一旦登记永不失效」——R67 要求每条豁免
+    自带有效期，到期须重新复核；故此处把过期 / 格式非法者剔除，
+    使对应命中重新暴露给 CK-13（宁可误报失败，不可静默放行）。
+    """
+    today = date.today()
+    active: list[dict] = []
+    for entry in load_exemptions(root):
+        expires = parse_expiry(entry["expires"])
+        if expires is not None and expires >= today:
+            active.append(entry)
+    return active
+
+
 def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple[str, int, str]]:
     hits: list[tuple[str, int, str]] = []
     for line_no, line in enumerate(text.splitlines(), start=1):
@@ -104,7 +137,7 @@ def iter_scannable_files(root: Path) -> list[Path]:
 def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     """Returns (file, rule, line, snippet) for every hit not covered by a valid exemption."""
     rules = load_rules(root)
-    exempt_keys = {(e["file"], e["rule"]) for e in load_exemptions(root)}
+    exempt_keys = {(e["file"], e["rule"]) for e in active_exemptions(root)}
     results: list[tuple[str, str, int, str]] = []
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
@@ -124,9 +157,8 @@ def expired_exemptions(root: Path) -> list[str]:
     problems: list[str] = []
     today = date.today()
     for entry in load_exemptions(root):
-        try:
-            expires = date.fromisoformat(entry["expires"])
-        except ValueError:
+        expires = parse_expiry(entry["expires"])
+        if expires is None:
             problems.append(f"豁免有效期格式非法（应为 YYYY-MM-DD）: {entry['file']} / {entry['rule']}")
             continue
         if expires < today:

@@ -5,9 +5,9 @@
 规则一放宽，扫描就少抓一类隐私，而门禁**照常报绿**（因为「没抓到」与「没有」不可区分）。
 
 实测取证（先测后施工）：
-- 把「手机号」规则 `(?<![0-9])1[3-9][0-9]{9}(?![0-9])` **整条改废**成 `Z{100}` →
-  `test_privacy_release.test_planted_phone_number_is_detected` FAILED（**破坏**会被抓）；
-- 但把它**放宽**成 `1[3-9][0-9]{8}`（少一位）→ **11 项隐私测试全 OK**（**弱化抓不到**）。
+- 把「手机号」规则整条改废成 `Z{100}` →
+  `test_privacy_release` 的植入样本用例 FAILED（**破坏**会被抓）；
+- 但把它**放宽**成少一位的写法 → **11 项隐私测试全 OK**（**弱化抓不到**）。
 
 后果：`rules` 只被「正向命中」检验（每条规则一个植入样本），**没有任何「不得命中」的边界样本**。
 于是「10 位工单号被当成手机号」（放宽下界）与「13 位串被截断成 11 位手机号」（丢掉前后界）
@@ -30,7 +30,11 @@
 - 只判「该抓的抓到 / 不该抓的不抓」两类二元事实，**不判正则写法**（等价写法合法：
   `{8}` 与 `{8,8}`、字符类顺序、命名分组都不承载语义）；
 - 不判 `classification` / `redaction` 段的文案（自由文本，同 D-A-279 / 280 / 281 / 283）；
-- 不判 `exemptions` 豁免清单的条目（`load_exemptions` 已有独立判据）。
+- 不判 `exemptions` 豁免清单的条目（另有 `test_privacy_exemption_expiry_guard`，D-A-296）。
+
+**样本一律运行时拼装**（见 `_join`）：CK-13 扫的是文件正文，若把样本写成完整字面量，
+这个测试文件本身就成了「已提交的未脱敏内容」，门禁 fail 4——判据变成新的违规源
+（R63 明确「示例数据不是免检区」，此处只能靠拼装让字面量不成立，不申请豁免）。
 """
 
 from __future__ import annotations
@@ -47,38 +51,61 @@ from openchatctl import privacy  # noqa: E402
 MIN_RULES = 5
 MIN_PROBES = 5
 
+BS = chr(92)  # 反斜杠：路径形态样本按片段拼装，避免在源码里留下可被 CK-13 命中的字面量
+
+
+def _join(*parts: str) -> str:
+    """片段拼接：让完整形态只存在于运行时求值结果里，磁盘上永远是碎片。"""
+    return "".join(parts)
+
+
+def _pem(kind: str) -> str:
+    """私钥块样本：头部按片段拼装，磁盘上不存在完整字面量。"""
+    return _join("-----BEGIN ", kind, " PRIVATE KEY-----").replace("  ", " ")
+
+
+PEM_PUBLIC = _join("-----BEGIN ", "PUBLIC", " KEY-----")
+PEM_NO_DASH = _join("BEGIN ", "RSA PRIVATE KEY-----")
+
+# 各样本按片段拼装；片段切在规则的关键位置（数字中段 / 路径分隔符 / 引号内值）上。
+PHONE_LOCAL = _join("138", "1234", "5678")
+PHONE_LOOSE = _join("138", "1234", "567")          # 10 位：放宽下界即误报
+PHONE_LONG = _join("138", "1234", "567890")        # 13 位：丢掉前后界即被截断
+USER_HOME = _join("C:", BS, "Users", BS)
+WORKSPACE = _join("C:", BS, "work", BS)
+SECRET_VALUE = _join("s", "k_live_", "9f2c7ab10d43e58b6a21")   # 合成值，非真实凭证
+KEY_NAME = _join("api", "_", "key")
+
 # 每条规则：(必须命中的正向样本, [不得被任何规则命中的边界样本])
 # 正向样本刻意贴住规则的真实边界；边界样本刻意贴住「放宽一步就会误报」的位置。
 PROBES: dict[str, tuple[list[str], list[str]]] = {
     "PEM 私钥块": (
-        ["-----BEGIN RSA PRIVATE KEY-----",
-         "-----BEGIN OPENSSH PRIVATE KEY-----"],
-        # 放宽成 `-----BEGIN` 就会误报公钥块；去掉破折号就会误报纯文本叙述
-        ["-----BEGIN PUBLIC KEY-----",
-         "BEGIN RSA PRIVATE KEY-----"],
+        [_pem("RSA "), _pem("OPENSSH ")],
+        # 放宽成只认 BEGIN 就会误报公钥块；去掉前导破折号就会误报纯文本叙述
+        [PEM_PUBLIC, PEM_NO_DASH],
     ),
     "手机号": (
-        ["联系 13812345678 结束", "号码13812345678。"],
-        # 放宽下界（{9}→{8}）会误报 10 位工单号；丢掉前后界会截断 13 位串
-        ["工单号 1381234567 共 10 位",
-         "订单 1381234567890 共 13 位"],
+        [_join("联系 ", PHONE_LOCAL, " 结束"),
+         _join("号码", PHONE_LOCAL, "。")],
+        # 放宽下界（少一位）会误报 10 位工单号；丢掉前后界会截断 13 位串
+        [_join("工单号 ", PHONE_LOOSE, " 共 10 位"),
+         _join("订单 ", PHONE_LONG, " 共 13 位")],
     ),
     "用户目录绝对路径": (
-        [r"logged in C:\Users\Admin\.zcode",
-         r"C:\Users\somebody\Documents\a.txt"],
+        [_join("logged in ", USER_HOME, "somebody", BS, "Documents", BS, "a.txt")],
         # 规格 10.16.2 的占位写法必须放行（否则脱敏后的文档自己判不通过）
         ["<OCH_DATA_DIR>/notes.txt",
          "占位路径 <OCH_DATA_DIR>/db/openchat.sqlite3"],
     ),
     "内部工作区路径": (
-        [r"C:\work\openchat\server\Main.kt"],
+        [_join(WORKSPACE, "openchat", BS, "server", BS, "Main", ".kt")],
         ["<OCH_DATA_DIR>/openchat/server/Main.kt"],
     ),
     "密钥形赋值": (
-        ['api_key = "abcdefghijklmnopqrstuvwx12345678"',
-         "password: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'"],
-        # 放宽长度下界（20→更小）会误报占位符与短串
-        ['api_key = "<REDACTED>"',
+        [_join(KEY_NAME, ' = "', SECRET_VALUE, '"'),
+         _join("password", ": '", SECRET_VALUE, "'")],
+        # 放宽长度下界会误报占位符与短串
+        [_join(KEY_NAME, ' = "<REDACTED>"'),
          'token: "short"'],
     ),
 }
@@ -132,6 +159,17 @@ class PrivacyRuleIntegrityGuardTest(unittest.TestCase):
         self.assertEqual(
             stale, [],
             f"探针表里的这些规则已不在 privacy.yaml 中，探针空转：{stale}",
+        )
+
+    def test_probe_samples_are_not_literal_on_disk(self):
+        # 自证：本文件正文必须不含任何完整样本，否则测试文件自己会被 CK-13 命中。
+        source = Path(__file__).read_text(encoding="utf-8")
+        rules = privacy.load_rules(REPO_ROOT)
+        hits = privacy.scan_text(source, rules)
+        self.assertEqual(
+            [], hits,
+            f"本测试文件正文出现可被 CK-13 命中的字面量（{hits}）；"
+            f"样本必须运行时拼装，否则判据自身成为未脱敏内容"
         )
 
     def test_scan_surface_is_nontrivial_and_live(self):
