@@ -43,6 +43,19 @@ class _Repo:
         (self.root / ".githooks").mkdir()
         for name in release_check.REQUIRED_HOOKS:
             shutil.copy(REPO_ROOT / ".githooks" / name, self.root / ".githooks" / name)
+        # D-A-301：钩子必须已纳入 index 且带可执行位，否则 Linux 上会被 git 静默跳过。
+        # 夹具默认给「正确状态」，负向用例再显式破坏它。
+        subprocess.run(["git", "add", ".githooks"], cwd=self.root, check=True)
+        self.set_hook_mode("100755")
+
+    def set_hook_mode(self, mode: str) -> None:
+        """把两个钩子的 index 模式改成 `mode`（如 '100644' 去可执行位）。"""
+        subprocess.run(
+            ["git", "update-index", f"--chmod={'+x' if mode == '100755' else '-x'}", *[
+                f".githooks/{n}" for n in release_check.REQUIRED_HOOKS
+            ]],
+            cwd=self.root, check=True,
+        )
 
     def set_hooks_path(self, value: str | None) -> None:
         if value is None:
@@ -99,6 +112,33 @@ class HooksActiveTest(unittest.TestCase):
         self.assertIsNotNone(failure)
         self.assertIn("pre-commit", failure)
 
+    def test_non_executable_hook_is_rejected(self):
+        # D-A-301 实测缺口：index 里长期是 100644。Linux 上 git 直接跳过不可执行的钩子，
+        # 三道硬闸消失且**一句报错都没有**——比「文件不存在」更隐蔽。
+        self.repo.set_hooks_path(".githooks")
+        self.repo.set_hook_mode("100644")
+        failure = release_check.check_hooks_active(self.repo.root)
+        self.assertIsNotNone(failure, "index 里非 100755 的钩子在 Linux 上不会被 git 执行")
+        self.assertIn("100644", failure)
+        self.assertIn("chmod", failure, "必须给出可执行的修复指引")
+
+    def test_untracked_hook_is_rejected(self):
+        # 钩子只在工作区、没进 index：克隆后压根不存在。
+        self.repo.set_hooks_path(".githooks")
+        subprocess.run(["git", "rm", "-q", "--cached", ".githooks/commit-msg"],
+                       cwd=self.repo.root, check=True)
+        failure = release_check.check_hooks_active(self.repo.root)
+        self.assertIsNotNone(failure)
+        self.assertIn("版本控制", failure)
+
+    def test_hook_index_modes_are_read_from_index(self):
+        # 纯函数自证：读的是 index，不是工作区——Windows 上 core.fileMode=false
+        # 会让工作区恒显示 rwxr-xr-x，与 index 真相不一致。
+        self.repo.set_hook_mode("100644")
+        modes = release_check.hook_index_modes(self.repo.root)
+        self.assertEqual("100644", modes.get("pre-commit"))
+        self.assertEqual("100644", modes.get("commit-msg"))
+
     def test_failure_messages_name_the_reason(self):
         # 纯函数负向自证：不得返回「不通过」这种含糊结论，必须指出缺什么。
         self.repo.set_hooks_path("/elsewhere")
@@ -110,6 +150,13 @@ class LiveHooksTest(unittest.TestCase):
     def test_repository_hooks_pass(self):
         self.assertIsNone(release_check.check_hooks_active(REPO_ROOT),
                           "真实仓的钩子必须已挂载且脚本存在")
+
+    def test_repository_hooks_are_executable_in_index(self):
+        # D-A-301：本仓这两行长期是 100644。克隆到 Linux 后钩子静默失效。
+        modes = release_check.hook_index_modes(REPO_ROOT)
+        for name in release_check.REQUIRED_HOOKS:
+            self.assertEqual("100755", modes.get(name),
+                             f"{name} 在 index 里必须是 100755（否则 Linux 上 git 跳过它）")
 
     def test_hooks_still_contain_their_guards(self):
         pre = (REPO_ROOT / ".githooks" / "pre-commit").read_text(encoding="utf-8")
