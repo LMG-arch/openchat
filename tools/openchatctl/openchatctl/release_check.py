@@ -226,6 +226,21 @@ def is_forbidden_path(path: str) -> bool:
     return any(fnmatch.fnmatchcase(normalized, pat) for pat in FORBIDDEN_PATH_PATTERNS)
 
 
+def is_shallow_repository(root: Path) -> bool:
+    """浅克隆里 `git log --all` 只看得到截断后的历史，历史判据会静默失效。"""
+    return git_output(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+
+
+def check_history_coverage(root: Path) -> str | None:
+    if is_shallow_repository(root):
+        return (
+            "当前仓库是浅克隆（shallow）：历史被截断，CK-14 的禁名文件与提交信息"
+            "判据都看不到完整历史，等于历史闸形同虚设。"
+            "请先 `git fetch --unshallow`（或完整克隆）后再跑门禁。"
+        )
+    return None
+
+
 def historical_secret_paths(root: Path) -> list[str]:
     """Every path ever added on any ref that the commit gate forbids by name."""
     out = git_output(
@@ -271,6 +286,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 合并入口的同一旁路（D-A-303）：合并提交不走 pre-commit。
     failure = check_merge_guard(repo)
+    if failure:
+        problems.append(failure)
+
+    # 前置面：历史判据必须真能看到历史。浅克隆下 `git log --all` 只覆盖截断后的
+    # 提交，历史闸会静默判绿（D-A-306）。
+    failure = check_history_coverage(repo)
     if failure:
         problems.append(failure)
 

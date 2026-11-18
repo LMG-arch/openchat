@@ -4134,3 +4134,30 @@
   `dev test unit: OK (626 test(s), 0 failed)`，Python 单元 617 → **626 项 / 0 失败**；
   CK-13 全仓零命中；CK-14 OK）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+### D-A-306 浅克隆下历史判据必须失效即报（2026-11-19）
+
+- **问题**：D-A-305 的历史禁名文件判据靠 `git log --all`，但 CI 环境常用
+  `git clone --depth 1`。浅克隆里历史被截断，`git log --all` 只覆盖 `--depth` 之内的
+  残片——禁名文件与提交信息（R70）两条历史判据照常判绿，历史闸的**输入**被抽走而无人
+  察觉。与 D-A-296…305 同族，但这次缺席的不是执行者，而是**被判据读取的历史本身**。
+- **决定**：`release_check.py` 新增 `is_shallow_repository()`（`git rev-parse
+  --is-shallow-repository`）与 `check_history_coverage()`，接入 `run_release_check`，
+  位置在历史禁名文件判据**之前**；浅克隆即 CK-14 problem → `exit 4`，失败信息给出
+  `git fetch --unshallow` 修复路径。选「拒绝浅克隆」而非「尽力扫残片」：截断后的历史
+  无法证明干净，判绿即等于把「未检查」写成「通过」（宁窄不宽，同 D-A-272…305）。
+- **依据**：硬约束 3「未脱密内容禁止进入任何提交及历史」；R70；CK-14。
+  只判 `--is-shallow-repository`，不做「历史条数下限」之类臆造判据——完整仓的提交数
+  由业务节奏决定，造下限会误伤新克隆的合法完整仓。
+- **判据**：`tests/unit/test_shallow_history_guard.py` **4 项**——完整仓（含真实仓）
+  非浅克隆 / `git clone --depth 1` 必须被识别 / 浅克隆上 CK-14 `exit 4` 且输出点名
+  「浅克隆」并给 `--unshallow` / 同一仓的完整副本 `exit 0`（防过度修复：两仓只差
+  浅克隆一个变量，证明报红归因正确）。
+- **负向验证（真实回退，已逐字节还原）**：摘掉 `check_history_coverage` 调用 →
+  `test_ck14_fails_on_shallow_clone` FAILED（`0 != 4`）；还原后 4 项全绿、`git status`
+  零残留。
+- **门禁证据（D-A-306）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da306.log`，13 阶段逐段 `[PASS]`；
+  `dev test unit: OK (630 test(s), 0 failed)`，Python 单元 626 → **630 项 / 0 失败**；
+  契约 23 项 OK）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
