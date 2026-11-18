@@ -636,5 +636,5 @@
 - **判据**（`tests/unit/test_privacy_exemption_scope_guard.py` **7 项**）：登记行放行而同文件新增行必须暴露（含 exit 4）/ 只登记第 2 行时第 1 行必须暴露（证明键真含行号）/ 逐行全登记后全放行（防过严）/ `line` 缺失或非正整数逐一 ValueError / 源码级自证「豁免键必须含 `e["line"]`」/ 活体（每条豁免指向真实命中）/ 无重复键。
 - **负向验证（真实回退）**：键改回 (file, rule) → **3 项 FAILED**；`cp` 逐字节还原后 7 项全绿、`git status` 零残留。
 - **存量迁移**：11 条豁免按实际命中行展开为 **17 条**，理由 / 有效期 / 复核人逐条继承；新增 `stale_exemptions()` 报告行号漂移（只报告不判失败，漂移时命中已重新暴露）。
-- **门禁证据（D-A-297）**：见下一行 `dev check` 记录。
+- **门禁证据（D-A-297）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da297.log`，13 阶段逐段 `[PASS]`；CK-13 扫全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 564 → **571 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`release_check` 的提交信息判据是否**回溯历史**（现仅对新提交生效）。
