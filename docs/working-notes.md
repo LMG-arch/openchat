@@ -5446,3 +5446,42 @@ CHG 编号无重复（001—025，缺口 004 / 019 为已合并叙述的 id，�
 
 **下一轮开工点**：本轮合回 develop 后，后续可查：`docs/deployment.md` 的 `OCH_` 变量清单与 `config/`
 示例是否一一对应（现由 `test_config_docs` 反向守「示例 → 字典」，正向「字典 → 示例」疑无判据）。
+
+## 续会话 62（2026-11-18）：契约路径参数与页面请求字段判据（D-A-279 进行中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-278 已合入（`ec9b2e6`）。
+
+**本轮目标**（承接上一轮「下一步」：`config/` 正向方向疑无判据）——实测发现 `test_config_docs`
+其实**已双向**（`docscmd.check_examples` 同时报「字典变量未出现在任何示例」与「示例变量未登记进字典」），
+该线索为**非缺口**。转查契约侧后发现**两个真实缺口**：
+
+1. **契约缺路径参数**：135 个 operation 里 **7 个**的路径模板变量（`{account_id}` / `{report_id}`）
+   没有 `in: path` 参数声明——`delete/reports/{report_id}`、`delete/interactions/blocks/{account_id}`
+   （app + agent 双面）、`admin` 面 `ban`（post + delete）+ `resolution`。OpenAPI 规范强制要求，
+   缺了生成的客户端根本拼不出调用；`test_openapi_ref_guard` 只查 `$ref`，无人守。
+2. **页面请求字段可凭空造**：`docs/api/routes/*.md` 第 6 项「请求字段」里的字段名无人核对是否在
+   operation 的 `parameters` / `requestBody` 里存在。
+
+**已做（本会话前半）**：按既有同文件风格给 7 个 operation 补 `in: path` + `required: true` +
+`UuidV7` schema（纯 additive，不删不改既有参数），`SOURCE_DATE_EPOCH=1794832176` 重生成，
+`contracts/generated/` 只有 `manifest.json` 变化（生成物不含路径参数，故 Kotlin 零 diff）。
+
+**下一步**：① 落 `tests/unit/test_openapi_path_param_guard.py`（契约侧：路径模板变量必须有对应
+`in: path` 参数，含自证）；② 落 `tests/unit/test_route_doc_request_field_guard.py`（页面侧：
+`\`name\`（必填|可选）` 形态的字段名必须在 operation 参数或 requestBody schema 里）；③ 负向验证；
+④ `dev check`；⑤ D-A-279 决策记录 + 进度表 + 合回 develop。
+
+**续会话 62 收口（D-A-279）**：**两个新判据文件，各 3 项**。
+- `tests/unit/test_openapi_path_param_guard.py`：路径模板变量必须有 `in: path` + `required: true`；
+  带 `lru_cache` 的 `load_document`（初版每 op 重读 YAML，124s → 0.5s）。
+- `tests/unit/test_route_doc_request_field_guard.py`：第 6 项「`name`（必填|可选）」字段名必须在
+  operation 入参集合里（`parameters` ∪ `requestBody` 属性，含跨文件 `$ref` 与 `allOf`）。
+- 契约修复：7 个 operation 纯 additive 补路径参数；`SOURCE_DATE_EPOCH` 固定重生成，仅 manifest 变。
+- 负向验证三方向：页面幽灵字段 / 删 requestBody / 删路径参数 → 各自 FAILED 并点名；还原零残留。
+- 实测：92 页 / 160 字段名全部命中契约，问题 0；`config/` 正向疑点经核实为**非缺口**（`check_examples` 已双向）。
+
+**门禁证据（D-A-279）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65；Python 单元 499 -> **505 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：单接口页第 7 项「响应字段」的字段名是否也在
+契约 `responses` schema 里（与第 6 项对称——`test_route_doc_response_guard`（D-A-257）只守
+第 8 项错误码的 HTTP 状态在 `responses` 里声明，不守响应字段名）。
