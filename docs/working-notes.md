@@ -5558,3 +5558,30 @@ pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处�
 **下一轮开工点**：本轮合回 develop 后，后续可查：index.md 第 2 节「统一封装」行的 meta 字段名
 （`request_id` / `api_version` / `server_seq` / `server_id` / `cursor` / `has_more` / `next_cursor` /
 `rate_limit`）是否与 `contracts/schemas/envelope.schema.json` 的 `ResponseMeta` 属性逐字一致。
+
+## 续会话 66（2026-11-18）：index.md 速览 meta 字段名判据（D-A-283）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-282 已合入（`b7e5c93`，dc66 全绿 / Python 514 项）。
+
+**本轮目标**（承接上一轮「下一步」）：index.md 第 2 节「统一封装」行列出的 meta 字段名是否与
+`contracts/schemas/envelope.schema.json` 的 `Meta` 属性逐字一致。
+
+**实测（真实缺口）**：在「统一封装」行 meta 清单末尾插入 `ghost_probe_meta` → 旧守卫链
+8 个文件 **38 项全 OK**。真实侧速览 8 个字段 ↔ 契约 `$defs.Meta` 8 个属性逐字全等（零违约）。
+注意：契约里这个 def 名是 **`Meta`**（不是 `ResponseMeta`，上一轮笔记里的写法有误），
+另有 `RateLimitInfo` / `ResponseEnvelope` 两个 def。
+
+**续会话 66 收口（D-A-283）**：`tests/unit/test_api_index_meta_field_guard.py` **3 项**。
+- 速览「统一封装」行 `meta`（…）清单字段名必须命中契约 `$defs.Meta.properties`，幽灵实名点名。
+- 非平凡 + 活体（解析字段 ≥8 / 契约属性 ≥8 / request_id + api_version + server_seq + rate_limit 两侧在场）。
+- 纯函数自证含「空登记表时任何字段都判红」，防登记表读空后恒真。
+- **实测教训（保留活体断言的价值）**：该括号清单**两种分隔符并存**——前 7 个字段用顿号「、」，
+  第 8 个 `rate_limit` 后紧跟「，缺省省略不填假值」的全角逗号说明。首版只按顿号切分只解析到
+  **7 个**，被活体断言 `live field rate_limit 未解析到` 当场报出，随即改为顿号 + 全角逗号双切分。
+- 负向验证新旧对照：旧 38 项 OK、新 FAILED 1 项实名点名；`cp` 逐字节还原后 3 项全绿、零残留。
+
+**门禁证据（D-A-283）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc66；Python 单元 514 -> **517 项 / 0 失败**、契约 23 项 OK、144 份生成物逐字节重现）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：index.md 第 2 节「错误模型」行的七类码段
+（OCH-1xxx—7xxx）与 `contracts/errors.yaml` 的实际码段分布是否一致——`test_docs_api` 只守
+「41 个错误码都出现在文档里」的存在性，不守「码段归类是否与速览声明一致」。
