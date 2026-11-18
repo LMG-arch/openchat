@@ -6067,3 +6067,48 @@ CK-12 只报「有没有未登记的破坏性变更」，**不判基线的版本
 开工第一步：读 `contracts/compat.baseline.json` 的顶层键，核对它声明的版本与
 `version.yaml` 的 `contract_version` 是否相等，再看它是否逐个列出五份 OpenAPI。
 先做变异实测（把基线里的版本号改一个），确认守卫链是否抓得到，绿了再施工。
+
+## 续会话 77（2026-11-18）：兼容基线 / version.yaml 版本一致性判据（D-A-294 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-293 已合入 develop（`9f36ef6`，
+Python 549 项）。分支 `feature/T-P8-08-compat-baseline`。
+
+**承接上一轮「下一步」：五项变异实测（这是本轮的全部取证，下轮可直接引用）**
+
+基线（`contracts/compat.baseline.json`）顶层键：`comment` / `contract_version` / `error_codes`
+/ `event_contract_version` / `event_types` / `generated_from_contract_version` / `prefixes`
+/ `routes` / `schema_defs`；集合规模 routes 135 / error_codes 41 / event_types 66 / prefixes 7 /
+schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_version: 1`。
+
+| # | 变异 | 结果 |
+|---|---|---|
+| 1 | 基线 `contract_version` → `9.9.9` | **被抓**：`test_release_metadata.VersionConsistencyTest.test_all_four_locations_match` FAILED |
+| 2 | 基线 `routes` 之一 `DELETE` → `PATCH` | **被抓**：CK-12 exit 4「breaking: route removed」 |
+| 3 | 基线 `schema_defs` 之一改成 `GhostView` | **被抓**：CK-12 exit 4「breaking: schema def removed」 |
+| 4 | 基线 `event_contract_version` → `99` | **被抓**：CK-12 exit 4（event contract version changed） |
+| 5 | **基线 `generated_from_contract_version` → `9.9.9`** | **全绿**（CK-01 / CK-02 / CK-12 / 39 项守卫全 OK） |
+| 6 | **`version.yaml` `contract_version` → `0.2.0`**（基线仍 0.1.0） | **39 项守卫全 OK、CK-12 亦 OK** |
+
+**真实缺口（变异 5 + 6，同一根因）**：`contracts/version.yaml` 按 CHG-001 是「契约版本与
+事件契约版本**唯一来源**」，但**没有任何判据把它与已发布基线对齐**：
+- 既有 `test_release_metadata.test_all_four_locations_match` 比的是
+  `ServerVersions.kt` / `asyncapi` / `compat.baseline.json` / `android build.gradle.kts` 四处，
+  **`version.yaml` 不在其中**，`generated_from_contract_version` 也不在其中；
+- CK-12 只比「基线集合 vs 当前契约集合」，**不比版本号字段本身**；
+- 后果：① 升 `version.yaml` 但未重生成基线时，`contract diff` 拿旧基线比对，把「相对旧基线
+  无变更」当成「无破坏性变更」，破坏性变更被静默吞掉（且 CK-02 只会报生成物陈旧，
+  一重生成就绿，基线依旧陈旧）；② `generated_from_contract_version` 是 `contract diff` 输出
+  「comparing … from contract X」的唯一来源（`contractgen/diff.py:177`），它写错时**审计记录
+  说谎**而无人察觉。
+
+**决定**：新增 `tests/unit/test_contract_version_consistency_guard.py` **4 项**
+① `version.yaml.contract_version` == 基线 `contract_version`；
+② `version.yaml.contract_version` == 基线 `generated_from_contract_version`（来源声明必须诚实）；
+③ `version.yaml.event_contract_version` == 基线 `event_contract_version`；
+④ 非平凡 + 活体（两份文件可读、版本为 x.y.z 形态、基线五个集合非空且与实测规模一致）
+＋ 纯函数负向自证（三处不匹配各自判红 / 全一致放行 / 缺键不崩溃）。
+
+口径：只判这三对版本号，**不重做** `test_release_metadata` 已有的四处一致性与 CK-12 的集合差分；
+不判 `comment` 文本（自由文本）；不判集合规模（CK-12 / CK-01 已覆盖）。
+
+**下一步**：写测试 → 跑 3 项应变绿（当前零违约）→ 负向验证变异 5 / 6 必红 → `dev check` → 收口。
