@@ -4250,3 +4250,39 @@
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
 
 - **门禁证据（D-A-309）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da309.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (664 test(s), 0 failed)`，Python 单元 654 → **664 项 / 0 失败**；CK-13 扫描面 **813 tracked 文件**、零命中；CK-14 OK）。
+
+### D-A-310 无 BOM CJK 混排 UTF-16 / UTF-32 文本不得被当作二进制免检（2026-11-19）
+
+- **问题**：D-A-309 的无 BOM UTF-16 判定要求「单奇偶位 NUL ≥ 40%」，该比例只在
+  ASCII 为主的文本里成立。CJK 码元高字节非 NUL，以中文为主、只夹少量 ASCII 的
+  UTF-16 / UTF-32 文件几乎看不到 NUL 布局（实测 oddNUL 0.002 / evenNUL 0.0）：
+  `is_text_blob()` 判为二进制，`scan_tree()` / `scan_staged()` / `privacy scan` 与
+  pre-commit 钩子全部静默跳过、exit 0，内嵌的合成手机号零命中。与 D-A-308（扩展名）、
+  D-A-309（编码）同族：换一种「NUL 布局不像文本」的编码即可整文件免检，违反硬约束 3。
+- **决定**：`privacy.py` 的 `_bomless_text_encodings()` 在原有 NUL 比例启发式失败后
+  追加「解码有效性」兜底：依次尝试 UTF-16LE / BE / UTF-32LE / BE，要求样本内
+  **零替换符（仅放宽样本尾部被截断切开的最后一个字符）+ 可打印率 ≥0.95 + 样本非空**，
+  命中即把该编码加入扫描视图；返回**全部**干净解码视图而非单选一种——CJK 字节流常能
+  同时「干净解码成另一串 CJK」，选错字节序会让手机号在解码视图消失，故每个视图都跑规则。
+  附加排除条件：UTF-16 要求全文件 NUL 比例 < 40%（ASCII 为主的已由比例启发式接手，
+  兜底只处理非 ASCII 为主）；UTF-32 要求样本全部落在 BMP 且至少含一个字母 / 数字，
+  排除 `\x00\x01` 重复段解成增补平面合法码位的构造。仅作用于含 NUL 的 blob，
+  无 NUL 文件早已按文本处理，真二进制排除口径不变。
+- **依据**：硬约束 3；`contracts/privacy.yaml` `metadata_carrier`；R63 / R65 / R67；CK-13。
+  校准数据（项目 venv 实测）：正确 UTF-16/32（LE/BE）解码可打印率 1.0、替换符 0；
+  随机二进制按 UTF-16 为 0.87 / 63 个替换符；PNG 同量级；UTF-32 随机可打印 1.0 但
+  2000 个替换符；全零 0.0；UTF-8 中文误按 UTF-16 为 0.666。选「零替换符」而非仅看
+  可打印率，正是为了排除「任意字节流都能解成可打印字符」的假阳性。
+- **判据**：`tests/unit/test_privacy_scan_mixed_encoding_guard.py` **10 项**——夹具自证
+  落在比例启发式盲区 / CJK 为主无 BOM UTF-16LE / BE / UTF-32LE / BE 树与 staged 双口径
+  命中 / 随机字节与 PNG 与全零与 `\x00\x01` 重复仍排除 / staged 读 index 的混排编码泄漏 /
+  真实仓零命中且 UTF-8 口径不漂移 / 钩子 e2e 命中拒提交且不产生对象 / 干净混排文件照常提交。
+- **负向验证（真实回退，已逐字节还原）**：`git show develop:...privacy.py` 覆盖后，
+  10 项中 **6 FAILED**（CJK 混排四编码的树 / staged 命中与钩子 e2e 等用例，中文用例名
+  在 GBK 控制台显示为乱码但失败点一致）；`cp` 还原后 `cmp` 逐字节一致、10 项全绿。
+  回归覆盖：同轮新判据在门禁首跑还抓到一处**自身引入的回归**——兜底逻辑对无 NUL 的
+  UTF-8 / ASCII 文本也会「干净解码成另一串 CJK」并顶掉真正的 UTF-8 视图，导致
+  `test_privacy_exemption_stale_guard` 报 7 条豁免错位、`test_config_docs` 的
+  `publish check` 失败；已在 `_bomless_text_encodings()` 入口自守 `BINARY_MARKER not in data`
+  即返回空，恢复「无 NUL 按 UTF-8」原口径（相关 27 项全绿）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。

@@ -6808,3 +6808,52 @@ Python 单元 654 → **664 项 / 0 失败**；CK-13 扫描面 813 tracked 文�
 实现+判据提交 `b515b1d` / 文档提交 `90109ba`，合回 `develop` 合并提交 `1728a10`。
 **下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。工作树零未提交改动。
 下一轮从「下一任务编号 = 无」继续找可选开工点，先实测缺口再施工，不造恒真判据。
+
+## 续会话 95（2026-11-19）：D-A-310 无 BOM UTF-16/UTF-32 混排文本不得免检
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-utf16-cjk-scan-guard`。
+
+**本轮缺口（已实测）**：D-A-309 的无 BOM UTF-16 判定要求「单奇偶位 NUL ≥40%」，
+该比例只在 ASCII 为主时成立；CJK 为主时高位字节非 NUL，实测 CJK 混排 UTF-16LE
+（oddNUL 0.002 / evenNUL 0.0）→ `is_text_blob=False`、`decode_texts` 仅 1 个视图、
+内嵌合成手机号零命中。无 BOM UTF-32 同理（CJK 布局下奇偶位 NUL 均低）。
+
+**校准数据**（项目 venv 实测）：
+- 正确 UTF-16/UTF-32（LE/BE）解码：可打印率 1.0、替换符 0。
+- 随机二进制按 UTF-16：0.87 / 63 替换符；PNG 同量级；UTF-32 随机：1.0 但 2000 替换符。
+- 全零：0.0；UTF-8 中文误按 UTF-16：0.666。
+
+**设计**：`_bomless_utf16_encoding()` 在比例启发式失败后追加「解码有效性」候选：
+UTF-16LE/BE 与 UTF-32LE/BE 依次试解码（`errors="replace"`），要求
+**样本内零替换符 + 可打印率 ≥0.95 + 样本非空**，命中即返回该编码作为扫描视图编码。
+仅作用于含 NUL 的 blob（无 NUL 早已按文本处理），不改变二进制排除口径。
+
+**下一步**：读 `privacy.py` 精确区域 → 实现 → 判据（CJK 混排 UTF-16LE/BE、UTF-32、
+真二进制排除、staged/树/钩子全链路、真实仓零命中）→ `dev check` → 合回 develop。
+
+**实现落点（与原设计的两处修正）**：① 函数更名为 `_bomless_text_encodings()`，
+返回**全部**干净解码视图而非单选编码——CJK 字节流常同时「干净解码成另一串 CJK」，
+单选会选错字节序并让手机号在解码视图消失；`decode_texts()` 对每个视图都跑规则。
+② 门禁首跑抓到自身回归：兜底对**无 NUL** 的 UTF-8 / ASCII 文本也会「干净解码成 CJK」
+并顶掉真正的 UTF-8 视图，导致 7 条豁免错位与 `publish check` 失败；已让
+`_bomless_text_encodings()` 入口自守 `BINARY_MARKER not in data` 即返回空。
+
+**判据**：`tests/unit/test_privacy_scan_mixed_encoding_guard.py` **10 项**（夹具自证落在
+比例启发式盲区 / CJK 主 UTF-16LE / BE / UTF-32LE / BE 树与 staged 双口径命中 /
+随机字节与 PNG 与全零与 `\x00\x01` 重复仍排除 / staged 读 index / 真实仓零命中且
+UTF-8 视图不漂移 / 钩子 e2e 拒提交且零对象 / 干净混排文件照常提交）。
+
+**负向验证**：`git show develop:...privacy.py` 覆盖 → 10 项中 **6 FAILED**；
+`cp` 还原后 `cmp` 逐字节一致、10 项全绿。
+
+**门禁（首跑教训）**：直接调 `dev check` 必须设 `OPENCHATCTL_GRADLE_HOME` 为
+**Windows 路径**（`D:\tools\gradle-8.14.2`）；只把 `/d/tools/...` 塞进 Git Bash 的
+`PATH` 无效——`subprocess` 的 `CreateProcess` 不认 `/d/...`，第 7 阶段报
+`FileNotFoundError [WinError 2]`。修正环境后 **ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/tmp/devcheck-da310b.log`；`dev test unit: OK (674 test(s), 0 failed)`，
+Python 单元 664 → **674 项 / 0 失败**；CK-13 扫描面 813 → **815 tracked 文件**零命中；
+中途 `[FAIL]` 段均为守卫负向探针的预期输出，13 阶段逐段 `[PASS]`）。
+
+**收口（续会话 95）**：实现+判据提交 `b1c4ece`、决策 `3b618de`、笔记与负向验证记录
+`557e832`；文档与本收口随合并前提交落盘。**下一任务编号 = 无**
+（80 个 T 任务全部收口：70 完成 / 10 环境缺席），无未解决阻塞。
