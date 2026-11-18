@@ -12,6 +12,7 @@ Exit code 4 on any violation (CK-14 hard gate).
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import subprocess
 import sys
@@ -206,6 +207,48 @@ def git_output(root: Path, *args: str) -> str:
     ).stdout.decode("utf-8", "replace")
 
 
+# Forbidden path patterns, kept identical to .githooks/pre-commit (the commit
+# gate). Hard constraint 3 forbids unredacted content in any commit *and its
+# history*; the hook only sees the index, so a `git commit --no-verify` or a
+# fast-forward merge (no hook runs at all) can land these paths with every gate
+# green — measured 2026-11-18, D-A-305.
+FORBIDDEN_PATH_PATTERNS = (
+    "*.pem", "*.p12", "*.keystore", "*.jks", "*.key", "secrets/*",
+    "*.db", "*.sqlite", "*.db-wal", "*.db-shm", "*.env",
+)
+ALLOWED_PATH_PATTERNS = ("*.env.example", ".env.example")
+
+
+def is_forbidden_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    if any(fnmatch.fnmatchcase(normalized, pat) for pat in ALLOWED_PATH_PATTERNS):
+        return False
+    return any(fnmatch.fnmatchcase(normalized, pat) for pat in FORBIDDEN_PATH_PATTERNS)
+
+
+def historical_secret_paths(root: Path) -> list[str]:
+    """Every path ever added on any ref that the commit gate forbids by name."""
+    out = git_output(
+        root, "log", "--all", "--pretty=format:", "--name-only", "--diff-filter=A",
+    )
+    return sorted({
+        line.strip() for line in out.splitlines()
+        if line.strip() and is_forbidden_path(line.strip())
+    })
+
+
+def check_historical_secret_paths(root: Path) -> str | None:
+    leaked = historical_secret_paths(root)
+    if not leaked:
+        return None
+    shown = ", ".join(leaked[:5]) + (" …" if len(leaked) > 5 else "")
+    return (
+        f"历史提交中出现禁名文件（硬约束 3 / CK-13）: {shown}。"
+        f"提交时的钩子可被 --no-verify 或 fast-forward 合并绕过，"
+        f"文件即使已从工作区删除仍留在历史中，必须改写历史移除后再合并。"
+    )
+
+
 def run_release_check(argv: list[str], root: Path | None = None) -> int:
     repo = root or Path.cwd()
     as_json = "--json" in argv
@@ -228,6 +271,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 合并入口的同一旁路（D-A-303）：合并提交不走 pre-commit。
     failure = check_merge_guard(repo)
+    if failure:
+        problems.append(failure)
+
+    # 结果面：提交入口可被 --no-verify / fast-forward 绕过，历史本身必须有判据
+    # （硬约束 3 禁止内容进入「任何提交及历史」，D-A-305）。
+    failure = check_historical_secret_paths(repo)
     if failure:
         problems.append(failure)
 
