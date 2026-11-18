@@ -4011,3 +4011,43 @@
   「index 里是 100644，Linux 上 git 会静默跳过…修复：git update-index --chmod=+x」）；
   `--chmod=+x` 还原后 14 项全绿。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是执行器、钩子 index 模式与判据。
+
+### D-A-302 detached HEAD 可整体绕过禁直推闸（R69）
+
+- **背景**：D-A-300 守住了「钩子是否挂着」，D-A-301 守住了「钩子是否可执行」。
+  本轮问第三层：**规则本身能不能被一条命令绕开**。
+- **实测成立**（`D:/work/toolchain/probe_da302.sh` + `probe_da302b.sh`，临时仓装同一份钩子）：
+  1. 在 `develop` 上直接 commit → 被拦（闸生效）；
+  2. `git checkout --detach` 后 commit → `--abbrev-ref HEAD` 返回字面值 **`HEAD`**，
+     与 `main` / `develop` 都不相等 → **整段判定被跳过，提交成功**（`5396f42`）；
+  3. `git checkout develop && git merge --ff-only 5396f42` → `develop` 顶端即该提交。
+  **净结果：同一份变更落到了受保护分支，而禁直推闸一次都没执行。**
+- **为什么这是真缺口**：R69 明文「禁止直推 main / develop」。上述三步是该规则的最小旁路，
+  且 D-A-300 / D-A-301 三层判据**全绿**（`hooksPath` 正常、钩子 100755、内容含 `develop` 字样）——
+  与 D-A-296…301 同族：闸门装好了，但闸门的**判据**可被绕开而无人发觉。
+- **决定**：
+  1. **修钩子**：`branch = HEAD` 且非 merge 提交时，拒绝提交并给出三条可读说明
+     （detached 提交可被 ff-only 落到受保护分支 / 请切到 feature 分支 / 给出 `git switch -c` 命令）。
+     **不采用**「detached 一律放行」：R69 针对的是**结果**（受保护分支落提交），
+     不针对「当时人在哪个分支名上」；detached 提交正是绕过的中间态，必须堵在源头。
+  2. **加静态判据**：`release_check.py` 新增 `check_protected_branch_guard()`，解析
+     `pre-commit` 正文，要求①出现 `HEAD` 比较、②出现 `detached` 可读原因。缺则 CK-14 报红。
+     接入 `run_release_check`。
+- **依据**：① 钩子是唯一执行面，规则写在钩子里也能被钩子自身漏掉——**规则面**需要独立判据，
+     这是 D-A-300（挂载）/ D-A-301（可执行）之后的第三层「规则内容」；② 静态解析而非
+     行为模拟：CK-14 不该在门禁里真去 `git commit` 一遍受保护分支（会污染仓状态），
+     静态核「判定存在且可读」是可在 CI/本地一致执行的最保守形式；③ 要求 `detached` 字样
+     是为了防「判定写了但没说是为什么」——否则后来者只会当它误拦并绕开。
+- **判据**（`tests/unit/test_protected_branch_guard.py` **6 项**）：
+  detached 提交必拦且**不产生提交** / feature 分支照常可提交（**防过度修复**：一刀切禁提交
+  会让人绕过整套钩子）/ develop 直推仍拦（原行为不得被破坏）/ 端到端走完三步绕过后
+  `develop` 顶端必须仍是基线 / 静态检查必须点名缺什么 / 真实仓钩子必须含该判定。
+- **判据口径修正（重要，避免下次误判）**：`git commit` 会把钩子的 `exit 4` **归一为 1**。
+  因此判据不能断言 `rc == 4`，必须断言「**非零 + 未产生提交 + 输出含拒绝原因**」。
+  本轮初版断言 `rc==4` 导致 2 项假失败，已修正。
+- **负向验证（真实回退，已逐字节还原）**：把 `.githooks/pre-commit` 换回修复前版本
+  （`4535927:.githooks/pre-commit`）→ detached 提交 **rc=0 成功**，判据
+  1 项 FAILED + 2 项 ERROR（detached 用例与端到端用例同时红）；逐字节还原后 6 项全绿。
+- **探针复验（修复后）**：同一三步探针 → ①直推 develop 被拦、②detached 提交被拦
+  （输出点名 detached HEAD）、③`develop` 顶端保持基线 `25eeeea` 未被改变。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是钩子正文、CK-14 执行器与新增判据。

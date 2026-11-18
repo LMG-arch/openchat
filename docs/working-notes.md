@@ -6466,3 +6466,68 @@ develop 复验 `check_hooks_active` → None、`hook_index_modes` → 均 `10075
 2. `core.fileMode=false` 本身：本仓在 Windows 上关闭了文件模式跟踪，任何新钩子脚本都
    可能重蹈 100644。可考虑在 `.githooks` 目录加 README 或 `dev check` 输出提示；
    但这属「文档提醒」而非可机械判定的缺陷，暂不立项。
+
+## 续会话 85 开工（2026-11-18）：D-A-301 后续方向筛选
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-301 已合入 develop（`4535927`）。
+
+**先测后施工：两个候选均实测非缺陷（已排除，下轮勿重复勘察）**
+1. **行尾符 / `.gitattributes`**：`.gitattributes` 已有 `* text=auto eol=lf`，
+   index 内两钩子均 LF-only，工作区也 LF，`sh -n` 双钩子通过。`git` 的
+   「CRLF will be replaced by LF」只是提示，不是缺陷。
+2. **`deploy/container/healthcheck.sh` 在 index 里是 `100644`**：不是缺陷。
+   `Dockerfile:22-23` 是 `COPY` 后紧跟 `RUN chmod 0555`，容器内可执行位由
+   Dockerfile 显式设置；`HEALTHCHECK CMD ["/usr/local/bin/openchat-healthcheck.sh"]`
+   据此可执行。**这与 `.githooks/` 情况不同**——钩子没有 Dockerfile 替它加位。
+
+**待实测的新方向（本轮候选）**：`pre-commit` 的禁直推判定取
+`git rev-parse --abbrev-ref HEAD`。在 **detached HEAD** 状态下该值为 `HEAD`，
+不等于 `develop` / `main` → 判定失效。若随后 `checkout develop && merge --ff-only`，
+等价于在 develop 上落了一个未经钩子的提交。待实测确认。
+
+## 续会话 85 施工（2026-11-18）：D-A-302 detached HEAD 绕过禁直推闸
+
+**实测成立（`D:/work/toolchain/probe_da302b.sh`，临时仓装同一份 pre-commit）**
+```
+1. 在 develop 直接 commit        -> pre-commit: direct commits on develop are forbidden（拦下）
+2. git checkout --detach; commit  -> branch now: [HEAD] -> 提交成功 5396f42
+3. git checkout develop; merge --ff-only 5396f42 -> develop 顶端 == 5396f42
+```
+**净结果：同一份变更落到了 develop 上，而禁直推闸一次都没执行。**
+
+**为什么是真缺口**：`pre-commit` 第 6 行只比较字面值 `main` / `develop`；
+detached 时 `git rev-parse --abbrev-ref HEAD` 返回 `HEAD`，两个分支名都不匹配 →
+整段判定被跳过。R69 明文禁止直推 main / develop，而「detached + ff-only」是同一条
+规则的最小旁路，且 **D-A-300 / D-A-301 两层判据都不会报**（`core.hooksPath` 正常、
+钩子存在且 100755、内容含 `develop` 关键字 —— 全绿）。
+
+**设计（本轮施工）**
+- `release_check.py` 新增 `check_protected_branch_guard(root)`：静态解析
+  `.githooks/pre-commit`，要求存在**detached HEAD 判定**——即脚本里必须出现
+  `--abbrev-ref` 结果与 `HEAD` 的比较，或 `--symbolic-full-name` / `rev-parse HEAD` 的
+  显式判空。缺则 CK-14 报红。
+- 修 `.githooks/pre-commit`：`branch = HEAD` 时改为**查 `git symbolic-ref -q HEAD`**，
+  拿不到（即真 detached）就按「不在任何分支」处理 → 拒绝提交并给出指引。
+- 判据 `tests/unit/test_protected_branch_guard.py`：detached 必红 / 正常分支不受影响 /
+  真实仓钩子必须含该判定 / 纯函数负向自证。
+
+**下一步**：先改 pre-commit 并实测三步绕过失效，再补判据与负向验证。
+
+## 续会话 85 收口（2026-11-18）：D-A-302 已合入 develop
+
+**本轮完成**：D-A-302 detached HEAD 绕过禁直推闸——钩子已修复、CK-14 静态判据已接入、6 项行为判据
+已落地、负向验证已实测（修复前钩子 → detached 提交 rc=0 成功；还原后全绿）。
+
+**对最终 HEAD `adf6385` 复跑 `dev check`：ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/devcheck-da302.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；
+`dev test unit: OK (607 test(s), 0 failed)`；CK-13 754 文件零命中；CK-14 OK）。
+该轮证据覆盖最后一笔提交（此前 `edceb4a` 记录的是同版本但最后一笔判据修正前取得的）。
+
+**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
+
+**下一轮可选开工点（未立项，供续跑参考）**
+1. `pre-commit` 对**合并提交**一律放行（`.git/MERGE_HEAD` 存在即跳过禁直推判定）。
+   合并结果最终落在哪个分支由执行者的 `checkout` 决定；若在 feature 分支上 `git merge develop`
+   则不会触发，但在 develop 上 `git merge <任意分支>` 是预期的放行路径——是否要区分
+   「develop 合并 feature」与「develop 合并任意来源」尚无实测缺陷，先测再定。
+2. `commit-msg` 只校验首行 —— 已判为非缺口（D-A-301），不再施工。

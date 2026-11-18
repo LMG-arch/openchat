@@ -12,6 +12,19 @@ if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
     exit 4
   fi
 fi
+# Detached HEAD is not a branch name: `--abbrev-ref HEAD` returns the literal
+# "HEAD", which matches neither main nor develop, so the check above is skipped
+# entirely. A commit made while detached can then be fast-forwarded onto develop
+# (`git checkout develop && git merge --ff-only <sha>`), landing on a protected
+# branch without ever running this guard (D-A-302, R69).
+# Treat "not on any branch" as protected: name the branch explicitly or refuse.
+if [ "$branch" = "HEAD" ] && [ ! -f .git/MERGE_HEAD ]; then
+  echo "pre-commit: refusing to commit on a detached HEAD (CK-14 / R69)." >&2
+  echo "  A detached commit can be fast-forwarded onto main/develop, which bypasses" >&2
+  echo "  the protected-branch guard. Check out a feature/T-P<phase>-<nn>-<slug> branch." >&2
+  echo "  (git switch -c feature/T-P<phase>-<nn>-<slug>)" >&2
+  exit 4
+fi
 
 for f in $(git diff --cached --name-only --diff-filter=A); do
   case "$f" in
