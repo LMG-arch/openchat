@@ -660,3 +660,5 @@
 - **负向验证（两类，均逐字节还原）**：① 真仓 `git config core.hooksPath D:/work/toolchain/emptyhooks` → 判据 FAILED 并点名「钩子闸被旁路，硬约束 3 / R69 / R70 无人执行」，还原后 10 项全绿；② 同状态下 CK-14 CLI 输出 `FAILED, 1 problem(s), exit 4` 并点名同一原因。
 - **夹具缺陷修正（记录在案以免下次误判）**：CK-14 端到端用例原先 `git init` 后直接调用，`rev-parse --abbrev-ref HEAD` 在无提交的仓里 `exit 128` → 用例 ERROR；补一个合规 seed 提交后通过。**不放宽判据**——被测性质是「钩子旁路必须被拦」，而非「空仓也必须能跑 CK-14」。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。Python 单元 587 → **597 项 / 0 失败**。
+- **门禁证据（D-A-300）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da300.log`，13 阶段逐段 `[PASS]`；CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`、CK-02 144 文件逐字节复现、CK-07 `135 route entries required, 135 present`、CK-10 135 路由全文档化 / 63 CLI 名已映射、CK-08 635 代码文件无禁止能力、**CK-13 753 文件零命中**、CK-14 OK；JVM 全模块 BUILD SUCCESSFUL；Python 单元 587 → **597 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。钩子生效性已由 CK-14 守卫：`core.hooksPath` 必须指向仓内 `.githooks`，两个钩子脚本必须存在且非空。
