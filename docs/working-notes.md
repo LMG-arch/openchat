@@ -6588,3 +6588,21 @@ CK-13 内容扫描；D-A-299 的内容闸只挂在 `pre-commit`，而 `git merge
   合并带内配合成 token 必拦 / 真实仓钩子必须委托 / 纯函数式静态断言。
 
 **下一步**：探针实测绕过 → 改钩子 → 判据 → dev check → 合回 develop。
+
+## 续会话 88（2026-11-18）：D-A-304 实现完成，待门禁与合回
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-merge-content-guard`。
+
+**已落盘（工作区，待 commit）**：
+- `.githooks/pre-merge-commit`：detached 判定后 `exec "$hook_dir/pre-commit" --from-merge`。
+- `.githooks/pre-commit`：识别 `--from-merge`（`git commit` 无法向钩子传参，不构成直推旁路）。
+- `release_check.check_merge_guard()`：要求 `exec ... pre-commit` 且含 `--from-merge`。
+- `tests/unit/test_merge_content_guard.py` 5 项；`test_protected_branch_guard` 的纯函数夹具同步改为委托形态。
+- 单测 15 项（两文件）全绿（python313 + pylib）。
+
+**下一步**：等 `devcheck-da304b.log` 出 `EXIT=0` → commit → 合回 develop → 进度表/决策登记。
+
+**门禁首跑失败并修正（续会话 88）**：`devcheck-da304c.log` 有 1 项失败——
+`test_config_docs.PublishCheckTest`（publish check exit 4）。原因是新判据把密钥样本写成字面量，
+被 CK-13「密钥形赋值」命中本测试文件自身（D-A-295 同型自伤）。已改为运行时拼装并新增
+`test_probe_samples_are_not_literal_on_disk` 自证；22 项相关单测全绿。正在重跑 `devcheck-da304d.log`。

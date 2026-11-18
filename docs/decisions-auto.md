@@ -4085,3 +4085,23 @@
 - **负向验证**：旧钩子正文（abbrev-ref 形态）喂给 `check_protected_branch_guard` 必红；
   symbolic-ref 但无空值处理必红；有判定但无可读原因必红。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是钩子、CK-14 执行器与判据。
+
+### D-A-304 合并提交同样必须过内容闸（2026-11-18）
+
+- **问题**：`git merge` 从不运行 `pre-commit`（git >= 2.24 的合并提交走 `pre-merge-commit`）。
+  D-A-299 接入的内容闸（CK-13 staged 扫描 + 密钥文件名闸）与 D-A-303 的合并钩子只判 detached，
+  于是「某分支用 `--no-verify` 提交 `.env` / 密钥样内容 → 在 develop 上 merge」全程没有任何一道闸执行。
+  实测（`D:/work/toolchain/probe_da304.sh`）：修复前 `git merge --no-ff` rc=0，`.env` 进入 develop 树。
+- **决定**：`pre-merge-commit` 在 detached 判定通过后 `exec` 同一份 `.githooks/pre-commit --from-merge`，
+  不复制逻辑（两处复制必然漂移）。合并提交的 `MERGE_HEAD` 在 `pre-merge-commit` 运行时尚未写入，
+  故 `pre-commit` 增加一个只有合并钩子会传的 `--from-merge` 参数来放行受保护分支判定；
+  `git commit` 无法向钩子传参，该参数不能成为直推 main / develop 的旁路。
+- **依据**：硬约束 3「未脱密内容禁止进入任何提交及历史」；R67 / CK-13；规格 v1.1.3 高于流程便利。
+- **判据**：`tests/unit/test_merge_content_guard.py` 6 项——真实仓钩子必须委托（静态）/
+  只判 detached 的正文必红（纯函数）/ 合规合并放行（防过度修复）/ 合并带入 `.env` 被拦且 develop 顶端不变 /
+  合并带入密钥样内容被拦且 develop 顶端不变 / 探针样本非字面量自证。`release_check.check_merge_guard` 增静态判定。
+- **自伤修正（记录在案）**：首版把密钥样本写成字面量，`privacy publish check` 命中
+  `tests/unit/test_merge_content_guard.py:113`（密钥形赋值）并由绿转红——与 D-A-295 同一教训。
+  样本改为运行时拼装（`"api_" + 'key = "' + "s" * 32`），新增 `test_probe_samples_are_not_literal_on_disk`
+  自证零命中，不申请豁免。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。

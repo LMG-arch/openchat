@@ -17,4 +17,15 @@ if [ -z "$branch" ]; then
   echo "  (git merge --abort; git switch -c feature/T-P<phase>-<nn>-<slug>)" >&2
   exit 4
 fi
-exit 0
+# Content gates must run on the merge result too (D-A-304, hard constraint 3).
+# `git merge` never runs pre-commit, so the filename guard and the CK-13
+# staged-index scan would be skipped for every merge: a branch that committed
+# an .env or secret-looking content with --no-verify could land it on develop
+# with no guard executing (measured: merge rc=0, .env in history). Delegate to
+# the same pre-commit script instead of duplicating the logic, so both commit
+# paths share one gate. The index already holds the merge result here, and the
+# `.git/MERGE_HEAD` does not exist yet when this hook runs, so the marker
+# parameter (unreachable from `git commit`) tells pre-commit this is a merge.
+hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 4
+exec "$hook_dir/pre-commit" --from-merge
+
