@@ -4105,3 +4105,32 @@
   样本改为运行时拼装（`"api_" + 'key = "' + "s" * 32`），新增 `test_probe_samples_are_not_literal_on_disk`
   自证零命中，不申请豁免。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+### D-A-305 历史提交中的禁名文件必须有判据（2026-11-18）
+
+- **问题**：D-A-299 / D-A-304 守的是**提交入口**（`pre-commit` / `pre-merge-commit`）。
+  `git commit --no-verify` 跳过全部本地钩子；`git merge --ff-only` 不产生合并提交、
+  **不运行任何钩子**。两者都能把 `.env` / `secrets/*` 等禁名文件带进历史，而事后
+  `dev check` 的 CK-13 只扫**当前工作区已跟踪文件**——文件随后被删除，历史中的泄漏
+  零痕迹、CK-14 仍全绿。硬约束 3 明文禁止「进入任何提交及历史」，此前无判据看历史。
+  先实测排除了伪缺口：`git mv data.txt app.env` 会被 `pre-commit` 拦下
+  （`git diff --cached` 不做改名检测，同一变更以 D+A 两条出现，`--diff-filter=A` 仍看到新名字）。
+- **决定**：`release_check.py` 新增 `historical_secret_paths()`——`git log --all
+  --pretty=format: --name-only --diff-filter=A` 取所有曾新增的路径，按与
+  `.githooks/pre-commit` **逐条一致**的禁名模式判定（`*.pem` / `*.p12` / `*.keystore` /
+  `*.jks` / `*.key` / `secrets/*` / `*.db` / `*.sqlite` / `*.db-wal` / `*.db-shm` / `*.env`，
+  允许 `*.env.example`），命中即 CK-14 problem → `exit 4`。规则常量与钩子正文的一致性由
+  判据强制，防两处漂移（D-A-304 的教训：不复制逻辑，但这里的“模式清单”是要与钩子对齐的数据）。
+  只扫**路径**不扫历史**内容**：`git log -p` 代价大、误报多，内容级另立一条并先实测。
+- **依据**：硬约束 3「未脱密内容禁止进入任何提交及历史」；CK-13；宁窄不宽（只做路径级，
+  不扩大到提交信息 / blob 内容）。
+- **判据**：`tests/unit/test_history_secret_path_guard.py` **9 项**——`--no-verify` 提交
+  `.env` 必红并点名 / 干净历史通过（防过度修复）/ `*.env.example` 不误报 /
+  `secrets/token.txt` 必红 / 工作区已删除但历史仍在必红（专测扫历史而非扫树）/
+  CK-14 端到端无泄漏 exit 0、有泄漏 exit 4 且点名 / 模式与钩子逐条一致 /
+  真实仓历史必须干净。
+- **门禁证据（D-A-305）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da305.log`，13 阶段逐段 `[PASS]`；
+  `dev test unit: OK (626 test(s), 0 failed)`，Python 单元 617 → **626 项 / 0 失败**；
+  CK-13 全仓零命中；CK-14 OK）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
