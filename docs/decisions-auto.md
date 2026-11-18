@@ -3702,3 +3702,29 @@
   契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 545 → **549 项 / 0 失败**、
   契约 23 项 OK）。契约源零改动，无 CHG 登记需求。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
+
+- **问题（event 面三处「疑无判据」探针，D-A-293，结论：均不是缺口，本轮不造判据）**：
+  承接 D-A-292 收口时留下的三个候选方向，本轮逐一做**变异实测**，结果如下——
+  ① **`events.yaml` 的 `envelope_ref` 悬空**：把
+  `schemas/event-envelope.schema.json#/$defs/EventEnvelope` 改成 `GhostEnvelope` →
+  `contract validate: CK-01 FAILED, exit 4`，报
+  「`events.yaml: envelope_ref '...' must point to the EventEnvelope $defs entry`」。
+  CK-01 已覆盖，**不造判据**。
+  ② **`events.yaml` 分组名 ↔ 事件 id 点分前缀**：实测 10 个分组（account / relation /
+  conversation / message / agent / moment / media / server / relay / error）与 66 个事件 id
+  前缀**逐条一致，违约 0**；且「前缀=组名」本身即登记时的显式约定，判据只能核已写对的字面量，
+  属恒真面，**不造判据**。
+  ③ **往 `events.yaml` 插入幽灵事件**（`relay.ghost_probe_event`）：既有守卫链立即报错抓住，
+  事件登记面的**新增**已有判定面，**不造判据**。
+- **决定**：三条全部**不施工**，`git checkout` 逐字节还原（`git status` 零残留）。
+  依据：本工程既有口径（D-A-272 … 292 反复确立）是「**先测后施工、无实测缺陷不造判据**」；
+  三条候选都已被既有门禁覆盖或属恒真面，强行造判据会与 CK-01 / 事件守卫重复、并给自由文本
+  或已写对的字面量造假约束（同 D-A-279 / 280 / 281 / 283 的否决理由）。
+  本轮**零文件业务改动、零契约源改动**，仅登记实测结论以避免下轮重复探针。
+- **未解决阻塞**：无。**下一任务编号仍为「无」**（70 完成 / 10 环境缺席）。
+- **下一轮开工点**：`contracts/compat.baseline.json`（CK-12 兼容基线）与 `contracts/version.yaml`
+  的一致性——CK-12 只报「有没有未登记的破坏性变更」，**不判基线的版本号是否与 `version.yaml`
+  同步**、也不判基线快照是否覆盖全部五份 OpenAPI / schemas / errors / events。若升了
+  `contract_version` 却没重生成基线，`contract diff` 会拿旧基线比对、把破坏性变更误判为
+  「相对旧版无变更」。开工第一步：读基线的顶层键，核对声明的版本与 `version.yaml` 的
+  `contract_version` 是否相等；先做变异实测（改基线里的版本号），确认守卫链抓不到再施工。
