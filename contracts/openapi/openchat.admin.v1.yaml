@@ -199,6 +199,10 @@ paths:
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/idempotencyKey"
         - $ref: "#/components/parameters/client"
+        - name: report_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
       requestBody:
         required: true
         content:
@@ -240,6 +244,10 @@ paths:
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/idempotencyKey"
         - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
       requestBody:
         required: true
         content:
@@ -279,6 +287,10 @@ paths:
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/idempotencyKey"
         - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
       requestBody:
         required: true
         content:

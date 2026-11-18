@@ -2247,6 +2247,10 @@ paths:
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/idempotencyKey"
         - $ref: "#/components/parameters/client"
+        - name: report_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
       responses:
         "200":
           description: 成功（统一三段封装，data 承载 ReportView）
@@ -2354,6 +2358,10 @@ paths:
         - $ref: "#/components/parameters/requestId"
         - $ref: "#/components/parameters/idempotencyKey"
         - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
       responses:
         "200":
           description: 成功（统一三段封装，data 承载 BlockView）
