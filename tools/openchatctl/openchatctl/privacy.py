@@ -122,9 +122,14 @@ def _bomless_text_encodings(data: bytes) -> tuple[str, ...]:
     先跑 ASCII 导向的 NUL 比例启发式（快且精确）；失败后再用解码有效性
     兜底。两种字节序都可能「干净解码成另一串 CJK」，无法只凭可打印率
     判定哪一种是真实编码，故不做单选——调用方对每个视图都跑规则，避免
-    选错字节序时手机号在解码视图里消失。无 NUL 的 blob 不走本函数。
+    选错字节序时手机号在解码视图里消失。
+
+    无 NUL 的 blob 直接返回空：它早已按 UTF-8 文本处理，若再跑 UTF-16/32
+    兜底，任意偶数长度的 ASCII / UTF-8 文本都会「干净解码成另一串 CJK」
+    （无替换符、高可打印、NUL 比例 0），从而顶掉真正的 UTF-8 视图并让
+    行号与豁免错位。兜底在本函数内自守，不依赖调用方记得先判 NUL。
     """
-    if len(data) < 4:
+    if len(data) < 4 or BINARY_MARKER not in data:
         return ()
     encodings: tuple[str, ...] = ()
     if len(data) % 2 == 0:

@@ -4277,7 +4277,12 @@
   落在比例启发式盲区 / CJK 为主无 BOM UTF-16LE / BE / UTF-32LE / BE 树与 staged 双口径
   命中 / 随机字节与 PNG 与全零与 `\x00\x01` 重复仍排除 / staged 读 index 的混排编码泄漏 /
   真实仓零命中且 UTF-8 口径不漂移 / 钩子 e2e 命中拒提交且不产生对象 / 干净混排文件照常提交。
-- **负向验证（真实回退，已逐字节还原）**：侧证见 D-A-309 的回退流程（同一判据族）；
-  本轮判据首跑即在工作区验证——新夹具在旧实现下 `_bomless_utf16_encoding` 返回 None
-  （第 1 项显式断言），删除兜底后其余 5 项扫描命中用例必红。
+- **负向验证（真实回退，已逐字节还原）**：`git show develop:...privacy.py` 覆盖后，
+  10 项中 **6 FAILED**（CJK 混排四编码的树 / staged 命中与钩子 e2e 等用例，中文用例名
+  在 GBK 控制台显示为乱码但失败点一致）；`cp` 还原后 `cmp` 逐字节一致、10 项全绿。
+  回归覆盖：同轮新判据在门禁首跑还抓到一处**自身引入的回归**——兜底逻辑对无 NUL 的
+  UTF-8 / ASCII 文本也会「干净解码成另一串 CJK」并顶掉真正的 UTF-8 视图，导致
+  `test_privacy_exemption_stale_guard` 报 7 条豁免错位、`test_config_docs` 的
+  `publish check` 失败；已在 `_bomless_text_encodings()` 入口自守 `BINARY_MARKER not in data`
+  即返回空，恢复「无 NUL 按 UTF-8」原口径（相关 27 项全绿）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
