@@ -5714,3 +5714,19 @@ index.md「鉴权」行三类鉴权 ↔ allowlist `auth` 集合：CK-01 **已硬
 
 **下一轮开工点**：allowlist 的 `surface` 列与路径前缀一致性（实测 0 不一致，但疑无判据——
 把某条 app 路由 `surface` 写成 `relay` 开跑前先实测是否被抓）。
+
+## 续会话 71（2026-11-18）：allowlist `surface` 列判据（D-A-288 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-287 已合入（`a527fe9`，dc70 全绿 / Python 531 项）。
+
+**本轮目标**（承接上一轮「下一步」）：allowlist `surface` 列与路径前缀一致性。
+
+**实测（真实缺口）**：把 `/api/app/v1/conversations` 的 `surface: app` 改成 `surface: relay`
+→ 13 个守卫文件 **95 项全 OK**，`contract validate: OK (CK-01)`，`contract diff: OK`。
+全仓只有 `bizcmd.py` / `test_biz_cli.py` 读 `surface` 键，**无任何判据核它的取值**。
+
+**下一步**：`tests/unit/test_allowlist_surface_guard.py` 3 项——
+① surface ∈ 五类（server/app/agent/admin/relay）；
+② surface 必须与路径前缀一致（前缀 → surface 唯一映射，实测 135 条 0 不一致）；
+③ 非平凡 + 活体 + 纯函数自证（含空映射判红）。
+口径：不判「OpenAPI 文件里是否声明该 path」（那是 CK-03/CT 的职责，重复判定造双源）。
