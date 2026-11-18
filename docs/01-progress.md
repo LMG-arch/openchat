@@ -489,3 +489,12 @@
 - **门禁证据（D-A-277）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 494 → **497 项 / 0 失败**、契约 23 项 OK）。
 - **过程记录**：首跑阶段 13 判 exit 4（分支名 `feature/T-P8-08` 不合 R69 简化 Git Flow，须 `feature/T-P8-08-<slug>`），`git branch -m` 后重跑全绿；另收口了上一会话遗留的未跟踪草稿文件（本轮改写成完整判据）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/version-migration.md` 的 additive / 破坏性两表与 `contracts/compat.baseline.json` 是否双向完备。
+
+- **2026-11-18 终态维护（配对判据补反向写法，D-A-278）**：D-A-277 只认「`CFG-n` 紧邻 `OCH_*`」一种书写顺序，而文档里另一类同样常见的写法是「`OCH_*`（CFG-n）」——实测 **22 处**，跨 `deployment` / `relay-deployment` / `known-issues` / `version-migration` / `upgrade-and-backup-guide` / `compatibility-0.1.0` / `push-three-state` **7 个文件**，占全部可判定配对的 63%（22/35）。缺陷后果：把 `docs/self-registration-guide.md:47` 写成「CFG-30（`OCH_REG_SELF_ENABLED`）」→ D-A-277 的 3 项判据**全绿**——换个书写顺序即可绕过整套配对判据。
+- **判据**（`tests/unit/test_docs_cfg_name_pair_guard.py` 3 → **5 项**）：新增 `ADJACENT_REVERSE` 口径与 `reverse_pair_problems()`，`test_reverse_written_pairs_are_also_paired` 逐处核对反写配对；扫描面断言追加「反向配对 ≥10」与反向活体（`OCH_CREDENTIAL_MAX_PER_ACCOUNT` 在自注册指南中以「（CFG-30）」反写出现）；新增反向纯函数自证（放行 / 反写张冠李戴 / 编号不存在 / **夹叙述必须跳过**）。
+- **口径取舍（宁窄不宽，同 D-A-277）**：反写同样只认**紧邻**——变量名后只允许空白 / 括号 / 冒号 / 顿号 / `|`，中间夹叙述即跳过。不做「变量名在前、编号在句末」的宽口径，避免 D-A-277 已实测否决的那类假阳性。
+- **实测零违约**：全仓 **22 处**反写配对全部正确，问题 **0**。**零文档改动、零契约源改动**。
+- **负向验证（真实变异）**：`docs/self-registration-guide.md:47` 的 `OCH_CREDENTIAL_MAX_PER_ACCOUNT` 改为 `OCH_REG_SELF_ENABLED`（保持「（CFG-30）」）→ **FAILED 2 项**并点名「CFG-30 写成 OCH_REG_SELF_ENABLED，字典登记名为 OCH_CREDENTIAL_MAX_PER_ACCOUNT」；`cp` 逐字节还原后 5 项全绿、`git status` 零残留。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：`contracts/compat.baseline.json` ↔ 契约源一致性已由 CK-12（`openchatctl contract diff`）逐项比对（routes **135** / event_types **66** / error_codes **41** / schema_defs **150** / prefixes **7** 全对齐，基线首行写明「仅生成器更新，禁止人工编辑」）；`contracts/CHANGELOG.md` 的 CHG 编号 **23 条无重复**（001—025，缺口 004 / 019 是被合并叙述的 id，进度表与 `docs/worklog.md` 有引用）。两处**无需新增判据**。
+- **门禁证据（D-A-278）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log` 重跑，13 阶段逐段 `[PASS]`；JVM 全模块 BUILD SUCCESSFUL、Python 单元 497 → **499 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`docs/deployment.md` 的 `OCH_` 变量清单与 `config/` 示例是否一一对应（现由 `test_config_docs` 反向守「示例 → 字典」，正向「字典 → 示例」疑无判据）。
