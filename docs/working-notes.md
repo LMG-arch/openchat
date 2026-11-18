@@ -6033,3 +6033,37 @@ Python 单元 545 → **549 项 / 0 失败**。
 （`/api/agent/v1/webhooks` 的 `event_types` 请求体、`SubscribeRequest` schema 的枚举）
 覆盖。若某分组下的事件在订阅 schema 的枚举里缺失，第三方**永远订阅不到该类事件**，
 而所有守卫仍绿。先做变异实测：把 `SubscribeRequest` 里某个事件枚举删掉，看守卫链是否抓得到。
+
+## 续会话 76 开工（2026-11-18）：event 面三处探针（D-A-293，交接笔记）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-292 已合入 develop（`4c8d0a2`，
+dc75 全绿 / Python 549 项）。当前分支 `feature/T-P8-08-event-group-coverage`（**尚无改动**）。
+
+**本轮已完成的三次探针（全部结果如下，结论明确，下轮直接接着走）**
+
+③ **`events.yaml` 的 `envelope_ref` 悬空 = 非缺口（勿重做）**
+把 `schemas/event-envelope.schema.json#/$defs/EventEnvelope` 改成 `GhostEnvelope` →
+`contract validate: CK-01 FAILED, exit 4`，报
+`events.yaml: envelope_ref '...' must point to the EventEnvelope $defs entry`。
+CK-01 已覆盖，**不造判据**。已还原。
+
+④ **`events.yaml` 分组名 ↔ 事件 id 前缀 = 无违约（且不宜造判据）**
+实测 10 个分组名（account / relation / conversation / message / agent / moment / media /
+server / relay / error）与 66 个事件 id 的点分前缀**逐条一致，违约 0**。
+但这一致性是登记产物而非可推导约束的来源，且 `error` 组（`error.federation_unsupported` 等 4 个）
+本身即「前缀=组名」的显式约定，造判据只能核「已写对的字面量」，属恒真面。**不造判据。**
+
+⑤ **往 `events.yaml` 插入幽灵事件 `relay.ghost_probe_event` = 被既有判据抓住**
+（本轮实测：守卫链报 **1 项 error**，`git checkout` 已还原，工作区干净。）
+→ 事件登记面的**新增**已有判定面，**不造判据**。
+
+**结论：event 面这三条都不是缺口。下一轮不要在这里重复探针。**
+
+**下一轮开工点（新的方向，直接从这里开始）**：
+`contracts/compat.baseline.json`（CK-12 兼容基线）与 `contracts/version.yaml` 的一致性。
+CK-12 只报「有没有未登记的破坏性变更」，**不判基线的版本号是否与 `version.yaml` 同步**、
+也不判基线快照是否覆盖全部五份 OpenAPI / schemas / errors / events。若升了 `contract_version`
+却没重生成基线，`contract diff` 会拿旧基线比对、把破坏性变更误判为「相对旧版无变更」。
+开工第一步：读 `contracts/compat.baseline.json` 的顶层键，核对它声明的版本与
+`version.yaml` 的 `contract_version` 是否相等，再看它是否逐个列出五份 OpenAPI。
+先做变异实测（把基线里的版本号改一个），确认守卫链是否抓得到，绿了再施工。
