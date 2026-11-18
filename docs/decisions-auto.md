@@ -4346,3 +4346,27 @@
   Python 单元 687 → **699 项 / 0 失败**；CK-13 扫描面 816 → **817 tracked 文件**零命中；
   CK-14 OK）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+## D-A-313 未跟踪文件必须纳入 CK-13 树扫描（2026-11-19）
+
+- **问题**：`privacy.iter_scannable_files()` 只跑 `git ls-files -z`（仅已跟踪文件）。
+  工作树里新落盘、尚未 `git add` 的 `.env` 或含手机号的样本完全游离于 CK-13 树扫描
+  之外——`dev scan` / `dev check` 判绿，只有提交前的 staged 闸才兜住，属纵深缺口。
+- **决定**：扫描面改为 `git ls-files -z --cached --others --exclude-standard`，
+  即「已跟踪 ∪ 未跟踪且未被 `.gitignore` 命中」。`--exclude-standard` 保持构建产物 /
+  缓存不进扫描面，避免误报爆炸；staged 闸仍只读 index，不越界到工作树。
+- **依据**：规格 R63 / 手册 12.4 的脱敏要求覆盖「工作区、提交、历史」全链路，未跟踪
+  文件同样可能被 `git add -A` 带入；扫描面按内容判定（D-A-308）而非跟踪状态。
+- **判据**：`tests/unit/test_privacy_scan_untracked_guard.py` **7 项**——未跟踪命中经
+  `scan_tree` 暴露且 `run_scan` exit 4 / `.gitignore` 命中的 `.log` 与 `build/` 不扫 /
+  已跟踪命中照旧暴露 / 未跟踪二进制（`\x00\x01` 重复）排除 / 干净未跟踪零假阳性 /
+  staged 闸只读 index（脏的未跟踪文件不让干净暂存提交变红）/ 真实仓零命中且扫描面
+  == tracked ∪ untracked-non-ignored 文本文件。
+- **负向验证（真实回退）**：命令改回 `git ls-files -z` → `test_untracked_hit_is_exposed`
+  **FAILED**；逐字节还原后 7 项全绿、`git status` 零残留。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/tmp/devcheck-da313b.log`；`dev test unit: OK (706 test(s), 0 failed)`，
+  Python 单元 699 → **706 项 / 0 失败**；CK-13 扫描面 817 → **818 tracked 文件**零命中；
+  CK-14 OK）。环境要点：`dev check` 必须同时设置 `JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`
+  与 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`，否则第 7 阶段 exit 9009。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。

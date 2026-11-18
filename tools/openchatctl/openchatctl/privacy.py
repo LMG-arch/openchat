@@ -350,13 +350,19 @@ def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple
 
 
 def iter_scannable_files(root: Path) -> list[Path]:
-    """Every tracked text file; generated/ is scanned too (R63: no exemptions by directory).
+    """Every tracked **or untracked non-ignored** text file; generated/ is scanned too.
 
-    以内容判定替代扩展名白名单（D-A-308）：任何 tracked 且不含 NUL 的文件都在
-    扫描面内，包括无扩展名脚本、前端 .vue / .ps1 / .service 与 *.example 示例配置。
+    以内容判定替代扩展名白名单（D-A-308）：任何在扫描面内且不含 NUL 的文件都在
+    检查之列，包括无扩展名脚本、前端 .vue / .ps1 / .service 与 *.example 示例配置。
+
+    扫描面同时包含未跟踪文件（D-A-313）：原实现只跑 `git ls-files`（仅已跟踪），
+    工作树里新落盘的 `.env` / 含手机号的样本在 `git add` 之前完全游离于 CK-13
+    树扫描之外，`dev scan` / `dev check` 一律判绿。`--exclude-standard` 排除
+    `.gitignore` 命中的构建产物与缓存，保持 R63 的「不按目录豁免、按内容判定」。
     """
     tracked = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True,
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, check=True, capture_output=True,
     ).stdout.decode("utf-8", "replace").split("\0")
     files: list[Path] = []
     for rel in tracked:

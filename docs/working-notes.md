@@ -6886,3 +6886,19 @@ Python 单元 664 → **674 项 / 0 失败**；CK-13 扫描面 813 → **815 tra
 **下一步**：实现 → 判据（分隔形态树/staged/提交信息、无假阳性、行号对齐、豁免仍生效、
 真实仓零命中）→ 负向验证 → `dev check`（`OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`）→ 合回 develop。
 **D-A-312 收口**：门禁 `dev check` ALL 13 STAGES GREEN / `EXIT=0`（`D:/work/toolchain/devcheck-da312.log`），单元 **699 项 / 0 失败**，CK-13 扫描面 **817 tracked 文件**零命中；分支以 `8f761c0`（实现+判据）/ `02ba744`（决策+进度+笔记）合回 `develop`，合并提交 **`1f4ece0`**。工作树零未提交改动；**下一任务编号 = 无**。
+
+## 续会话 98（2026-11-19）：D-A-313 未跟踪文件不得游离于 CK-13 扫描面之外
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-untracked-scan-guard`（基于 `develop` 01c9fcb）。
+
+**本轮缺口**：`privacy.py::iter_scannable_files()` 只跑 `git ls-files -z`（仅已跟踪文件）。
+工作树里新落盘的未跟踪文件（如误拷的 `.env` / 含手机号的样本）不在 CK-13 树扫描面内，
+`dev scan` 与 `dev check` 全部判绿；只有等到 `git add` 后由 staged 闸兜住，属于纵深缺口。
+`--exclude-standard` 可排除 `.gitignore` 命中的构建产物 / 缓存，不扩大误报面。
+
+**设计**：改用 `git ls-files -z --cached --others --exclude-standard`；
+staged 模式不变（仍只读 index）。判据覆盖：未跟踪命中必暴露、忽略文件不扫、
+已跟踪照旧、真实仓零漂移。
+
+**下一步**：改 `iter_scannable_files` → 判据 → 负向验证 → `dev check`
+（`OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`，Python 用 `D:/tools/python313/python.exe`）→ 合回 develop。
