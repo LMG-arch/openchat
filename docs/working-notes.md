@@ -6319,6 +6319,8 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 - **负向验证（两类）**：扫工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED。均已还原。
 - **实仓验证**：暂存泄漏文件后 `git commit` 被拦（exit 4），提交未产生、零残留。
 
+**门禁证据（D-A-299）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da299.log`，13 阶段逐段 `[PASS]`；CK-13 全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 577 → **587 项 / 0 失败**、契约 23 项 OK）。
+
 **踩坑记录**：钩子里 `PYTHONPATH` 必须在探测 `import yaml` **之前**设置，否则解释器探测
 因缺 yaml 全部失败 → 落到 fail-closed 分支，把「工具在但路径没配」误报成「工具不可用」。
 
