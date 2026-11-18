@@ -65,13 +65,16 @@ def load_exemptions(root: Path) -> list[dict]:
     if not path.exists():
         return []
     entries = json.loads(path.read_text(encoding="utf-8"))
-    required = {"file", "rule", "reason", "expires", "reviewer"}
+    required = {"file", "rule", "line", "reason", "expires", "reviewer"}
     for entry in entries:
         missing = required - set(entry)
         if missing:
             raise ValueError(
                 f"privacy exemption missing fields {sorted(missing)} "
-                f"(R67: reason/scope/validity/reviewer are mandatory): {entry}")
+                f"(R67 / 12.4: 文件 / 行号 / 规则 / 理由 / 有效期 / 复核人 are mandatory): {entry}")
+        if not isinstance(entry["line"], int) or entry["line"] < 1:
+            raise ValueError(
+                f"privacy exemption line must be a positive integer (12.4 精确到行): {entry}")
     return entries
 
 
@@ -135,9 +138,14 @@ def iter_scannable_files(root: Path) -> list[Path]:
 
 
 def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
-    """Returns (file, rule, line, snippet) for every hit not covered by a valid exemption."""
+    """Returns (file, rule, line, snippet) for every hit not covered by a valid exemption.
+
+    豁免键为 **(文件, 规则, 行号)**——手册 12.4 要求「精确到文件 / 行 / 规则」，
+    禁止整目录或整文件放行：同一文件里新增的同类命中必须重新暴露给 CK-13，
+    否则一条旧豁免就把该文件这一类隐私永久变成免检区。
+    """
     rules = load_rules(root)
-    exempt_keys = {(e["file"], e["rule"]) for e in active_exemptions(root)}
+    exempt_keys = {(e["file"], e["rule"], e["line"]) for e in active_exemptions(root)}
     results: list[tuple[str, str, int, str]] = []
     for path in iter_scannable_files(root):
         rel = path.relative_to(root).as_posix()
@@ -146,10 +154,35 @@ def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
         except UnicodeDecodeError:
             continue  # binary asset; byte-level scan joins the dictionary work
         for rule_name, line_no, snippet in scan_text(text, rules):
-            if (rel, rule_name) in exempt_keys:
+            if (rel, rule_name, line_no) in exempt_keys:
                 continue
             results.append((rel, rule_name, line_no, snippet))
     return results
+
+
+def stale_exemptions(root: Path) -> list[str]:
+    """登记了但当前已命不中的豁免（行号漂移 / 内容已删）。
+
+    不判失败：过期与失效由 `expired_exemptions` / `active_exemptions` 守；
+    这里只报告，便于复核时清理——行号漂移会让豁免「看似还在、实则失效」，
+    对应命中已重新暴露，不会被静默放行。
+    """
+    rules = load_rules(root)
+    live = set()
+    for path in iter_scannable_files(root):
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for rule_name, line_no, _snippet in scan_text(text, rules):
+            live.add((rel, rule_name, line_no))
+    return [
+        f"豁免已无对应命中（行号漂移或内容已删，请复核）: "
+        f"{e['file']} / {e['rule']} / 行 {e['line']}"
+        for e in load_exemptions(root)
+        if (e["file"], e["rule"], e["line"]) not in live
+    ]
 
 
 def expired_exemptions(root: Path) -> list[str]:

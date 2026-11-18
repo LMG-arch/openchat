@@ -6218,3 +6218,27 @@ schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_v
 **新的**该类命中，CK-13 是否照常放行（预期会）。开工第一步：读 `scan_tree` 的豁免匹配逻辑
 （已知按 (rel, rule_name) 键），评估能否压到「行级 / 指纹级」而不破坏既有豁免；
 注意这属于判据收紧，需先实测变异是否真能绿，绿了才施工。
+
+## 续会话 80 收口（2026-11-18）：豁免范围精确到行（D-A-297）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。上一轮 D-A-296 已合入 develop（`d6cb138`）。
+
+**真实缺口：豁免只到 (文件, 规则)，等于整文件免检**
+- 手册 12.4 原文要求「精确到文件 / 行 / 规则」。
+- 实测（`D:/work/toolchain/probe_da297_mut.py`）：在已豁免「手机号」的测试文件末尾追加一处
+  新命中 → 旧实现 `scan_tree` 0 命中 / `run_scan` exit 0；行号键实现 1 命中 / exit 4。
+
+**收口（D-A-297）**
+- `load_exemptions()` 新增必填 `line`（正整数，缺或非法即 ValueError）；
+- `scan_tree()` 豁免键改 `(file, rule, line)`；
+- 新增 `stale_exemptions()`（行号漂移只报告，不判失败）；
+- `docs/privacy-exemptions.json`：11 条按命中行展开为 **17 条**，理由 / 有效期 / 复核人逐条继承；
+- 新判据 `tests/unit/test_privacy_exemption_scope_guard.py` **7 项**。
+- **负向验证**：键改回 (file, rule) → 3 项 FAILED；`cp` 还原后 7 项全绿。
+- 全量 Python 单元 **571 项 / 0 失败**。
+
+**下一轮开工点**：CK-14 的 `release_check` 与 `dev trace` 的**分支 / 提交信息**判据已有测试
+（`test_branch_names_follow_simplified_git_flow` 等），但**未核「提交历史里是否真的每条都以
+T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既有历史。可查：`git log` 里造一条
+不合规提交（只在临时仓里做，不动本仓历史），看 `release_check` 是否抓得到。
+开工第一步：读 `release_check.py` 的 `check_commit_message` 调用点，确认它是否扫描历史。

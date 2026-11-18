@@ -76,7 +76,8 @@ class _TempRepo:
             cwd=self.root, check=True)
 
     def write_exemptions(self, expires: str) -> None:
-        entry = {"file": LEAK_FILE, "rule": PHONE_RULE, "reason": "合成样例（测试夹具）",
+        entry = {"file": LEAK_FILE, "rule": PHONE_RULE, "line": 1,
+                 "reason": "合成样例（测试夹具）",
                  "expires": expires, "reviewer": "openchat-impl-agent"}
         (self.root / "docs" / "privacy-exemptions.json").write_text(
             json.dumps([entry], ensure_ascii=False), encoding="utf-8")

@@ -60,7 +60,7 @@ class PublishCheckTest(unittest.TestCase):
             root = Path(tmp)
             (root / "docs").mkdir()
             (root / "docs" / "privacy-exemptions.json").write_text(json.dumps([
-                {"file": "a.md", "rule": "手机号", "reason": "合成样例",
+                {"file": "a.md", "rule": "手机号", "line": 1, "reason": "合成样例",
                  "expires": "2020-01-01", "reviewer": "agent"}]), encoding="utf-8")
             expired = privacy.expired_exemptions(root)
             self.assertEqual(1, len(expired))
