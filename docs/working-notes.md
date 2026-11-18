@@ -5470,3 +5470,18 @@ CHG 编号无重复（001—025，缺口 004 / 019 为已合并叙述的 id，�
 `in: path` 参数，含自证）；② 落 `tests/unit/test_route_doc_request_field_guard.py`（页面侧：
 `\`name\`（必填|可选）` 形态的字段名必须在 operation 参数或 requestBody schema 里）；③ 负向验证；
 ④ `dev check`；⑤ D-A-279 决策记录 + 进度表 + 合回 develop。
+
+**续会话 62 收口（D-A-279）**：**两个新判据文件，各 3 项**。
+- `tests/unit/test_openapi_path_param_guard.py`：路径模板变量必须有 `in: path` + `required: true`；
+  带 `lru_cache` 的 `load_document`（初版每 op 重读 YAML，124s → 0.5s）。
+- `tests/unit/test_route_doc_request_field_guard.py`：第 6 项「`name`（必填|可选）」字段名必须在
+  operation 入参集合里（`parameters` ∪ `requestBody` 属性，含跨文件 `$ref` 与 `allOf`）。
+- 契约修复：7 个 operation 纯 additive 补路径参数；`SOURCE_DATE_EPOCH` 固定重生成，仅 manifest 变。
+- 负向验证三方向：页面幽灵字段 / 删 requestBody / 删路径参数 → 各自 FAILED 并点名；还原零残留。
+- 实测：92 页 / 160 字段名全部命中契约，问题 0；`config/` 正向疑点经核实为**非缺口**（`check_examples` 已双向）。
+
+**门禁证据（D-A-279）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65；Python 单元 499 -> **505 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：单接口页第 7 项「响应字段」的字段名是否也在
+契约 `responses` schema 里（与第 6 项对称——`test_route_doc_response_guard`（D-A-257）只守
+第 8 项错误码的 HTTP 状态在 `responses` 里声明，不守响应字段名）。
