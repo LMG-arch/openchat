@@ -6866,3 +6866,4 @@ Python 单元 664 → **674 项 / 0 失败**；CK-13 扫描面 813 → **815 tra
 `dev check` 必须用 `D:/tools/python313/python.exe`（3.15 缺 `rpds` 扩展）。分支
 `feature/T-P8-08-nfkc-value-form`。**下一步**：跑全量 `dev check` 取 13 阶段全绿，
 补进度表门禁证据，提交并合回 `develop`。**下一任务编号 = 无**。
+**D-A-311 收口**：合并提交 **`f63021e`**（`develop`），工作树零未提交改动；**下一任务编号 = 无**。
