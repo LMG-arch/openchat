@@ -671,3 +671,5 @@
 - **负向验证（真实回退，已还原）**：`git update-index --chmod=-x` 两钩子 → 判据 **2 项 FAILED**（真实仓模式断言 `'100755' != '100644'`；活体判据点名「index 里是 100644，Linux 上 git 会静默跳过…修复：git update-index --chmod=+x」）；`--chmod=+x` 还原后 14 项全绿。
 - **同轮判为非缺口（不施工）**：`.githooks/commit-msg` 只校验首行、不校验正文含 `dev check` 摘要——R70 原文要求「提交信息携带 T 编号」，载体就是 subject 行；正文摘要属流程习惯而非硬约束，为其造判据等于自造规则（同 D-A-257 段口径）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+- **门禁证据（D-A-301）**：`dev check` **ALL 13 STAGES GREEN**（`D:/work/toolchain/devcheck-da301.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (601 test(s), 0 failed)`，Python 单元 597 → **601 项 / 0 失败**；CK-13 753 文件零命中；JVM 全模块 OVER）。develop 侧复验：`check_hooks_active` → `None`，`hook_index_modes` → 两钩子均 `100755`。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。钩子执行面现由三层判据共同守卫：`core.hooksPath` 指向仓内 `.githooks`（D-A-300）、脚本存在且非空（D-A-300）、index 模式为 `100755` 且已纳入版本控制（D-A-301）。
