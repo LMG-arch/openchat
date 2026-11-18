@@ -153,6 +153,13 @@ def check_merge_guard(root: Path, hook_text: str | None = None) -> str | None:
     if "detached" not in hook_text.lower():
         return ("pre-merge-commit 的 detached 判定没有可读原因：拒绝时必须说明 'detached HEAD'，"
                 "否则后来者只会当它是误拦（R69）")
+    # D-A-304：合并提交同样要把内容闸跑一遍。`git merge` 从不运行 pre-commit，
+    # 只判 detached 会让「用 --no-verify 提交了 .env / 密钥样内容的分支」在合并时
+    # 一路放行（实测 merge rc=0、.env 进入 develop 历史）。要求委托同一份 pre-commit
+    # 脚本，而不是复制逻辑——复制会随时间漂移出两个口径。
+    if not re.search(r"exec\s+[^\n]*pre-commit", hook_text) or "--from-merge" not in hook_text:
+        return ("pre-merge-commit 未把内容闸委托给 pre-commit --from-merge：git merge 不运行"
+                " pre-commit，合并带入的 .env / 未脱密内容将无人扫描（硬约束 3 / CK-13，D-A-304）")
     return None
 
 

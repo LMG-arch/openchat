@@ -126,7 +126,8 @@ class PureNegativeTest(unittest.TestCase):
             "#!/bin/sh",
             'branch=$(git symbolic-ref -q --short HEAD) || branch=""',
             'if [ -z "$branch" ]; then exit 4; fi',
-            "exit 0",
+            "hook_dir=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)",
+            'exec "$hook_dir/pre-commit"',
         ])
         failure = release_check.check_merge_guard(REPO_ROOT, text)
         self.assertIsNotNone(failure, "拒绝时不说原因等于误拦，必须判红")

@@ -8,6 +8,13 @@
 # "HEAD", which is indistinguishable from a detached HEAD and would block the
 # very first commit on any branch (D-A-303). symbolic-ref resolves the attached
 # branch name (even before it has commits) and prints nothing when detached.
+# Optional marker passed only by .githooks/pre-merge-commit (D-A-304). A merge
+# commit runs pre-merge-commit BEFORE .git/MERGE_HEAD is written, so the
+# `-f .git/MERGE_HEAD` test below cannot recognize it (measured). `git commit`
+# cannot pass arguments to hooks, so this parameter cannot be forged into a
+# direct-commit bypass on main/develop.
+from_merge=""
+if [ "${1:-}" = "--from-merge" ]; then from_merge=1; fi
 branch=$(git symbolic-ref -q --short HEAD) || branch=""
 # Detached HEAD is not on any branch: the protected-branch check below would be
 # skipped entirely and a detached commit can be fast-forwarded onto develop
@@ -22,7 +29,7 @@ if [ -z "$branch" ]; then
   exit 4
 fi
 if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
-  if [ -f .git/MERGE_HEAD ]; then
+  if [ -f .git/MERGE_HEAD ] || [ -n "$from_merge" ]; then
     : # merge commit onto the protected branch: allowed
   else
     echo "pre-commit: direct commits on $branch are forbidden (CK-14). Use feature/T-P<phase>-<nn>-<slug>." >&2
