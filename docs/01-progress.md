@@ -694,4 +694,4 @@
 - **判据**（`tests/unit/test_shallow_history_guard.py` **4 项**）：完整仓（含真实仓）非浅克隆 / `git clone --depth 1` 必须被识别 / 浅克隆上 CK-14 `exit 4` 且点名「浅克隆」并给 `--unshallow` / 同一仓的完整副本 `exit 0`（两仓只差浅克隆一个变量，防过度修复并证明归因正确）。
 - **负向验证（真实回退，已逐字节还原）**：摘掉 `check_history_coverage` 调用 → `test_ck14_fails_on_shallow_clone` FAILED（`0 != 4`）；还原后 4 项全绿、`git status` 零残留。
 - **门禁证据（D-A-306）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da306.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (630 test(s), 0 failed)`，Python 单元 626 → **630 项 / 0 失败**；契约 23 项 OK）。
-- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。**下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`release_check` 的提交信息判据只回溯 `git log --no-merges` 的 subject 行，提交**正文**中的脱敏内容尚无判据（D-A-305 只做路径级；内容级需先实测 `git log -p` 的代价与误报再立项）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。**下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`release_check` 的提交信息判据只回溯 `git log --no-merges` 的 subject 行，提交**正文**中的脱敏内容尚无判据（D-A-305 只做路径级；内容级需先实测 `git log -p` 的代价与误报再立项）。分支 `feature/T-P8-08-shallow-history-guard` 以提交 `c9e11c2`（实现+判据）/ `4eaa118`（决策+进度+笔记）合回 `develop`，合并提交 **`fc3a672`**。
