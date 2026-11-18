@@ -6613,3 +6613,33 @@ CK-13 内容扫描；D-A-299 的内容闸只挂在 `pre-commit`，而 `git merge
 bad commit 不在历史上。提交 `3c6027f`，合回 `develop` `be59509`。决策 D-A-304 与进度表已登记。
 **下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席），无未解决阻塞。
 下一轮从「下一任务编号 = 无」继续找可选开工点（先实测缺口再施工，不造恒真判据）。
+
+## 续会话 89（2026-11-18）：D-A-305 历史提交中的禁名文件复核
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-history-secret-guard`。
+
+**先实测再施工（本轮排除的伪缺口）**：怀疑 `pre-commit` 的
+`git diff --cached --name-only --diff-filter=A` 会漏掉「把已有文件 `git mv` 成 `.env` / `*.pem`」。
+实测（`D:/work/toolchain/probe_da305`，装同一份钩子）：`git mv data.txt app.env` 后提交
+**被拦**（`staging a real env file is forbidden: app.env`）——`git diff --cached` 不做改名检测，
+同一变更以 `D`+`A` 两条记录出现，`--diff-filter=A` 仍能看到新名字。**不是缺口，不施工。**
+
+**本轮缺口（待实测确认后落判据）**：D-A-299 / D-A-304 守的是**提交入口**（pre-commit /
+pre-merge-commit）。但 `git commit --no-verify` 可跳过全部本地钩子；`git merge --ff-only`
+不产生合并提交，**不会运行任何钩子**。两者都能把 `.env` / 密钥形内容带进历史，且事后
+`dev check` 的 CK-13 只扫**当前工作区已跟踪文件**——文件若随后被删除，历史中的泄漏零痕迹、
+CK-14 仍全绿。硬约束 3 明文禁止「进入任何提交及历史」，目前**没有任何判据看历史**。
+
+**设计（初稿）**：
+- `release_check.py` 新增历史扫描：`git log --all --pretty=format: --name-only --diff-filter=A`
+  取所有曾新增的路径，按与钩子相同的禁名模式（`*.pem` / `*.p12` / `*.keystore` / `*.jks` /
+  `*.key` / `secrets/*` / `*.db` / `*.sqlite` / `*.db-wal` / `*.db-shm` / `*.env` 除 `*.env.example`）
+  判定；命中即 CK-14 problem → exit 4。
+- 模式一致性判据：解析 `.githooks/pre-commit` 正文，逐条要求 Python 常量中存在同名模式，
+  防两处漂移（同 D-A-304「不复制逻辑」的教训）。
+- 判据：临时仓 `--no-verify` 提交 `.env` 后 CK-14 必须红 / 干净仓通过 / `.env.example` 不误报 /
+  `secrets/x.txt` 必须红 / 已从工作区删除但历史仍有的禁名文件必须红 / 模式与钩子一致。
+- 注意：不扫历史**内容**（`git log -p` 代价与误报都大），本轮只做路径级；内容级历史扫描
+  若要做另立一条并先实测。
+
+**下一步**：读 `release_check.py` 集成点 → 落实现 → 判据 → 探针复验 → `dev check` → commit → 合回 develop。
