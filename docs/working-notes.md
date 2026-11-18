@@ -6414,3 +6414,27 @@ develop 上复验：`check_hooks_active` → None，`scan_tree` → 0 violations
 2. 钩子判据目前只核「文件存在且非空 + 内容含关键闸关键字」，**未核可执行位**——
    Windows 下不依赖可执行位（git 用 sh 解释），Linux 下缺 `+x` 会导致钩子静默不执行。
    若要补，需先实测 Linux 行为，不猜测式拼接。
+
+## 续会话 84 开工（2026-11-18）：钩子可执行位（D-A-301）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-300 已合入 develop（`2586b25`）。
+
+**上一轮两个「可选开工点」的实测裁决**
+- 点 2（可执行位）→ **实测成立，是真缺口，本轮施工**。
+  `git ls-files -s .githooks/` 显示两钩子均为 **`100644`（非可执行）**，而工作区因 Windows
+  `core.fileMode=false` 显示 `rwxr-xr-x`——**工作区表象与 index 真相不一致**。
+  Linux 上 git 对钩子要求可执行，否则**静默跳过**：克隆到 Linux 后三道闸（禁直推 /
+  禁密钥文件名 / CK-13 提交前扫描）全部消失且无任何输出变化，与 D-A-300 同族
+  「执行者缺席而无人察觉」，且 D-A-300 新加的判据只核「存在且非空」，**不核可执行位**。
+- 点 1（commit-msg 只校验首行）→ **判为非缺口，不施工**。R70 原文要求「每个提交信息
+  携带其 T 编号」，载体就是 subject 行；正文缺 `dev check` 摘要属流程习惯而非硬约束，
+  为其造判据等于**自造规则**（违反「不为有活可干造判据」的既有口径，见 D-A-257 同段）。
+
+**设计（本轮施工）**
+- `release_check.py`：`check_hooks_active()` 增加 **index 模式**校验——
+  `git ls-files -s` 解析两钩子的 mode，要求 `100755`。
+- 判据 `tests/unit/test_hooks_active_guard.py` 增补：非可执行必红 / 真实仓必为 100755 /
+  缺 index 记录必红 / 纯函数负向自证。
+- 修复动作：`git update-index --chmod=+x .githooks/pre-commit .githooks/commit-msg`。
+
+**下一步**：先改 `release_check.py` 加 mode 校验并落 index 位，再补判据，再负向验证。

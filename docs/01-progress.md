@@ -662,3 +662,14 @@
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。Python 单元 587 → **597 项 / 0 失败**。
 - **门禁证据（D-A-300）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da300.log`，13 阶段逐段 `[PASS]`；CK-01 `150 schema defs / 41 error codes / 66 event types / 135 allowlisted routes`、CK-02 144 文件逐字节复现、CK-07 `135 route entries required, 135 present`、CK-10 135 路由全文档化 / 63 CLI 名已映射、CK-08 635 代码文件无禁止能力、**CK-13 753 文件零命中**、CK-14 OK；JVM 全模块 BUILD SUCCESSFUL；Python 单元 587 → **597 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。钩子生效性已由 CK-14 守卫：`core.hooksPath` 必须指向仓内 `.githooks`，两个钩子脚本必须存在且非空。
+
+### D-A-301 钩子可执行位（2026-11-18）
+
+- **2026-11-18 终态维护（钩子可执行位：index 里 100644 → Linux 静默跳过，D-A-301）**：不新增 T 编号。D-A-300 给 CK-14 加了「钩子已挂载」判据（`core.hooksPath` 指向、脚本存在、非空），但**未核可执行位**——上一轮收口笔记把它列为「未立项，需先实测」。**实测成立**：`git ls-files -s .githooks/` 显示两钩子在 index 里长期是 **`100644`（非可执行）**，而 `ls -l` 显示 `rwxr-xr-x`——差异源自本仓 Windows 上 `core.fileMode=false`，**工作区恒显示可执行，index 才是别人克隆时拿到的东西**。Linux 上 git 对钩子要求可执行位，不满足则**静默跳过**：克隆到 Linux 后三道闸（禁直推 / 禁密钥文件名 / CK-13 提交前扫描）同时消失且**没有任何报错**，比「文件不存在」更隐蔽，属 D-A-296…300 同一族「执行者缺席而无人察觉」的延续。
+- **修复**：`release_check.py` 新增 `hook_index_modes()`（解析 `git ls-files -s` 取 index 模式，**必须读 index 而非工作区**——`core.fileMode=false` 下读工作区会永远判绿，等于空判据）；`check_hooks_active()` 增两道判定：钩子未纳入版本控制必红、index 非 `100755` 必红并直接给出修复命令。缺陷修复：`git update-index --chmod=+x` 两钩子，index 由 `100644` 改为 `100755`。附带加「未纳入 index 必红」：只在工作区的钩子克隆后压根不存在，与可执行位同类不可见。
+- **判据**（`tests/unit/test_hooks_active_guard.py` 由 10 项扩到 **14 项**）：原 10 项维持；新增 index 非 `100755` 必红（含模式与修复命令）/ 钩子未纳入 index 必红 / `hook_index_modes()` 纯函数自证读的是 index / 真实仓两钩子必须 `100755`。
+- **负向验证（真实回退，已还原）**：`git update-index --chmod=-x` 两钩子 → 判据 **2 项 FAILED**（真实仓模式断言 `'100755' != '100644'`；活体判据点名「index 里是 100644，Linux 上 git 会静默跳过…修复：git update-index --chmod=+x」）；`--chmod=+x` 还原后 14 项全绿。
+- **同轮判为非缺口（不施工）**：`.githooks/commit-msg` 只校验首行、不校验正文含 `dev check` 摘要——R70 原文要求「提交信息携带 T 编号」，载体就是 subject 行；正文摘要属流程习惯而非硬约束，为其造判据等于自造规则（同 D-A-257 段口径）。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+- **门禁证据（D-A-301）**：`dev check` **ALL 13 STAGES GREEN**（`D:/work/toolchain/devcheck-da301.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (601 test(s), 0 failed)`，Python 单元 597 → **601 项 / 0 失败**；CK-13 753 文件零命中；JVM 全模块 OVER）。develop 侧复验：`check_hooks_active` → `None`，`hook_index_modes` → 两钩子均 `100755`。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。钩子执行面现由三层判据共同守卫：`core.hooksPath` 指向仓内 `.githooks`（D-A-300）、脚本存在且非空（D-A-300）、index 模式为 `100755` 且已纳入版本控制（D-A-301）。

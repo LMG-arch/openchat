@@ -71,6 +71,30 @@ def hook_config(root: Path) -> str | None:
     return result.stdout.decode("utf-8", "replace").strip() or None
 
 
+def hook_index_modes(root: Path) -> dict[str, str]:
+    """`git ls-files -s` 里钩子的 index 模式（如 '100755'）；无记录则缺键。
+
+    必须读 **index** 而不是工作区：本仓在 Windows 上 `core.fileMode=false`，
+    工作区恒显示 `rwxr-xr-x`，而 index 里记的是 `100644`——工作区表象与
+    index 真相不一致，只有 index 才是克隆后别人拿到的东西。
+    """
+    result = subprocess.run(
+        ["git", "ls-files", "-s", "--", HOOKS_DIR.as_posix()], cwd=root,
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        return {}
+    modes: dict[str, str] = {}
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        # 形如 "100644 <sha> 0\t.githooks/pre-commit"
+        meta, _, path = line.partition("\t")
+        parts = meta.split()
+        if len(parts) < 3 or not path:
+            continue
+        modes[Path(path).name] = parts[0]
+    return modes
+
+
 def check_hooks_active(root: Path) -> str | None:
     """钩子必须真的处于生效状态——否则三道硬闸同时静默消失。
 
@@ -78,6 +102,10 @@ def check_hooks_active(root: Path) -> str | None:
     不合规的提交（无 T 编号）照常 `commit rc=0` 成功，而 `dev check` 十三阶段全绿。
     钩子是硬约束 3（提交前脱敏）、R69（禁直推）、R70（提交格式）的执行面，
     执行面可以被一个配置项整体摘掉且无任何输出变化，等于这些约束无人守卫。
+
+    另实测（D-A-301）：两钩子在 index 里长期是 `100644`（非可执行）。Linux 上 git
+    对钩子要求可执行位，否则**静默跳过**——克隆到 Linux 后三道闸全部消失，且与
+    「文件不存在」不同，连一句报错都没有。故此处必须连 index 模式一起核。
     """
     configured = hook_config(root)
     if configured is None:
@@ -86,12 +114,21 @@ def check_hooks_active(root: Path) -> str | None:
     if Path(configured).as_posix().rstrip("/") != HOOKS_DIR.as_posix():
         return (f"core.hooksPath 指向 '{configured}'，不是本仓的 {HOOKS_DIR.as_posix()}："
                 f"钩子闸被旁路，硬约束 3 / R69 / R70 无人执行")
+    modes = hook_index_modes(root)
     for name in REQUIRED_HOOKS:
         path = root / HOOKS_DIR / name
         if not path.is_file():
             return f"缺少钩子脚本 {HOOKS_DIR.as_posix()}/{name}：对应硬闸不生效"
         if path.stat().st_size == 0:
             return f"钩子脚本为空 {HOOKS_DIR.as_posix()}/{name}：硬闸形同虚设"
+        mode = modes.get(name)
+        if mode is None:
+            return (f"钩子脚本未纳入版本控制 {HOOKS_DIR.as_posix()}/{name}："
+                    f"克隆后不存在，对应硬闸不生效")
+        if mode != "100755":
+            return (f"钩子脚本 {HOOKS_DIR.as_posix()}/{name} 在 index 里是 {mode}（不可执行）："
+                    f"Linux 上 git 会静默跳过它，三道硬闸随之消失且无任何报错（R69 / R70 / R65）。"
+                    f"修复：git update-index --chmod=+x {HOOKS_DIR.as_posix()}/{name}")
     return None
 
 
