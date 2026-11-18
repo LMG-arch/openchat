@@ -6904,3 +6904,18 @@ staged 模式不变（仍只读 index）。判据覆盖：未跟踪命中必暴�
 （`OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`，Python 用 `D:/tools/python313/python.exe`）→ 合回 develop。
 
 **D-A-313 收口**：`iter_scannable_files()` 改为 `git ls-files -z --cached --others --exclude-standard`，判据 7 项全绿；负向回退 1 FAILED；门禁 `dev check` ALL 13 STAGES GREEN / `EXIT=0`（`D:/work/toolchain/tmp/devcheck-da313b.log`，Python 单元 **706 项 / 0 失败**，CK-13 扫描面 818 文件零命中）。**环境要点**：`dev check` 需同时设 `JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9` 与 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`。合并提交 **`e2c1c65`**。**下一任务编号 = 无**。
+
+## 续会话 99（2026-11-19）：D-A-314 不可读文件不得静默退出扫描面
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-unreadable-scan-guard`（基于 `develop` 087380f）。
+
+**本轮缺口**：`privacy.read_scannable_texts()` 对 `OSError` 一律 `return None`，
+把「读不了」和「二进制」混为一谈——被其它进程独占 / 权限拒绝的文件（Windows 上
+运行中的日志、数据库文件常见）会静默掉出 CK-13 扫描面，`dev scan` / `dev check`
+照常判绿。与 D-A-308—313 同族：扫描实现自身的失败必须让门禁失败，而不是当排除。
+
+**设计**：新增 `ScanReadError`；`FileNotFoundError` 仍视为扫描期间的删除竞态返回 None，
+其余 `OSError` 抛出。`run_scan` / `run_publish_check` 捕获后打印并以 exit 4 结束。
+
+**下一步**：实现 → 判据（模拟 PermissionError 必 exit 4、删除竞态不误报、staged 口径、
+真实仓零影响）→ 负向验证 → `dev check` → 合回 develop。
