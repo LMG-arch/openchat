@@ -201,12 +201,23 @@ def decode_text(data: bytes) -> str:
     return decode_texts(data)[0]
 
 
+class ScanReadError(RuntimeError):
+    """扫描面文件读取失败（权限 / 独占 / IO）：必须让门禁失败，而不是当二进制跳过。"""
+
+
 def read_scannable_texts(path: Path) -> list[str] | None:
-    """工作区文件的全部扫描视图；读不到或为二进制时返回 None。"""
+    """工作区文件的全部扫描视图；二进制或扫描期删除返回 None。
+
+    读取失败与「不是文本」必须区分（D-A-314）：被其它进程独占 / 权限拒绝的文件
+    （Windows 上运行中的日志与数据库很常见）若按 `None` 处理，会静默掉出 CK-13
+    扫描面；只有 `FileNotFoundError`（扫描过程中被删除的竞态）才视为「已不在扫描面」。
+    """
     try:
         data = path.read_bytes()
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise ScanReadError(f"无法读取扫描面文件 {path}: {exc}") from exc
     if not is_text_blob(data):
         return None
     return decode_texts(data)
@@ -566,7 +577,7 @@ def _scan_report(root: Path, as_json: bool) -> tuple[int, int]:
             ],
         }, ensure_ascii=False, indent=2))
     else:
-        print(f"privacy scan (CK-13): scanned {files} tracked files")
+        print(f"privacy scan (CK-13): scanned {files} file(s)")
         if hits:
             print(f"privacy scan: FAILED, {len(hits)} hit(s), exit 4")
             for f, r, n, s in hits:
@@ -615,7 +626,12 @@ def run_scan(argv: list[str], root: Path | None = None) -> int:
         return EXIT_CHECK_FAILED if hits else 0
     if "--staged" in argv:
         return EXIT_CHECK_FAILED if _staged_report(repo, "--json" in argv) else 0
-    _files, hit_count = _scan_report(repo, "--json" in argv)
+    try:
+        _files, hit_count = _scan_report(repo, "--json" in argv)
+    except ScanReadError as exc:
+        print(f"privacy scan: FAILED, exit 4: {exc}")
+        print("扫描实现自身的读取失败不得当作「非文本」跳过（D-A-314）。")
+        return EXIT_CHECK_FAILED
     return EXIT_CHECK_FAILED if hit_count else 0
 
 
@@ -632,10 +648,14 @@ def run_publish_check(argv: list[str], root: Path | None = None) -> int:
         dictionary = load_dictionary(repo)
         expired = expired_exemptions(repo)
         stale = stale_exemptions(repo)
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, ValueError, ScanReadError) as exc:
         print(f"publish check: FAILED, exit 4: {exc}")
         return EXIT_CHECK_FAILED
-    hits = scan_tree(repo)
+    try:
+        hits = scan_tree(repo)
+    except ScanReadError as exc:
+        print(f"publish check: FAILED, exit 4: {exc}")
+        return EXIT_CHECK_FAILED
     categories = [c["label"] for c in dictionary["classification"]]
     checklist = [
         {"category": label, "human_confirmed": None, "question":
