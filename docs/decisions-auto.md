@@ -4219,3 +4219,6 @@
 - **负向验证（真实回退，已逐字节还原）**：用 `git show HEAD:...privacy.py` 覆盖 → 新判据
   **6 FAILED + 1 ERROR**（树/staged/钩子 e2e 均漏报）；`cp` 还原后 9 项全绿，`git status` 零残留。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+- **门禁证据（D-A-308）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da308.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (654 test(s), 0 failed)`，
+  Python 单元 645 → **654 项 / 0 失败**；CK-13 扫描面 758 → **813 tracked 文件**、零命中；CK-14 OK）。

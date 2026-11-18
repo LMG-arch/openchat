@@ -6760,3 +6760,8 @@ staged 扫描（读 index blob）同口径；`staged_bytes()` 统一取 index �
 **负向验证**：`git show HEAD:...privacy.py` 覆盖后 9 项 **6 FAILED + 1 ERROR**；`cp` 逐字节还原。
 
 **下一步**：`dev check` 全量门禁 → commit → 合回 develop → 进度表/决策登记。
+
+**收口（续会话 93）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/devcheck-da308.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (654 test(s), 0 failed)`，
+Python 单元 645 → **654 项 / 0 失败**；CK-13 扫描面 758 → **813 tracked 文件**、零命中；CK-14 OK）。
+实现+判据+文档提交 `212d2c5`。**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
