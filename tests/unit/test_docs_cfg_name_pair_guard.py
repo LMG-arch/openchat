@@ -58,9 +58,13 @@ VAR = re.compile(r"\bOCH_[A-Z][A-Z0-9_]{1,}\b")
 # **紧邻**口径：编号后只允许空白 / 反引号 / 顿号 / 冒号 / 括号等少量分隔就出现变量名。
 # 不含中文实词——一旦中间夹了叙述文字，配对关系不可机械确定，跳过。
 ADJACENT = re.compile(r"CFG-(\d+)[`\s:：、,，（(·|]*`?(OCH_[A-Z][A-Z0-9_]{1,})")
+# 反向写法（变量名在前、编号在后）：`OCH_X`（CFG-30）。实测 22 处，只守正向会漏掉整类。
+# 收窄口径同正向：变量名后的分隔只允许空白 / 括号 / 冒号 / 顿号等，夹叙述即跳过。
+ADJACENT_REVERSE = re.compile(r"`(OCH_[A-Z][A-Z0-9_]{1,})`[\s（(:：、,·|]*CFG-(\d+)")
 
 MIN_REGISTERED = 50
 MIN_PAIR_SITES = 10
+MIN_REVERSE_SITES = 10
 
 
 def config_pairs() -> dict[int, str]:
@@ -91,9 +95,37 @@ def pair_problems(texts: list[tuple[str, str]], registered: dict[int, str]) -> l
     return problems
 
 
+def reverse_pair_problems(
+    texts: list[tuple[str, str]], registered: dict[int, str]
+) -> list[str]:
+    """逐行核对「`OCH_*`（CFG-n）」反向写法的配对。纯函数，供负向自证复用。
+
+    只守正向会漏掉整类：实测「每账号凭证数量上限 `OCH_REG_SELF_ENABLED`（CFG-30）」
+    这种反写张冠李戴在正向判据下全绿——编号在、变量名在，只是位置相反。
+    """
+    problems: list[str] = []
+    for name, text in texts:
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for var, number_text in ADJACENT_REVERSE.findall(line):
+                number = int(number_text)
+                expected = registered.get(number)
+                if expected is None:
+                    problems.append(f"{name}:{lineno}: CFG-{number} 未登记（无从判断变量名配对）")
+                elif var != expected:
+                    problems.append(
+                        f"{name}:{lineno}: `{var}` 配 CFG-{number}，字典登记名为 {expected}"
+                    )
+    return problems
+
+
 def pair_site_count(texts: list[tuple[str, str]]) -> int:
     """可判定的紧邻配对数（用于扫描面非平凡断言）。"""
     return sum(len(ADJACENT.findall(text)) for _name, text in texts)
+
+
+def reverse_pair_site_count(texts: list[tuple[str, str]]) -> int:
+    """可判定的反向紧邻配对数（用于扫描面非平凡断言）。"""
+    return sum(len(ADJACENT_REVERSE.findall(text)) for _name, text in texts)
 
 
 class DocsCfgNamePairGuardTest(unittest.TestCase):
@@ -116,11 +148,26 @@ class DocsCfgNamePairGuardTest(unittest.TestCase):
         self.assertGreaterEqual(
             count, MIN_PAIR_SITES, "可判定的紧邻配对过少，判据可能已失效：" + str(count)
         )
+        reverse = reverse_pair_site_count(self.texts)
+        self.assertGreaterEqual(
+            reverse, MIN_REVERSE_SITES, "可判定的反向配对过少，判据可能已失效：" + str(reverse)
+        )
         # 活体：自注册指南的四道闸必须逐行写出配对（D-A-274 已确认这四条在文档里）
         guide = (DOCS_ROOT / "self-registration-guide.md").read_text(encoding="utf-8")
         self.assertIn("CFG-27", guide, "活体编号 CFG-27 已不在自注册指南")
         self.assertIn(self.registered[27], guide, "活体变量名已不在自注册指南：" + self.registered[27])
         self.assertIn(f"CFG-27 `{self.registered[27]}`", guide, "活体配对已不在自注册指南")
+        # 反向活体：CFG-30 的凭证上限在指南里以「变量名（CFG-30）」反写出现
+        self.assertIn(
+            f"`{self.registered[30]}`", guide, "反向活体变量名已不在自注册指南：" + self.registered[30]
+        )
+
+    def test_reverse_written_pairs_are_also_paired(self):
+        """反向写法「OCH_X（CFG-n）」同样必须配对正确。"""
+        problems = reverse_pair_problems(self.texts, self.registered)
+        self.assertEqual(
+            problems, [], "文档里反向写法（变量名在前）张冠李戴：\n" + "\n".join(problems)
+        )
 
     def test_pair_detection_is_self_proving(self):
         """纯函数自证：对调 / 写错 / 编号缺失都必须判红。"""
@@ -140,6 +187,24 @@ class DocsCfgNamePairGuardTest(unittest.TestCase):
         # 这条正是实测否决的宽口径（docs/backup-restore.md:252 / docs/deployment.md:84）。
         narrated = [("a.md", "CFG-10 指向了 `OCH_DATA_DIR` 内部")]
         self.assertEqual(pair_problems(narrated, {10: "OCH_BACKUP_DIR"}), [])
+
+    def test_reverse_pair_detection_is_self_proving(self):
+        """反向口径纯函数自证：正确放行 / 反写张冠李戴判红 / 编号不存在判红。"""
+        registered = {30: "OCH_CREDENTIAL_MAX_PER_ACCOUNT", 25: "OCH_REG_SELF_ENABLED"}
+        good = [("a.md", "上限 `OCH_CREDENTIAL_MAX_PER_ACCOUNT`（CFG-30）")]
+        self.assertEqual(reverse_pair_problems(good, registered), [])
+
+        swapped = [("a.md", "上限 `OCH_REG_SELF_ENABLED`（CFG-30）")]
+        problems = reverse_pair_problems(swapped, registered)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("字典登记名为 OCH_CREDENTIAL_MAX_PER_ACCOUNT", problems[0])
+
+        unknown = [("a.md", "上限 `OCH_REG_SELF_ENABLED`（CFG-99）")]
+        self.assertIn("CFG-99 未登记", reverse_pair_problems(unknown, registered)[0])
+
+        # 变量名后夹叙述文字 → 跳过（同正向口径的宁窄不宽取舍）
+        narrated = [("a.md", "把 `OCH_DATA_DIR` 下的备份目录设为 CFG-10")]
+        self.assertEqual(reverse_pair_problems(narrated, {10: "OCH_BACKUP_DIR"}), [])
 
 
 if __name__ == "__main__":

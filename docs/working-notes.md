@@ -5420,3 +5420,29 @@ CFG 侧**没有对等判据** —— `test_cfg_reference_guard` 只扫源码、`
 
 **下一轮开工点**：本轮合回 develop 后，后续可查：`docs/version-migration.md` 的 additive / 破坏性
 两表与 `contracts/compat.baseline.json` 是否双向完备。
+
+## 续会话 61（2026-11-18）：配对判据补反向写法（D-A-278）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-277 已合入（`ca3a388`，dc65 全绿 / Python 497 项）。
+
+**本轮目标**：D-A-277 只守「`CFG-n` 紧邻 `OCH_*`」一种书写顺序，检查反向「`OCH_*`（CFG-n）」是否也需覆盖。
+
+**实测（真实缺口）**：文档里有 **22 处**反写配对（7 个文件：deployment / relay-deployment /
+known-issues / version-migration / upgrade-and-backup-guide / compatibility-0.1.0 / push-three-state）。
+把自注册指南 `:47` 写成「CFG-30（`OCH_REG_SELF_ENABLED`）」→ 3 项判据**全 OK**（顺序相反不解析）。
+
+**续会话 61 收口（D-A-278）**：`tests/unit/test_docs_cfg_name_pair_guard.py` **3 -> 5 项**。
+- 新增 `ADJACENT_REVERSE` + `reverse_pair_problems()` + `reverse_pair_site_count()`。
+- `test_reverse_written_pairs_are_also_paired`：22 处反写逐处核对。
+- `test_reverse_pair_detection_is_self_proving`：纯函数自证（放行 / 反写张冠李戴 / 编号不存在 / 夹叙述跳过）。
+- 扫描面追加反向 ≥10 与反向活体（`OCH_CREDENTIAL_MAX_PER_ACCOUNT` + 「（CFG-30）」）。
+- 负向验证：自注册指南 `:47` 反写张冠李戴 → FAILED 2 项点名；还原后 5 项全绿、零残留。
+
+**顺带核对（非缺口，不重复施工）**：`compat.baseline.json` ↔ 契约源一致性已由 CK-12（`contract diff`）
+逐项比对（routes 135 / events 66 / errors 41 / schema_defs 150 / prefixes 7 全对齐）；CHANGELOG 23 条
+CHG 编号无重复（001—025，缺口 004 / 019 为已合并叙述的 id，进度表 / worklog 有引用）。
+
+**门禁证据（D-A-278）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65 重跑；Python 单元 497 -> **499 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：`docs/deployment.md` 的 `OCH_` 变量清单与 `config/`
+示例是否一一对应（现由 `test_config_docs` 反向守「示例 → 字典」，正向「字典 → 示例」疑无判据）。
