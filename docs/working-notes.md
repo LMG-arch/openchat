@@ -6664,3 +6664,24 @@ Python 单元 617 → **626 项 / 0 失败**；CK-13 全仓零命中；CK-14 OK�
 只回溯 `git log --no-merges` 可见的历史——它其实已经扫全历史；真正未覆盖的是**提交正文**里的脱敏内容
 （D-A-305 只做路径级）。若要内容级历史扫描，先实测 `git log -p` 的代价与误报（合成样本仓），
 再决定是否立项；不要凭直觉造判据。
+
+## 续会话 91（2026-11-19）：D-A-306 浅克隆下历史判据静默失效
+
+**开工定位**：下一任务编号 = 无；分支 `feature/T-P8-08-shallow-history-guard`。
+
+**本轮缺口**：D-A-305 的历史判据靠 `git log --all`，但 CI 常用 `git clone --depth 1`。
+浅克隆里历史被截断，`git log --all` 只看残片：禁名文件与提交信息两条历史判据照常判绿，
+历史闸的输入被抽走而无人察觉（D-A-296…305「执行者缺席」族的输入侧）。
+
+**已落盘（工作区）**：
+- `release_check.py`：`is_shallow_repository()`（`git rev-parse --is-shallow-repository`）+
+  `check_history_coverage()`，接入 `run_release_check` 于历史判据**之前**，命中即 exit 4，
+  失败信息给出 `git fetch --unshallow` 修复路径。
+- `tests/unit/test_shallow_history_guard.py` **4 项**：完整仓（含真实仓）非浅克隆 /
+  `--depth 1` 克隆被识别 / 浅克隆 CK-14 exit 4 且点名「浅克隆」/ 同内容完整仓 exit 0
+  （防过度修复，只差浅克隆一个变量）。
+- 4 项单测全绿；负向验证：摘掉 `check_history_coverage` 调用 → 1 项 FAILED（`0 != 4`），
+  `cp` 逐字节还原后零残留。
+
+**下一步**：`dev check` 全量门禁 → commit 实现+判据 → commit 文档（决策 D-A-306 / 进度表）→
+合回 develop。
