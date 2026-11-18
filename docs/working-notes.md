@@ -5689,3 +5689,28 @@ pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处�
 **下一步（本轮要做的）**：`tests/unit/test_allowlist_fg_ct_range_guard.py` 4 项——
 ① fg 必须在 FG-01—FG-21；② ct 必须在 CT-01—CT-21；③ 非平凡 + 活体；
 ④ 纯函数自证（含空登记表判红）。口径：只判区间，不要求全覆盖（FG-06/12/16/18/20/21 无路由属合法）。
+
+## 续会话 70 收口（2026-11-18）：allowlist 的 fg / ct 编号区间判据（D-A-287）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-286 已合入（`58286c2`，dc69 全绿 / Python 527 项）。
+
+**承接上一轮「下一步」的结果：非缺口（已登记，勿重做）**
+index.md「鉴权」行三类鉴权 ↔ allowlist `auth` 集合：CK-01 **已硬校验**未登记取值
+（`auth 'bogus_kind' not registered`，exit 4）；7 类前缀 ↔ auth 期望集实测 0 不一致；
+`idempotent` 亦被 CK-01 拦（`write methods must be idempotent=true`）。**不造判据。**
+
+**转查发现的真实缺口**：`fg` / `ct` 两列零校验面。
+`fg: FG-02` → `FG-99` 变异下 **12 个守卫 91 项全 OK + CK-01 OK**；`ct: CT-02` → `CT-99` 同。
+表头自己声明了取值域（FG-01—21 / CT-01—21），CK-01 却只校验 auth / idempotent / 结构。
+
+**收口（D-A-287）**：`tests/unit/test_allowlist_fg_ct_range_guard.py` **4 项**。
+- `FG_RE`/`CT_RE` 两位数字 + 1..21 区间；`_range_problems()` 通用纯函数复用两侧。
+- 非平凡 + 活体（≥130 路由 / fg 与 ct 各 ≥10 不同值 / FG-02+FG-10 / CT-02+CT-10）。
+- 自证含「区间上界读作 0 时任何编号都判红」，防区间读空后恒真。
+- 口径：**只判区间不判全覆盖**（15 个 fg / 16 个 ct 是合法的）；不判 fg↔ct 一一对应；
+  不判 fg↔前缀语义匹配（R06 能力对等要求 app/agent 同 fg）；上界写死 21 不从文档抓。
+
+**门禁证据（D-A-287）**：`dev check` ALL 13 STAGES GREEN / EXIT=0（dc70；Python 527 -> **531 项 / 0 失败**）。
+
+**下一轮开工点**：allowlist 的 `surface` 列与路径前缀一致性（实测 0 不一致，但疑无判据——
+把某条 app 路由 `surface` 写成 `relay` 开跑前先实测是否被抓）。
