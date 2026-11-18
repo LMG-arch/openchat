@@ -5798,3 +5798,22 @@ surface / fg 匹配（把 app 面路由的 `cli` 写成 `relay register`，命�
 
 **下一轮开工点**：allowlist 的 `notes` 列与各 operation `summary` 的语义一致性——自由文本，
 造判据易假阳性，**开工前先做变异实测**确认是否真的能绿再决定是否施工。
+
+## 续会话 73（2026-11-18）：自由文本 notes / summary 探针 + OpenAPI tags 登记缺口（D-A-290 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-289 已合入（`123d8ef`，dc72 全绿 / Python 538 项）。
+
+**承接上一轮「下一步」的实测结论：`notes` / summary 语义一致性 = 非缺口（勿重做）**
+- allowlist `notes: 幽灵探针占位说明` → 8 个守卫 34 项 **全 OK**、CK-01 OK；
+- OpenAPI 首个 operation 的 `summary: 幽灵探针摘要` → 8 个守卫全 OK、CK-01 OK、CK-12 亦 OK。
+→ 两处都是**自由文本**（表头注释与文件里都是人读摘要），无机器可读约束面；强行造判据等于
+给自由文本造假约束（同 D-A-279 / 280 / 281 / 283 反复否决的宽口径）。**不造判据。**
+
+**转查发现的真实缺口**：OpenAPI 的 operation `tags` 引用未登记的 tag。
+实测五份 `contracts/openapi/*.yaml`：agent 面 65 个 operation 用了 10 个 tag，
+其中 `auth` / `governance` / `group` / `usage` **4 个不在文件顶层 `tags:` 列表里**；
+app 面 60 个 operation 用了 9 个 tag，`auth` / `governance` / `group` / `message` **4 个未登记**。
+admin / relay / server 三面干净。CK-01 与全部文档守卫均报 OK。
+
+**下一步**：先确认顶层 tags 段的 YAML 结构，再写 `tests/unit/test_openapi_tag_registration_guard.py`。
+若违约真实存在，按「纯 additive」补顶层 tag 声明（不删不改既有 operation tags）。
