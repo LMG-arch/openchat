@@ -6885,3 +6885,4 @@ Python 单元 664 → **674 项 / 0 失败**；CK-13 扫描面 813 → **815 tra
 
 **下一步**：实现 → 判据（分隔形态树/staged/提交信息、无假阳性、行号对齐、豁免仍生效、
 真实仓零命中）→ 负向验证 → `dev check`（`OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`）→ 合回 develop。
+**D-A-312 收口**：门禁 `dev check` ALL 13 STAGES GREEN / `EXIT=0`（`D:/work/toolchain/devcheck-da312.log`），单元 **699 项 / 0 失败**，CK-13 扫描面 **817 tracked 文件**零命中；分支以 `8f761c0`（实现+判据）/ `02ba744`（决策+进度+笔记）合回 `develop`，合并提交 **`1f4ece0`**。工作树零未提交改动；**下一任务编号 = 无**。
