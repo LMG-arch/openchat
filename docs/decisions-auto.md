@@ -4198,3 +4198,27 @@
   CK-13 757 文件零命中；CK-14 OK）。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）。**下一任务编号仍为「无」**
   （70 完成 / 10 环境缺席），无未解决阻塞。
+
+### D-A-308 CK-13 扫描面按内容判定（2026-11-19）
+
+- **问题**：`iter_scannable_files()` / `staged_files()` 用扩展名白名单（`SCAN_EXTENSIONS` ∪
+  `SCAN_NAMES`）决定扫描面。全仓 812 个 tracked 文件全为 UTF-8 文本，白名单外 54 个文本文件
+  （7 `.vue` / 1 `.ps1` / 1 `.service` / 10 `*.example` / 35 无扩展名，含 `.githooks/*` 自身）
+  从未进入 CK-13；`App.vue` 写入合成命中后旧实现扫 758 文件、零命中、exit 0。规则集
+  `metadata_carrier` 明列示例配置与代码注释，R63 禁止按类型免检——白名单就是一类静默免检。
+- **决定**：扫描面改按**内容**判定：无 NUL 字节即按文本扫描（`is_text_blob`），非 UTF-8 用
+  `errors="replace"` 继续扫而非跳过；树扫描读工作区、staged 扫描读 index blob，两口径一致；
+  删除扩展名白名单常量。二进制资产（含 NUL）仍不进入文本扫描，不假装覆盖字节级泄漏。
+- **依据**：硬约束 3；`contracts/privacy.yaml` `metadata_carrier`；R63 / R65 / R67；CK-13。
+  选「无 NUL 即文本」而非扩展名黑名单：新增前端 / 部署 / 无扩展名文件时扩展名表必然漂移，
+  而内容判定不依赖维护者的记忆（宁窄不宽，同 D-A-272…307）。
+- **判据**：`tests/unit/test_privacy_scan_surface_guard.py` **9 项**——五类旧盲区逐一必扫 /
+  含 NUL 二进制排除 / 非 UTF-8 文本必须扫描并命中 / 树与 staged 两口径都暴露无扩展名命中 /
+  真实仓扫描面 == 全部 tracked 文本（812）且当前零命中 / 静态反回归（白名单不得复活）/
+  钩子 e2e：`.vue` 命中必须拒提交且不产生对象 / 干净 `.vue` 照常通过（防过度修复）。
+- **负向验证（真实回退，已逐字节还原）**：用 `git show HEAD:...privacy.py` 覆盖 → 新判据
+  **6 FAILED + 1 ERROR**（树/staged/钩子 e2e 均漏报）；`cp` 还原后 9 项全绿，`git status` 零残留。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+- **门禁证据（D-A-308）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+  （`D:/work/toolchain/devcheck-da308.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (654 test(s), 0 failed)`，
+  Python 单元 645 → **654 项 / 0 失败**；CK-13 扫描面 758 → **813 tracked 文件**、零命中；CK-14 OK）。
