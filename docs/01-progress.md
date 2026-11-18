@@ -518,3 +518,12 @@
 - **顺带修复的生成物漂移（如实登记）**：D-A-279 改契约源后 `contracts/openapi/*.yaml` 经 Git 规范化 CRLF → LF，`manifest.json` 里三份源的 sha256 与会话内生成时不一致（CK-02 报 `content differs from regeneration: manifest.json`，阶段 5 直接 exit 4）。按 `SOURCE_DATE_EPOCH=1794832176` 重生成并**两次连跑验证逐字节确定**，manifest 只改三行 sha256。
 - **门禁证据（D-A-280）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 505 → **508 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：单接口页第 5 项「请求头」点名的头名是否都在契约 `parameters` 里（`test_route_doc_header_guard` 只守「必填头齐全」，不守头名是否为契约登记名）。
+
+- **2026-11-18 终态维护（单接口页第 5 项请求头头名判据，D-A-281）**：不新增 T 编号。既有 `test_route_doc_header_guard`（D-A-252）守的是**三态一致性**（写接口必须有幂等键 / 读接口不得要求幂等键 / `auth=none` 页面不得要求 `Authorization`），**不守「写的头名是否真实存在」**。缺陷后果：页面要求一个服务端不认的头——轻则静默忽略（第三方以为生效），重则被当未知头拒绝；若写错的是**必填**头，第三方永远拿不到成功响应。
+- **实测（先测后施工，零违约）**：在 `get-api-app-v1-conversations.md` 第 5 项插入 `X-Openchat-Ghost-Probe`（可选）→ `test_route_doc_header_guard` + `test_docs_api` + `test_route_doc_pair_guard` + `test_route_doc_ct_guard` + `test_openapi_path_param_guard` 共 **37 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_route_doc_header_name_guard.py` **3 项**）：① 页面第 5 项每个 `X-Openchat-*` 头名必须命中契约 `components.parameters` 的 `in: header` 参数名，幽灵逐页点名并附已登记清单；② 扫描面非平凡 + **活体**（页面 ≥130、契约头参数 ≥4、头名实例 ≥400、`X-Openchat-Api-Version` 与 `X-Openchat-Idempotency-Key` 两侧在场）；③ `header_problems()` 纯函数自证（幽灵判红 / 合法放行 / **标准头必须跳过** / 多名字逐一核对）。
+- **口径取舍（宁窄不宽）**：只判 `X-Openchat-` 前缀。第 5 项里的 `Authorization`（14 页）在契约里以 `security` 方案表达而非 `parameters`，且已由 D-A-252 覆盖；`Content-Type`（2 页）是 `requestBody` 的 media type——纳入会报假阳性。另不判必填性是否一致（页面中文描述 vs 契约 `required: true`，表达力不对等，同 D-A-279 / 280）。
+- **实测零违约**：135 页第 5 项共解析 **570 处**头名实例，全部命中契约登记的 4 个头参数（`Api-Version` 135 / `Request-Id` 135 / `Client` 134 / `Idempotency-Key` 88），幽灵 **0**。
+- **负向验证（真实变异，新旧对照）**：同一处插入 `X-Openchat-Ghost-Probe`（可选）→ 旧守卫链 5 个文件 **37 项全 OK**、新判据 **FAILED 1 项**并点名；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **门禁证据（D-A-281）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 508 → **511 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：第 4 项「路径与方法」里的 API 主版本值是否与 `contracts/version.yaml` 一致；第 10 项「幂等」正文点名的幂等键名是否与契约登记一致。
