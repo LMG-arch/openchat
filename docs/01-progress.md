@@ -642,5 +642,5 @@
 - **2026-11-18 终态维护（失效豁免拦下第四道闸，D-A-298）**：不新增 T 编号。D-A-297 引入的 `stale_exemptions()` **无任何调用方**（违反工程规则 5 禁止死代码），且 `run_publish_check()` 的 `verdict_ok` 不看 stale——行号漂移 / 内容已删的豁免仍让第四道闸判 ready，评审结论与代码事实脱节。
 - **判据**（`tests/unit/test_privacy_exemption_stale_guard.py` **6 项**）：指针正确不误报 / 行号漂移被报告 / 内容已删被报告 / 「扫描零命中但豁免指向空气」时 `ready_for_human_review` 必须为假且退出码非 0（专测 hits 为空时漏掉 stale 就判绿的盲点）/ 反死代码自证（`run_publish_check` 必须调用 `stale_exemptions`）/ 活体（真实仓零 stale）。
 - **负向验证**：`verdict_ok` 改回旧式 → **1 项 FAILED**；`cp` 还原后 6 项全绿、`git status` 零残留。首版「行号漂移」用例负向验证不红（漂移仓 hits 也非空，掩盖了 stale），已改用「内容已删」构造——组合条件门禁的用例必须隔离出「只有被测条件为假」的仓。
-- **门禁证据（D-A-298）**：见下一行 `dev check` 记录。
+- **门禁证据（D-A-298）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da298.log`，13 阶段逐段 `[PASS]`；CK-13 扫全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 571 → **577 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`iter_scannable_files()` 只扫 `git ls-files` 已跟踪文件，未跟踪的新文件不在扫描面内。
