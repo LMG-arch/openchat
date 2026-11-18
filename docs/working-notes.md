@@ -6112,3 +6112,38 @@ schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_v
 不判 `comment` 文本（自由文本）；不判集合规模（CK-12 / CK-01 已覆盖）。
 
 **下一步**：写测试 → 跑 3 项应变绿（当前零违约）→ 负向验证变异 5 / 6 必红 → `dev check` → 收口。
+
+## 续会话 77 收口（2026-11-18）：契约版本 ↔ 兼容基线版本号一致性判据（D-A-294）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-293 已合入 develop（`9f36ef6`，Python 549 项）。
+
+**六项变异实测结论（本轮取证，下轮直接引用）**
+| 变异 | 结果 |
+|---|---|
+| 基线 `contract_version` → 9.9.9 | 被抓（test_release_metadata） |
+| 基线 routes 之一 DELETE→PATCH | 被抓（CK-12 exit 4） |
+| 基线 schema_defs 之一 → GhostView | 被抓（CK-12 exit 4） |
+| 基线 event_contract_version → 99 | 被抓（CK-12 exit 4） |
+| **基线 generated_from_contract_version → 9.9.9** | **全绿（真实缺口）** |
+| **version.yaml contract_version → 0.2.0** | **全绿（真实缺口）** |
+
+**收口（D-A-294）**：`tests/unit/test_contract_version_consistency_guard.py` **3 项**。
+- `version_problems()` 纯函数核三对：`version.yaml.contract_version` == 基线 `contract_version`；
+  == 基线 `generated_from_contract_version`；`event_contract_version` 两侧相等。
+  三处各自点名、**不合并成一条含糊信息**（自证里专测「三处同时错 → 报 3 条」）。
+- 非平凡 + 活体：x.y.z 形态、event 版本为整数、基线五集合规模下限
+  （routes 130 / error_codes 40 / event_types 60 / prefixes 5 / schema_defs 100）。
+- 纯函数负向自证 6 组（含「缺键判红不崩」）。
+- **零契约源改动**（修复前实测即零违约），无 CHG 登记。
+
+**负向验证**：变异⑤ → FAILED 1 项；变异⑥ → FAILED 1 项（变异⑥ 要改**带引号**的
+`contract_version: "0.1.0"`，不带引号的字面量在文件里不存在——这个坑记下）。
+`cp` 逐字节还原后 3 项全绿、零残留。
+
+**门禁证据（D-A-294）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**，Python 单元 549 → **552 项 / 0 失败**。
+
+**下一轮开工点**：`contracts/privacy.yaml` 的 `rules` 段可执行性——`classification[].allowed`
+七类全为 false，但 **CK-13 的脱敏扫描是否真的读取 `rules` / `redaction` 段疑无判据**
+（既有 `test_privacy_release` / `test_legal_docs` 守的是文档口径）。
+开工第一步：读 `privacy.yaml` 的 `rules` 结构，再 grep CK-13 扫描器（`ck_registry.py` / `privacycmd.py`）
+看它读哪些键；变异 `rules` 里某条规则后跑 CK-13 确认是否被抓，绿了才施工。
