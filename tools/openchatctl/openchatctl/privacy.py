@@ -242,6 +242,7 @@ def run_publish_check(argv: list[str], root: Path | None = None) -> int:
     try:
         dictionary = load_dictionary(repo)
         expired = expired_exemptions(repo)
+        stale = stale_exemptions(repo)
     except (FileNotFoundError, ValueError) as exc:
         print(f"publish check: FAILED, exit 4: {exc}")
         return EXIT_CHECK_FAILED
@@ -252,7 +253,7 @@ def run_publish_check(argv: list[str], root: Path | None = None) -> int:
          "待发布内容中该类别是否只以脱敏后形式出现？（逐类人工确认，R64 第四道）"}
         for label in categories
     ]
-    verdict_ok = not hits and not expired
+    verdict_ok = not hits and not expired and not stale
     if as_json:
         print(json.dumps({
             "ck": "CK-13 fourth gate",
@@ -261,15 +262,18 @@ def run_publish_check(argv: list[str], root: Path | None = None) -> int:
                 for f, r, n, s in hits
             ],
             "expired_exemptions": expired,
+            "stale_exemptions": stale,
             "human_confirmation_checklist": checklist,
             "ready_for_human_review": verdict_ok,
         }, ensure_ascii=False, indent=2))
     else:
         print(f"publish check (CK-13 第四道): {len(categories)} 个隐私类别清单")
-        print(f"  扫描命中: {len(hits)}；过期豁免: {len(expired)}")
+        print(f"  扫描命中: {len(hits)}；过期豁免: {len(expired)}；失效豁免: {len(stale)}")
         for f, r, n, s in hits:
             print(f"  - [{r}] {f}:{n}: {s[:120]}")
         for e in expired:
+            print(f"  - {e}")
+        for e in stale:
             print(f"  - {e}")
         print("  人工逐项确认清单（上传公开仓库前必须逐类勾选，R64 / 12.3）:")
         for item in checklist:

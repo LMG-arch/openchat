@@ -6242,3 +6242,29 @@ schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_v
 T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既有历史。可查：`git log` 里造一条
 不合规提交（只在临时仓里做，不动本仓历史），看 `release_check` 是否抓得到。
 开工第一步：读 `release_check.py` 的 `check_commit_message` 调用点，确认它是否扫描历史。
+
+## 续会话 81 收口（2026-11-18）：失效豁免拦下第四道闸（D-A-298）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-297 已合入 develop（`ca123ff`）。
+
+**发现的缺陷：`stale_exemptions()` 是死代码**
+- D-A-297 引入它时只写不接，全仓无调用方（工程规则 5 禁止）。
+- `run_publish_check()` 的 `verdict_ok = not hits and not expired` 不看 stale：
+  行号漂移 / 内容已删的豁免仍让第四道闸判「ready」。
+
+**收口（D-A-298）**
+- `verdict_ok` 增加 `and not stale`；`--json` 输出新增 `stale_exemptions`；文本模式逐条打印。
+- 新判据 `tests/unit/test_privacy_exemption_stale_guard.py` **6 项**（含反死代码自证）。
+- **负向验证**：`verdict_ok` 改回 → 1 项 FAILED；还原后 6 项全绿。
+- 全量 Python 单元 **577 项 / 0 失败**。
+
+**踩坑（下轮省时间）**：首版「行号漂移」用例做负向验证时**不红**——因为漂移仓里
+`scan_tree` 也会吐出 1 条命中，`hits` 非空已经让 verdict 为假，掩盖了 stale 一项。
+组合条件门禁的用例必须构造「**只有被测条件为假**」的仓（改用「内容已删 → hits 为空」）。
+
+**下一轮开工点**：`privacy.py` 的 `iter_scannable_files()` 只扫 `git ls-files` 的**已跟踪文件**——
+未 `git add` 的新文件、以及被 `.gitignore` 的路径不在扫描面内。R65 的「禁止先上传再删除」
+针对的是提交内容，跟踪面口径合理；但**未提交前**的本地文件若含泄漏，`privacy scan` 报绿
+可能让人误以为「全干净」。可查：新建一个未跟踪文件写入命中，跑 `run_scan` 看是否 0 命中。
+开工第一步：读 `iter_scannable_files` 与手册 12.1 / 12.3 对「扫描面」的原文，确认是否要扩到
+「跟踪 + 工作区未忽略文件」；若属实现与契约不符才施工，否则登记为非缺口。
