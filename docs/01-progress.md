@@ -527,3 +527,13 @@
 - **负向验证（真实变异，新旧对照）**：同一处插入 `X-Openchat-Ghost-Probe`（可选）→ 旧守卫链 5 个文件 **37 项全 OK**、新判据 **FAILED 1 项**并点名；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
 - **门禁证据（D-A-281）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 508 → **511 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：第 4 项「路径与方法」里的 API 主版本值是否与 `contracts/version.yaml` 一致；第 10 项「幂等」正文点名的幂等键名是否与契约登记一致。
+
+- **2026-11-18 终态维护（index.md 统一请求头头名判据，D-A-282）**：不新增 T 编号。`docs/api/index.md` 是第三方对接**第一入口**，第 2 节「统一约定速览」声明的是**全局承诺**——单接口页写错只影响一个接口，速览写错会让所有按它实现的客户端同时踩同一个坑。既有判据对 index.md 的覆盖是分列建立的（存在性 / CFG 编号 / `OCH_*` 变量名 / 链接完整性 / 路由二元组），**唯独头名无人核**；D-A-281 补的是**单接口页**第 5 项，速览这一层仍空着。
+- **实测（先测后施工，零违约）**：在第 2 节「统一请求头」行插入 `X-Openchat-Ghost-Probe`（幽灵探针）→ `test_route_doc_header_name_guard` + `test_route_doc_header_guard` + `test_docs_api` + `test_api_index_link_guard` + `test_api_index_route_pair_guard` + `test_docs_cfg_reference_guard` 共 **30 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_api_index_header_name_guard.py` **3 项**）：① index.md 全文每个 `X-Openchat-*` 头名必须命中契约 `components.parameters` 的 `in: header`，幽灵逐一实名点名并附已登记清单；② 扫描面非平凡 + **活体**（速览 ≥4 个不同头名、契约头参数 ≥4、`X-Openchat-Api-Version` 与 `X-Openchat-Idempotency-Key` 两侧在场）；③ `header_problems()` 纯函数自证（幽灵判红 / 合法放行 / 标准头跳过 / **空登记表时任何 `X-Openchat-` 头都判红**，防「登记表读空 → 恒真」）。
+- **口径取舍（宁窄不宽，同 D-A-272 … 281）**：只判 `X-Openchat-` 前缀（`Authorization` 在契约里是 `security` 方案而非 `parameters`）；扫 **index.md 全文**而非只扫第 2 节那一行——实测全文只 5 个头名且全在第 2 节，全文口径免位置解析且能防后续章节漏判；不判必填性 / 适用范围（中文摘要 vs 契约 `required: true`，表达力不对等）。
+- **实测零违约**：index.md 全文解析到 **5 个**不同头名，全部命中契约登记的 4 个头参数，幽灵 **0**。
+- **负向验证（真实变异，新旧对照）**：同一处插入幽灵头名 → 旧守卫链 6 个文件 **30 项全 OK**、新判据 **FAILED 1 项**并点名；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **顺带考证的三条非缺口（如实登记，避免重复施工）**：① 第 10 项「幂等」正文——实测 135 页**全部为纯中文叙述**（无 `X-Openchat-*` 字面量），无机器可读登记面，强制要求等于造约束；② 第 10 项语义与 allowlist `idempotent` 的一致性——**88 页 true 且正文肯定 / 47 页 false 且正文否定**，双向零违约且 D-A-252 已守三态；③ 第 4 项主版本值——**135 页全为 v1**、零偏差。四处均无需新增判据。
+- **门禁证据（D-A-282）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 511 → **514 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：index.md 第 2 节「统一封装」行列出的 meta 字段名是否与 `contracts/schemas/envelope.schema.json` 的 `ResponseMeta` 属性逐字一致。

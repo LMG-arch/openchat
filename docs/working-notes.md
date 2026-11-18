@@ -5531,3 +5531,30 @@ pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处�
 **下一轮开工点**：本轮合回 develop 后，后续可查：第 10 项「幂等」正文点名的幂等键名是否与契约
 登记一致（第 5 项已守头名，第 10 项叙述里也可能点名 `X-Openchat-Idempotency-Key`，但那是散落正文、
 宽口径假阳性风险高——开工前先实测再定）。
+
+## 续会话 65（2026-11-18）：index.md 统一请求头头名判据（D-A-282）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-281 已合入（`10b1755`，dc65 全绿 / Python 511 项）。
+
+**本轮目标**（承接上一轮「下一步」）：第 10 项「幂等」正文点名的幂等键名是否与契约一致。
+
+**实测：该线索为「非缺口」，三条一并证伪（如实登记）**
+1. 135 页第 10 项**全部是纯中文叙述**，无 `X-Openchat-*` 字面量 → 无机器可读登记面，不造约束。
+2. 第 10 项语义 ↔ allowlist `idempotent`：88 页 true 且正文肯定 / 47 页 false 且正文否定，双向零违约（D-A-252 已守三态）。
+3. 第 4 项主版本值：135 页全为 v1，零偏差。
+
+**转查发现真实缺口**：index.md 第 2 节「统一请求头」行的头名无人核（D-A-281 只扫单接口页）。
+插入 `X-Openchat-Ghost-Probe` → 6 个守卫文件 **30 项全 OK**。
+
+**续会话 65 收口（D-A-282）**：`tests/unit/test_api_index_header_name_guard.py` **3 项**。
+- index.md 全文 `X-Openchat-*` 头名必须命中契约 `components.parameters` 的 `in: header`。
+- 非平凡 + 活体（≥4 不同头名 / 契约头参数 ≥4 / Api-Version + Idempotency-Key 两侧在场）。
+- 自证含「空登记表时任何头都判红」，防登记表读空后恒真。
+- 负向验证新旧对照：旧 30 项 OK、新 FAILED 1 项点名；还原后 3 项全绿、零残留。
+- 口径：只判 `X-Openchat-` 前缀；扫全文而非只扫第 2 节（免位置解析 + 防后续章节漏判）。
+
+**门禁证据（D-A-282）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65；Python 单元 511 -> **514 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：index.md 第 2 节「统一封装」行的 meta 字段名
+（`request_id` / `api_version` / `server_seq` / `server_id` / `cursor` / `has_more` / `next_cursor` /
+`rate_limit`）是否与 `contracts/schemas/envelope.schema.json` 的 `ResponseMeta` 属性逐字一致。
