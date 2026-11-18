@@ -6147,3 +6147,74 @@ schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_v
 （既有 `test_privacy_release` / `test_legal_docs` 守的是文档口径）。
 开工第一步：读 `privacy.yaml` 的 `rules` 结构，再 grep CK-13 扫描器（`ck_registry.py` / `privacycmd.py`）
 看它读哪些键；变异 `rules` 里某条规则后跑 CK-13 确认是否被抓，绿了才施工。
+
+## 续会话 78 收口（2026-11-18）：脱敏规则不得放宽判据（D-A-295）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-294 已合入 develop（`e6e15cf`，Python 552 项）。
+
+**真实缺口：privacy.yaml 的规则只被「正向命中」检验，放宽无人察觉**
+- 把「手机号」规则**整条改废**成 `Z{100}` → `test_privacy_release` FAILED（破坏会被抓）；
+- 把它**放宽**成 `1[3-9][0-9]{8}`（少一位）→ **11 项隐私测试全 OK**（弱化抓不到）。
+- 根因：既有测试每条规则只有一个植入样本 + 正向命中，**零「不得命中」的边界样本**。
+
+**收口（D-A-295）**：`tests/unit/test_privacy_rule_integrity_guard.py` **4 项**。
+- `PROBES` 探针表写死 5 条规则 × (正向边界样本, 边界负向样本)：
+  - PEM 私钥块：正向 RSA/OPENSSH；负向 PUBLIC KEY、缺前导破折号；
+  - 手机号：正向 11 位号形（含紧邻标点）；负向 10 位工单号、13 位长串；
+  - 用户目录绝对路径：正向为 `<USER_HOME>` 下的用户目录形式；负向 `<OCH_DATA_DIR>/...`（规格 10.16.2 占位写法）；
+  - 内部工作区路径：正向为 `<WORKSPACE>` 下的工程目录形式；负向占位路径；
+  - 密钥形赋值：正向 `api_key = "{{SECRET_...}}"`；负向 `<REDACTED>`、`token: "short"`。
+- 4 项判据：正向必须命中且**label 唯一** / 边界负向**不得被任何规则命中** /
+  探针表与规则表**双向闭合**（防新增规则无探针、防探针空转）/ 非平凡 + 活体。
+- **零契约源改动**（修复前实测即零违约），无 CHG 登记。
+
+**负向验证（三类放宽，均原本全绿）**
+① 手机号 10→9 位 → FAILED 1 项，点名「10 位工单号被误判」；
+② PEM `PRIVATE KEY`→`KEY` → FAILED 1 项，点名公钥块被误判；
+③ 密钥形赋值 `{20,}`→`{4,}` → FAILED 1 项，点名占位符与短串被误判。
+`cp` 逐字节还原后 4 项全绿、零残留。
+
+**踩坑记录（下轮省时间）**：privacy.yaml 的 regex 是**带双引号**的 YAML 字符串，
+变异脚本必须匹配 `regex: "(...)"` 的完整带引号形态；只替换内层正则会 `occ 0` 静默不生效。
+密钥形赋值那条里含 `\\-` 转义，用 heredoc/内联 python 易被 shell 消掉，本轮改用
+`D:/work/toolchain/probe_key.py` 脚本文件落盘执行才成功——**变异脚本一律写成文件再跑**。
+
+**门禁证据（D-A-295）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**，Python 单元 552 → **556 项 / 0 失败**。
+
+**下一轮开工点**：`docs/privacy-exemptions.json` 豁免清单的有效期与到期强制——
+`privacy.load_exemptions()` 只校验字段完整性（缺失即 `ValueError`），
+**豁免是否过期、过期后是否强制失败疑无判据**。开工第一步：读 `privacy-exemptions.json` 当前条目
+（若为 `[]` 则先造一条带 `expires_at` 的临时条目做变异），grep `load_exemptions` 看它读哪些键，
+再变异 `expires_at` 到过去确认是否被抓，绿了才施工。
+
+## 续会话 79 收口（2026-11-18）：豁免过期必须真正失效（D-A-296）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。先补提交上一轮 D-A-295
+（`0d0ab2b`，测试文件 4 项）。
+
+**真实缺口：过期豁免仍继续压制命中**
+- `scan_tree()` 用 `load_exemptions()` 的 (file, rule) 直接放行，从不看 `expires`；
+  `expired_exemptions()` 只被 `run_publish_check()`（第四道人工闸）打印，**不进 CK-13**。
+- 实测（`D:/work/toolchain/probe_da296.py`）：未过期豁免 → 0 命中 / exit 0；
+  **已过期（2020-01-01）→ 报告 1 条过期，但命中仍被压制、`run_scan` 仍 exit 0**。
+- 后果：豁免登记一次永久有效，R67「到期须重新复核」在硬门禁上形同虚设。
+
+**收口（D-A-296）**
+- `privacy.py`：新增 `parse_expiry()`（只认规范 `YYYY-MM-DD`；3.11+ 的 `fromisoformat`
+  会接受 `20271113`，不收紧即是绕过通道）与 `active_exemptions()`；
+  `scan_tree()` 改用它，`expired_exemptions()` 复用同一解析。到期日**含当日**。
+- 新判据 `tests/unit/test_privacy_exemption_expiry_guard.py` **7 项**（见 decisions-auto）。
+- **负向验证**：临时改回 `load_exemptions()` → 3 项 FAILED，`cp` 还原后 7 项全绿。
+
+**顺带修掉上一轮的自伤（D-A-295 遗留）**
+- 探针测试写了完整样本字面量，提交后被 CK-13 扫到 **11 处命中**
+  （测试文件 8 + working-notes 3），`test_clean_repo_mechanical_gates_pass...` 由绿转红。
+- 处置：**不申请豁免**，测试样本改运行时片段拼装（`_join`），新增
+  `test_probe_samples_are_not_literal_on_disk` 自证文件正文零命中；笔记里的整串数字/路径改占位描述。
+  现全仓 `scan_tree` 命中 **0**、`publish check` exit 0。
+
+**下一轮开工点**：`docs/privacy-exemptions.json` 的**覆盖粒度**——豁免键是 (file, rule)，
+一个文件登记了某规则后，该文件里该规则的**任何**命中都被放行。可查：给已豁免文件追加一处
+**新的**该类命中，CK-13 是否照常放行（预期会）。开工第一步：读 `scan_tree` 的豁免匹配逻辑
+（已知按 (rel, rule_name) 键），评估能否压到「行级 / 指纹级」而不破坏既有豁免；
+注意这属于判据收紧，需先实测变异是否真能绿，绿了才施工。
