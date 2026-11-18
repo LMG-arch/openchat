@@ -508,3 +508,13 @@
 - **顺带考证的非缺口**：上一轮「`config/` 正向方向疑无判据」为误判——`docscmd.check_examples` **已双向**（既报「字典变量未出现在任何示例」也报「示例变量未登记进字典」），`test_config_docs` 已覆盖，无需新增。
 - **门禁证据（D-A-279）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 499 → **505 项 / 0 失败**、契约 23 项 OK）。日志里 `anti-pattern scan: FAILED` / `contract check: CK-02 FAILED` 是既有负向自证探针的输出，所在阶段均为 `[PASS]`。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：单接口页第 7 项「响应字段」的字段名是否也在契约 `responses` schema 里（与第 6 项对称；`test_route_doc_response_guard` 只守第 8 项错误码的 HTTP 状态是否在 `responses` 声明，不守响应字段名）。
+
+- **2026-11-18 终态维护（单接口页第 7 项响应类型名判据，D-A-280）**：不新增 T 编号。D-A-279 给第 6 项「请求字段」补了「字段名必须在契约入参里」，但第 7 项「响应字段」的**类型名本身**仍无人核。缺陷后果：页面可点名 `GhostProbeView` 这类契约里根本不存在的响应结构，第三方照它写的解析器**没有任何依据**（字段集 / 类型 / 可空性全靠猜）；反向（契约有、页面写错名）同样静默。
+- **实测（先测后施工，零违约）**：把 `get-api-app-v1-conversations.md` 第 7 项的 `ConversationSummary` 改成 `GhostProbeView` → `test_docs_api` + `test_route_doc_response_guard` + `test_route_doc_pair_guard` + `test_route_doc_ct_guard` + `test_openapi_ref_guard` 共 **34 项全部 OK**。**零文档改动、零契约源改动**。
+- **判据**（`tests/unit/test_route_doc_response_type_guard.py` **3 项**）：① 页面第 7 项里以反引号大写驼峰形态出现的类型名必须命中 `contracts/schemas/*.json` 的 `$defs`（跨全部 schema，150 个 defs），幽灵逐页点名；② 扫描面非平凡 + **活体**（`$defs` ≥120、类型名 ≥100、`ConversationSummary` 与 `MessageView` 两侧在场）；③ `type_problems()` 纯函数自证（幽灵判红 / 合法放行 / 小写字段名必须跳过 / 多类型逐一核对）。
+- **口径取舍（实测否决的宽口径，本轮最有信息量）**：**不要求**「页面点名的类型 == operation `200` 响应 `data` 的直接类型」。该宽口径实测报 **11 页假阳性**——列表页 `data` 是包装类型（`ConversationListPage` / `MessageHistoryPage` / `SearchPage` / `SyncPage` / `UsagePage` / `WebhookDeliveryListPage` / `WebhookSubscriptionListPage`），而页面正确描述的是**页内 items 的元素类型**；逼页面改成包装类型是**降级**（会让读者以为整个响应就是一个 item）。同不判「字段集是否逐一列出」——页面是给人读的摘要。
+- **实测零违约**：135 页里 **127 页**第 7 项含类型名、共 **137 个**，全部命中契约 `$defs`，幽灵 **0**。
+- **负向验证（真实变异）**：同一处 `ConversationSummary` → `GhostProbeView` 的变异，在旧守卫链下 **34 项全 OK**、在新判据下 **FAILED 1 项**并点名「第 7 项点名 `GhostProbeView`，契约 $defs 里没有」；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **顺带修复的生成物漂移（如实登记）**：D-A-279 改契约源后 `contracts/openapi/*.yaml` 经 Git 规范化 CRLF → LF，`manifest.json` 里三份源的 sha256 与会话内生成时不一致（CK-02 报 `content differs from regeneration: manifest.json`，阶段 5 直接 exit 4）。按 `SOURCE_DATE_EPOCH=1794832176` 重生成并**两次连跑验证逐字节确定**，manifest 只改三行 sha256。
+- **门禁证据（D-A-280）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc65.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 505 → **508 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：单接口页第 5 项「请求头」点名的头名是否都在契约 `parameters` 里（`test_route_doc_header_guard` 只守「必填头齐全」，不守头名是否为契约登记名）。
