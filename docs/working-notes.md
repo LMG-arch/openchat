@@ -6512,3 +6512,22 @@ detached 时 `git rev-parse --abbrev-ref HEAD` 返回 `HEAD`，两个分支名�
   真实仓钩子必须含该判定 / 纯函数负向自证。
 
 **下一步**：先改 pre-commit 并实测三步绕过失效，再补判据与负向验证。
+
+## 续会话 85 收口（2026-11-18）：D-A-302 已合入 develop
+
+**本轮完成**：D-A-302 detached HEAD 绕过禁直推闸——钩子已修复、CK-14 静态判据已接入、6 项行为判据
+已落地、负向验证已实测（修复前钩子 → detached 提交 rc=0 成功；还原后全绿）。
+
+**对最终 HEAD `adf6385` 复跑 `dev check`：ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/devcheck-da302.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；
+`dev test unit: OK (607 test(s), 0 failed)`；CK-13 754 文件零命中；CK-14 OK）。
+该轮证据覆盖最后一笔提交（此前 `edceb4a` 记录的是同版本但最后一笔判据修正前取得的）。
+
+**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
+
+**下一轮可选开工点（未立项，供续跑参考）**
+1. `pre-commit` 对**合并提交**一律放行（`.git/MERGE_HEAD` 存在即跳过禁直推判定）。
+   合并结果最终落在哪个分支由执行者的 `checkout` 决定；若在 feature 分支上 `git merge develop`
+   则不会触发，但在 develop 上 `git merge <任意分支>` 是预期的放行路径——是否要区分
+   「develop 合并 feature」与「develop 合并任意来源」尚无实测缺陷，先测再定。
+2. `commit-msg` 只校验首行 —— 已判为非缺口（D-A-301），不再施工。
