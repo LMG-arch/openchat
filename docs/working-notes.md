@@ -6147,3 +6147,42 @@ schema_defs 150。`version.yaml` = `contract_version: 0.1.0` / `event_contract_v
 （既有 `test_privacy_release` / `test_legal_docs` 守的是文档口径）。
 开工第一步：读 `privacy.yaml` 的 `rules` 结构，再 grep CK-13 扫描器（`ck_registry.py` / `privacycmd.py`）
 看它读哪些键；变异 `rules` 里某条规则后跑 CK-13 确认是否被抓，绿了才施工。
+
+## 续会话 78 收口（2026-11-18）：脱敏规则不得放宽判据（D-A-295）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-294 已合入 develop（`e6e15cf`，Python 552 项）。
+
+**真实缺口：privacy.yaml 的规则只被「正向命中」检验，放宽无人察觉**
+- 把「手机号」规则**整条改废**成 `Z{100}` → `test_privacy_release` FAILED（破坏会被抓）；
+- 把它**放宽**成 `1[3-9][0-9]{8}`（少一位）→ **11 项隐私测试全 OK**（弱化抓不到）。
+- 根因：既有测试每条规则只有一个植入样本 + 正向命中，**零「不得命中」的边界样本**。
+
+**收口（D-A-295）**：`tests/unit/test_privacy_rule_integrity_guard.py` **4 项**。
+- `PROBES` 探针表写死 5 条规则 × (正向边界样本, 边界负向样本)：
+  - PEM 私钥块：正向 RSA/OPENSSH；负向 PUBLIC KEY、缺前导破折号；
+  - 手机号：正向 13812345678（含紧邻标点）；负向 10 位工单号、13 位长串；
+  - 用户目录绝对路径：正向 `C:\Users\X\...`；负向 `<OCH_DATA_DIR>/...`（规格 10.16.2 占位写法）；
+  - 内部工作区路径：正向 `C:\work\openchat\...`；负向占位路径；
+  - 密钥形赋值：正向 `api_key = "{{SECRET_...}}"`；负向 `<REDACTED>`、`token: "short"`。
+- 4 项判据：正向必须命中且**label 唯一** / 边界负向**不得被任何规则命中** /
+  探针表与规则表**双向闭合**（防新增规则无探针、防探针空转）/ 非平凡 + 活体。
+- **零契约源改动**（修复前实测即零违约），无 CHG 登记。
+
+**负向验证（三类放宽，均原本全绿）**
+① 手机号 10→9 位 → FAILED 1 项，点名「10 位工单号被误判」；
+② PEM `PRIVATE KEY`→`KEY` → FAILED 1 项，点名公钥块被误判；
+③ 密钥形赋值 `{20,}`→`{4,}` → FAILED 1 项，点名占位符与短串被误判。
+`cp` 逐字节还原后 4 项全绿、零残留。
+
+**踩坑记录（下轮省时间）**：privacy.yaml 的 regex 是**带双引号**的 YAML 字符串，
+变异脚本必须匹配 `regex: "(...)"` 的完整带引号形态；只替换内层正则会 `occ 0` 静默不生效。
+密钥形赋值那条里含 `\\-` 转义，用 heredoc/内联 python 易被 shell 消掉，本轮改用
+`D:/work/toolchain/probe_key.py` 脚本文件落盘执行才成功——**变异脚本一律写成文件再跑**。
+
+**门禁证据（D-A-295）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**，Python 单元 552 → **556 项 / 0 失败**。
+
+**下一轮开工点**：`docs/privacy-exemptions.json` 豁免清单的有效期与到期强制——
+`privacy.load_exemptions()` 只校验字段完整性（缺失即 `ValueError`），
+**豁免是否过期、过期后是否强制失败疑无判据**。开工第一步：读 `privacy-exemptions.json` 当前条目
+（若为 `[]` 则先造一条带 `expires_at` 的临时条目做变异），grep `load_exemptions` 看它读哪些键，
+再变异 `expires_at` 到过去确认是否被抓，绿了才施工。
