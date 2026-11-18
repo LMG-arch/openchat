@@ -6330,3 +6330,62 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 **钩子自身的判据是否覆盖 `core.hooksPath` 被改指向的性质**未验证（`git config core.hooksPath`
 若被改到空目录，所有钩子静默失效）。开工第一步：实测把 `core.hooksPath` 改到临时空目录后
 钩子是否失效，确认 `dev check` 是否有「钩子已装且生效」的判据；无判据则新增。
+
+## 续会话 83 开工（2026-11-18）：钩子被静默旁路的判据（D-A-300）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-299 已合入 develop（`dbd86ba`）。
+
+**实测成立（`D:/work/toolchain/probe_da300.py`）**：
+- 本仓 `core.hooksPath = .githooks` 正常；
+- 临时仓把 `core.hooksPath` 指向**空目录** → 不合规提交信息（无 T 编号）**commit rc=0 成功**；
+- 指回真实 `.githooks` → rc=1 被拦。
+- 结论：D-A-299 建的三道闸（禁直推 / 禁密钥文件名 / CK-13 内容扫）**全部依赖一个 git 配置项**，
+  而 `dev check` 13 阶段里**没有任何一条**核「钩子是否真的生效」。
+
+**为什么这是缺口而不是洁癖**：钩子是最外层的硬约束执行面（硬约束 3、R69、R70）；
+配置项一改，三道闸同时消失且**无任何输出变化**——门禁照常全绿，只是什么都不拦了。
+这与 D-A-296…299 是同一族：「执行者缺席而无人察觉」。
+
+**设计（本轮施工）**
+- `release_check.py` 新增 `check_hooks_active(root)`：解析 `core.hooksPath`，
+  要求它指向仓内 `.githooks`；并要求 `pre-commit` / `commit-msg` 两个文件存在。
+- 接入 `run_release_check`（CK-14）：不满足即列入 problems → exit 4。
+- 判据 `tests/unit/test_hooks_active_guard.py`：
+  ① 真实仓通过；② hooksPath 指向空目录必红；③ hooksPath 未设置（默认 .git/hooks，
+  而仓内无安装物）必红；④ 钩子文件缺失必红；⑤ 纯函数负向自证；⑥ 活体（两个钩子内容含关键闸）。
+
+**下一步**：先写 release_check 的新函数并接进 CK-14，再补判据与负向验证。
+
+## 续会话 83 实现收口（2026-11-18）：D-A-300 钩子生效判据
+
+**已完成**
+- `release_check.py`：`HOOKS_DIR` / `REQUIRED_HOOKS` / `hook_config()` / `check_hooks_active()`，
+  接入 `run_release_check`（CK-14），不满足即列入 problems → exit 4。
+- 判据 `tests/unit/test_hooks_active_guard.py` **10 项**。
+- 夹具修正：CK-14 端到端用例原先在 `git init` 后直接调用，HEAD 未出生导致 `rev-parse` 128
+  （夹具缺陷）；补一个合规 seed 提交，让唯一问题来自被旁路的钩子。
+- 解释器口径：本机须用 `D:/tools/python313/python.exe`（`D:/work/toolchain/pylib` 的
+  `rpds` 只对该版本构建，系统 python315 下 `ModuleNotFoundError: rpds.rpds`）。
+
+**负向验证（两类，均已还原）**
+- 真仓 `core.hooksPath` 临时指向 `D:/work/toolchain/emptyhooks` → 判据 1 项 FAILED，
+  点名「钩子闸被旁路，硬约束 3 / R69 / R70 无人执行」；还原为 `.githooks` 后全绿。
+- 同状态下 CK-14 CLI 输出 `FAILED, 1 problem(s), exit 4` 并点名同一原因（端到端）。
+
+**下一步**：全量 Python 单元回归 → `dev check` 十三阶段 → commit → 合回 develop → 更新进度表。
+
+## 门禁复现所需环境变量（续会话 83 实测，避免下次空转）
+
+`dev check` 十三阶段里第 7 段（JVM 单元）需要显式给出工具链位置，否则
+`FileNotFoundError: [WinError 2]` → `stage crashed`：
+
+```
+set PYTHONPATH=D:\work\openchat\tools\openchatctl;D:\work\toolchain\pylib
+set OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2
+set OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9
+set JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9
+D:\tools\python313\python.exe -m openchatctl dev check
+```
+
+解释器必须是 `D:\tools\python313\python.exe`（系统 python315 下 `rpds.rpds` 导入失败）。
+可复用的批处理：`D:\work\toolchain\da300_devcheck.bat`（日志写 `devcheck-da300.log`，末尾追加 `EXIT=`）。

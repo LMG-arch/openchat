@@ -3946,3 +3946,37 @@
   钩子里的解释器探测顺序固定为「`OPENCHATCTL_PYTHON` → 工具链 python → python3 → python」，
   不做版本猜测。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是执行器、CLI 帮助文本、钩子与新增判据。
+
+### D-A-300 钩子生效性必须由门禁自己核（一个配置项可整体摘掉三道硬闸）
+
+- **背景**：D-A-296…299 逐条补了「执行者缺席」的缺口（禁直推 / 禁密钥文件名 / CK-13 提交前扫描）。
+  但这三道闸全部住在一个 git 配置项背后：`core.hooksPath`。
+- **实测**（`D:/work/toolchain/probe_da300.py`，真实仓 + 临时仓对照）：把 `core.hooksPath`
+  指向**空目录**后，提交信息**不含 T 编号**的提交仍 `rc=0` 成功；指回 `.githooks` 立刻 `rc=1` 被拦。
+  而同一状态下 `dev check` **十三阶段全绿**——没有任何一条核「钩子是否真的生效」。
+- **后果**：硬约束 3（提交前脱敏）、R69（禁直推）、R70（提交格式）三者共享**同一个可一键摘除的开关**，
+  摘除后无任何输出变化。这是 D-A-296…299 同一族缺口的根节点：闸门装好了，但「闸门还挂着吗」无人问。
+- **决定**：
+  1. `release_check.py` 新增 `hook_config()` / `check_hooks_active()`：要求 `core.hooksPath`
+     已设置且指向**仓内 `.githooks`**（未设置即落到 `.git/hooks`，本仓的钩子不在那）；
+  2. 并要求 `pre-commit` / `commit-msg` 两个脚本**存在且非空**（空文件等同于闸门拆掉但留个门框）；
+  3. 接入 `run_release_check`（CK-14）：不满足即列入 problems → `exit 4`。
+- **依据**：① 钩子是硬约束 3 / R69 / R70 的唯一执行面，执行面可被配置整体摘掉且静默，
+  与「约束无人执行」等价；② 其余 13 阶段都是「事后核对产物」，CK-14 语义上是「发布前资格核对」，
+  钩子挂载状态正属发布资格（与 R71 模板、R72 tag 同层）；③ 选 `.githooks` 硬编码而非
+  「任意已设置路径」：宽松判定会放过「指向一个只有 1 个钩子的目录」，等于把三道闸拆掉两道。
+  宁窄不宽，与 D-A-272…299 口径一致。
+- **判据**（`tests/unit/test_hooks_active_guard.py` **10 项**）：
+  真实仓通过 / hooksPath 指向空目录必红 / 未设置必红 / 指向其它目录必红 /
+  钩子脚本缺失必红 / 钩子脚本为空必红 / 失败信息必须点名原因（>20 字符，禁含糊结论）/
+  **CK-14 端到端**把旁路列为 problem 且 `exit 4`（不只停在纯函数层面）/
+  两个钩子内容仍含关键闸（`main` / `develop` / `privacy scan --staged` / `T-P` / `exit 4`，
+  防「钩子被清成空壳但文件名还在」）。
+- **负向验证（两类真实回退，均逐字节还原）**：
+  ① 真仓 `git config core.hooksPath D:/work/toolchain/emptyhooks` → `test_repository_hooks_pass`
+  FAILED 并点名「钩子闸被旁路，硬约束 3 / R69 / R70 无人执行」；还原 `.githooks` 后 10 项全绿；
+  ② 同状态下走 CK-14 CLI：`release check: FAILED, 1 problem(s), exit 4`，问题行与①同文。
+- **夹具缺陷修正（记录在案以免下次误判）**：CK-14 端到端用例原先在 `git init` 后直接调用，
+  `git rev-parse --abbrev-ref HEAD` 在无提交的仓里 `exit 128` → 用例 ERROR。补一个合规 seed 提交后通过。
+  **这不是放宽判据**：被测性质是「钩子旁路必须被拦」，而非「空仓也必须能跑 CK-14」。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是执行器与新增判据。
