@@ -5509,3 +5509,25 @@ CHG 编号无重复（001—025，缺口 004 / 019 为已合并叙述的 id，�
 
 **下一轮开工点**：本轮合回 develop 后，后续可查：第 5 项「请求头」点名的头名是否都在契约
 `parameters` 里（`test_route_doc_header_guard` 只守「必填头齐全」，不守头名是否为契约登记名）。
+
+## 续会话 64（2026-11-18）：请求头头名判据（D-A-281）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-280 已合入（`8bf0406`，dc65 全绿 / Python 508 项）。
+
+**本轮目标**（承接上一轮「下一步」）：第 5 项「请求头」的头名是否都在契约 `parameters` 里。
+
+**实测（真实缺口）**：插入 `X-Openchat-Ghost-Probe`（可选）→ 旧守卫链（header_guard + docs_api +
+pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处头名实例全部命中 4 个契约头参数。
+
+**续会话 64 收口（D-A-281）**：`tests/unit/test_route_doc_header_name_guard.py` **3 项**。
+- 第 5 项 `X-Openchat-*` 头名必须命中契约 `components.parameters` 的 `in: header`，幽灵逐页点名。
+- 非平凡 + 活体（页面 ≥130 / 头参数 ≥4 / 实例 ≥400 / Api-Version + Idempotency-Key 两侧在场）。
+- 负向验证：新旧对照（旧 37 项 OK、新 FAILED 1 项点名）；还原后 3 项全绿、零残留。
+- **口径取舍**：只判 `X-Openchat-` 前缀；`Authorization`（security 方案表达，D-A-252 已守）
+  与 `Content-Type`（media type）必须跳过，否则假阳性。
+
+**门禁证据（D-A-281）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc65；Python 单元 508 -> **511 项 / 0 失败**、契约 23 项 OK）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：第 10 项「幂等」正文点名的幂等键名是否与契约
+登记一致（第 5 项已守头名，第 10 项叙述里也可能点名 `X-Openchat-Idempotency-Key`，但那是散落正文、
+宽口径假阳性风险高——开工前先实测再定）。
