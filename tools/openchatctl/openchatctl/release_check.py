@@ -95,6 +95,36 @@ def hook_index_modes(root: Path) -> dict[str, str]:
     return modes
 
 
+def check_protected_branch_guard(root: Path, hook_text: str | None = None) -> str | None:
+    """`pre-commit` 必须显式处理 detached HEAD——否则禁直推闸可被整体旁路。
+
+    实测（`D:/work/toolchain/probe_da302b.sh`）：钩子只比较 `--abbrev-ref HEAD` 的
+    字面值 `main` / `develop`；detached 时该命令返回字面值 `HEAD`，两个名字都不匹配，
+    整段判定被跳过。随后 `git checkout develop && git merge --ff-only <sha>` 就把该
+    提交落到了 `develop` 上——同一份变更，闸门一次都没执行（R69）。
+
+    这条与 D-A-300 / D-A-301 是同一族：钩子**在**、**可执行**、**内容含 develop 字样**，
+    三层判据全绿，但规则本身可以被一条命令绕开。
+    """
+    if hook_text is None:
+        path = root / HOOKS_DIR / "pre-commit"
+        if not path.is_file():
+            return f"缺少钩子脚本 {HOOKS_DIR.as_posix()}/pre-commit：禁直推闸不生效（R69）"
+        hook_text = path.read_text(encoding="utf-8", errors="replace")
+    # 判定面：必须有「abbrev-ref 的结果可能是 HEAD」的显式处理。
+    # 只认字面出现 `HEAD` 比较，不做语义推断——宁窄不宽（同 D-A-272…301 口径）。
+    if "HEAD" not in hook_text:
+        return ("pre-commit 未处理 detached HEAD：detached 时 --abbrev-ref HEAD 返回 'HEAD'，"
+                "主/开发分支名都不匹配，禁直推闸被跳过；该提交可被 ff-only 落到 develop（R69）")
+    if not any(token in hook_text for token in ('"HEAD"', "'HEAD'", "= HEAD", "== HEAD")):
+        return ("pre-commit 提到 HEAD 但没有 detached 判定：必须显式比较 branch 是否为 'HEAD' "
+                "并拒绝提交（detached 提交可经 merge --ff-only 落到受保护分支）（R69）")
+    if "detached" not in hook_text.lower():
+        return ("pre-commit 的 detached 判定没有可读原因：拒绝时必须说明 'detached HEAD' "
+                "以及绕过路径，否则后来者只会当它是误拦（R69）")
+    return None
+
+
 def check_hooks_active(root: Path) -> str | None:
     """钩子必须真的处于生效状态——否则三道硬闸同时静默消失。
 
@@ -150,6 +180,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 钩子生效性：执行面被摘掉时，下面的规则再多也无人执行。
     failure = check_hooks_active(repo)
+    if failure:
+        problems.append(failure)
+
+    # 禁直推闸的规则面：钩子挂着不代表规则绕不开（D-A-302）。
+    failure = check_protected_branch_guard(repo)
     if failure:
         problems.append(failure)
 
