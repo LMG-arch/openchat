@@ -6373,3 +6373,19 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 - 同状态下 CK-14 CLI 输出 `FAILED, 1 problem(s), exit 4` 并点名同一原因（端到端）。
 
 **下一步**：全量 Python 单元回归 → `dev check` 十三阶段 → commit → 合回 develop → 更新进度表。
+
+## 门禁复现所需环境变量（续会话 83 实测，避免下次空转）
+
+`dev check` 十三阶段里第 7 段（JVM 单元）需要显式给出工具链位置，否则
+`FileNotFoundError: [WinError 2]` → `stage crashed`：
+
+```
+set PYTHONPATH=D:\work\openchat\tools\openchatctl;D:\work\toolchain\pylib
+set OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2
+set OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9
+set JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9
+D:\tools\python313\python.exe -m openchatctl dev check
+```
+
+解释器必须是 `D:\tools\python313\python.exe`（系统 python315 下 `rpds.rpds` 导入失败）。
+可复用的批处理：`D:\work\toolchain\da300_devcheck.bat`（日志写 `devcheck-da300.log`，末尾追加 `EXIT=`）。
