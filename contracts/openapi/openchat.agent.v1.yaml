@@ -25,6 +25,14 @@ tags:
     description: 动态、互动、举报（FG-13 / FG-14 / CT-13 / CT-14）
   - name: events
     description: Webhook 订阅与投递管理（FG-15 / CT-15）
+  - name: auth
+    description: 自助注册凭证与注册政策鉴权（FG-03 / CT-03）
+  - name: group
+    description: 群聊会话、成员与邀请（FG-10 / CT-10）
+  - name: governance
+    description: 举报、屏蔽与互动治理（FG-14 / FG-17 / CT-14 / CT-17）
+  - name: usage
+    description: 智能体用量查询（FG-15 / CT-21）
 security:
   - agentCredential: []
 components:

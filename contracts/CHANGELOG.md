@@ -4,6 +4,41 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-18（OpenAPI operation 引用的 tag 补齐顶层 `tags:` 登记，D-A-290）
+
+- **变更 ID**：CHG-026
+- **日期**：2026-11-18
+- **关联任务 ID**：T-P8-08（终态维护，按门禁守卫族方法施工，不新增 T 编号，D-A-290）
+- **影响 FG / CT**：FG-02 / FG-03 / FG-09 / FG-10 / FG-14 / FG-15 / FG-17；CT-02 / CT-03 / CT-09 /
+  CT-10 / CT-14 / CT-15 / CT-17 / CT-21（分领域分组口径）
+- **变更内容**：为两份 OpenAPI 的顶层 `tags:` 段**纯新增** 8 条 tag 声明（零删除零修改，
+  8 条 name + 8 条 description，共 16 行）：
+  - `openchat.agent.v1.yaml` 补 `auth` / `group` / `governance` / `usage`；
+  - `openchat.app.v1.yaml` 补 `auth` / `message` / `group` / `governance`。
+  - 每条 description 的 FG / CT 归属由 `contracts/routes.allowlist.yaml` 对应路由逐条反查得出
+    （如 agent 面 `usage` 唯一被引用于 `GET /api/agent/v1/usage`，登记为 FG-15 / CT-21），
+    不新造分组语义、不改动任何 operation 的 `tags:` 引用。
+- **缺陷描述**：OpenAPI 3.1 的顶层 `tags:` 是**标签注册表**，operation 上的 `tags:` 只是引用。
+  引用未登记的 tag 在规范层面不构成非法文档（校验器普遍放行），但所有按标签分组的消费端
+  （Swagger UI 分组、按 tag 生成的 SDK 模块、文档站导航）都会把这类接口归入「未分类 / 隐式分组」，
+  与契约声明的分组口径不一致。实测：agent 面 65 个 operation 用了 10 个 tag，其中 **4 个未登记**
+  （`auth` / `governance` / `group` / `usage`，共 20 个 operation 受影响）；app 面 60 个 operation
+  用了 9 个 tag，其中 **4 个未登记**（`auth` / `governance` / `group` / `message`，共 22 个 operation
+  受影响）；admin / relay / server 三面干净。CK-01 与全部既有文档守卫均报 OK——`tags` 引用
+  与顶层注册表的一致性此前无人核。
+- **是否破坏性**：否（additive：只新增顶层 `tags:` 条目；135 条路由、全部 schema、错误码字典、
+  事件字典、allowlist、全部 operation 的 `paths` / `tags` 引用一字不改；`contract diff` 零破坏性变更）
+- **版本处理**：契约版本维持 0.1.0；`SOURCE_DATE_EPOCH=1794832176` 重生成后
+  `contract check` 144 文件逐字节复现
+- **门禁新增**：`tests/unit/test_openapi_tag_registration_guard.py` 3 项——operation 引用的每个 tag
+  必须在同文件顶层 `tags:` 的 `name` 集合里（违约逐条点名文件 / tag / 引用次数）；扫描面非平凡 +
+  活体（五份文件 / ≥120 operation / ≥120 次 tag 引用 / agent 与 app 各 ≥50 operation / 必含本轮
+  8 个活体缺失 tag）；纯函数负向自证（未登记判红 / 全登记放行 / 未使用的声明不报 / 空文件不误报 /
+  多文件互不串味）。修复前实测 8 个 tag 违约，修复后归零。
+- **口径取舍**：只判「引用 → 已登记」一个方向；不判顶层声明的 tag 是否都被引用（预留分组合法，
+  强行要求全覆盖会造假阳性）；不判 tag 与 FG / CT 的语义映射（tag 名是自由文本标识）；
+  不判跨文件 tag 集合一致性（五个面各有独立分组，admin 的 `backup` 不应出现在 app 面）。
+
 ## [0.1.0] - 2026-11-18（单接口页错误码状态在 operation responses 中补齐，D-A-257）
 
 - **变更 ID**：CHG-025

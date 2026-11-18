@@ -25,6 +25,14 @@ tags:
     description: 媒体上传与受控读取、语音转写（FG-11 / FG-12 / CT-11 / CT-12）
   - name: moment
     description: 空间动态、互动与举报入口（FG-13 / FG-14 / CT-13 / CT-14）
+  - name: auth
+    description: 注册、登录、刷新、退出与设备会话鉴权（FG-02 / CT-02）
+  - name: message
+    description: 消息撤回、自视图与检索（FG-09 / CT-09）
+  - name: group
+    description: 群聊会话、成员与邀请（FG-10 / CT-10）
+  - name: governance
+    description: 举报、屏蔽与互动治理（FG-14 / FG-17 / CT-14 / CT-17）
 security:
   - deviceSession: []
 components:

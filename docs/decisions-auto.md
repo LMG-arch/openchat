@@ -3535,3 +3535,53 @@
 - **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮「下一步」提示的 `cli` 列**已有充分判定面**——三类变异均被抓住：① app 面路由 `cli` 写成 `relay register`（跨命令族）→ `test_biz_cli` / `test_route_doc_pair_guard` 等 FAILED；② 同面错动词 `conversation create` → `test_biz_cli` 3 项 + `test_route_doc_pair_guard` 1 项 FAILED；③ 跨资源同面 `message list` → 同上 4 项 FAILED。`test_biz_cli` 已按 allowlist 校验命令族与 surface 的隶属关系，**无需新增判据**。
 - **门禁证据（D-A-289）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc72.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 535 → **538 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：allowlist 的 `notes` 列与 `contracts/openapi/*.yaml` 各 operation 的 `summary` 是否语义一致（现无任何判据核 `notes` 内容，但它是自由文本，造判据易假阳性——开工前先实测变异是否真能绿）。
+
+- **问题（OpenAPI operation 引用的 tag 未在顶层 `tags:` 段登记，D-A-290）**：OpenAPI 3.1 的顶层
+  `tags:` 段是**标签注册表**，operation 上的 `tags:` 只是引用。引用未登记的 tag 在规范层面不构成
+  非法文档（CK-01 与全部既有文档守卫都放行），但所有按标签分组的消费端（Swagger UI 分组、
+  按 tag 生成的 SDK 模块、文档站导航）都会把这类接口归入「未分类 / 隐式分组」，与契约声明的
+  分组口径不一致。实测取证：`openchat.agent.v1.yaml` 的 65 个 operation 用了 10 个 tag，其中
+  **`auth` / `governance` / `group` / `usage` 4 个不在顶层 `tags:` 列表里**（共 20 个 operation
+  受影响）；`openchat.app.v1.yaml` 的 60 个 operation 用了 9 个 tag，其中 **`auth` / `governance` /
+  `group` / `message` 4 个未登记**（共 22 个 operation 受影响）；admin / relay / server 三面干净。
+  `contract validate: OK (CK-01)`、`contract diff: OK`、`contract check` 144 文件复现——**三层都报绿**。
+- **决定**：① 新增 `tests/unit/test_openapi_tag_registration_guard.py` **3 项**——operation 引用的
+  每个 tag 必须在同文件顶层 `tags:` 的 `name` 集合里（违约逐条点名「文件 / tag / 引用次数」）；
+  扫描面非平凡 + **活体**（五份文件 / ≥120 operation / ≥120 次 tag 引用 / agent 与 app 各
+  ≥50 operation / **必含本轮实测的 8 个活体缺失 tag**）；纯函数负向自证（未登记判红并点名次数 /
+  全登记放行 / **声明了但未使用不报** / 空文件不误报 / **多文件互不串味**）。② 按「纯 additive」
+  补顶层 tag 声明：agent 面补 `auth` / `group` / `governance` / `usage`，app 面补 `auth` /
+  `message` / `group` / `governance`，共 16 行（8 name + 8 description），**零删除零修改**，
+  不改动任何 operation 的 `tags:` 引用。
+- **依据**：① 后果具体——tag 是文档分组的唯一索引键。未登记时同一份契约在「契约声明」与
+  「实际分组」两个视角下不一致：文档站把这 42 个 operation 塞进「未分类」，第三方按文档找
+  「群聊能力」时在 `group` 分组下**看不到任何接口**（因为该分组不存在），只能全文搜路径；
+  按 tag 生成 SDK 时未登记 tag 的 operation 要么被丢弃、要么进 `default` 模块，调用方拿到的
+  方法名与契约声明的分组语义不符。② 三层门禁全绿的机制性原因——CK-01 只校验顶层 `tags:` 的
+  结构（是否对象数组、`name` 是否非空），不校验 operation 的引用是否落在注册表内；既有文档守卫
+  各自守「页面 ↔ operation」（方法 / 路径 / 状态 / 字段 / CT），没有一个看 operation 与顶层
+  `tags:` 的引用闭合度。③ 判据集对称性——`fg` / `ct`（D-A-287）、`surface`（D-A-288）、
+  (method, path) 唯一性（D-A-289）刚补齐 allowlist 侧索引键判据，OpenAPI 侧的索引键
+  （tag 引用）仍零判定面，两侧标准不一。
+- **口径取舍（宁窄不宽，同 D-A-272 … 289）**：① **只判「引用 → 已登记」一个方向**，不判顶层
+  声明的 tag 是否都被引用——预留分组是合法形态（admin 面的 `server-admin` / `backup` 就只被
+  部分引用），强行要求全覆盖会造假阳性；② 不判 tag 与 FG / CT 的语义映射——tag 名是自由文本
+  标识，语义映射无机器可读依据（同 D-A-279 / 280 / 281 / 283 反复否决的宽口径）；③ 不判跨文件
+  tag 集合一致性——五个面各有独立分组，admin 的 `backup` 不应出现在 app 面，强行统一会造约束；
+  ④ 顶层 `tags:` 缺失（整个键不存在）时**所有引用都判红**（自证里专测空文件不误报、有引用必红）。
+- **实测零违约（修复后）**：五份文件 / 125 个 operation / 125 次 tag 引用，未登记 **0**。
+  契约源改动 **16 行纯新增**、文档改动 0（`docs/` 下无文件被改）、allowlist 0 改动、路由 0 增删。
+- **负向验证（真实变异，新旧对照）**：把 agent 面顶层 `auth` 声明整块删掉 →
+  `contract validate: OK (CK-01)`、`contract diff: OK`，既有守卫链全绿，新判据 **FAILED 1 项**并
+  实名点名「`openchat.agent.v1.yaml`: operation 引用了未登记的 tag `auth`（被 2 个 operation 引用）」；
+  `git checkout` 逐字节还原后 3 项全绿、`git status` 零残留。**修复前**（未补任何声明时）本条判据
+  实测报 **8 项违约**（与上表 8 个缺失 tag 逐一对应），即判据是活体的。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮「下一步」提示的 allowlist `notes` 列与
+  operation `summary` 语义一致性**已实测为非缺口**——`notes: 幽灵探针占位说明` → 8 个守卫 34 项
+  全 OK、CK-01 OK；`summary: 幽灵探针摘要` → 8 个守卫 + CK-01 + CK-12 全 OK。两处都是自由文本
+  （表头注释与文件里都写明是人读摘要），无机器可读约束面；造判据等于给自由文本造假约束。
+- **门禁证据（D-A-290）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（13 阶段逐段 `[PASS]`；
+  契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 538 → **541 项 / 0 失败**、
+  契约 23 项 OK）。`SOURCE_DATE_EPOCH=1794832176` 重生成，`contract check` 报
+  `OK (144 generated files reproduce byte-identically; manifest hashes verified)`。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。

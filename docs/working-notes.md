@@ -5798,3 +5798,58 @@ surface / fg 匹配（把 app 面路由的 `cli` 写成 `relay register`，命�
 
 **下一轮开工点**：allowlist 的 `notes` 列与各 operation `summary` 的语义一致性——自由文本，
 造判据易假阳性，**开工前先做变异实测**确认是否真的能绿再决定是否施工。
+
+## 续会话 73（2026-11-18）：自由文本 notes / summary 探针 + OpenAPI tags 登记缺口（D-A-290 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-289 已合入（`123d8ef`，dc72 全绿 / Python 538 项）。
+
+**承接上一轮「下一步」的实测结论：`notes` / summary 语义一致性 = 非缺口（勿重做）**
+- allowlist `notes: 幽灵探针占位说明` → 8 个守卫 34 项 **全 OK**、CK-01 OK；
+- OpenAPI 首个 operation 的 `summary: 幽灵探针摘要` → 8 个守卫全 OK、CK-01 OK、CK-12 亦 OK。
+→ 两处都是**自由文本**（表头注释与文件里都是人读摘要），无机器可读约束面；强行造判据等于
+给自由文本造假约束（同 D-A-279 / 280 / 281 / 283 反复否决的宽口径）。**不造判据。**
+
+**转查发现的真实缺口**：OpenAPI 的 operation `tags` 引用未登记的 tag。
+实测五份 `contracts/openapi/*.yaml`：agent 面 65 个 operation 用了 10 个 tag，
+其中 `auth` / `governance` / `group` / `usage` **4 个不在文件顶层 `tags:` 列表里**；
+app 面 60 个 operation 用了 9 个 tag，`auth` / `governance` / `group` / `message` **4 个未登记**。
+admin / relay / server 三面干净。CK-01 与全部文档守卫均报 OK。
+
+**下一步**：先确认顶层 tags 段的 YAML 结构，再写 `tests/unit/test_openapi_tag_registration_guard.py`。
+若违约真实存在，按「纯 additive」补顶层 tag 声明（不删不改既有 operation tags）。
+
+## 续会话 73 收口（2026-11-18）：OpenAPI operation tag 顶层登记判据（D-A-290）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-289 已合入（`123d8ef`，dc72 全绿 / Python 538 项）。
+
+**承接上一轮「下一步」：`notes` / summary 语义一致性 = 非缺口（勿重做）**
+`notes: 幽灵探针占位说明` → 8 守卫 34 项全 OK、CK-01 OK；`summary: 幽灵探针摘要` → 8 守卫 + CK-01 +
+CK-12 全 OK。两处都是自由文本，无机器可读约束面。**不造判据。**
+
+**转查发现的真实缺口：OpenAPI operation 引用的 tag 未在顶层 `tags:` 段登记**
+- `openchat.agent.v1.yaml`：65 op / 10 tag，**未登记 4 个** = `auth`(2) / `governance`(6) / `group`(11) / `usage`(1)；
+- `openchat.app.v1.yaml`：60 op / 9 tag，**未登记 4 个** = `auth`(2) / `governance`(6) / `group`(11) / `message`(3)；
+- admin / relay / server 三面干净；CK-01 / CK-12 / `contract check` 144 文件复现 **三层全绿**。
+
+**收口（D-A-290）**
+- `tests/unit/test_openapi_tag_registration_guard.py` **3 项**：引用必须在同文件顶层 `name` 集合里 /
+  扫描面非平凡 + 活体（5 文件 / ≥120 op / ≥120 引用 / agent+app 各 ≥50 op / 8 个活体缺失 tag）/
+  纯函数负向自证（含「多文件互不串味」）。
+- 契约修复 = **纯 additive 16 行**：agent 补 `auth`/`group`/`governance`/`usage`，
+  app 补 `auth`/`message`/`group`/`governance`；description 的 FG/CT 由 allowlist 反查得出。
+- `contracts/CHANGELOG.md` 登记 **CHG-026**（additive）。
+
+**重要操作事实（下轮直接照做，别再踩）**：`contract generate` 必须带
+`SOURCE_DATE_EPOCH=1794832176`（= 2026-11-16T12:29:36Z，上一次生成时间戳），
+否则 144 份生成物全部因 `Generated at:` 头行变化而报 **CK-02 FAILED**。
+`contract check` 会自动 pin 这个 epoch 去比对，所以只需在 `generate` 时显式设置；
+重生成后 `manifest.json` 只出现 3 行差异（2 个 openapi 源哈希 + 无时间戳变化）。
+
+**门禁证据（D-A-290）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`devcheck-da290.log`）。
+Python 单元 538 → **541 项 / 0 失败**。日志里 `anti-pattern scan: FAILED`（`server/sample/Bad.kt`
+负向自证探针）是既有探针输出，所在阶段为 `[PASS]`。
+
+**下一轮开工点**：OpenAPI operation `operationId` 的唯一性 / 命名形态——CK-01 实测只校验结构，
+`operationId` 是否唯一、是否符合「资源 + 动作」形态疑无判据；按 tag/SDK 生成器语义，
+`operationId` 重复会让后生成的同名方法覆盖前者（**方法静默丢失**）。
+开跑前先做变异实测：把两个 operation 的 `operationId` 改成同一个，看是否被抓。
