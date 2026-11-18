@@ -3585,3 +3585,66 @@
   契约 23 项 OK）。`SOURCE_DATE_EPOCH=1794832176` 重生成，`contract check` 报
   `OK (144 generated files reproduce byte-identically; manifest hashes verified)`。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
+
+- **问题（OpenAPI 的 security 引用悬空 / 与 allowlist 的 auth 列错开，D-A-291）**：
+  `contracts/routes.allowlist.yaml` 的 `auth` 列是「该带哪种凭证」的机器可读登记
+  （`session` / `agent_credential` / `admin` / `relay_credential` / `none`），OpenAPI operation 的
+  `security` 是同一事实在契约侧的声明（方案名必须解析到同文件 `components.securitySchemes`）。
+  两侧此前**没有任何一层对齐**。实测取证（先测后施工）：`GET /api/app/v1/conversations` 的
+  `security: - deviceSession: []` 两种变异，**13 个守卫文件 24 项全 OK、CK-01 OK、CK-12 OK、CK-02 复现**：
+  ① 改成 `security: - agentCredential: []`——app 面只声明 `deviceSession`，这是**悬空方案引用**；
+  ② 改成 `security: []`——**显式取消认证**，等于声明「匿名可读会话列表」。
+- **决定**：新增 `tests/unit/test_openapi_security_scheme_guard.py` **4 项**——
+  ① 每处 `security` 要求（operation 级优先，缺省回落文档级）引用的方案名必须在同文件
+  `components.securitySchemes` 里，违约逐条点名「文件 / operation / 方案名 / 已声明集合」；
+  ② allowlist 的 `auth` 必须与有效 security 双向对齐（`none` ⇔ 无任何要求；其余四类 ⇔ 对应方案名
+  在场，映射写死 `session`→`deviceSession`、`agent_credential`→`agentCredential`、
+  `admin`→`adminCredential`、`relay_credential`→`relayCredential`；未知 `auth` 类别亦判红）；
+  ③ 扫描面非平凡 + **活体**（五份文件 / ≥125 operation / ≥125 处 security 引用 / 四条活体：
+  app conversations = `deviceSession`、agent conversations = `agentCredential`、
+  admin sessions = `adminCredential`、server metadata = 匿名）；
+  ④ 纯函数负向自证（悬空方案判红并点名 operation / 缺 `securitySchemes` 段时任何引用判红 /
+  空文档不误报 / `none`+无要求放行 / `none`+有要求判红 / `session`+方案在场放行 /
+  `session` 却匿名判红 / 缺省回落文档级 / 未知 auth 类别判红 / allowlist 未登记则不判）。
+- **依据**：① 后果具体——悬空引用让按契约生成的 SDK 引用不存在的方案类型（编译失败，或静默
+  退化成匿名客户端）；`security: []` 使生成的客户端**不发 Authorization 头**，请求到实现侧落
+  `OCH-2001`（入口类别不匹配），第三方照契约写的客户端 100% 不可用，而排障方向会被引向「令牌错了」
+  （实现侧鉴权与 allowlist 一致、是对的）。② 门禁全绿的机制性原因——CK-01 只校验 OpenAPI 的结构
+  （`security` 是否为对象数组），不解析方案名；既有 auth 判据（D-A-259 `test_route_doc_auth_guard`）
+  守的是「**单接口页第 9 项** ↔ allowlist」，页面写对了就全绿，**契约侧写错无人管**；
+  `test_route_doc_permission_guard` / `header_guard` 同理只碰页面。③ 判据集对称性——本轮已连续
+  补齐 allowlist 侧四个索引键（`fg` / `ct` D-A-287、`surface` D-A-288、`(method, path)` 唯一
+  D-A-289）与 OpenAPI 侧 tag 引用（D-A-290），**唯一还空着的是「认证方案」这一条**，而它是
+  第三方接入时最先碰到的一层。
+- **口径取舍（宁窄不宽，同 D-A-272 … 290）**：① 只判「方案名在场」，**不判 `scopes` 内容**——
+  全仓 scope 都是空数组（`deviceSession: []` 等），判它恒真；② **不判文档级与 operation 级是否
+  重复声明**——operation 级覆盖文档级是 OpenAPI 规范语义，强制一致会与本轮活体形态冲突
+  （文档级 `security` + 部分 operation `security: []` 是合法写法）；③ 不判方案与 allowlist `auth`
+  之外的语义（Bearer 头名、token 形态、过期策略均不涉及）；④ `allowlist` 未登记的 operation
+  **不做 auth 对齐判定**——登记闭合度归 CK-03，重复判定会造双源。
+- **实测零违约（修复前即零，本轮不修契约源）**：五份文件 / 125 个 operation / 130 处 security 引用，
+  悬空方案 **0**、auth 与 security 错开 **0**。**零契约源改动、零文档改动、零生成物改动。**
+- **负向验证（两类真实变异，新旧对照）**：① `security: - deviceSession: []` → `agentCredential: []`
+  （悬空）：既有 24 项守卫 + CK-01 + CK-12 全 OK，新判据 **FAILED 3 项**（悬空 / auth 对齐 /
+  活体）并实名点名 `GET /api/app/v1/conversations` 与 `agentCredential`；
+  ② `security: []`（显式匿名）：同上既有全绿，新判据 **FAILED 2 项**并点名
+  「allowlist auth=`session` 应对应方案 `deviceSession`，但有效 security 只有 `[]`」。
+  两次均 `cp` 逐字节还原后 4 项全绿、`git status` 零残留（仅剩新测试文件）。
+- **同轮考证的非缺口（如实登记，避免重复施工）**：上一轮「下一步」提示的 `operationId` 唯一性
+  **已是非缺口**——文件内重复（`listConversations` → `sendConversationMessage`）被
+  `test_route_doc_op_id_guard` 2 项 + `test_contractgen_dirs` 1 项 FAILED 抓住；跨文件重名 11 个
+  （`requestMediaUpload` / `uploadMediaContent` / `getMediaAsset` / `deleteMediaAsset` /
+  `readMediaContent` / `submitReport` / `listMyReports` / `withdrawReport` / `blockAccount` /
+  `listBlocks` / `unblockAccount`）是**既有的合法设计**（app 与 agent 面能力对等 R06，
+  同名方法按面分文件），不造判据。
+- **门禁证据（D-A-291）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（13 阶段逐段 `[PASS]`；
+  契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 541 → **545 项 / 0 失败**、
+  契约 23 项 OK）。契约源零改动，故无 CHG 登记需求（`contract diff` 零变更）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
+- **同轮第二轮转查的非缺口（如实登记，避免重复施工）**：allowlist 的 `idempotent` 列 ↔ operation
+  是否在 `parameters` 里声明 `X-Openchat-Idempotency-Key` **已有充分判定面**——把
+  `POST /api/app/v1/conversations/{conversation_id}/messages` 的
+  `- $ref: "#/components/parameters/idempotencyKey"` 整行删掉后，
+  `test_route_doc_idempotency_guard.test_every_page_idempotency_matches_contract` 与
+  `test_openapi_and_allowlist_agree` **2 项 FAILED** 并实名点名该 operation。**不造判据。**
+  实测基线：135 个 operation / 88 个 `idempotent: true`，全部声明了该请求头，缺声明 **0**。

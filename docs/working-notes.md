@@ -5889,3 +5889,62 @@ CK-01 / CK-12 亦 OK）：
    空文档不误报 / 缺 securitySchemes 段时任何引用判红）。
 口径：只判「方案名在场」，不判 scope 内容（全仓 scope 都是空数组）；不判文档级与 operation 级重复声明
 的一致性（operation 级覆盖文档级是 OpenAPI 规范语义）。
+
+## 续会话 74 收口（2026-11-18）：OpenAPI security 引用 + allowlist auth 对齐判据（D-A-291）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-290 已合入（69404ee / 0e20ed7，dc73 全绿 / Python 541 项）。
+
+**承接上一轮「下一步」：operationId 唯一性 = 非缺口（勿重做）**
+文件内重复被 `test_route_doc_op_id_guard` 2 项 + `test_contractgen_dirs` 1 项 FAILED 抓住；
+跨文件重名 11 个（requestMediaUpload / uploadMediaContent / getMediaAsset / deleteMediaAsset /
+readMediaContent / submitReport / listMyReports / withdrawReport / blockAccount / listBlocks /
+unblockAccount）是 app↔agent 能力对等（R06）的既有合法设计。**不造判据。**
+
+**转查发现的真实缺口：allowlist `auth` ↔ operation 有效 `security` 零对齐面**
+两类变异下 13 个守卫 24 项全 OK、CK-01 / CK-12 / CK-02 全绿：
+1. `GET /api/app/v1/conversations` 的 `security: - deviceSession: []` → `- agentCredential: []`
+   （app 面 components.securitySchemes **只有** deviceSession → **悬空方案引用**）；
+2. 同 operation → `security: []`（**显式取消认证**，等于匿名可读会话列表）。
+
+**收口（D-A-291）**：`tests/unit/test_openapi_security_scheme_guard.py` **4 项**。
+- `dangling_scheme_problems()`：文档级 + operation 级（仅当 operation **显式**声明 security 时）
+  引用的方案名必须在 `components.securitySchemes` 里。
+- `auth_alignment_problems()`：`effective_security()`（operation 级优先、缺省回落文档级）
+  与 allowlist `auth` 双向对齐；映射 `AUTH_TO_SCHEME` 写死四类，未知类别判红。
+- 非平凡 + 活体（5 文件 / ≥125 op / ≥125 处引用 / 四条活体含 server metadata 匿名）。
+- 纯函数自证 10 例（含「缺 securitySchemes 段时任何引用判红」「缺省回落文档级」）。
+- **零契约源改动**（修复前实测即零违约），故无 CHG 登记。
+
+**负向验证**：变异 1 → FAILED 3 项（悬空 / auth 对齐 / 活体）；变异 2 → FAILED 2 项；
+`cp` 逐字节还原后 4 项全绿、`git status` 零残留。
+
+**门禁证据（D-A-291）**：`dev check` ALL 13 STAGES GREEN / EXIT=0（`devcheck-da291.log`），
+Python 单元 541 → **545 项 / 0 失败**。
+
+**下一轮开工点**：allowlist `idempotent` 列 ↔ operation 是否在 `parameters` 里声明
+`Idempotency-Key` 请求头。D-A-255 的 `test_route_doc_header_guard` 只守「单接口页第 5 项请求头
+↔ allowlist」，**契约侧 operation 的 parameters 是否真的声明了该头疑无判据**。
+开跑前先变异实测：把某个 `idempotent: true` 路由的 operation 里的 `Idempotency-Key` 参数删掉，
+看守卫链是否抓得到（注意 CK-01 会校验 idempotent 与写方法的组合，但未必核 parameters）。
+
+## 续会话 74 第二轮转查（2026-11-18）：idempotent 列 ↔ Idempotency-Key 参数 = 非缺口（勿重做）
+
+**实测**：把 `POST /api/app/v1/conversations/{conversation_id}/messages` 的
+幂等键参数引用整行删掉 →
+`test_route_doc_idempotency_guard.test_every_page_idempotency_matches_contract` +
+`test_openapi_and_allowlist_agree` **2 项 FAILED**，实名点名该 operation。
+→ **已有充分判定面，不造判据。** 已 `cp` 逐字节还原（`git status` 零残留）。
+
+**实测数据（下轮可直接引用）**：135 个 operation / 88 个 `idempotent: true`，
+全部都在 `parameters` 里声明了 `X-Openchat-Idempotency-Key`（经 `components.parameters.idempotencyKey`
+引用），缺声明 **0**。
+
+**门禁证据（D-A-291）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`devcheck-da291.log`），
+Python 单元 541 → **545 项 / 0 失败**。
+
+**下一轮开工点（优先级最高，直接开跑）**：OpenAPI `responses` 里 `content` 的
+`application/json` schema 引用必须可解析——D-A-256 的 `test_openapi_ref_guard` 已覆盖
+`#/components/...` 悬空面（实测 4 项全绿），但**未覆盖 `$ref` 跨文件指向 `../schemas/*.json`
+的 `#/$defs/...` 子键是否存在**（D-A-256 只判同文件 components）。
+开跑前先变异实测：把某个 response 的 schema 引用改成
+`../schemas/common.schema.json#/$defs/Ghost`（不存在的 def），看守卫链是否抓得到。
