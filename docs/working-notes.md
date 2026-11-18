@@ -5755,3 +5755,22 @@ index.md「鉴权」行三类鉴权 ↔ allowlist `auth` 集合：CK-01 **已硬
 **下一轮开工点**：allowlist 的 `cli` 列——CK-10 只判「非空 + 命令名已注册」，不判命令族与
 surface / fg 匹配（把 app 面路由的 `cli` 写成 `relay register`，命令名已注册、CK-10 全绿，
 但命令族与会话能力无关）。开跑前先实测是否真被抓。
+
+## 续会话 72（2026-11-18）：allowlist (method, path) 唯一性判据（D-A-289 施工中）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-288 已合入（`b469af4`，dc71 全绿 / Python 535 项）。
+
+**承接上一轮「下一步」的实测结果：`cli` 列已是非缺口（勿重做）**
+- app 面路由 `cli: conversation list` → `relay register`：`test_biz_cli` / `test_route_doc_pair_guard` 等 **FAILED**（命令族隶属被 `test_biz_cli` 校验）；
+- 同面错动词 `conversation create`：`test_biz_cli` 3 项 + `test_route_doc_pair_guard` 1 项 FAILED；
+- 跨资源同面 `message list`：同上 4 项 FAILED。
+→ `cli` 列已有充分判定面，**不造新判据**。
+
+**转查发现的真实缺口**：allowlist 的 (method, path) 唯一性无判据。
+把 `GET /api/app/v1/conversations` 整块**原样复制一份**（9 行）→ 9 个守卫文件 **58 项全 OK**、
+`contract validate: OK (CK-01)`、**CK-10 报 `OK (136 allowlisted route(s))`**——路由数从 135 悄悄变 136 而无人察觉。
+
+**下一步**：`tests/unit/test_allowlist_route_unique_guard.py` 3 项——
+① (method, path) 二元组必须唯一，重复逐组点名并列出出现次数；
+② 非平凡 + 活体（路由 ≥130、二元组 ≥130、两条活体二元组在场）；
+③ 纯函数自证（重复判红 / 唯一放行 / 同路径不同方法合法 / 空列表不误报）。
