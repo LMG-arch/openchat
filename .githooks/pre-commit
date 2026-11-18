@@ -30,4 +30,24 @@ for f in $(git diff --cached --name-only --diff-filter=A); do
       ;;
   esac
 done
+# 3) CK-13 content gate on the staged index (hard constraint 3: unredacted
+#    content must never reach a commit or its history; R65 forbids upload-then-delete).
+#    Fail-closed: if the scanner cannot run, the commit is refused — a silent
+#    "python missing, skipping" path would be a global switch-off (R67).
+py=""
+# pyyaml lives in the toolchain cache (see docs/decisions-auto.md D-A-001).
+PYTHONPATH="$PWD/tools/openchatctl;D:/work/toolchain/pylib${PYTHONPATH:+;$PYTHONPATH}"
+export PYTHONPATH
+for cand in "${OPENCHATCTL_PYTHON:-}" "D:/tools/python313/python.exe" python3 python; do
+  if [ -n "$cand" ] && "$cand" -c "import yaml" >/dev/null 2>&1; then
+    py="$cand"; break
+  fi
+done
+if [ -z "$py" ]; then
+  echo "pre-commit: CK-13 scanner unavailable (no python with yaml found)." >&2
+  echo "  Fail-closed by design (R67: 禁止全局关闭扫描). Set OPENCHATCTL_PYTHON." >&2
+  exit 4
+fi
+"$py" -m openchatctl privacy scan --staged || exit 4
+
 exit 0

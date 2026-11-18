@@ -6268,3 +6268,63 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
 可能让人误以为「全干净」。可查：新建一个未跟踪文件写入命中，跑 `run_scan` 看是否 0 命中。
 开工第一步：读 `iter_scannable_files` 与手册 12.1 / 12.3 对「扫描面」的原文，确认是否要扩到
 「跟踪 + 工作区未忽略文件」；若属实现与契约不符才施工，否则登记为非缺口。
+
+## 续会话 82 开工（2026-11-18）：pre-commit 钩子不做内容脱敏扫描（D-A-299）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。上一轮 D-A-298 已合入 develop（`3735f3a`）。
+
+**上一轮「下一步」的实测结论（未跟踪文件）**：`iter_scannable_files()` 只扫 `git ls-files`，
+未跟踪文件与 .gitignore 路径都不在面内——但**已暂存**的文件会被扫到（`git ls-files` 含 index）。
+故「未跟踪文件不扫」属口径合理（R65 管的是提交内容），登记为非缺口，不再施工。
+
+**本轮真实缺口：pre-commit 钩子只查扩展名，不扫暂存内容**
+- `.githooks/pre-commit` 只做两件事：禁直推 main/develop、禁暂存 *.pem / *.env 等**文件名**。
+- 实测（`D:/work/toolchain/probe_da299c.py`，临时仓装同一份钩子）：暂存一个含合成号形的
+  `.md` 文件 → **commit rc=0，提交成功**（内容泄漏顺利进入历史）。
+- 硬约束 3 原文：「未脱密内容禁止进入任何提交及历史，禁止先上传再删除」；CK-13 是唯一执行者，
+  但它只在 `dev check` 里跑，**提交动作本身没有内容闸**。历史不可抹除，事后 `dev check` 抓到
+  也已形成既成事实。
+
+**设计（本轮施工）**
+1. `privacy.py` 新增 `staged_files()` / `staged_text()` / `scan_staged()`：
+   扫的是 **index 内容**（`git show :<path>`），不是工作区文件——提交进去什么就扫什么，
+   避免「工作区已改回去、暂存区仍是旧内容」的漏检；豁免键沿用 (file, rule, line)。
+2. `privacy scan --staged` 子选项，命中即 exit 4。
+3. `.githooks/pre-commit` 追加第 3 道：调用 staged 扫描；**工具不可用即 fail-closed（exit 4）**
+   并打印修复指引——R67 禁止全局关闭扫描，留一个「找不到 python 就跳过」的软通道等于后门。
+4. 判据 `tests/unit/test_privacy_scan_staged_guard.py`：暂存内容命中必红 / 工作区改回不影响
+   index 判定 / 未暂存文件不进入渲染 / 豁免按行生效 / 钩子脚本必须调用 staged 扫描（反软化）。
+
+**下一步**：先写 privacy.py 的三个函数与 CLI，再改钩子，最后补判据与负向验证。
+
+## 续会话 82 收口（2026-11-18）：提交前内容闸（D-A-299）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-298 已合入 develop（`3735f3a`）。
+
+**上一轮「下一步」结论**：未跟踪文件不扫属口径合理（R65 管提交内容，已 `git add` 的文件在
+`git ls-files` 面内）——登记为非缺口，不再施工。
+
+**本轮真实缺口：pre-commit 只查扩展名，不扫内容**
+- 实测（`D:/work/toolchain/probe_da299c.py`）：暂存含合成号形的 `.md` → commit **rc=0**。
+- 硬约束 3 的执行者（CK-13）不在提交路径上，`dev check` 属事后，历史不可抹除。
+
+**收口（D-A-299）**
+- `privacy.py`：新增 `staged_files()` / `staged_text()` / `scan_staged()`，扫 **index**
+  （`git show :<path>`），与 `scan_tree()` 共用规则与 (file, rule, line) 豁免键。
+- `privacy scan --staged`（默认语义不变，命中 exit 4）。
+- `.githooks/pre-commit` 第 3 道闸：解释器探测顺序 `OPENCHATCTL_PYTHON` → 工具链 python →
+  python3 → python；**找不到即 exit 4（fail-closed）**，PYTHONPATH 先注入 `tools/openchatctl`
+  与 `D:/work/toolchain/pylib`。
+- 判据 `tests/unit/test_privacy_scan_staged_guard.py` **10 项**；全量 Python 单元 **587 项 / 0 失败**。
+- **负向验证（两类）**：扫工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED。均已还原。
+- **实仓验证**：暂存泄漏文件后 `git commit` 被拦（exit 4），提交未产生、零残留。
+
+**踩坑记录**：钩子里 `PYTHONPATH` 必须在探测 `import yaml` **之前**设置，否则解释器探测
+因缺 yaml 全部失败 → 落到 fail-closed 分支，把「工具在但路径没配」误报成「工具不可用」。
+
+**下一轮开工点**：`.githooks/commit-msg` 只校验**首行**格式（`T-P<phase>-<nn>: ...`），
+不校验正文是否含 `dev check` 摘要、也不校验是否存在 `Co-Authored-By` 以外的异常尾行；
+另有 `docs/worklog.md:317` 描述钩子含「禁暂存密钥/运行时文件」——现已实现，但
+**钩子自身的判据是否覆盖 `core.hooksPath` 被改指向的性质**未验证（`git config core.hooksPath`
+若被改到空目录，所有钩子静默失效）。开工第一步：实测把 `core.hooksPath` 改到临时空目录后
+钩子是否失效，确认 `dev check` 是否有「钩子已装且生效」的判据；无判据则新增。
