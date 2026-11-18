@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -287,12 +288,41 @@ def active_exemptions(root: Path) -> list[dict]:
     return active
 
 
+def _normalized_view(text: str) -> str:
+    """值形态归一化视图（D-A-311）：NFKC 折叠全角 / 兼容字符，剔除 Cf 格式符。
+
+    规则按 ASCII 形态书写，但可读值不一定用 ASCII 写：全角数字
+    （`１３８…`）与零宽字符插入（`138<ZWSP>0013…`）肉眼读出的仍是同一串
+    手机号 / 密钥，却让正则失配——与 D-A-308（扩展名）、D-A-309/310（编码）
+    同族，都是「换一种写法即整值免检」。归一化只在**扫描副本**上做，原文件
+    不变；NFKC 与删除 Cf 都不增删换行，行号与豁免键保持对齐。
+    """
+    normalized = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in normalized if unicodedata.category(ch) != "Cf")
+
+
 def scan_text(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[tuple[str, int, str]]:
+    """按原始视图 + 归一化视图扫描，命中按 (规则, 行号) 去重。
+
+    去重保证「同一行同一规则」只报一次：ASCII 文本的归一化视图与原文相同
+    （不做二次扫描），全角 / 零宽变体则只在归一化视图里命中。豁免键本就是
+    (文件, 规则, 行号)，去重后与豁免口径一致，不会出现同一命中两副面孔。
+    """
+    views = [text]
+    normalized = _normalized_view(text)
+    if normalized != text:
+        views.append(normalized)
     hits: list[tuple[str, int, str]] = []
-    for line_no, line in enumerate(text.splitlines(), start=1):
-        for rule_name, pattern in rules:
-            if pattern.search(line):
-                hits.append((rule_name, line_no, line.strip()))
+    seen: set[tuple[str, int]] = set()
+    for view in views:
+        for line_no, line in enumerate(view.splitlines(), start=1):
+            for rule_name, pattern in rules:
+                key = (rule_name, line_no)
+                if key in seen:
+                    continue
+                if pattern.search(line):
+                    seen.add(key)
+                    hits.append((rule_name, line_no, line.strip()))
     return hits
 
 
