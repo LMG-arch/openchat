@@ -160,6 +160,61 @@ def scan_tree(root: Path) -> list[tuple[str, str, int, str]]:
     return results
 
 
+def staged_files(root: Path) -> list[Path]:
+    """Files staged for the next commit (index content, not working tree).
+
+    只取 **index** 里的文件：提交进去什么就扫什么。若改扫工作区，
+    「工作区已清理、暂存区仍是旧内容」的提交会被误判为干净（R65 禁止先传再删）。
+    """
+    out = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        cwd=root, check=True, capture_output=True,
+    ).stdout.decode("utf-8", "replace").split("\0")
+    files: list[Path] = []
+    for rel in out:
+        if not rel:
+            continue
+        path = root / rel
+        if path.suffix.lower() in SCAN_EXTENSIONS or path.name in SCAN_NAMES:
+            files.append(path)
+    return files
+
+
+def staged_text(root: Path, rel: str) -> str | None:
+    """Index blob content of `rel`; None when it is binary / missing."""
+    blob = subprocess.run(
+        ["git", "show", f":{rel}"], cwd=root, capture_output=True,
+    )
+    if blob.returncode != 0:
+        return None
+    try:
+        return blob.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def scan_staged(root: Path) -> tuple[int, list[tuple[str, str, int, str]]]:
+    """CK-13 的提交前闸：扫 index，返回 (文件数, 未豁免命中)。
+
+    与 `scan_tree()` 共用同一套规则 / 豁免键（(文件, 规则, 行号)），
+    保证「提交前」与「全仓」两个口径不会各自漂移。
+    """
+    rules = load_rules(root)
+    exempt_keys = {(e["file"], e["rule"], e["line"]) for e in active_exemptions(root)}
+    files = staged_files(root)
+    results: list[tuple[str, str, int, str]] = []
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        text = staged_text(root, rel)
+        if text is None:
+            continue
+        for rule_name, line_no, snippet in scan_text(text, rules):
+            if (rel, rule_name, line_no) in exempt_keys:
+                continue
+            results.append((rel, rule_name, line_no, snippet))
+    return len(files), results
+
+
 def stale_exemptions(root: Path) -> list[str]:
     """登记了但当前已命不中的豁免（行号漂移 / 内容已删）。
 
@@ -224,8 +279,33 @@ def _scan_report(root: Path, as_json: bool) -> tuple[int, int]:
     return files, len(hits)
 
 
+def _staged_report(root: Path, as_json: bool) -> int:
+    files, hits = scan_staged(root)
+    if as_json:
+        print(json.dumps({
+            "ck": "CK-13 staged",
+            "files_scanned": files,
+            "hits": [
+                {"file": f, "rule": r, "line": n, "snippet": s[:120]}
+                for f, r, n, s in hits
+            ],
+        }, ensure_ascii=False, indent=2))
+    else:
+        print(f"privacy scan --staged (CK-13 提交前闸): scanned {files} staged file(s)")
+        if hits:
+            print(f"privacy scan --staged: FAILED, {len(hits)} hit(s), exit 4")
+            for f, r, n, s in hits:
+                print(f"  - [{r}] {f}:{n}: {s[:120]}")
+            print("R65: 未脱密内容禁止进入提交，禁止先上传再删除（历史不可抹除）。")
+        else:
+            print("privacy scan --staged: OK (no unredacted privacy content found)")
+    return len(hits)
+
+
 def run_scan(argv: list[str], root: Path | None = None) -> int:
     repo = root or Path.cwd()
+    if "--staged" in argv:
+        return EXIT_CHECK_FAILED if _staged_report(repo, "--json" in argv) else 0
     _files, hit_count = _scan_report(repo, "--json" in argv)
     return EXIT_CHECK_FAILED if hit_count else 0
 

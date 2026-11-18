@@ -3912,3 +3912,37 @@
   不因 stale 直接判 CK-13（提交前门禁）失败——CK-13 的语义是「有无未脱密内容」，
   而 stale 只影响评审记录可信度，放在第四道发布前闸更贴合手册 12.3 / 12.4 的分工。
 - **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是执行器与新增判据。
+
+## 2026-11-18（T-P8-08）D-A-299 提交动作本身必须有内容脱敏闸（pre-commit 扫 index）
+
+- **问题**：`.githooks/pre-commit` 只做两件事——禁直推 main/develop、禁暂存 `*.pem` / `*.env`
+  等**文件名**。内容的脱敏检查只在 `dev check`（CK-13 全仓扫描）里，而那是**事后**动作。
+  实测（`D:/work/toolchain/probe_da299c.py`，临时仓装同一份钩子）：暂存一个含合成号形的
+  `.md` 文件 → `git commit` **rc=0，提交成功**。
+- **后果**：硬约束 3 原文「未脱密内容禁止进入任何提交及历史，禁止先上传再删除」；
+  历史不可抹除，事后 `dev check` 抓到也已形成既成事实——**该硬约束的唯一执行者不在提交路径上**。
+- **我的决定**：
+  1. `privacy.py` 新增 `staged_files()` / `staged_text()` / `scan_staged()`：扫 **index 内容**
+     （`git show :<path>`）而非工作区文件；
+  2. `privacy scan --staged` 子选项（默认行为不变），命中即 exit 4；
+  3. `.githooks/pre-commit` 增第 3 道闸调用它，**解释器不可用即 exit 4（fail-closed）**。
+- **依据**：① 硬约束 3 + R65 明确指向提交动作，CK-13 是唯一执行者却缺席提交路径，
+     属**执行面缺失**而非口径分歧；② 必须扫 index：若扫工作区，「暂存了泄漏后又把工作区改干净」
+     的真实泄漏会被判绿——这与 R65 禁止的「先传再删」是同一形状；③ fail-closed：
+     R67 明文「禁止全局关闭扫描」，留一条「找不到 python 就跳过」的软通道等于后门，
+     宁可阻断提交也不静默放行。
+- **判据**（`tests/unit/test_privacy_scan_staged_guard.py` **10 项**）：暂存命中必红且点名文件行号 /
+  **工作区改干净后 index 仍含泄漏必须照红**（专测扫 index 而非工作区）/ 未暂存文件不进入面 /
+  干净暂存通过 / 行级豁免对 staged 口径同样生效（两口径不漂移）/ 删除的文件不误判 /
+  钩子必须调用 `privacy scan --staged`（反软化）/ 解释器缺失段必须 exit 4 /
+  钩子保留既有两道闸 / 钩子 `sh -n` 语法通过。
+- **负向验证（两类真实回退）**：① `scan_staged` 改读工作区 → 1 项 FAILED；
+  ② 钩子把扫描换成 `echo skipping` → 1 项 FAILED。两次均 `cp` 逐字节还原后 10 项全绿。
+- **实仓验证**：在本仓暂存一个含合成号形的 `.md` 后 `git commit` → **被钩子拦下
+  （scanned 1 staged file / FAILED 1 hit / exit 4）**，提交未产生，工作区零残留。
+- **口径取舍（宁窄不宽，同 D-A-272 … 299）**：只扫暂存区的**文本类**文件（沿用 `SCAN_EXTENSIONS`
+  / `SCAN_NAMES`），不扩到二进制——二进制扫描属「字典工作」未立项，本轮不猜测式拼接；
+  不因 `--staged` 改变默认 `privacy scan` 语义（`dev check` 仍跑全仓面，两者互补）；
+  钩子里的解释器探测顺序固定为「`OPENCHATCTL_PYTHON` → 工具链 python → python3 → python」，
+  不做版本猜测。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）；改的是执行器、CLI 帮助文本、钩子与新增判据。

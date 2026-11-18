@@ -644,3 +644,10 @@
 - **负向验证**：`verdict_ok` 改回旧式 → **1 项 FAILED**；`cp` 还原后 6 项全绿、`git status` 零残留。首版「行号漂移」用例负向验证不红（漂移仓 hits 也非空，掩盖了 stale），已改用「内容已删」构造——组合条件门禁的用例必须隔离出「只有被测条件为假」的仓。
 - **门禁证据（D-A-298）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da298.log`，13 阶段逐段 `[PASS]`；CK-13 扫全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 571 → **577 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`iter_scannable_files()` 只扫 `git ls-files` 已跟踪文件，未跟踪的新文件不在扫描面内。
+
+- **2026-11-18 终态维护（提交动作本身的内容脱敏闸，D-A-299）**：不新增 T 编号。`.githooks/pre-commit` 原只查**文件名**（`*.pem` / `*.env`）与禁直推，内容的 CK-13 检查只在 `dev check`（**事后**）。实测暂存含合成号形的 `.md` → `git commit` **rc=0 提交成功**，直接违反硬约束 3「未脱密内容禁止进入任何提交及历史」。
+- **收口**：`privacy.py` 新增 `staged_files()` / `staged_text()` / `scan_staged()`，扫 **index 内容**（`git show :<path>`）而非工作区；`privacy scan --staged` 命中 exit 4；`.githooks/pre-commit` 增第 3 道闸，**解释器不可用即 exit 4（fail-closed）**，不留「跳过扫描」软通道（R67 禁止全局关闭扫描）。
+- **判据**（`tests/unit/test_privacy_scan_staged_guard.py` **10 项**）：暂存命中必红（点名文件行号）/ **工作区改干净后 index 仍泄漏必须照红**（专测扫 index）/ 未暂存文件不进入面 / 干净通过 / 行级豁免两口径一致 / 删除文件不误判 / 钩子必须调用 staged 扫描（反软化）/ 解释器缺失段 exit 4 / 保留既有两道闸 / `sh -n` 语法通过。
+- **负向验证（两类）**：`scan_staged` 改读工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED；均 `cp` 逐字节还原后 10 项全绿。**实仓验证**：暂存泄漏文件后 `git commit` 被钩子拦下（exit 4），提交未产生、零残留。
+- **门禁证据（D-A-299）**：见下一行 `dev check` 记录。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`core.hooksPath` 若被改指向空目录，所有钩子静默失效——`dev check` 目前无「钩子已装且生效」判据。

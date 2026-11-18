@@ -6296,3 +6296,35 @@ T-Px-yy 或 init 开头」**——即规则只对新提交生效、不回溯既�
    index 判定 / 未暂存文件不进入渲染 / 豁免按行生效 / 钩子脚本必须调用 staged 扫描（反软化）。
 
 **下一步**：先写 privacy.py 的三个函数与 CLI，再改钩子，最后补判据与负向验证。
+
+## 续会话 82 收口（2026-11-18）：提交前内容闸（D-A-299）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-298 已合入 develop（`3735f3a`）。
+
+**上一轮「下一步」结论**：未跟踪文件不扫属口径合理（R65 管提交内容，已 `git add` 的文件在
+`git ls-files` 面内）——登记为非缺口，不再施工。
+
+**本轮真实缺口：pre-commit 只查扩展名，不扫内容**
+- 实测（`D:/work/toolchain/probe_da299c.py`）：暂存含合成号形的 `.md` → commit **rc=0**。
+- 硬约束 3 的执行者（CK-13）不在提交路径上，`dev check` 属事后，历史不可抹除。
+
+**收口（D-A-299）**
+- `privacy.py`：新增 `staged_files()` / `staged_text()` / `scan_staged()`，扫 **index**
+  （`git show :<path>`），与 `scan_tree()` 共用规则与 (file, rule, line) 豁免键。
+- `privacy scan --staged`（默认语义不变，命中 exit 4）。
+- `.githooks/pre-commit` 第 3 道闸：解释器探测顺序 `OPENCHATCTL_PYTHON` → 工具链 python →
+  python3 → python；**找不到即 exit 4（fail-closed）**，PYTHONPATH 先注入 `tools/openchatctl`
+  与 `D:/work/toolchain/pylib`。
+- 判据 `tests/unit/test_privacy_scan_staged_guard.py` **10 项**；全量 Python 单元 **587 项 / 0 失败**。
+- **负向验证（两类）**：扫工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED。均已还原。
+- **实仓验证**：暂存泄漏文件后 `git commit` 被拦（exit 4），提交未产生、零残留。
+
+**踩坑记录**：钩子里 `PYTHONPATH` 必须在探测 `import yaml` **之前**设置，否则解释器探测
+因缺 yaml 全部失败 → 落到 fail-closed 分支，把「工具在但路径没配」误报成「工具不可用」。
+
+**下一轮开工点**：`.githooks/commit-msg` 只校验**首行**格式（`T-P<phase>-<nn>: ...`），
+不校验正文是否含 `dev check` 摘要、也不校验是否存在 `Co-Authored-By` 以外的异常尾行；
+另有 `docs/worklog.md:317` 描述钩子含「禁暂存密钥/运行时文件」——现已实现，但
+**钩子自身的判据是否覆盖 `core.hooksPath` 被改指向的性质**未验证（`git config core.hooksPath`
+若被改到空目录，所有钩子静默失效）。开工第一步：实测把 `core.hooksPath` 改到临时空目录后
+钩子是否失效，确认 `dev check` 是否有「钩子已装且生效」的判据；无判据则新增。
