@@ -6683,5 +6683,9 @@ Python 单元 617 → **626 项 / 0 失败**；CK-13 全仓零命中；CK-14 OK�
 - 4 项单测全绿；负向验证：摘掉 `check_history_coverage` 调用 → 1 项 FAILED（`0 != 4`），
   `cp` 逐字节还原后零残留。
 
-**下一步**：`dev check` 全量门禁 → commit 实现+判据 → commit 文档（决策 D-A-306 / 进度表）→
-合回 develop。
+**门禁**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da306.log`，
+`dev test unit: OK (630 test(s), 0 failed)`，Python 单元 626 → **630 项 / 0 失败**）。
+实现+判据提交 `c9e11c2`。决策 D-A-306 与进度表已登记。
+
+**下一步**：docs commit → 合回 develop → 进度表补记合并哈希。**下一任务编号 = 无**
+（70 完成 / 10 环境缺席），无未解决阻塞。
