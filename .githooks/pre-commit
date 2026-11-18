@@ -3,7 +3,24 @@
 # 1) Never commit on main/develop directly (simplified Git Flow, manual 12.5).
 #    Merge commits (feature -> develop, release/hotfix -> main) are allowed.
 # 2) Never stage secret-looking files (first privacy guard; full CK-13 scan ships with openchatctl).
-branch=$(git rev-parse --abbrev-ref HEAD)
+# Use symbolic-ref, not `rev-parse --abbrev-ref HEAD`: on an unborn branch (a
+# fresh repository before the first commit) both commands report the literal
+# "HEAD", which is indistinguishable from a detached HEAD and would block the
+# very first commit on any branch (D-A-303). symbolic-ref resolves the attached
+# branch name (even before it has commits) and prints nothing when detached.
+branch=$(git symbolic-ref -q --short HEAD) || branch=""
+# Detached HEAD is not on any branch: the protected-branch check below would be
+# skipped entirely and a detached commit can be fast-forwarded onto develop
+# (`git checkout develop && git merge --ff-only <sha>`), landing on a protected
+# branch without ever running this guard (D-A-302, R69). Refuse all detached
+# commits, including merge commits made while detached (same bypass shape).
+if [ -z "$branch" ]; then
+  echo "pre-commit: refusing to commit on a detached HEAD (CK-14 / R69)." >&2
+  echo "  A detached commit can be fast-forwarded onto main/develop, which bypasses" >&2
+  echo "  the protected-branch guard. Check out a feature/T-P<phase>-<nn>-<slug> branch." >&2
+  echo "  (git switch -c feature/T-P<phase>-<nn>-<slug>)" >&2
+  exit 4
+fi
 if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
   if [ -f .git/MERGE_HEAD ]; then
     : # merge commit onto the protected branch: allowed
@@ -11,19 +28,6 @@ if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
     echo "pre-commit: direct commits on $branch are forbidden (CK-14). Use feature/T-P<phase>-<nn>-<slug>." >&2
     exit 4
   fi
-fi
-# Detached HEAD is not a branch name: `--abbrev-ref HEAD` returns the literal
-# "HEAD", which matches neither main nor develop, so the check above is skipped
-# entirely. A commit made while detached can then be fast-forwarded onto develop
-# (`git checkout develop && git merge --ff-only <sha>`), landing on a protected
-# branch without ever running this guard (D-A-302, R69).
-# Treat "not on any branch" as protected: name the branch explicitly or refuse.
-if [ "$branch" = "HEAD" ] && [ ! -f .git/MERGE_HEAD ]; then
-  echo "pre-commit: refusing to commit on a detached HEAD (CK-14 / R69)." >&2
-  echo "  A detached commit can be fast-forwarded onto main/develop, which bypasses" >&2
-  echo "  the protected-branch guard. Check out a feature/T-P<phase>-<nn>-<slug> branch." >&2
-  echo "  (git switch -c feature/T-P<phase>-<nn>-<slug>)" >&2
-  exit 4
 fi
 
 for f in $(git diff --cached --name-only --diff-filter=A); do

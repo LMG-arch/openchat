@@ -58,7 +58,7 @@ def check_tag(tag: str) -> str | None:
 
 
 HOOKS_DIR = Path(".githooks")
-REQUIRED_HOOKS = ("pre-commit", "commit-msg")
+REQUIRED_HOOKS = ("pre-commit", "pre-merge-commit", "commit-msg")
 
 
 def hook_config(root: Path) -> str | None:
@@ -111,17 +111,48 @@ def check_protected_branch_guard(root: Path, hook_text: str | None = None) -> st
         if not path.is_file():
             return f"缺少钩子脚本 {HOOKS_DIR.as_posix()}/pre-commit：禁直推闸不生效（R69）"
         hook_text = path.read_text(encoding="utf-8", errors="replace")
-    # 判定面：必须有「abbrev-ref 的结果可能是 HEAD」的显式处理。
-    # 只认字面出现 `HEAD` 比较，不做语义推断——宁窄不宽（同 D-A-272…301 口径）。
-    if "HEAD" not in hook_text:
-        return ("pre-commit 未处理 detached HEAD：detached 时 --abbrev-ref HEAD 返回 'HEAD'，"
-                "主/开发分支名都不匹配，禁直推闸被跳过；该提交可被 ff-only 落到 develop（R69）")
-    if not any(token in hook_text for token in ('"HEAD"', "'HEAD'", "= HEAD", "== HEAD")):
-        return ("pre-commit 提到 HEAD 但没有 detached 判定：必须显式比较 branch 是否为 'HEAD' "
-                "并拒绝提交（detached 提交可经 merge --ff-only 落到受保护分支）（R69）")
+    # 判定面：必须用 symbolic-ref 区分「不在任何分支」与「分支尚未出生」。
+    # `rev-parse --abbrev-ref HEAD` 在两种情况下都返回字面值 HEAD，无法区分，
+    # 只按它判空会把任何新鲜仓库的首次提交也拦掉（D-A-303 实测过度拦截）。
+    if "symbolic-ref" not in hook_text:
+        return ("pre-commit 未用 symbolic-ref 判定当前分支：--abbrev-ref HEAD 在 detached 与"
+                "未出生分支上都返回 'HEAD'，既可能绕过禁直推闸、也可能误拦首次提交（R69）")
+    if not any(token in hook_text for token in ('-z "$branch"', "-z \"$branch\"", "-z $branch")):
+        return ("pre-commit 取到分支名但没有显式处理空值（如 `-z \"$branch\"`）："
+                "detached 时必须拒绝提交，否则该提交可经 merge --ff-only 落到受保护分支（R69）")
     if "detached" not in hook_text.lower():
         return ("pre-commit 的 detached 判定没有可读原因：拒绝时必须说明 'detached HEAD' "
                 "以及绕过路径，否则后来者只会当它是误拦（R69）")
+    return None
+
+
+def check_merge_guard(root: Path, hook_text: str | None = None) -> str | None:
+    """`pre-merge-commit` 必须同样挡住 detached HEAD 上的合并提交。
+
+    实测（`D:/work/toolchain/probe_da303.sh`）：detached 时 `git merge --no-ff <branch>`
+    创建的**合并提交不走 `pre-commit`**（git >= 2.24 走 `pre-merge-commit`），
+    D-A-302 的 detached 判定因此被整条路径跳过；该合并提交随后仍可
+    `git checkout develop && git merge --ff-only <sha>` 落到受保护分支——
+    与 D-A-302 同一旁路形状，只是换了个 git 入口。
+
+    钩子内容判据与 pre-commit 同口径（symbolic-ref + 空值处理 + 可读原因），
+    宁窄不宽（同 D-A-272…303）：只核对这三项，不推断脚本语义。
+    """
+    if hook_text is None:
+        path = root / HOOKS_DIR / "pre-merge-commit"
+        if not path.is_file():
+            return (f"缺少钩子脚本 {HOOKS_DIR.as_posix()}/pre-merge-commit："
+                    f"detached 上的合并提交会绕过禁直推闸（R69）")
+        hook_text = path.read_text(encoding="utf-8", errors="replace")
+    if "symbolic-ref" not in hook_text:
+        return ("pre-merge-commit 未用 symbolic-ref 判定当前分支：detached 合并提交不经过"
+                " pre-commit，禁直推闸可被整条合并路径绕过（R69）")
+    if not any(token in hook_text for token in ('-z "$branch"', "-z \"$branch\"", "-z $branch")):
+        return ("pre-merge-commit 取到分支名但没有显式处理空值（如 `-z \"$branch\"`）："
+                "detached 时合并必须被拒绝，否则合并提交可经 merge --ff-only 落到受保护分支（R69）")
+    if "detached" not in hook_text.lower():
+        return ("pre-merge-commit 的 detached 判定没有可读原因：拒绝时必须说明 'detached HEAD'，"
+                "否则后来者只会当它是误拦（R69）")
     return None
 
 
@@ -185,6 +216,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 禁直推闸的规则面：钩子挂着不代表规则绕不开（D-A-302）。
     failure = check_protected_branch_guard(repo)
+    if failure:
+        problems.append(failure)
+
+    # 合并入口的同一旁路（D-A-303）：合并提交不走 pre-commit。
+    failure = check_merge_guard(repo)
     if failure:
         problems.append(failure)
 

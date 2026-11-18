@@ -1,0 +1,20 @@
+#!/bin/sh
+# pre-merge-commit hook: keeps the protected-branch guard closed for merges.
+#
+# `git merge` does NOT run pre-commit for the merge commit it creates (it runs
+# this hook instead, git >= 2.24). Measured 2026-11-18 (D-A-303): on a detached
+# HEAD `git merge --no-ff <branch>` produced a merge commit with the
+# protected-branch guard skipped; that commit can then be fast-forwarded onto
+# develop (`git checkout develop && git merge --ff-only <sha>`), i.e. the same
+# bypass shape as D-A-302 but through a path pre-commit never sees.
+# Refuse merges while detached; ordinary feature merges and merges onto
+# develop remain allowed (the protected branch check lives in pre-commit).
+branch=$(git symbolic-ref -q --short HEAD) || branch=""
+if [ -z "$branch" ]; then
+  echo "pre-merge-commit: refusing to merge on a detached HEAD (CK-14 / R69)." >&2
+  echo "  A detached merge commit can be fast-forwarded onto main/develop." >&2
+  echo "  Check out a feature/T-P<phase>-<nn>-<slug> branch, then merge there." >&2
+  echo "  (git merge --abort; git switch -c feature/T-P<phase>-<nn>-<slug>)" >&2
+  exit 4
+fi
+exit 0

@@ -6551,3 +6551,17 @@ CK-14 静态判据改为要求 `symbolic-ref` + 空的显式处理（`-z`）+ `d
 
 **下一步**：改钩子 → 改 release_check → 改判据 → 探针三段复验（unborn 首次提交通过 /
 detached 拒绝 / detached merge 拒绝）→ dev check → 合回 develop。
+
+## 续会话 86 收口（2026-11-18）：D-A-303 已实现并验证（待合回）
+
+**本轮完成**：D-A-303 unborn HEAD 过度拦截 + pre-merge-commit 缺位。
+
+- `pre-commit` 改 `symbolic-ref -q --short HEAD`，空值拒绝；unborn 首次提交恢复可用。
+- 新增 `.githooks/pre-merge-commit`（index `100755`），拒绝 detached 合并提交。
+- `release_check.py`：`REQUIRED_HOOKS` 扩为三项；新增 `check_merge_guard()`；
+  `check_protected_branch_guard()` 判据改为 symbolic-ref + 空值处理 + 可读原因。
+- 探针 `D:/work/toolchain/probe_da303.sh` 三段全符合：unborn 通过 / detached 提交拒 /
+  detached 合并拒。判据 10 项全绿。
+- 决策已写入 `docs/decisions-auto.md` D-A-303。
+
+**下一步**：`dev check` 全量门禁 → commit → 合回 develop → 进度表登记。
