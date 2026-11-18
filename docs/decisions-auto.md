@@ -4222,3 +4222,31 @@
 - **门禁证据（D-A-308）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
   （`D:/work/toolchain/devcheck-da308.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (654 test(s), 0 failed)`，
   Python 单元 645 → **654 项 / 0 失败**；CK-13 扫描面 758 → **813 tracked 文件**、零命中；CK-14 OK）。
+
+### D-A-309 UTF-16 / UTF-32 文本不得被当作二进制免检（2026-11-19）
+
+- **问题**：D-A-308 把扫描面改为「无 NUL 即文本」，但 UTF-16 / UTF-32 就是**以 NUL 填充**的
+  合法文本（ASCII 字符高字节恒 0x00）。UTF-16LE 编码、含合成手机号的 `.txt` 让
+  `is_text_blob()` 返回 False，`scan_tree()` / `scan_staged()` / `privacy scan` 与
+  pre-commit 钩子全部静默跳过、exit 0——换个编码即整文件免检，与 D-A-308 修掉的
+  扩展名白名单同族，违反硬约束 3「未脱密内容禁止进入任何提交及历史」。
+- **决定**：`privacy.py` 的文本判定改三级——① 带 BOM 的 UTF-16/32（UTF-32 先于 UTF-16，
+  因 UTF-32LE BOM 以 UTF-16LE BOM 为前缀）直接按文本；② 无 NUL 按 UTF-8 文本；
+  ③ 无 BOM UTF-16 用奇偶位 NUL 比例（≥40% / ≤5%）且解码后 ≥85% 可打印的双重启发式。
+  `decode_texts()` 按识别编码解码之外再输出 **latin-1 原始字节视图**，树扫描与 staged
+  扫描对两份视图都跑规则（`decode_text` 保留为首视图）。双视角是必需的：BOM 只是声明，
+  `ff fe` 后直接跟原始 ASCII 的畸形文件按 UTF-16LE 解码会把相邻字节拼成 CJK 字符、
+  手机号在解码视图消失——这是既有判据在门禁首跑中实测抓到的真实绕过面。
+  不满足启发式的真二进制仍排除，不假装覆盖字节级泄漏。
+- **依据**：硬约束 3；`contracts/privacy.yaml` `metadata_carrier`；R63 / R65 / R67；CK-13。
+  选「内容启发式」而非「维护编码白名单」：白名单依赖提交者自觉，编码可任意切换；
+  双阈值 + 可打印率是宁窄不宽的判据，宁可漏掉极端非 ASCII 二进制也不放行文本。
+- **判据**：`tests/unit/test_privacy_scan_encoding_guard.py` **10 项**——UTF-16LE / BE /
+  UTF-32LE 带 BOM 必扫并命中 / 无 BOM UTF-16LE 必扫 / PNG 与 NUL 布局不符的二进制排除 /
+  解码不可打印的伪 UTF-16 排除 / staged 读 index UTF-16 泄漏 / 真实仓零命中且 UTF-8 口径不漂移 /
+  钩子 e2e 命中拒提交且零对象 / 干净 UTF-16 照常提交（防过度修复）。
+- **负向验证（真实回退，已逐字节还原）**：`git show HEAD:...privacy.py` 覆盖 → **6 FAILED**；
+  `cp` 还原后 `cmp` 逐字节一致、10 项全绿、`git status` 零残留。
+- **零契约源改动**（`contracts/` 未动，无 CHG 登记）。
+
+- **门禁证据（D-A-309）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da309.log`，13 阶段逐段 `[PASS]`；`dev test unit: OK (664 test(s), 0 failed)`，Python 单元 654 → **664 项 / 0 失败**；CK-13 扫描面 **813 tracked 文件**、零命中；CK-14 OK）。
