@@ -566,3 +566,13 @@
 - **负向验证（真实变异，新旧对照）**：同一互换 → 旧守卫链 7 个文件 **33 项全 OK**、新判据 **FAILED 2 项**并实名点名「速率 的编号写作 CFG-33，但 CFG-33 登记的是 `OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT`」；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
 - **门禁证据（D-A-285）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc68.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 521 → **524 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：index.md 第 2 节「入口前缀」行点名的七类前缀与 `contracts/routes.allowlist.yaml` 的 `prefixes` 是否逐字一致（现由 `test_docs_api` / CK-03 反向守「路由 → 前缀」，正向「速览列的前缀 → 契约登记」疑无判据）。
+
+- **2026-11-18 终态维护（index.md 速览「入口前缀」正向判据，D-A-286）**：不新增 T 编号。`docs/api/index.md` 第 2 节「入口前缀」行是全仓最基础的一条全局承诺（「只用附录 C 七类…禁止新增前缀与无版本接口」），但既有判据对这个方向**全是反向的**：`test_docs_api` / CK-03 守「契约 → 文档」，`test_api_index_route_pair_guard`（D-A-275）守二元组合法性，`test_docs_api_paths_guard`（D-A-244）显式跳过裸前缀（`normalize()` 后 `count("/") < 4`）。**速览这一行本身零判定面**。
+- **实测（先测后施工）**：在第 2 节该行插入 `` `/api/ghost/v1` `` → `test_docs_api` + `test_api_index_link_guard` + `test_api_index_route_pair_guard` + `test_api_index_header_name_guard` + `test_api_index_meta_field_guard` + `test_api_index_cfg_resource_pair_guard` + `test_docs_config_name_guard` 共 **31 项全部 OK**，`test_docs_api_paths_guard` 亦 OK。
+- **后果**：速览自述「只用附录 C 七类」却列了第八类，第三方照它拼请求全部 404 且无法从错误码区分「前缀不存在」与「路由不存在」；更糟的是它给「契约未登记即不存在」（R75 / CK-10 白名单硬门禁）**开了个反例——速览自己在教人用未登记入口**。
+- **判据**（`tests/unit/test_api_index_prefix_guard.py` **3 项**）：① index.md 全文每个 `/api/<x>/v<n>` 或 `/ws/<x>/v<n>` 形态前缀必须命中 `contracts/routes.allowlist.yaml` 的 `prefixes`，幽灵实名点名并附已登记清单；② 扫描面非平凡 + **活体**（速览 ≥7 / 契约 ≥7 / `/api/app/v1` + `/api/agent/v1` + `/ws/agent/v1` 两侧在场）；③ 纯函数负向自证（幽灵判红 / 合法放行 / 更长路径先归约到前缀 / 无版本接口 `/api/app/auth` 不得成前缀 / **空登记表时任何前缀都判红**）。
+- **口径取舍（宁窄不宽，同 D-A-272 … 285）**：只判**主版本段后的第一段**即真正「入口前缀」，更长路径先归约再判（逐条路由判禁由 `test_docs_api` / `test_api_index_route_pair_guard` 负责，重复判定会造双源）；不判 `/api/group/v1`（可选）是否「真的被启用」（白名单登记即合法，启用与否由路由条目决定）；不判大小写 / 尾斜杠，只认 `prefixes` 里**逐字**存在。
+- **实测零违约**：index.md 全文 **7 个**前缀 ↔ 契约 `prefixes` **7 个**，逐字全等、幽灵 **0**。**零文档改动、零契约源改动**。
+- **负向验证（真实变异，新旧对照）**：插入 `/api/ghost/v1` → 旧守卫链 7 个文件 **31 项全 OK**、新判据 **FAILED 1 项**实名点名；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **门禁证据（D-A-286）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc69.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 524 → **527 项 / 0 失败**、契约 23 项 OK）。日志里 `anti-pattern scan: FAILED` / `CK-02 FAILED` 是既有负向自证探针输出，所在阶段均为 `[PASS]`。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：index.md 第 2 节「鉴权方式」行点名的 `auth=none` / 平台令牌 / agent 令牌三类与 `contracts/routes.allowlist.yaml` 每条路由的 `auth` 取值集合是否一致（现由 `test_route_doc_header_guard` 仅在单接口页三态上守）。

@@ -5640,3 +5640,32 @@ pair_guard + ct_guard + path_param_guard）**37 项全 OK**。真实侧 570 处�
 `contracts/routes.allowlist.yaml` 的 `prefixes` 是否逐字一致——现在只有反向判据
 （路由 → 前缀，CK-03 / `test_docs_api`），正向「速览列的前缀必须真的在契约登记」疑无判据
 （若速览多写一个不存在的 `/api/foo/v1`，现有守卫可能全绿）。
+
+## 续会话 69（2026-11-18）：index.md 速览「入口前缀」正向判据（D-A-286）
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）。D-A-285 已合入（`e1c274d`，dc68 全绿 / Python 524 项）。
+工作区仅有上一会话遗留的未跟踪草稿 `tests/unit/test_api_index_prefix_guard.py`（127 行），本轮核实其判据后收口。
+
+**本轮目标**（承接上一轮「下一步」）：index.md 第 2 节「入口前缀」行的七类前缀是否与
+`contracts/routes.allowlist.yaml` 的 `prefixes` 逐字一致（此前只有反向判据）。
+
+**实测（真实缺口）**：插入 `` `/api/ghost/v1` `` → 旧守卫链 7 个文件 **31 项全 OK**，
+`test_docs_api_paths_guard` 亦 OK（它显式跳过裸前缀：`normalize()` 后 `count("/") < 4`）。
+真实侧：index.md **7 个**前缀 ↔ 契约 **7 个**，逐字全等、幽灵 0。零文档 / 零契约源改动。
+
+**收口（D-A-286）**：`tests/unit/test_api_index_prefix_guard.py` **3 项**。
+- index.md 全文前缀必须命中契约 `prefixes`，幽灵实名点名并附已登记清单。
+- 非平凡 + 活体（≥7 / ≥7 / `/api/app/v1` + `/api/agent/v1` + `/ws/agent/v1` 两侧在场）。
+- 自证含「空登记表时任何前缀都判红」；更长路径先归约到前缀，`/api/app/auth` 不得成前缀。
+- 口径：只判主版本段后第一段；不判 group 可选是否启用；不判大小写 / 尾斜杠。
+
+**门禁证据（D-A-286）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（dc69；Python 单元 524 -> **527 项 / 0 失败**、
+契约 23 项 OK、144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL）。
+
+**跑测试的可用命令（省下一轮重新摸索）**：
+`PYTHONPATH="D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl;D:/work/openchat" D:/tools/python313/python.exe -m unittest tests.unit.<mod>`
+（`D:/tools/python313` 无 pyyaml，必须挂 `/d/work/toolchain/pylib`；系统 `python` 无 pytest）。
+
+**下一轮开工点**：本轮合回 develop 后，后续可查：index.md 第 2 节「鉴权方式」行点名的
+`auth=none` / 平台令牌 / agent 令牌三类与 `routes.allowlist.yaml` 每条路由的 `auth` 取值集合是否一致
+（`test_route_doc_header_guard` 只在单接口页三态上守，速览这行疑无判据）。
