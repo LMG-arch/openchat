@@ -3728,3 +3728,47 @@
   `contract_version` 却没重生成基线，`contract diff` 会拿旧基线比对、把破坏性变更误判为
   「相对旧版无变更」。开工第一步：读基线的顶层键，核对声明的版本与 `version.yaml` 的
   `contract_version` 是否相等；先做变异实测（改基线里的版本号），确认守卫链抓不到再施工。
+
+- **问题（契约版本唯一来源与已发布兼容基线之间零一致性判据，D-A-294）**：
+  `contracts/version.yaml` 按 CHG-001 是「契约版本与事件契约版本**唯一来源**」，
+  `contracts/compat.baseline.json` 是「已发布兼容性基线快照」（手册 3.6），
+  `openchatctl contract diff` 拿基线与当前契约集合比对。两者之间的版本号字段此前**没有任何判据**。
+- **实测取证（先测后施工，六项变异）**：
+  ① 基线 `contract_version` → `9.9.9`：被抓（`test_release_metadata` 四处一致性 FAILED）；
+  ② 基线 `routes` 之一 DELETE → PATCH：被抓（CK-12 exit 4「breaking: route removed」）；
+  ③ 基线 `schema_defs` 之一 → `GhostView`：被抓（CK-12 exit 4）；
+  ④ 基线 `event_contract_version` → `99`：被抓（CK-12 exit 4）；
+  ⑤ **基线 `generated_from_contract_version` → `9.9.9`：全绿**（CK-01 / CK-02 / CK-12 / 39 项守卫全 OK）；
+  ⑥ **`version.yaml` `contract_version` → `0.2.0`（基线仍 0.1.0）：39 项守卫全 OK、CK-12 亦 OK**。
+- **决定**：新增 `tests/unit/test_contract_version_consistency_guard.py` **3 项**——
+  ① `version.yaml.contract_version` == 基线 `contract_version`；
+  ② `version.yaml.contract_version` == 基线 `generated_from_contract_version`（生成来源声明必须诚实）；
+  ③ `version.yaml.event_contract_version` == 基线 `event_contract_version`；
+  外加扫描面非平凡 + 活体（两份文件可读、`contract_version` 为 `x.y.z` 形态、
+  `event_contract_version` 为整数、基线五个集合非空且达实测规模 routes ≥130 / error_codes ≥40 /
+  event_types ≥60 / prefixes ≥5 / schema_defs ≥100），以及纯函数负向自证
+  （三处不一致各自点名不合并 / 全一致放行 / 缺键判红不崩 / 基线侧三处全缺报 3 条）。
+- **依据**：① 后果具体——升 `version.yaml` 但未重生成基线时，`contract diff` 拿**旧基线**比对，
+  把「相对旧基线无变更」当成「无破坏性变更」，**破坏性变更被静默吞掉**；CK-02 只会报生成物陈旧，
+  一重生成就绿，基线依旧陈旧、无人察觉。② `generated_from_contract_version` 是 `contract diff`
+  输出「comparing … from contract X」的**唯一来源**（`contractgen/diff.py:177`），写错时审计记录
+  说谎而无人发现——第三方据此判断「这次破坏性变更从哪个版本开始」会拿到错答案。
+  ③ 门禁全绿的机制性原因——既有 `test_release_metadata.test_all_four_locations_match` 比的是
+  `ServerVersions.kt` / `asyncapi` / `compat.baseline.json` / `android build.gradle.kts` **四处**，
+  **`version.yaml` 不在其中**、`generated_from_contract_version` 也不在其中；CK-12 只比
+  「基线集合 vs 当前契约集合」，**不比版本号字段本身**。④ 判据集对称性——本轮已连续补齐
+  allowlist 四个索引键（D-A-287…289）、OpenAPI tag / security（D-A-290 / 291）、AsyncAPI 通道
+  （D-A-292），**契约版本号这一层仍整片空白**，而它正是「版本可追溯」硬约束（R72 / R15）的锚点。
+- **口径取舍（宁窄不宽，同 D-A-272 … 293）**：① **只判这三对版本号**；不重做
+  `test_release_metadata` 已有的四处一致性，也不重做 CK-12 的集合差分（重复判定造双源）；
+  ② 不判 `comment` 文本——给人读的说明，属自由文本（同 D-A-279 / 280 / 281 / 283 否决理由）；
+  ③ 不判五个集合的条目数——CK-01 summary 与 CK-12 差分已覆盖「集合内容是否与当前契约一致」，
+  再判数量等于给同一事实造第二个真相源。
+- **实测零违约（修复前即零，本轮不改契约源）**：`version.yaml` 与基线三对版本号全部为
+  `contract_version` 0.1.0 / `event_contract_version` 1，`generated_from_contract_version` 0.1.0，
+  不一致 **0**。**零契约源 / 零文档 / 零生成物改动。**
+- **负向验证（两条真实变异，新旧对照）**：① 基线 `generated_from_contract_version` → `9.9.9`：
+  六项实测中原本全绿的变异，新判据 **FAILED 1 项**并点名该字段；② `version.yaml`
+  `contract_version` → `"0.2.0"`：原本 39 项守卫全 OK、CK-12 亦 OK，新判据 **FAILED 1 项**并点名
+  两边取值。两次均 `cp` 逐字节还原后 3 项全绿、`git status` 零残留（仅剩新测试文件）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。
