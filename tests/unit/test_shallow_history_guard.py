@@ -59,6 +59,9 @@ class _FullRepoCase(unittest.TestCase):
         _git(self.repo, "config", "user.email", "probe@example.invalid")
         _git(self.repo, "config", "user.name", "probe")
         shutil.copytree(REPO_ROOT / ".githooks", self.repo / ".githooks")
+        (self.repo / "contracts").mkdir()
+        shutil.copy(REPO_ROOT / "contracts" / "privacy.yaml",
+                    self.repo / "contracts" / "privacy.yaml")
         (self.repo / ".github").mkdir()
         shutil.copy(REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
                     self.repo / ".github" / "PULL_REQUEST_TEMPLATE.md")

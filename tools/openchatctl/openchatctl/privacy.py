@@ -255,6 +255,51 @@ def expired_exemptions(root: Path) -> list[str]:
     return problems
 
 
+def message_text(path: Path) -> str | None:
+    """Content of a commit-message file; None when unreadable / binary."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def scan_message(path: Path, root: Path) -> list[tuple[str, int, str]]:
+    """CK-13 的提交信息闸：`metadata_carrier` 明列「commit 文本」（privacy.yaml 第 7 类）。
+
+    与 `scan_tree()` / `scan_staged()` 共用同一份规则集（`contracts/privacy.yaml`），
+    但在提交信息上**不适用豁免**：豁免键是 (文件, 规则, 行号)，把 `.git/COMMIT_EDITMSG`
+    写进豁免表等于给整个提交信息面开永久免检（D-A-297 同型）。误报只能改写提交信息。
+    读不到信息文件即抛 ValueError——调用方按失败处理（fail-closed）。
+    """
+    rules = load_rules(root)
+    text = message_text(path)
+    if text is None:
+        raise ValueError(f"提交信息不可读: {path}")
+    return scan_text(text, rules)
+
+
+def _message_report(root: Path, path: Path, as_json: bool) -> int:
+    hits = scan_message(path, root)
+    if as_json:
+        print(json.dumps({
+            "ck": "CK-13 commit message",
+            "message_file": str(path),
+            "hits": [
+                {"rule": r, "line": n, "snippet": s[:120]} for r, n, s in hits
+            ],
+        }, ensure_ascii=False, indent=2))
+    else:
+        print(f"privacy scan --message (CK-13 提交信息闸): {path}")
+        if hits:
+            print(f"privacy scan --message: FAILED, {len(hits)} hit(s), exit 4")
+            for r, n, s in hits:
+                print(f"  - [{r}] line {n}: {s[:120]}")
+            print("R65: 提交信息属元数据载体，未脱密内容禁止进入任何提交及历史。")
+        else:
+            print("privacy scan --message: OK (no unredacted privacy content found)")
+    return len(hits)
+
+
 def _scan_report(root: Path, as_json: bool) -> tuple[int, int]:
     files = len(iter_scannable_files(root))
     hits = scan_tree(root)
@@ -304,6 +349,17 @@ def _staged_report(root: Path, as_json: bool) -> int:
 
 def run_scan(argv: list[str], root: Path | None = None) -> int:
     repo = root or Path.cwd()
+    if "--message" in argv:
+        idx = argv.index("--message")
+        if idx + 1 >= len(argv):
+            print("privacy scan --message: FAILED, exit 4: 缺少提交信息文件路径")
+            return EXIT_CHECK_FAILED
+        try:
+            hits = _message_report(repo, Path(argv[idx + 1]), "--json" in argv)
+        except (OSError, ValueError) as exc:
+            print(f"privacy scan --message: FAILED, exit 4: {exc}")
+            return EXIT_CHECK_FAILED
+        return EXIT_CHECK_FAILED if hits else 0
     if "--staged" in argv:
         return EXIT_CHECK_FAILED if _staged_report(repo, "--json" in argv) else 0
     _files, hit_count = _scan_report(repo, "--json" in argv)

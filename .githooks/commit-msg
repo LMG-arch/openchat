@@ -1,8 +1,33 @@
 #!/bin/sh
-# commit-msg hook: enforce manual R70 - every commit message carries its T task ID.
+# commit-msg hook: R70 (every commit message carries its T task ID) plus the
+# CK-13 content gate on the commit text (D-A-307).
 # Merge commits are exempt (they carry the feature branch name, which contains the T ID).
 msgfile="$1"
 first=$(head -n 1 "$msgfile")
+
+# 1) CK-13 content gate on the commit text itself (D-A-307). privacy.yaml 的
+#    classification 第 7 类 metadata_carrier 明列「commit 文本」，但 D-A-299 的
+#    内容闸只扫 index、D-A-305 的历史闸只查路径名——提交信息正文此前零判定面。
+#    内容闸对合并提交同样生效（合并信息也是元数据载体），故放在豁免判断之前。
+#    Fail-closed: 解释器不可用即拒绝提交（R67 禁止全局关闭扫描）。
+py=""
+PYTHONPATH="$PWD/tools/openchatctl;D:/work/toolchain/pylib${PYTHONPATH:+;$PYTHONPATH}"
+export PYTHONPATH
+for cand in "${OPENCHATCTL_PYTHON:-}" "D:/tools/python313/python.exe" python3 python; do
+  if [ -n "$cand" ] && "$cand" -c "import yaml" >/dev/null 2>&1; then
+    py="$cand"; break
+  fi
+done
+if [ -z "$py" ]; then
+  echo "commit-msg: CK-13 scanner unavailable (no python with yaml found)." >&2
+  echo "  Fail-closed by design (R67: 禁止全局关闭扫描). Set OPENCHATCTL_PYTHON." >&2
+  exit 4
+fi
+if ! "$py" -m openchatctl privacy scan --message "$msgfile"; then
+  echo "commit-msg: rejected — unredacted content in the commit message (CK-13 / D-A-307)." >&2
+  echo "  commit 文本属元数据载体：请改用占位符 / 合成假数据后再提交。" >&2
+  exit 4
+fi
 
 case "$first" in
   Merge\ *|init:*)
