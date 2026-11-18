@@ -6389,3 +6389,28 @@ D:\tools\python313\python.exe -m openchatctl dev check
 
 解释器必须是 `D:\tools\python313\python.exe`（系统 python315 下 `rpds.rpds` 导入失败）。
 可复用的批处理：`D:\work\toolchain\da300_devcheck.bat`（日志写 `devcheck-da300.log`，末尾追加 `EXIT=`）。
+
+## 续会话 83 收口（2026-11-18）：D-A-300 已合入 develop
+
+**本轮完成**：D-A-300 钩子生效性判据已合回 `develop`（merge `054de43`，提交链
+`9a1e1b3` 实现 / `f441911` 决策 / `7fcf6ea` 进展 / `ed0307e` 环境 / `2713c7a` 门禁证据）。
+
+**落盘结果**
+- `release_check.py`：`HOOKS_DIR` / `REQUIRED_HOOKS` / `hook_config()` / `check_hooks_active()`，
+  接入 `run_release_check`（CK-14）→ 不满足即 exit 4。
+- `tests/unit/test_hooks_active_guard.py` **10 项**（含 CK-14 端到端）。
+- 判据覆盖：指向空目录 / 未设置 / 指向其它目录 / 脚本缺失 / 脚本为空 / 失败信息点名原因 /
+  钩子内容仍含关键闸（`main` / `develop` / `privacy scan --staged` / `T-P` / `exit 4`）。
+
+**门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da300.log`，
+13 阶段逐段 `[PASS]`；Python 单元 587 → **597 项 / 0 失败**；CK-13 753 文件零命中；
+CK-02 144 文件逐字节复现；JVM 全模块 BUILD SUCCESSFUL）。
+develop 上复验：`check_hooks_active` → None，`scan_tree` → 0 violations。
+
+**下一任务编号 = 无**（80 个 T 任务全部收口：70 完成 / 10 环境缺席）。
+
+**下一轮可选开工点（未立项，供续跑参考）**
+1. `.githooks/commit-msg` 只校验**首行**格式，不校验正文是否含 `dev check` 摘要。
+2. 钩子判据目前只核「文件存在且非空 + 内容含关键闸关键字」，**未核可执行位**——
+   Windows 下不依赖可执行位（git 用 sh 解释），Linux 下缺 `+x` 会导致钩子静默不执行。
+   若要补，需先实测 Linux 行为，不猜测式拼接。
