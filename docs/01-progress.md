@@ -649,5 +649,5 @@
 - **收口**：`privacy.py` 新增 `staged_files()` / `staged_text()` / `scan_staged()`，扫 **index 内容**（`git show :<path>`）而非工作区；`privacy scan --staged` 命中 exit 4；`.githooks/pre-commit` 增第 3 道闸，**解释器不可用即 exit 4（fail-closed）**，不留「跳过扫描」软通道（R67 禁止全局关闭扫描）。
 - **判据**（`tests/unit/test_privacy_scan_staged_guard.py` **10 项**）：暂存命中必红（点名文件行号）/ **工作区改干净后 index 仍泄漏必须照红**（专测扫 index）/ 未暂存文件不进入面 / 干净通过 / 行级豁免两口径一致 / 删除文件不误判 / 钩子必须调用 staged 扫描（反软化）/ 解释器缺失段 exit 4 / 保留既有两道闸 / `sh -n` 语法通过。
 - **负向验证（两类）**：`scan_staged` 改读工作区 → 1 项 FAILED；钩子换 `echo skipping` → 1 项 FAILED；均 `cp` 逐字节还原后 10 项全绿。**实仓验证**：暂存泄漏文件后 `git commit` 被钩子拦下（exit 4），提交未产生、零残留。
-- **门禁证据（D-A-299）**：见下一行 `dev check` 记录。
+- **门禁证据（D-A-299）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da299.log`，13 阶段逐段 `[PASS]`；CK-13 全仓零命中、JVM 全模块 BUILD SUCCESSFUL、Python 单元 577 → **587 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：`core.hooksPath` 若被改指向空目录，所有钩子静默失效——`dev check` 目前无「钩子已装且生效」判据。
