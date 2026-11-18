@@ -595,3 +595,13 @@
 - **负向验证（两类真实变异，新旧对照）**：① app 面路由 `app` → `relay`：旧链 13 个文件 **95 项全 OK**、CK-01 / CK-12 亦 OK，新判据 **FAILED 1 项**实名点名；② server 面路由 `server` → `bogus`：新判据 **FAILED 2 项**（取值越界 + 活体面缺失）。两次均 `cp` 逐字节还原后 4 项全绿、`git status` 零残留。
 - **门禁证据（D-A-288）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc71.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 531 → **535 项 / 0 失败**、契约 23 项 OK）。
 - **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：allowlist 的 `cli` 列——CK-10 只判「非空 + 命令名已注册」，不判「命令族与 surface / fg 匹配」（把 app 面路由的 `cli` 写成 `relay register`，命令名确实注册、CK-10 全绿，但命令族与会话能力无关）。
+
+- **2026-11-18 终态维护（allowlist (method, path) 唯一性判据，D-A-289）**：不新增 T 编号。allowlist 是「唯一登记处」（R02 / CK-03），同键只能一条，但**集合语义本身零判定面**。实测把 `GET /api/app/v1/conversations` 的 9 行登记块原样复制插入 → 9 个守卫文件 **58 项全 OK**、`contract validate: OK (CK-01)`，而 **CK-10 报 `OK (136 allowlisted route(s))`**——路由总数从 135 悄悄变 136，门禁当成合法新增。
+- **后果**：CK-10 / CK-07 / `test_docs_api` 都按路由数对账，重复使分母凭空 +1；只要重复块自身自洽（文档页在、CT 已挂、CLI 已注册），**所有对账都「成立」**，登记表自证一段不存在的接口；135 这个被多份文档与门禁引用的基线在无人察觉下漂移；CT-21 差分两侧基数同时偏移仍显示「对等」。
+- **判据**（`tests/unit/test_allowlist_route_unique_guard.py` **3 项**）：① (method, path) 必须唯一，重复逐组点名并给出次数；② 非平凡 + **活体**（路由 ≥130、唯一二元组 ≥130、两条活体二元组在场）；③ 纯函数负向自证（完全重复判红 / 唯一放行 / **同路径不同方法合法** / 空列表不误报 / 方法大小写与空格变体视为同一路由）。
+- **口径取舍（宁窄不宽，同 D-A-272 … 288）**：只判二元组，**不判「path 被多方法共用」**——GET/PATCH/DELETE 同路径是首版合法形态（`conversations/{id}`），纳入会大量假阳性；**不做大小写 / 尾斜杠归一化**——allowlist 是机器可读源，登记值须逐字一致，归一化会悄悄合并两种写法、掩盖缺陷；但 `method` 做 `strip().upper()`（方法名大小写不承载语义，`get` 与 `GET` 必是同一条，放过会留等价绕过面）。
+- **实测零违约**：135 条路由 / 135 个唯一二元组，重复 **0**。**零契约源改动、零文档改动**。
+- **负向验证（真实变异，新旧对照）**：原样复制整块 → 旧守卫链 11 个文件 **112 项全 OK**、CK-01 OK、CK-10 报 136 条仍 OK，新判据 **FAILED 1 项**实名点名「重复登记了 2 次」；`cp` 逐字节还原后 3 项全绿、`git status` 零残留。
+- **顺带考证的非缺口（如实登记，避免重复施工）**：上一轮「下一步」提示的 `cli` 列**已有充分判定面**——跨命令族（`relay register`）/ 同面错动词（`conversation create`）/ 跨资源同面（`message list`）三类变异均被 `test_biz_cli` + `test_route_doc_pair_guard` 抓住，`test_biz_cli` 已按 allowlist 校验命令族与 surface 隶属，**无需新增判据**。
+- **门禁证据（D-A-289）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`/d/work/toolchain/tmp/dc72.log`，13 阶段逐段 `[PASS]`；契约 144 份生成物逐字节重现、JVM 全模块 BUILD SUCCESSFUL、Python 单元 535 → **538 项 / 0 失败**、契约 23 项 OK）。
+- **下一任务编号仍为「无」**（70 完成 / 10 环境缺席），无未解决阻塞。后续可查：allowlist 的 `notes` 列与各 operation `summary` 的语义一致性（自由文本，造判据易假阳性，开工前先实测变异是否真能绿）。
