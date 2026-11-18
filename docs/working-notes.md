@@ -6568,3 +6568,23 @@ detached 拒绝 / detached merge 拒绝）→ dev check → 合回 develop。
 
 **收口（续会话 86）**：`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/devcheck-da303.log`，
 611 项单元 0 失败），合并提交 `4bbf98a`。下一轮从「下一任务编号 = 无」继续找可选开工点。
+
+## 续会话 87（2026-11-18）：D-A-304 合并提交的内容脱敏闸
+
+**开工定位**：下一任务编号 = 无。分支 `feature/T-P8-08-merge-content-guard`。
+
+**候选缺口（先实测再施工）**：`pre-merge-commit` 只判 detached HEAD，**不执行**任何文件名校验与
+CK-13 内容扫描；D-A-299 的内容闸只挂在 `pre-commit`，而 `git merge` 从不运行 `pre-commit`。
+若某分支用 `--no-verify` 提交了密钥样内容 / `.env` 文件，再合并进 develop，合并提交与合并结果
+可把未脱密内容带进历史而无一道闸执行。同属 D-A-296…303「执行者缺席」族。
+
+**设计**：
+- 让 `pre-merge-commit` 在 detached 判定通过后**直接执行** `.githooks/pre-commit`（复用同一份闸，
+  不复制逻辑，避免两处漂移）。合并时 index 已是合并结果，`privacy scan --staged` 即扫最终内容；
+  受保护分支判定在 MERGE_HEAD 存在时本就放行，不误伤正常 feature→develop 合并。
+- `release_check.py` 静态判据：`pre-merge-commit` 必须调用 `pre-commit`（或含 staged 扫描），
+  缺则 CK-14 红。
+- 判据 `tests/unit/test_merge_content_guard.py`：合规合并放行 / 合并带入 `.env` 文件名必拦 /
+  合并带内配合成 token 必拦 / 真实仓钩子必须委托 / 纯函数式静态断言。
+
+**下一步**：探针实测绕过 → 改钩子 → 判据 → dev check → 合回 develop。
