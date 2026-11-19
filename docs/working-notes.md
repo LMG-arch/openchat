@@ -7206,3 +7206,18 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 
 **下一步**：实现 → 判据 → 负向验证（摘 textconv 接线必红）→ `bash .dc8.sh` →
 进度/决策 → 合回 develop。
+
+**D-A-325 收口（续会话 111）**：`diff_textconv_drivers()` 采用双层口径——仓库本地 config 的
+任何 `diff.<drv>.textconv` 无条件判红（随仓库传播，fail-closed，不判断是否被引用）；全局 /
+系统 scope 的 driver 需经新增 `_referenced_diff_drivers()`（`git check-attr -z --all --stdin`
+对全部 tracked 路径求 `diff` 属性值）实际引用才判红，避免本机 Git for Windows 自带
+`diff.astextplain.textconv` 让真实仓门禁恒红（设计初稿「任何 scope 存在即红」因此调整）。
+并入 `check_diff_suppressing_attributes()`，CK-14 命中 exit 4。判据
+`tests/unit/test_diff_attribute_guard.py` **14 项**全绿（9 → 14）；负向验证摘成
+`textconv = []` → **4 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check`
+**ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **802 项 /
+0 失败**，797 → 802；CK-13 扫描面 **830 文件**零命中；CK-14 OK）。**下一任务编号 = 无**
+（70 完成 / 10 环境缺席）。
+
+**D-A-325 合并哈希**：分支 `feature/T-P8-08-textconv-guard` 以 `e8e47a4`（实现+判据+决策/
+进度）合回 `develop`，合并提交 **`818c48f`**。工作树零未提交改动。
