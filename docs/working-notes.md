@@ -7221,3 +7221,30 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 
 **D-A-325 合并哈希**：分支 `feature/T-P8-08-textconv-guard` 以 `e8e47a4`（实现+判据+决策/
 进度）合回 `develop`，合并提交 **`818c48f`**。工作树零未提交改动。
+
+## 续会话 112（2026-11-19）：D-A-326 smudge / process filter 不得让工作区扫描致盲
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `bb45ce2`；
+新分支 `feature/T-P8-08-filter-driver-guard`。
+
+**本轮缺口（待探针实证）**：CK-13 扫描的是工作区文件内容。`.gitattributes` 写
+`*.txt filter=mask`、config 写 `filter.mask.clean=cat` + `filter.mask.smudge=<掩码命令>`
+后，提交 / push 的对象库仍是原文，但 `git checkout` 落到工作区的是掩码后的内容；
+CK-13 看到的是掩码视图，泄漏原文照常进入历史并被上传。textconv（D-A-325）是
+diff 视图改写，smudge / process 是**工作区视图改写**，同属「输入视图静默失明」。
+
+**设计（最保守，fail-closed）**：
+① 新增 `filter_view_drivers(root)`：仓库本地 config 的任何
+`filter.<drv>.smudge` / `filter.<drv>.process` 一律判红（随仓库传播）；
+② 全局 / 系统 scope 的同名键只在 attributes 显式引用该 `filter` driver 时判红
+（避免 `git lfs install` 写入的全局 `filter.lfs.*` 让所有仓恒红）；
+③ 不判 `.clean`：clean 只影响写入对象库的内容，push 上传的就是 clean 后的结果，
+不构成「原文被上传而闸看不见」；判据文件里写明该取舍；
+④ 新增 `check_filter_view_drivers()`，接入 CK-14（与 D-A-324/325 同段），命中 exit 4。
+
+**判据**：`tests/unit/test_filter_driver_guard.py`——盲区自证（工作区命中 0、
+`git show` 原文命中）/ 本地 smudge 必红并点名 / 本地 process 必红 / 被引用的全局
+smudge 必红 / 未被引用的全局 smudge 绿 / 仅 clean 绿 / CK-14 端到端 exit 4 /
+干净仓绿 / 真实仓零命中。
+
+**下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
