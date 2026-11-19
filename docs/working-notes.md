@@ -7066,3 +7066,24 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **D-A-320 收口（续会话 106）**：`annotated_tag_messages()` 用 `git for-each-ref refs/tags --format=%(objecttype)\x1f%(refname:short)\x1f%(contents)\x1e` 仅取 `objecttype == tag`，`historical_tag_message_hits()` 逐行复用 `privacy.scan_text`，`check_historical_tag_messages()` 接入 `run_release_check`（CK-14），命中 exit 4，规则缺失 / git 失败 fail-closed。判据 `tests/unit/test_tag_message_privacy_guard.py` **9 项**全绿；负向验证摘掉接线 → **2 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **766 项 / 0 失败**，757 → 766；CK-13 扫描面 825 → **826 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
 
 **D-A-320 合并哈希**：合并提交 **`16efb49`**；分支提交 `63a9be2`（实现+判据）/ `370283d`（决策、进度与门禁证据）。
+
+## 续会话 107（2026-11-19）：D-A-321 git replace 引用不得让历史闸看到另一段历史
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `c3a5dfd`；分支 `feature/T-P8-08-git-replace-guard`。
+
+**本轮缺口（已探针实证）**：`git replace` 让任意对象在本地视图里被另一对象替换。探针
+（`D:/work/toolchain/probe_da321`）：历史 `base → leak(含合成手机号)`，`git replace leak clean`
+后 `git log -p` **零命中**，`GIT_NO_REPLACE_OBJECTS=1 git log -p` **命中 1 次**。替换引用只影响
+本地对象视图，`git push` 上传的仍是**原始对象**与原始历史——CK-14 的 D-A-305/307/317/319/320
+全部历史判据都会被静默绕过（与 D-A-296…320「扫描面静默盲区」同族，这次被替换的是输入视图）。
+
+**设计（最保守）**：① `git_output` 及 `baseline_introduction` / `load_history_content_baseline`
+里的直接 git 调用统一加全局选项 `--no-replace-objects`，历史判据永远看原始对象；② 新增
+`replacement_refs()` / `check_replacement_refs()`（`git for-each-ref refs/replace`），只要存在
+任何替换引用即 CK-14 报红 exit 4（fail-closed，不判断替换是否有害：发布仓不该有替换引用）。
+
+**判据**：`tests/unit/test_git_replace_guard.py`——replace 后朴素 `git log` 看不到泄漏（盲区自证）/
+门禁仍命中泄漏 / `replacement_refs` 点名 / 干净仓零替换绿 / 无害替换也红（fail-closed）/
+CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含 `--no-replace-objects`。
+
+**下一步**：改 `release_check.py` → 判据 → 负向验证（摘接线必红）→ `bash .dc8.sh` → 进度/决策 → 合回 develop。
