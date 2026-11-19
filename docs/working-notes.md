@@ -7050,3 +7050,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **步骤**：① 改 `release_check.py`；② 写判据；③ 负向验证（摘 `-m` 应红）；④ `bash .dc8.sh`；⑤ 进度/决策/笔记；⑥ 合回 develop。
 
 **D-A-319 收口（续会话 105）**：`historical_content_hits()` 增加 `-m`，docstring 同步改为「合并提交默认不出 diff 是盲区」。判据 `tests/unit/test_history_merge_content_guard.py` **7 项**全绿；负向验证摘 `-m` → **3 FAILED**，`cp` 还原后 `cmp` 逐字节一致。相关历史闸 54 项（D-A-317/318/305/307/306 + 新判据）一次全绿。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **757 项 / 0 失败**，750 → 757；CK-13 扫描面 824 → **825 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+**D-A-319 合并哈希**：合并提交 **`2b162aa`**；分支提交 `0df9277`（实现+判据）/ `f76ece2`（决策与门禁证据）。
