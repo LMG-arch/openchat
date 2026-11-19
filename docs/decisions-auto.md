@@ -4690,3 +4690,31 @@
   被 attributes 引用的全局 driver 红 / CK-14 端到端 exit 4 / 真实仓零 textconv）。
   负向验证：将 `textconv = diff_textconv_drivers(root)` 摘成 `textconv = []` →
   **4 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+
+## D-A-326 smudge / process filter 不得让工作区扫描致盲（2026-11-19）
+
+- **问题**：CK-13 扫描的是**工作区**文件内容。`.gitattributes` 写
+  `*.txt filter=mask`、config 写 `filter.mask.clean=cat` +
+  `filter.mask.smudge=<掩码命令>` 后，提交 / push 的对象库仍是原文，但
+  `git checkout` / `git reset --hard` 落到工作区的是命令输出；CK-13 看到的是
+  掩码视图，泄漏原文照常进入历史并被上传。textconv（D-A-325）改写的是 diff
+  视图，smudge / process 改写的是**工作区视图**，同属「输入视图静默失明」。
+- **决定**：① 新增 `filter_view_drivers(root)`：仓库**本地** config 的任何
+  `filter.<driver>.smudge` / `.process` 一律判红（随仓库传播，fail-closed，
+  不判断是否被 attributes 引用）；② 全局 / 系统 scope 的同名键仅当
+  `_referenced_filter_drivers()`（`git check-attr -z --all --stdin` 对全部
+  tracked 路径求 `filter` 属性）实际引用该 driver 时判红；③ **不判
+  `.clean`**——clean 只决定写入对象库的内容，push 上传的就是 clean 后的结果，
+  不存在「原文上传而闸看到另一视图」的失明路径；④ 新增
+  `check_filter_view_drivers()` 接入 CK-14（与 D-A-324/325 同段），命中 exit 4。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史）；硬约束 4（判据看到
+  的对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4 禁止合并」；同族
+  fail-closed 原则（D-A-296…325）。
+- **取舍**：未采用「任何 scope 的 smudge / process 存在即红」——宿主
+  `git lfs install` 会写全局 `filter.lfs.*`，无条件判红会让真实仓门禁恒红；
+  外部 driver 只在 attributes 实际引用时红。判据文件里写明「不判 clean」的取舍。
+- **判据**：`tests/unit/test_filter_driver_guard.py` **7 项**——盲区自证
+  （工作区扫描命中 0、`git show` 原文命中 1、守卫点名 driver）/ 本地 smudge 红 /
+  本地 process 红 / 被引用的全局 smudge 红 / 未被引用的全局 smudge 绿 /
+  仅 clean 绿 / CK-14 端到端 exit 4 / 真实仓零命中。负向验证：摘掉 CK-14 接线 →
+  **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
