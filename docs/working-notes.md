@@ -7101,3 +7101,11 @@ CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含 `--no
 **判据**：`tests/unit/test_history_reflog_guard.py`——reflog-only 泄漏内容必红且朴素 `git log --all` 盲区自证 / reflog-only 禁名文件必红 / reflog-only 泄漏提交信息必红 / 干净改写放行 / 基线前 reflog-only 内容不触发 / CK-14 端到端 exit 4 / 真实仓三类历史闸零命中且 reflog 扫描面非平凡。
 
 **下一步**：改三处 `git log` → 写判据 → 负向验证（摘 `--reflog` 必红）→ `bash .dc8.sh` → 进度/决策 → 合回 develop。
+
+**D-A-322 收口（续会话 108）**：`historical_secret_paths` / `historical_commit_message_hits` /
+`historical_content_hits` 的 `git log` 统一加 `--reflog`（实测本仓 4 个 reflog-only 提交均为
+基线祖先，扫描面 997 → 1001 提交）。判据 `tests/unit/test_history_reflog_guard.py` **7 项**
+全绿；负向验证摘三处 `--reflog` → **4 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；
+单元 **780 项 / 0 失败**，773 → 780；CK-13 扫描面 827 → **828 文件**零命中；CK-14 OK）。
+**下一任务编号 = 无**（70 完成 / 10 环境缺席）。

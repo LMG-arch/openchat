@@ -4576,3 +4576,27 @@
   仍判红 / CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含
   `--no-replace-objects`）。负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，`cp` 还原后
   `cmp` 逐字节一致。
+
+### D-A-322 仅存于 reflog 的提交必须过历史闸（2026-11-19）
+
+- **问题**：D-A-305 / D-A-307 / D-A-317 / D-A-319 的历史判据都基于 `git log --all`，
+  而 `--all` 只覆盖**当前 ref 可达**的提交。`git commit --amend` / `git reset --hard`
+  会把含未脱密内容的提交从历史摘掉，对象仍留在对象库中（可经 reflog 或 `git fsck`
+  恢复），四道历史闸对它零痕迹。实测本仓 `git rev-list --all` = 997、
+  `git rev-list --all --reflog` = 1001，已有 **4 个只能经 reflog 到达的提交**
+  （T-P1-04 / D-A-303 / D-A-315 阶段的被 reset / 改写提交）。与 D-A-296…321
+  「扫描面静默盲区」同族——这次盲区是 reflog 独有对象。
+- **决定**：`historical_secret_paths` / `historical_commit_message_hits` /
+  `historical_content_hits` 的 `git log` 统一追加 `--reflog`。不新增 ref、不改基线
+  口径；`--not <baseline>` 仍把基线前历史排除在外（实测 4 个 reflog-only 提交均为
+  基线祖先）。扫描面只增不减。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史，禁止先上传再删除）；
+  手册 12.x「CK-14 失败退出码 4 禁止合并」；同族 fail-closed 原则。
+- **取舍**：选择直接扩大 `git log` 扫描面而非单独枚举 reflog 对象——同一解析路径、
+  同一规则集，避免两套口径漂移；`--reflog` 对无 reflog 的裸克隆退化为 `--all`
+  等价视图，不引入新失败模式。
+- **判据**：`tests/unit/test_history_reflog_guard.py` **7 项**（reflog-only 泄漏内容必红
+  且点名提交与文件 + 朴素 `--all` 盲区自证 / reflog-only 禁名文件必红 / reflog-only
+  泄漏提交信息必红 / 干净 amend 放行 / CK-14 端到端 exit 4 / 真实仓三类历史闸零命中 /
+  真实仓 reflog 扫描面不窄于 `--all`）。负向验证：摘掉三处 `--reflog` → **4 项 FAILED**，
+  `cp` 还原后 `cmp` 逐字节一致。
