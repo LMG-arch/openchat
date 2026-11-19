@@ -4526,3 +4526,28 @@
 - **判据**：`tests/unit/test_history_merge_content_guard.py` 7 项（冲突消解写入泄漏必红且
   点名合并提交与文件 / 无 `-m` 的旧视图看不到该行（盲区自证）/ 干净冲突消解放行 /
   纯合并放行 / CK-14 端到端 exit 4 / 真实仓零命中 / 真实仓扫描面含合并提交）。
+
+## D-A-320 附注 tag 的消息必须过 CK-13（2026-11-19）
+
+- **问题**：`privacy.yaml` 的 `metadata_carrier` 明列「commit 文本、PR / issue 描述、代码注释、
+  示例配置、文档、测试夹具」。既有闸覆盖文件树（CK-13）、暂存 index、commit message
+  （D-A-307）、历史提交 message / patch（D-A-317 / D-A-319），但**附注 tag（annotated tag）
+  的消息是独立 git object**：`git log --all` 不遍历 tag object，`git tag -a` 不触发任何提交
+  钩子，`git push --tags` 又会原样上传。实测 `git tag -a v1.0.0 -m "<未脱密内容>"` 后
+  `dev check` / CK-14 全部判绿。与 D-A-296…319「扫描面静默盲区」同族。
+- **决定**：`release_check.py` 新增 `annotated_tag_messages()`（`git for-each-ref refs/tags`
+  按 `\x1f` / `\x1e` 分隔取 `objecttype`、tag 名与 `contents`，仅 `objecttype == tag`）、
+  `historical_tag_message_hits()`（逐行复用 `privacy.scan_text`，含 NFKC / 零宽 / 分隔符
+  归一化视图）与 `check_historical_tag_messages()`，接入 `run_release_check`（CK-14），
+  命中即 exit 4。规则集缺失 / git 读失败一律 fail-closed。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史，禁止先上传再删除）；硬约束 4
+  （版本可追溯，tag 是发布标识）；手册 12.x「CK-14 失败退出码 4 禁止合并」；同族
+  fail-closed 原则（D-A-296…319）。
+- **取舍**：只扫**附注 tag**——轻量 tag 没有独立消息，其指向提交的 message 已由 D-A-307
+  覆盖，重复计入会造成同一泄漏报两次、并让扫描面分母失真；不新增规则、不改
+  `contracts/`，复用 CK-13 的归一化视图保证与树扫描同判据；不用 `git tag -n`（只给首行、
+  会截断多行消息），用 `for-each-ref` 的 `%(contents)` 取完整对象消息。
+- **判据**：`tests/unit/test_tag_message_privacy_guard.py` 9 项（附注 tag 泄漏必红且点名
+  tag / 干净附注 tag 绿 / 轻量 tag 不重复计入 / 全角形态同样命中 / CK-14 端到端 exit 4 /
+  反死代码自证 `run_release_check` 真的调用 / 规则集缺失 fail-closed / 真实仓零命中 /
+  扫描面只含附注 tag）。负向验证：摘掉接线 → 2 项 FAILED，`cp` 还原后 `cmp` 逐字节一致。
