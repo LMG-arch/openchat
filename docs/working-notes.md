@@ -7406,3 +7406,11 @@ SENDING / ACCEPTED / FAILED，**没有 READ 态**，标签「已发送（平台�
 
 **下一步**：落 notes commit → ApiClient 信封 + 分页方法 → ChatPresentation →
 ViewModel → Compose → 单测 → 编译 → 决策 / 进度 → 合回 develop。
+
+**T-P2-11 收口（2026-11-20）**：实现提交 `ea1f461`、决策 `bdab9dd`、进度 `c843072`。
+`client/android` 新增 `data/ApiEnvelope.kt`（信封 `data/meta/error` 解包、`next_cursor/has_more`）、
+`ui/ChatPresentation.kt`（`OutgoingDelivery` 仅 SENDING/ACCEPTED/FAILED、来源标注、单调已读、
+分页去重合并、空历史下本地发送行可见）、`ApiClient` 会话三接口 + 已读接口、`AppViewModel`
+`Conversations`/`Chat` 屏幕、Compose 会话列表与聊天页。判据 `ApiEnvelopeTest` 7 项 +
+`ChatPresentationTest` 11 项；`:client:android:testDebugUnitTest --rerun-tasks` 35 项 / 0 失败、
+`assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell）。**下一任务编号 = T-P3-02**。
