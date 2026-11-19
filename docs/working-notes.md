@@ -7041,3 +7041,10 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 
 **下一步**：探针对比 `-m` 前后 → 改 `historical_content_hits` → 判据 → 负向验证 → `dev check`
 （`bash .dc8.sh`）→ 文档 → 合回 develop。
+
+## 续会话 105（2026-11-19）：D-A-319 合并提交冲突消解引入的新行必须过 CK-13（实施中）
+
+**开工定位**：develop `92bc28f`；分支 `feature/T-P8-08-evil-merge-guard`（已建）。
+**本轮唯一动作**：`historical_content_hits()` 的 `git log` 增加 `-m`，让合并提交对每个父提交分别出 diff，只取 `+` 行逻辑不变；同步改 docstring（原断言「合并提交不引入新内容」不成立）。
+**判据**：`tests/unit/test_history_merge_content_guard.py`——合成仓里合并冲突消解写入泄漏行必红且点名合并提交；纯合并绿色；真实仓零新增命中。
+**步骤**：① 改 `release_check.py`；② 写判据；③ 负向验证（摘 `-m` 应红）；④ `bash .dc8.sh`；⑤ 进度/决策/笔记；⑥ 合回 develop。
