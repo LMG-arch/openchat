@@ -1,0 +1,471 @@
+package openchat.client.android.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import openchat.client.android.AppContainer
+import openchat.client.android.core.UiState
+import openchat.client.android.data.AccountSummary
+import openchat.client.android.data.ProfileDraft
+import openchat.client.android.data.ServerProfile
+import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.RelationView
+
+@Composable
+fun OpenchatRoot(container: AppContainer) {
+    val vm = remember {
+        AppViewModel(
+            api = container.api,
+            sessions = container.sessions,
+            registry = container.registry,
+            drafts = container.drafts,
+            credentials = container.agentCredentials,
+            network = container.network,
+            store = container.store,
+            scope = container.scope,
+        )
+    }
+    val state by vm.state.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = state.screen != AppScreen.ServerSelection) { vm.back() }
+
+    when (state.screen) {
+        AppScreen.ServerSelection -> ServerSelectionScreen(vm, state)
+        AppScreen.Auth -> AuthScreen(vm, state)
+        AppScreen.Home -> HomeScreen(vm, state)
+        AppScreen.Profile -> ProfileScreen(vm, state)
+        AppScreen.ProfileEdit -> ProfileEditScreen(vm, state)
+        AppScreen.AgentCredential -> AgentCredentialScreen(state)
+        AppScreen.RelationRequests -> RelationRequestsScreen(vm, state)
+        AppScreen.AccountSwitch -> AccountSwitchScreen(vm, state)
+    }
+}
+
+// ------------------------------------------------------------------ server selection
+
+@Composable
+private fun ServerSelectionScreen(vm: AppViewModel, state: AppState) {
+    var baseUrl by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    val busy = state.serverAction is UiState.Loading
+
+    PageColumn(title = "星语 · 选择服务器") {
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text("服务器地址") },
+            placeholder = { Text("https://example.com") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = { displayName = it },
+            label = { Text("备注名（可留空）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { vm.addServer(baseUrl.trim(), displayName.trim()) },
+            enabled = !busy && baseUrl.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "连接中…" else "连接并添加") }
+
+        MessageBanner(state.serverAction)
+        HorizontalDivider()
+
+        Text("已添加的服务器", style = MaterialTheme.typography.titleMedium)
+        when (val servers = state.servers) {
+            is UiState.Content -> servers.value.forEach { server ->
+                ServerRow(server, onSelect = { vm.selectServer(server) }, onRemove = { vm.removeServer(server) })
+            }
+            else -> PageStateHost(
+                state = servers,
+                emptyText = "还没有添加服务器",
+                modifier = Modifier.fillMaxWidth(),
+            ) { }
+        }
+    }
+}
+
+@Composable
+private fun ServerRow(server: ServerProfile, onSelect: () -> Unit, onRemove: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(server.displayName, style = MaterialTheme.typography.titleSmall)
+            Text(server.baseUrl, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSelect) { Text("登录") }
+                OutlinedButton(onClick = onRemove) { Text("移除") }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ auth
+
+@Composable
+private fun AuthScreen(vm: AppViewModel, state: AppState) {
+    var registerMode by rememberSaveable { mutableStateOf(false) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    val busy = state.auth is UiState.Loading
+
+    PageColumn(title = "登录 / 注册") {
+        val server = state.servers.let { if (it is UiState.Content) it.value.lastOrNull() else null }
+        if (server != null) {
+            Text("服务器：${server.displayName}", style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { registerMode = false }, enabled = registerMode) { Text("登录") }
+            Button(onClick = { registerMode = true }, enabled = !registerMode) { Text("注册") }
+        }
+        if (registerMode) {
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = { Text("显示名") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text("用户名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("口令") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = {
+                if (registerMode) {
+                    vm.register(displayName.trim(), username.trim(), password)
+                } else {
+                    vm.login(username.trim(), password)
+                }
+            },
+            enabled = !busy && username.isNotBlank() && password.isNotBlank() &&
+                (!registerMode || displayName.isNotBlank()),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "请稍候…" else if (registerMode) "注册并登录" else "登录") }
+
+        MessageBanner(state.auth)
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回服务器列表") }
+    }
+}
+
+// ------------------------------------------------------------------ home
+
+@Composable
+private fun HomeScreen(vm: AppViewModel, state: AppState) {
+    PageColumn(title = "星语") {
+        val active = state.activeAccount
+        if (active == null) {
+            Text("当前没有激活账号")
+            Button(onClick = { vm.go(AppScreen.Auth) }) { Text("去登录") }
+            return@PageColumn
+        }
+        Text("当前账号：${active.displayName}", style = MaterialTheme.typography.titleMedium)
+        Text(active.key.accountId, style = MaterialTheme.typography.bodySmall)
+        MessageBanner(state.actionMessage)
+        MenuButton("我的资料") { vm.go(AppScreen.Profile) }
+        MenuButton("资料编辑") { vm.go(AppScreen.ProfileEdit) }
+        MenuButton("Agent 凭证") { vm.go(AppScreen.AgentCredential) }
+        MenuButton("好友申请") { vm.go(AppScreen.RelationRequests) }
+        MenuButton("切换服务器 / 账号") { vm.go(AppScreen.AccountSwitch) }
+        OutlinedButton(onClick = { vm.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("退出当前账号") }
+    }
+}
+
+// ------------------------------------------------------------------ profile
+
+@Composable
+private fun ProfileScreen(vm: AppViewModel, state: AppState) {
+    PageColumn(title = "我的资料") {
+        MessageBanner(state.actionMessage)
+        val profile = state.profile
+        if (profile == null) {
+            Text("正在进入…")
+            return@PageColumn
+        }
+        PageStateHost(state = profile, emptyText = "暂无资料", onRetry = { vm.loadProfile() }) { value ->
+            ProfileBody(value)
+            Button(onClick = { vm.go(AppScreen.ProfileEdit) }, modifier = Modifier.fillMaxWidth()) { Text("编辑资料") }
+        }
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+    }
+}
+
+@Composable
+private fun ProfileBody(value: AccountProfileView) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LabeledValue("显示名", value.displayName)
+        LabeledValue("个性签名", value.signature ?: "—")
+        LabeledValue("简介", value.bio ?: "—")
+        LabeledValue("头像媒体", value.avatarMediaId ?: "未设置")
+        LabeledValue("资料版本", value.profileVersion.toString())
+        LabeledValue("更新时间", value.updatedAt)
+    }
+}
+
+@Composable
+private fun ProfileEditScreen(vm: AppViewModel, state: AppState) {
+    val draft = state.profileDraft
+    PageColumn(title = "编辑资料") {
+        if (state.draftRecovered) {
+            Text("已恢复上次未提交的草稿", style = MaterialTheme.typography.bodySmall)
+        }
+        OutlinedTextField(
+            value = draft.displayName,
+            onValueChange = { vm.editDraft(draft.copy(displayName = it)) },
+            label = { Text("显示名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = draft.signature,
+            onValueChange = { vm.editDraft(draft.copy(signature = it)) },
+            label = { Text("个性签名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = draft.bio,
+            onValueChange = { vm.editDraft(draft.copy(bio = it)) },
+            label = { Text("简介") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = draft.avatarMediaId.orEmpty(),
+            onValueChange = { vm.editDraft(draft.copy(avatarMediaId = it.ifBlank { null })) },
+            label = { Text("头像媒体 ID（可留空）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { vm.submitProfile() },
+            enabled = !state.submitting && draft.displayName.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (state.submitting) "提交中…" else "保存") }
+        MessageBanner(state.actionMessage)
+        OutlinedButton(
+            onClick = { vm.discardDraft() },
+            enabled = !state.submitting,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("放弃草稿并返回") }
+    }
+}
+
+// ------------------------------------------------------------------ agent credential
+
+@Composable
+private fun AgentCredentialScreen(state: AppState) {
+    PageColumn(title = "Agent 凭证") {
+        val credential = state.credential
+        if (credential == null) {
+            Text("正在进入…")
+            return@PageColumn
+        }
+        PageStateHost(state = credential, emptyText = "当前账号还没有 Agent 凭证") { value ->
+            LabeledValue("凭证 ID", value.credentialId)
+            LabeledValue("Agent 账号", value.agentAccountId)
+            LabeledValue("签发时间", value.issuedAt)
+            LabeledValue("到期时间", value.expiresAt)
+            Text(
+                "凭证明文只在签发时显示一次，本页只保留元数据，不会持久化令牌。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ relations
+
+@Composable
+private fun RelationRequestsScreen(vm: AppViewModel, state: AppState) {
+    var recipient by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
+    var requestId by rememberSaveable { mutableStateOf("") }
+    val busy = state.relationAction is UiState.Loading
+
+    PageColumn(title = "好友申请与关系") {
+        val relations = state.relations
+        if (relations == null) {
+            Text("正在进入…")
+            return@PageColumn
+        }
+        PageStateHost(state = relations, emptyText = "还没有好友关系", onRetry = { vm.loadRelations() }) { items ->
+            items.forEach { RelationRow(it) }
+        }
+        HorizontalDivider()
+        Text("发起好友申请", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = recipient,
+            onValueChange = { recipient = it },
+            label = { Text("对方账号 ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = message,
+            onValueChange = { message = it },
+            label = { Text("附言（可留空）") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { vm.sendRelationRequest(recipient.trim(), message.trim()) },
+            enabled = !busy && recipient.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("发送申请") }
+
+        Text("接受好友申请", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = requestId,
+            onValueChange = { requestId = it },
+            label = { Text("申请 ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            onClick = { vm.acceptRelationRequest(requestId.trim()) },
+            enabled = !busy && requestId.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("接受申请") }
+
+        MessageBanner(state.relationAction)
+        OutlinedButton(onClick = { vm.go(AppScreen.Home) }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+    }
+}
+
+@Composable
+private fun RelationRow(relation: RelationView) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(relation.otherDisplayName ?: relation.otherAccountId, style = MaterialTheme.typography.titleSmall)
+            Text(relation.otherAccountId, style = MaterialTheme.typography.bodySmall)
+            Text("状态：${relation.status}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ account switch
+
+@Composable
+private fun AccountSwitchScreen(vm: AppViewModel, state: AppState) {
+    PageColumn(title = "切换服务器 / 账号") {
+        MessageBanner(state.actionMessage)
+        Text("已登录账号", style = MaterialTheme.typography.titleMedium)
+        if (state.accounts.isEmpty()) {
+            Text("还没有登录过账号")
+        } else {
+            state.accounts.forEach { account -> AccountRow(account, state, vm) }
+        }
+        Button(
+            onClick = { vm.go(AppScreen.Auth) },
+            enabled = !state.submitting,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("登录其他账号") }
+        OutlinedButton(onClick = { vm.go(AppScreen.Home) }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+    }
+}
+
+@Composable
+private fun AccountRow(account: AccountSummary, state: AppState, vm: AppViewModel) {
+    val active = state.activeAccount?.key == account.key
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                (if (active) "● " else "") + account.displayName,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(account.key.accountId, style = MaterialTheme.typography.bodySmall)
+            Text(account.key.serverId, style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = { vm.switchAccount(account) },
+                enabled = !active && !state.submitting,
+            ) { Text(if (active) "当前账号" else "切换") }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ shared bits
+
+@Composable
+private fun PageColumn(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        content()
+    }
+}
+
+@Composable
+private fun MenuButton(label: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(label) }
+}
+
+@Composable
+private fun LabeledValue(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Inline banner for an action result; keeps the page itself interactive. */
+@Composable
+private fun MessageBanner(state: UiState<*>?) {
+    if (state == null) return
+    when (state) {
+        is UiState.Content -> Text(
+            state.value?.toString().orEmpty().ifBlank { "操作成功" },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        is UiState.Failure -> Text("${state.message}${state.code?.let { "（$it）" } ?: ""}")
+        is UiState.Offline -> Text("网络不可用：${state.message}")
+        is UiState.PermissionDenied -> Text("没有权限或会话已过期")
+        is UiState.Loading -> Text("处理中…")
+        is UiState.Empty -> Unit
+    }
+}

@@ -18,7 +18,10 @@ object UuidV7 {
     }
 
     private fun format(msb: Long, lsb: Long): String {
-        val hex = msb.toString(16).padStart(16, '0') + lsb.toString(16).padStart(16, '0')
+        // Long.toString(radix) keeps the sign for negative values; the variant
+        // bit makes lsb negative, so use the unsigned hex form for both halves.
+        val hex = java.lang.Long.toHexString(msb).padStart(16, '0') +
+            java.lang.Long.toHexString(lsb).padStart(16, '0')
         return buildString(36) {
             hex.forEachIndexed { index, ch ->
                 if (index == 8 || index == 12 || index == 16 || index == 20) append('-')
