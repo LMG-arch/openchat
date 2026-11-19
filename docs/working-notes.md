@@ -6962,5 +6962,34 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；`dev test unit: OK (723 test(s), 0 failed)`，
 716 → **723**；CK-13 扫描面 819 → **820 文件**零命中；CK-14 OK）。直接跑 `bash .dc8.sh`
 即含全部环境变量与 `SOURCE_DATE_EPOCH` 无关的路径，**不要**手工拼 `dev check` 环境。
+**合并哈希**：`a900a43`（初版）/ `ed7ff31`（修正+证据）合回 `develop`，合并提交 **`0c2d4a8`**。
 **下一任务编号 = 无**（70 完成 / 10 环境缺席）；下一可选开工点是 D-A-316（幂等键请求头
 `$ref` 判据）。
+
+## 续会话 101（2026-11-19）：D-A-316 写接口 operation 必须精确 `$ref` 幂等键组件
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；分支 `feature/T-P8-08-idempotency-ref-guard`（基于 `develop` 0c2d4a8）。
+
+**本轮缺口（先测后施工）**：手册 2.7 要求全部写接口必填 `X-Openchat-Idempotency-Key`。
+既有 `test_route_doc_idempotency_guard`（D-A-265）只把「operation 是否引用幂等键」作为一个布尔值，
+用 `ref.rsplit("/",1)[-1] == "idempotencyKey"` 判定——**不校验引用路径是否为本文件
+`#/components/parameters/idempotencyKey`**，也不校验组件定义本身（头名 / `in: header` /
+`required: true` / `schema.$ref` 指向 `common.schema.json#/$defs/IdempotencyKey`）。
+若某写接口内联一份同名请求头（或引用外部路径 / 拼错组件名），D-A-265 的布尔面仍可能为真，
+组件定义漂移也无人发现。实测当前 88 个写 operation 全部精确引用、4 份含写接口的文档组件齐全
+（`server` 文档仅 GET 故无组件）——**零现存违约**，本轮把口径固化为判据。
+
+**设计**：新增 `tests/unit/test_openapi_idempotency_ref_guard.py`：
+① 每份 openapi 文档的写方法（POST/PUT/PATCH/DELETE）operation 的 `parameters` 必须**精确包含**
+`#/components/parameters/idempotencyKey`；
+② 有写 operation 的文档必须定义该组件，且 `name` / `in: header` / `required: true` /
+`schema.$ref` 指向 `../schemas/common.schema.json#/$defs/IdempotencyKey` 四要素齐全；
+③ 写 operation 不得内联重复声明同名请求头（避免双声明 / 绕过组件）；
+④ `common.schema.json` 的 `IdempotencyKey` 存在且为有界字符串；
+⑤ 纯函数负向自证 + 扫描面非平凡（≥1 文档 / 88 写 operation 活体）。
+
+**下一步**：实现判据 → 单测全绿 → 负向验证（临时改一处引用为内联 / 改组件名 → 必红，逐字节还原）→
+`dev check`（复用 `.dc8.sh` 或环境变量 `JAVA_HOME` + `OPENCHATCTL_GRADLE_HOME`，Python 用
+`D:\tools\python313\python.exe`）→ 进度表 + 决策 → 合回 develop。
+
+**D-A-316 收口（续会话 101）**：判据 `tests/unit/test_openapi_idempotency_ref_guard.py` **8 项**全绿；负向验证改组件名 → **1 FAILED**（点名 40 个写 operation），`cmp` 逐字节还原；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **731 项 / 0 失败**，723 → 731；CK-13 扫描面 820 → **821 文件**零命中；CK-14 OK）。**下一任务编号 = 无**；下一可选开工点：读接口是否被误加幂等键（本轮按手册未禁止，未立项）、文档正文历史内容级判据（D-A-307 只做提交信息）。
