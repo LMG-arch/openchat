@@ -7250,3 +7250,5 @@ smudge 必红 / 未被引用的全局 smudge 绿 / 仅 clean 绿 / CK-14 端到�
 **下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
 
 **D-A-326 收口（续会话 112）**：新增 `filter_view_drivers()`——仓库本地 config 的任何 `filter.<driver>.smudge` / `.process` 一律判红；全局 / 系统 scope 仅当 attributes 经 `_referenced_filter_drivers()` 实际引用时判红（避免 `git lfs install` 全局 `filter.lfs.*` 恒红）；`.clean` 不判。`check_filter_view_drivers()` 接入 CK-14，命中 exit 4。判据 `tests/unit/test_filter_driver_guard.py` **7 项**全绿；负向验证摘掉接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **809 项 / 0 失败**，802 → 809；CK-13 扫描面 830 → **831 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+**D-A-326 合并哈希**：分支 `feature/T-P8-08-filter-driver-guard` 以 `eaa1725`（实现+判据）/ `00e728b`（决策、进度与门禁证据）合回 `develop`，合并提交 **`dc42c7b`**。下一任务编号 = 无（70 完成 / 10 环境缺席）。
