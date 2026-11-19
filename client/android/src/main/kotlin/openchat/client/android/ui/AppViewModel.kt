@@ -26,8 +26,11 @@ import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.ConversationSendMessageRequest
+import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanRegistrationRequest
+import openchat.contracts.model.MessageView
 import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationView
 import openchat.contracts.model.ServerMetadata
@@ -43,6 +46,8 @@ sealed interface AppScreen {
     data object AgentCredential : AppScreen
     data object RelationRequests : AppScreen
     data object AccountSwitch : AppScreen
+    data object Conversations : AppScreen
+    data object Chat : AppScreen
 }
 
 /**
@@ -67,6 +72,22 @@ data class AppState(
     val credential: UiState<openchat.client.android.data.StoredAgentCredential>? = null,
     val relations: UiState<List<RelationView>>? = null,
     val relationAction: UiState<String>? = null,
+    /** Conversation list page (keyset pagination; cursor is server-issued). */
+    val conversations: UiState<List<ConversationSummary>>? = null,
+    val conversationCursor: String? = null,
+    val conversationHasMore: Boolean = false,
+    val conversationsLoadingMore: Boolean = false,
+    /** Currently open conversation and its history. */
+    val chat: ConversationSummary? = null,
+    val messages: UiState<List<MessageView>>? = null,
+    val messageCursor: String? = null,
+    val messageHasMore: Boolean = false,
+    val messagesLoadingMore: Boolean = false,
+    val chatReadSeq: Long? = null,
+    val outgoing: List<OutgoingMessage> = emptyList(),
+    val chatDraft: String = "",
+    val sending: Boolean = false,
+    val chatAction: UiState<String>? = null,
 )
 
 /**
@@ -105,6 +126,7 @@ class AppViewModel(
             AppScreen.AgentCredential -> loadCredential()
             AppScreen.RelationRequests -> loadRelations()
             AppScreen.AccountSwitch -> refreshAccounts()
+            AppScreen.Conversations -> loadConversations()
             else -> Unit
         }
     }
@@ -113,6 +135,8 @@ class AppViewModel(
         val target = when (_state.value.screen) {
             AppScreen.ServerSelection -> AppScreen.ServerSelection
             AppScreen.Auth, AppScreen.Home -> AppScreen.ServerSelection
+            AppScreen.Chat -> AppScreen.Conversations
+            AppScreen.Conversations -> AppScreen.Home
             else -> AppScreen.Home
         }
         if (target == AppScreen.Home && _state.value.activeAccount == null) {
@@ -447,6 +471,245 @@ class AppViewModel(
         }
     }
 
+    // ---------------------------------------------------------------- conversations / chat
+
+    fun openConversations() {
+        _state.update { it.copy(screen = AppScreen.Conversations) }
+        loadConversations()
+    }
+
+    fun loadConversations(loadMore: Boolean = false) {
+        val (server, token) = context() ?: return
+        if (loadMore && (!_state.value.conversationHasMore || _state.value.conversationsLoadingMore)) return
+        val existing = (_state.value.conversations as? UiState.Content)?.value.orEmpty()
+        val cursor = if (loadMore) _state.value.conversationCursor else null
+        _state.update {
+            it.copy(
+                conversations = if (loadMore) it.conversations else UiState.Loading,
+                conversationsLoadingMore = loadMore,
+            )
+        }
+        scope.launch {
+            when (val result = api.conversations(server.baseUrl, token, cursor)) {
+                is ApiResult.Success -> {
+                    val merged = if (loadMore) {
+                        mergeConversations(existing, result.value.value.items)
+                    } else {
+                        result.value.value.items
+                    }
+                    _state.update {
+                        it.copy(
+                            conversations = if (merged.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Content(merged)
+                            },
+                            conversationCursor = result.value.nextCursor,
+                            conversationHasMore = result.value.hasMore,
+                            conversationsLoadingMore = false,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        conversations = if (loadMore) it.conversations else result.error.toUiState(),
+                        conversationsLoadingMore = false,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Open a conversation, load its newest page and advance the read cursor. */
+    fun openChat(conversation: ConversationSummary) {
+        _state.update {
+            it.copy(
+                screen = AppScreen.Chat,
+                chat = conversation,
+                messages = UiState.Loading,
+                messageCursor = null,
+                messageHasMore = false,
+                chatReadSeq = conversation.readPosition?.lastReadSeq,
+                outgoing = it.outgoing.filter { pending -> pending.conversationId == conversation.conversationId },
+                chatDraft = "",
+                chatAction = null,
+            )
+        }
+        loadMessages()
+    }
+
+    fun loadMessages(loadMore: Boolean = false) {
+        val (server, token) = context() ?: return
+        val conversation = _state.value.chat ?: return
+        if (loadMore && (!_state.value.messageHasMore || _state.value.messagesLoadingMore)) return
+        val existing = (_state.value.messages as? UiState.Content)?.value.orEmpty()
+        val cursor = if (loadMore) _state.value.messageCursor else null
+        _state.update {
+            it.copy(
+                messages = if (loadMore) it.messages else UiState.Loading,
+                messagesLoadingMore = loadMore,
+            )
+        }
+        scope.launch {
+            when (val result = api.messages(server.baseUrl, token, conversation.conversationId, cursor)) {
+                is ApiResult.Success -> {
+                    val page = result.value.value
+                    val merged = mergeHistory(if (loadMore) existing else emptyList(), page.items)
+                    _state.update {
+                        it.copy(
+                            messages = if (merged.isEmpty()) UiState.Empty else UiState.Content(merged),
+                            messageCursor = result.value.nextCursor,
+                            messageHasMore = result.value.hasMore,
+                            messagesLoadingMore = false,
+                            // Confirmed outgoing rows disappear once the server page carries them.
+                            outgoing = it.outgoing.filterNot { pending ->
+                                pending.conversationId == conversation.conversationId &&
+                                    pending.serverMessageId != null &&
+                                    merged.any { message -> message.messageId == pending.serverMessageId }
+                            },
+                        )
+                    }
+                    if (!loadMore) markRead(conversation, merged)
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        messages = if (loadMore) it.messages else result.error.toUiState(),
+                        messagesLoadingMore = false,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Best-effort, monotonic read cursor. Failure never blocks reading. */
+    private fun markRead(conversation: ConversationSummary, messages: List<MessageView>) {
+        val (server, token) = context() ?: return
+        val newest = messages.maxOfOrNull { it.serverSeq } ?: conversation.lastSeq ?: return
+        val previous = _state.value.chatReadSeq
+        val target = advanceReadPosition(previous, newest) ?: return
+        if (previous != null && target <= previous) return
+        _state.update { it.copy(chatReadSeq = target) }
+        scope.launch {
+            when (val result = api.markRead(server.baseUrl, token, conversation.conversationId, target, UuidV7.newId())) {
+                is ApiResult.Success -> {
+                    val confirmed = result.value
+                    _state.update {
+                        it.copy(
+                            chatReadSeq = advanceReadPosition(it.chatReadSeq, confirmed.lastReadSeq),
+                            conversations = (it.conversations as? UiState.Content)?.let { content ->
+                                UiState.Content(
+                                    content.value.map { summary ->
+                                        if (summary.conversationId == confirmed.conversationId) {
+                                            summary.copy(readPosition = confirmed, unreadCount = 0)
+                                        } else {
+                                            summary
+                                        }
+                                    },
+                                )
+                            } ?: it.conversations,
+                            chat = it.chat?.let { open ->
+                                if (open.conversationId == confirmed.conversationId) {
+                                    open.copy(readPosition = confirmed, unreadCount = 0)
+                                } else {
+                                    open
+                                }
+                            },
+                        )
+                    }
+                }
+                is ApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun editChatDraft(text: String) {
+        _state.update { it.copy(chatDraft = text) }
+    }
+
+    fun sendMessage() {
+        val (server, token) = context() ?: return
+        val conversation = _state.value.chat ?: return
+        val text = _state.value.chatDraft.trim()
+        if (text.isEmpty()) {
+            _state.update { it.copy(chatAction = UiState.Failure("消息内容不能为空")) }
+            return
+        }
+        if (_state.value.sending) return
+        val pending = OutgoingMessage(
+            localId = UuidV7.newId(),
+            conversationId = conversation.conversationId,
+            content = text,
+            idempotencyKey = UuidV7.newId(),
+            delivery = OutgoingDelivery.SENDING,
+        )
+        _state.update {
+            it.copy(outgoing = it.outgoing + pending, chatDraft = "", sending = true, chatAction = null)
+        }
+        deliver(server, token, pending)
+    }
+
+    /** Retry reuses the original idempotency key, so the server cannot double-insert. */
+    fun retryMessage(localId: String) {
+        val (server, token) = context() ?: return
+        val pending = _state.value.outgoing.firstOrNull {
+            it.localId == localId && it.delivery == OutgoingDelivery.FAILED
+        } ?: return
+        _state.update {
+            it.copy(
+                sending = true,
+                outgoing = it.outgoing.map { row ->
+                    if (row.localId == localId) row.copy(delivery = OutgoingDelivery.SENDING) else row
+                },
+            )
+        }
+        deliver(server, token, pending.copy(delivery = OutgoingDelivery.SENDING))
+    }
+
+    private fun deliver(server: ServerProfile, token: String, pending: OutgoingMessage) {
+        scope.launch {
+            val request = ConversationSendMessageRequest(content = pending.content)
+            when (
+                val result = api.sendMessage(
+                    server.baseUrl,
+                    token,
+                    pending.conversationId,
+                    request,
+                    pending.idempotencyKey,
+                )
+            ) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        sending = false,
+                        outgoing = it.outgoing.map { row ->
+                            if (row.localId == pending.localId) {
+                                row.copy(
+                                    delivery = OutgoingDelivery.ACCEPTED,
+                                    serverMessageId = result.value.messageId,
+                                )
+                            } else {
+                                row
+                            }
+                        },
+                        chatAction = UiState.Content(deliveryLabel(OutgoingDelivery.ACCEPTED)),
+                    )
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        sending = false,
+                        outgoing = it.outgoing.map { row ->
+                            if (row.localId == pending.localId) {
+                                row.copy(delivery = OutgoingDelivery.FAILED)
+                            } else {
+                                row
+                            }
+                        },
+                        chatAction = result.error.toUiState(),
+                    )
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- accounts / switching
 
     fun refreshAccounts() {
@@ -470,6 +733,13 @@ class AppViewModel(
                 profile = null,
                 relations = null,
                 credential = null,
+                conversations = null,
+                chat = null,
+                messages = null,
+                outgoing = emptyList(),
+                chatDraft = "",
+                chatAction = null,
+                chatReadSeq = null,
                 actionMessage = if (restored) {
                     UiState.Content("已切换到 ${account.displayName}")
                 } else {
@@ -489,6 +759,13 @@ class AppViewModel(
                 profile = null,
                 relations = null,
                 credential = null,
+                conversations = null,
+                chat = null,
+                messages = null,
+                outgoing = emptyList(),
+                chatDraft = "",
+                chatAction = null,
+                chatReadSeq = null,
                 screen = AppScreen.Auth,
                 actionMessage = UiState.Content("已退出当前账号"),
             )

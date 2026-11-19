@@ -6,6 +6,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.accept
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -17,21 +18,38 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.AccountRegistrationView
+import openchat.contracts.model.ConversationListPage
+import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ErrorBody
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanLoginView
 import openchat.contracts.model.HumanRegistrationRequest
+import openchat.contracts.model.MessageHistoryPage
+import openchat.contracts.model.MessageView
+import openchat.contracts.model.ReadPosition
+import openchat.contracts.model.ReadPositionRequest
 import openchat.contracts.model.RelationList
 import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationRequestView
 import openchat.contracts.model.ServerMetadata
 import openchat.contracts.model.UpdateAccountProfileRequest
+
+/**
+ * Decoded resource plus the envelope's paging metadata. [nextCursor] is the
+ * server-issued keyset cursor; [hasMore] is set only by the server.
+ */
+data class Paged<T>(
+    val value: T,
+    val nextCursor: String? = null,
+    val hasMore: Boolean = false,
+)
 
 /**
  * HTTP client for the app surface. Only routes registered in
@@ -123,6 +141,72 @@ class OpenchatApiClient(
     suspend fun sync(baseUrl: String, accessToken: String): ApiResult<JsonElement> =
         call(baseUrl, HttpMethod.Get, "/api/app/v1/sync", accessToken)
 
+    // ---------------------------------------------------------------- conversations
+
+    suspend fun conversations(
+        baseUrl: String,
+        accessToken: String,
+        cursor: String? = null,
+        limit: Int = DEFAULT_PAGE_SIZE,
+    ): ApiResult<Paged<ConversationListPage>> =
+        callEnvelope(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/conversations",
+            token = accessToken,
+            query = mapOf("cursor" to cursor, "limit" to limit.toString()),
+        )
+
+    suspend fun messages(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        cursor: String? = null,
+        limit: Int = DEFAULT_PAGE_SIZE,
+    ): ApiResult<Paged<MessageHistoryPage>> =
+        callEnvelope(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/conversations/$conversationId/messages",
+            token = accessToken,
+            query = mapOf("cursor" to cursor, "limit" to limit.toString()),
+        )
+
+    suspend fun sendMessage(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        request: ConversationSendMessageRequest,
+        idempotencyKey: String,
+    ): ApiResult<MessageView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/conversations/$conversationId/messages",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(ConversationSendMessageRequest.serializer(), request),
+        )
+
+    suspend fun markRead(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        lastReadSeq: Long,
+        idempotencyKey: String,
+    ): ApiResult<ReadPosition> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Patch,
+            path = "/api/app/v1/conversations/$conversationId/read_position",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(
+                ReadPositionRequest.serializer(),
+                ReadPositionRequest(lastReadSeq),
+            ),
+        )
+
     private suspend inline fun <reified T> call(
         baseUrl: String,
         method: HttpMethod,
@@ -130,7 +214,27 @@ class OpenchatApiClient(
         token: String?,
         idempotencyKey: String? = null,
         body: String? = null,
-    ): ApiResult<T> {
+        query: Map<String, String?> = emptyMap(),
+    ): ApiResult<T> =
+        when (val paged = callEnvelope<T>(baseUrl, method, path, token, idempotencyKey, body, query)) {
+            is ApiResult.Success -> ApiResult.Success(paged.value.value, paged.status)
+            is ApiResult.Failure -> paged
+        }
+
+    /**
+     * One registered HTTP call. Successful bodies are unwrapped from the
+     * `{data, meta, error}` envelope; the paging cursor stays available to the
+     * caller so list screens never guess a next page.
+     */
+    private suspend inline fun <reified T> callEnvelope(
+        baseUrl: String,
+        method: HttpMethod,
+        path: String,
+        token: String?,
+        idempotencyKey: String? = null,
+        body: String? = null,
+        query: Map<String, String?> = emptyMap(),
+    ): ApiResult<Paged<T>> {
         val response = try {
             http.request(join(baseUrl, path)) {
                 this.method = method
@@ -138,6 +242,7 @@ class OpenchatApiClient(
                 accept(ContentType.Application.Json)
                 if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
                 if (idempotencyKey != null) header(IDEMPOTENCY_HEADER, idempotencyKey)
+                query.forEach { (name, value) -> if (!value.isNullOrBlank()) parameter(name, value) }
                 if (body != null) {
                     contentType(ContentType.Application.Json)
                     setBody(body)
@@ -150,12 +255,19 @@ class OpenchatApiClient(
         }
 
         if (response.status.isSuccess()) {
-            return try {
-                ApiResult.Success(response.body<T>(), response.status.value)
+            val raw = try {
+                response.bodyAsText()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                ApiResult.Failure(ApiFailure.Decode(failure.message ?: "unexpected response shape"))
+                return ApiResult.Failure(ApiFailure.Decode(failure.message ?: "unexpected response shape"))
+            }
+            return when (val parsed = ApiEnvelope.decode(raw, json, serializer<T>())) {
+                is EnvelopeResult.Ok -> ApiResult.Success(
+                    Paged(parsed.value, parsed.meta.nextCursor, parsed.meta.hasMore),
+                    response.status.value,
+                )
+                is EnvelopeResult.Invalid -> ApiResult.Failure(ApiFailure.Decode(parsed.reason))
             }
         }
         return ApiResult.Failure(errorFrom(response))
@@ -164,7 +276,7 @@ class OpenchatApiClient(
     private suspend fun errorFrom(response: HttpResponse): ApiFailure {
         val status = response.status
         val raw = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
-        val body = runCatching { json.decodeFromString(ErrorBody.serializer(), raw) }.getOrNull()
+        val body = ApiEnvelope.errorBody(raw, json, ErrorBody.serializer())
         val message = body?.message ?: "HTTP ${status.value}"
         val code = body?.code
         return when (status.value) {
@@ -185,6 +297,9 @@ class OpenchatApiClient(
         const val CONTRACT_VERSION = "0.1.0"
         const val API_VERSION_HEADER = "X-Openchat-Api-Version"
         const val IDEMPOTENCY_HEADER = "X-Openchat-Idempotency-Key"
+
+        /** Contract default page size (CFG-42 fallback CFG-39). */
+        const val DEFAULT_PAGE_SIZE = 30
 
         /** Registered version-gate code for an API version mismatch. */
         private const val VERSION_GATE_CODE = "OCH-4003"
