@@ -9,6 +9,9 @@ plugins {
 android {
     namespace = "openchat.client.android"
     compileSdk = 36
+    // Pin to the installed build-tools so AGP does not try to auto-download its
+    // default (35.0.0) on offline / restricted networks.
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "chat.openchat.app"
