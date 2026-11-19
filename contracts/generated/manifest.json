@@ -173,7 +173,7 @@
     "schemas/envelope.schema.json": "efa5aafbb8702b7109259b8de066e4f0239e59039c16b095e26e99b1af7334e3",
     "schemas/error.schema.json": "6a1883e86db71b80ba8a5f391c7a9ea443f5143917f4660cf40e50327fdb4803",
     "schemas/event-envelope.schema.json": "d53eb1fbc44a97bfa672dc98a65698cad2ba91a2c216b5a8e8529dde9c2461e9",
-    "schemas/governance.schema.json": "70e5311b33c228bc7e25dfed3c813077d4d2d37e5723cffc0c26b2f20ae6e1fa",
+    "schemas/governance.schema.json": "d8d3d95d3fa213d3ce16a2136bb077ae6288268a851741163d5e5a985ef32c06",
     "schemas/group.schema.json": "c37c6a15d62c41f1366199ea2de660831f654a8c6fc6d950ba517746ac7a9949",
     "schemas/media.schema.json": "6f31ed22f030f403d90dca88be9eae8bd53eafaf21352ff9c172f14776d3d8da",
     "schemas/message.schema.json": "a35fb1a401c332329e01edd41da22442bdd124868ff14fe17aa82cf1154d663d",

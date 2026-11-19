@@ -4409,14 +4409,18 @@
   `lifted_at` / `blocked_at` 是裸 `{"type": "string"}`。18 份 schema 的 53 个时间戳
   属性中仅这 4 个违约，CK-01 与既有 schema 守卫只查结构可解析，全部判绿——契约里
   「任意字符串」与实现产出的 UTC 毫秒串之间没有任何机器可读的绑定。
-- **决定**：4 个字段的内层裸 string 改为 `$ref Timestamp`，保留可空 `anyOf`；新增
+- **决定**：4 个字段的内层裸 string 改为与 `Timestamp` 等价的内联 `format` + 毫秒
+  `pattern`，保留可空 `anyOf`；新增
   `tests/unit/test_schema_timestamp_type_guard.py` 作为常驻判据，按字段命名
   （`*_at` / `timestamp` / `created` / `updated`）全量扫描 18 份 schema，要求直接或经
   `anyOf` / `oneOf` / `allOf` 指向 `Timestamp`，或内联 `format: date-time`。契约变更按
   CHG-027 登记，版本维持 0.1.0（类型收敛、字段零增删、非破坏性）。
 - **依据**：规格 R40 / 手册 2.9 与 3.5（契约差异必须有 CHG 登记）；冻结基线未禁止
   终态期间修正契约与实现事实的偏差，且这是守卫族（D-A-272 … 314）同一方法在契约侧的
-  延伸。按最保守方案只收敛 4 个已有字段，不新造字段、不改操作、不改错误码。
+  延伸。按最保守方案只强化 4 个已有字段，不新造字段、不改操作、不改错误码。
+- **为何不写 `$ref Timestamp`**：CK-12 会把 `$ref` 记为类型表达式变更（`string|null` →
+  `Timestamp|null`）并判破坏性，按手册 7.1 需升主版本 + 新基线 + 双跑；内联等价约束
+  指纹保持 `string`，与 `relay.lease_expires_at` 既有写法一致，是终态期最保守路径。
 - **取舍**：不按 description 语义推断时间字段（自由文本必造假阳性）；不要求全部
   `_id` 指向 `UuidV7`（复合透明标识会逼人改错契约）；接受 relay 面内联 `format: date-time`。
 - **判据**：7 项全绿；负向回退 `governance.schema.json` 至裸 string → 2 项 FAILED

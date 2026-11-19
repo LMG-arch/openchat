@@ -13,7 +13,9 @@ UTC 时区、可解析性全部丢失；而契约校验（CK-01）只查结构�
 实测（先测后施工，真实缺陷）：18 份 schema 的 53 个时间戳字段中，**4 个**是裸字符串——
 `governance.schema.json` 的 `resolved_at` / `banned_at` / `lifted_at` / `blocked_at`；
 其余 49 个已指向 `Timestamp`，或（`relay.lease_expires_at`）内联声明 `format: date-time`。
-已按最保守方案把 4 个字段改为可空 `Timestamp` 引用（CHG-027，纯类型收敛、无字段增删）。
+已按最保守方案把 4 个字段改为与 `Timestamp` 逐字等价的内联 `format` + 毫秒 `pattern`
+（CHG-027，纯语义约束补齐、无字段增删）。不写 `$ref`：CK-12 会把引用记为类型表达式
+变更并判破坏性（手册 7.1 需升主版本），内联等价约束指纹仍为 `string`。
 
 判据：
 
