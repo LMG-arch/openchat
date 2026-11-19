@@ -341,6 +341,68 @@ def check_historical_commit_messages(root: Path) -> str | None:
     )
 
 
+TAG_RECORD_SEP = "\x1e"
+TAG_FIELD_SEP = "\x1f"
+
+
+def annotated_tag_messages(root: Path) -> list[tuple[str, str]]:
+    """Every annotated tag's message.
+
+    附注 tag 是独立的 git object：既不在 `git log --all` 的输出里，也不经过任何
+    提交钩子（`git tag -a` 不触发 pre-commit / commit-msg）。实测 2026-11-19，
+    D-A-320。轻量 tag 没有自己的消息（其指向提交的 message 已由 D-A-307 覆盖），
+    按 objecttype 排除，避免同一内容重复计入。
+    """
+    out = git_output(
+        root, "for-each-ref", "refs/tags",
+        f"--format=%(objecttype){TAG_FIELD_SEP}%(refname:short)"
+        f"{TAG_FIELD_SEP}%(contents){TAG_RECORD_SEP}",
+    )
+    tags: list[tuple[str, str]] = []
+    for record in out.split(TAG_RECORD_SEP):
+        record = record.strip("\n")
+        if not record.strip():
+            continue
+        kind, _, rest = record.partition(TAG_FIELD_SEP)
+        name, _, message = rest.partition(TAG_FIELD_SEP)
+        if kind.strip() != "tag" or not name.strip():
+            continue
+        tags.append((name.strip(), message))
+    return tags
+
+
+def historical_tag_message_hits(root: Path) -> list[tuple[str, str, int, str]]:
+    """Scan annotated tag messages with the CK-13 rule set (D-A-320)."""
+    from . import privacy
+
+    rules = privacy.load_rules(root)
+    hits: list[tuple[str, str, int, str]] = []
+    for name, message in annotated_tag_messages(root):
+        for rule_name, line_no, snippet in privacy.scan_text(message, rules):
+            hits.append((name, rule_name, line_no, snippet))
+    return hits
+
+
+def check_historical_tag_messages(root: Path) -> str | None:
+    try:
+        hits = historical_tag_message_hits(root)
+    except FileNotFoundError:
+        return "CK-13 规则集缺失（contracts/privacy.yaml），附注 tag 消息无法扫描（D-A-320）"
+    except subprocess.CalledProcessError as exc:
+        return (
+            f"无法读取 git tag（{exc}）：附注 tag 消息闸不得静默跳过（fail-closed，D-A-320）"
+        )
+    if not hits:
+        return None
+    shown = "; ".join(f"tag {name} [{rule}] line {line}" for name, rule, line, _ in hits[:5])
+    more = " …" if len(hits) > 5 else ""
+    return (
+        f"附注 tag 的消息中出现未脱密内容（硬约束 3 / CK-13 / D-A-320）: {shown}{more}。"
+        f"tag 对象不在 `git log --all` 内且不经过任何提交钩子，`git push --tags` 会原样"
+        f"上传；必须删除并按脱敏后的消息重建 tag 后再合并。"
+    )
+
+
 HISTORY_CONTENT_BASELINE = Path("docs/privacy-history-content-baseline.json")
 PATCH_COMMIT_PREFIX = "@@@"
 
@@ -535,6 +597,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 内容面：历史闸此前只查路径名（D-A-305），commit 文本本身从未被扫描（D-A-307）。
     failure = check_historical_commit_messages(repo)
+    if failure:
+        problems.append(failure)
+
+    # tag 消息面：附注 tag 是独立 object，不在 `git log --all` 内、不过任何提交钩子
+    # （D-A-320）。标签消息同属元数据载体。
+    failure = check_historical_tag_messages(repo)
     if failure:
         problems.append(failure)
 
