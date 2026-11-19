@@ -7177,3 +7177,7 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **797 项 /
 0 失败**，788 → 797；CK-13 扫描面 829 → **830 文件**零命中；CK-14 OK）。**下一任务
 编号 = 无**（70 完成 / 10 环境缺席）。
+
+**D-A-324 合并哈希**：分支 `feature/T-P8-08-history-completeness-guard` 以 `6495cde`
+（开工笔记）/ `d74df31`（实现+判据）/ `c94e5f7`（决策、进度+门禁证据）合回
+`develop`，合并提交 **`2250079`**。下一任务编号 = 无（70 完成 / 10 环境缺席）。
