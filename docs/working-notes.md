@@ -7087,3 +7087,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含 `--no-replace-objects`。
 
 **下一步**：改 `release_check.py` → 判据 → 负向验证（摘接线必红）→ `bash .dc8.sh` → 进度/决策 → 合回 develop。
+
+**D-A-321 收口（续会话 107）**：`git_output()` 与基线读取的 `show` / `cat-file` / `merge-base` 统一加 `--no-replace-objects`；新增 `replacement_refs()` / `check_replacement_refs()` 接入 CK-14，存在任何替换引用即 exit 4（fail-closed）。探针实证替换前 `git log -p` 零命中、加环境变量后命中 1 次。判据 `tests/unit/test_git_replace_guard.py` **7 项**全绿；负向验证摘掉接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致；相关历史闸 63 项一次全绿。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **773 项 / 0 失败**，766 → 773；CK-13 扫描面 826 → **827 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
