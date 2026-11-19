@@ -6993,3 +6993,13 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 `D:\tools\python313\python.exe`）→ 进度表 + 决策 → 合回 develop。
 
 **D-A-316 收口（续会话 101）**：判据 `tests/unit/test_openapi_idempotency_ref_guard.py` **8 项**全绿；负向验证改组件名 → **1 FAILED**（点名 40 个写 operation），`cmp` 逐字节还原；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **731 项 / 0 失败**，723 → 731；CK-13 扫描面 820 → **821 文件**零命中；CK-14 OK）。**下一任务编号 = 无**；下一可选开工点：读接口是否被误加幂等键（本轮按手册未禁止，未立项）、文档正文历史内容级判据（D-A-307 只做提交信息）。
+
+## 续会话 102（2026-11-19）：D-A-317 历史提交的文件内容必须过 CK-13
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；分支 `feature/T-P8-08-history-content-guard`（基于 `develop` 2fdbcb6）。
+
+**本轮缺口（先测后施工）**：CK-13 只扫当前工作区树；CK-14 已有禁名文件判据（D-A-305，路径级）与提交信息判据（D-A-307，message 级）。但**历史提交里新增行的文件内容**从未被扫描：某文件曾在普通文件名下含未脱密手机号、后来被清理/删除，工作区与路径面都零痕迹，历史仍永久保留。硬约束 3 明令「禁止进入任何提交及历史，禁止先上传再删除」。
+
+**设计（最保守）**：`release_check.py` 新增 `historical_content_hits()`：`git log --all -p --no-color --no-ext-diff --format=<记录分隔>`，只取 patch 中以 `+` 开头的新增行（被删内容必在其更早的某个 `+` 行出现过；合并提交不产生新内容），逐行用 `privacy.scan_text` 同一规则集扫描；接入 CK-14，命中即 exit 4。先实测本仓历史是否有真实命中与耗时，再决定判据阈值。误报只能改写历史，不放宽规则。
+
+**下一步**：探针实测 → 实现 → 判据（泄漏必红 / 干净必绿 / 删除后仍红 / 无假阳性 / 真实仓零命中）→ 负向验证 → `dev check` → 进度 + 决策 → 合回 develop。
