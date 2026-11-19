@@ -6932,3 +6932,35 @@ staged 模式不变（仍只读 index）。判据覆盖：未跟踪命中必暴�
 CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\python.exe`
 （3.15 无 `rpds.rpds`），并设 `JAVA_HOME` 与 `OPENCHATCTL_GRADLE_HOME`。
 **下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+## 续会话 100（2026-11-19）：D-A-315 契约时间戳字段必须指向共享 Timestamp 类型
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；分支 `feature/T-P8-08-timestamp-type-guard`（基于 `develop` 08e7969）。
+
+**本轮缺口（先测后施工）**：18 份 `contracts/schemas/*.json` 的 53 个时间戳属性中，
+`governance.schema.json` 的 `resolved_at` / `banned_at` / `lifted_at` / `blocked_at`
+是裸 `{"type": "string"}`；其余 49 个指向 `common.schema.json#/$defs/Timestamp`
+（唯一例外 `relay.lease_expires_at` 内联 `format: date-time`）。CK-01 / 既有
+`*_schema*` 守卫只查结构可解析，不查「时间字段是否仍带毫秒 UTC 约束」，故全绿。
+
+**设计（最保守）**：4 个字段改为与 `Timestamp` 等价的内联 `format: date-time` + 毫秒
+`pattern`（`anyOf` 结构不变）。不写 `$ref`：CK-12 会把引用记为类型表达式变更并判破坏性，
+按手册 7.1 需升主版本 + 新基线 + 双跑；内联等价约束指纹仍为 `string`。新增 `tests/unit/test_schema_timestamp_type_guard.py` 7 项：
+真实仓全量扫描（违约点名文件/字段/片段）、扫描面非平凡且含 4 个活体字段、
+裸字符串判红、可空 Timestamp 放行、内联 date-time 放行、空 schema 判红。
+契约变更按 CHG-027 登记（纯类型收敛、字段零增删、非破坏性）。
+
+**待办（编号 D-A-316）**：写接口 operation 是否真的 `$ref` 了
+`components.parameters.idempotencyKey` 尚无判据——留待下一轮按同族方法施工。
+
+**续会话 100 收口**：`contract generate`（`SOURCE_DATE_EPOCH=1794832176`）重算 manifest 源哈希为
+真实字节 `d8d3d95…`（手工登记值 `0dc77c4…` 是旧值，已由生成器纠正，`contracts/generated/` 仅
+`manifest.json` 一行变化）；判据 **7 项全绿**；负向验证把一处 `format: date-time` 改为 `date`
+→ **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。**首跑 `dev check` 抓回归**：CHANGELOG 里反引号
+包裹的 `` `relay.lease_expires_at` `` 被 `test_contract_event_reference_guard`（D-A-252）
+判为未登记事件；改为「`relay` 面的 `lease_expires_at`」后复跑 **ALL 13 STAGES GREEN /
+`EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；`dev test unit: OK (723 test(s), 0 failed)`，
+716 → **723**；CK-13 扫描面 819 → **820 文件**零命中；CK-14 OK）。直接跑 `bash .dc8.sh`
+即含全部环境变量与 `SOURCE_DATE_EPOCH` 无关的路径，**不要**手工拼 `dev check` 环境。
+**下一任务编号 = 无**（70 完成 / 10 环境缺席）；下一可选开工点是 D-A-316（幂等键请求头
+`$ref` 判据）。

@@ -166,7 +166,9 @@
         "resolved_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
             },
             {
               "type": "null"
@@ -327,7 +329,9 @@
         "banned_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
             },
             {
               "type": "null"
@@ -338,7 +342,9 @@
         "lifted_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
             },
             {
               "type": "null"
@@ -393,7 +399,9 @@
         "blocked_at": {
           "anyOf": [
             {
-              "type": "string"
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
             },
             {
               "type": "null"
