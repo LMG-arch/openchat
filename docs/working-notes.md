@@ -7167,3 +7167,13 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 `diff.<drv>.binary=true` 必红 / 干净仓绿 / CK-14 端到端 exit 4 / 真实仓零命中。
 
 **下一步**：实现 → 判据 → 负向验证（摘接线必红）→ `bash .dc8.sh` → 进度/决策 → 合回 develop。
+
+**D-A-324 收口（续会话 110）**：`git_env()` 增加 `GIT_ATTR_NOSYSTEM=1`；新增
+`diff_suppressing_attributes()`（`git check-attr -z --all --stdin` 对全部 tracked
+路径求值，`diff`/`text` 为 unset 且非既有二进制白名单扩展名即红）、
+`diff_binary_drivers()`（`diff.<drv>.binary=true` 即红），`check_diff_suppressing_attributes()`
+接入 CK-14，命中 exit 4。判据 `tests/unit/test_diff_attribute_guard.py` **9 项**全绿；
+负向验证摘掉接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check`
+**ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **797 项 /
+0 失败**，788 → 797；CK-13 扫描面 829 → **830 文件**零命中；CK-14 OK）。**下一任务
+编号 = 无**（70 完成 / 10 环境缺席）。

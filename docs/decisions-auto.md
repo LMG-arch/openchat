@@ -4628,3 +4628,33 @@
   CK-14 端到端 exit 4 / 真实仓零 grafts / `git_output` 静态含 `GIT_GRAFT_FILE` /
   `graft_file_path` 不受 `GIT_GRAFT_FILE` 影响）。负向验证：摘掉 CK-14 接线 →
   **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+
+### D-A-324 diff 抑制属性不得让历史内容闸失明（2026-11-19）
+
+- **问题**：`historical_content_hits()` 只解析 `git log -p` 的 `+` 新增行，而 diff
+  输出受 attributes 控制。探针 `D:/work/toolchain/probe_da324` 实证：历史提交含合成
+  手机号，随后提交 `.gitattributes` 写入 `* -diff`，`git log --all -p` 对泄漏文件只
+  输出 `Binary files ... differ`，`^+` 命中 **0**；`-c core.attributesFile=<devnull>`
+  与 `GIT_ATTR_NOSYSTEM=1` 均无效（仓库内 `.gitattributes` 仍然生效）。`.git/info/
+  attributes` 与本地 `diff.<driver>.binary=true` 是同类本地视图改写。与 D-A-296…323
+  同族——输入视图静默失明，而 push 上传的仍是原始文本。
+- **决定**：① `git_env()` 增加 `GIT_ATTR_NOSYSTEM=1`，系统级 attributes 不参与；
+  ② 新增 `diff_suppressing_attributes(root)`：用 `git check-attr -z --all --stdin`
+  对全部 `git ls-files` 路径求值（同时覆盖仓库内 / `.git/info` / 全局 attributes），
+  凡某路径 `diff` 或 `text` 为 unset 且扩展名不在既有合法二进制白名单
+  （jar/png/jpg/jpeg/gif/ico/webp/zip/gz/pdf）内，即判为「属性让内容闸失明」，点名
+  路径；③ 新增 `diff_binary_drivers(root)`：`git config --get-regexp
+  '^diff\..*\.binary$'` 任一为真即红；④ `check_diff_suppressing_attributes()` 接入
+  `run_release_check`（CK-14），命中 exit 4。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史，禁止先上传再删除）；硬约束 4
+  （判据看到的对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4 禁止合并」；
+  同族 fail-closed 原则（D-A-296…323）。
+- **取舍**：不尝试在扫描时临时覆盖 attributes（环境变量无法屏蔽仓库内文件，且临时
+  改写会让判据与真实视图脱节），而是直接判红并要求移除抑制标记；白名单只保留既有
+  明确二进制扩展名，避免自造口径。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/`
+  改动。
+- **判据**：`tests/unit/test_diff_attribute_guard.py` **9 项**（`* -diff` 必红且点名
+  leak.txt / 白名单二进制放行 / `-text` 必红 / `.git/info/attributes` 必红 /
+  `diff.<drv>.binary=true` 必红 / 干净仓绿 / CK-14 端到端 exit 4 / `git_env` 中和
+  系统 attributes / 真实仓零命中）。负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，
+  `cp` 还原后 `cmp` 逐字节一致。
