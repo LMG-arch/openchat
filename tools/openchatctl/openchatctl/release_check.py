@@ -434,15 +434,20 @@ def load_history_content_baseline(root: Path) -> str:
 def historical_content_hits(root: Path) -> list[tuple[str, str, str, str]]:
     """Scan every added line of every commit after the baseline with CK-13 rules.
 
-    `+` 行覆盖泄漏面：被删除的内容必在其更早的某个提交里以 `+` 行出现；
-    合并提交不引入新内容。`--unified=0` 去掉上下文行，避免同一命中重复计数。
+    `+` 行覆盖泄漏面：被删除的内容必在其更早的某个提交里以 `+` 行出现。
+    `--unified=0` 去掉上下文行，避免同一命中重复计数。
+
+    `-m` 必需（D-A-319）：`git log -p` 默认**不输出合并提交的 diff**，而冲突消解
+    时写入的行不来自任何父提交——evil merge 的新增内容因此是历史内容闸的盲区。
+    `-m` 让合并提交对每个父提交分别出 diff，只取 `+` 行的解析逻辑不变；重复内容
+    早已在各自提交中被扫到，重复命中只影响展示条数，不引入新判据。
     """
     from . import privacy
 
     baseline = load_history_content_baseline(root)
     rules = privacy.load_rules(root)
     out = git_output(
-        root, "log", "--all", "--not", baseline, "-p", "--unified=0",
+        root, "log", "--all", "--not", baseline, "-m", "-p", "--unified=0",
         "--no-color", "--no-ext-diff", f"--format={PATCH_COMMIT_PREFIX}%H",
     )
     hits: list[tuple[str, str, str, str]] = []
