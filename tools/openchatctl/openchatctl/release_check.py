@@ -269,9 +269,15 @@ def check_replacement_refs(root: Path) -> str | None:
 
 
 def historical_secret_paths(root: Path) -> list[str]:
-    """Every path ever added on any ref that the commit gate forbids by name."""
+    """Every path ever added on any ref or reflog entry that the commit gate forbids by name.
+
+    `--reflog` 必需（D-A-322）：`git log --all` 只覆盖**当前 ref** 可达的提交。
+    `git commit --amend` / `git reset --hard` 会把含禁名文件的提交从历史摘掉，
+    对象仍留在对象库并可经 reflog / `git fsck` 恢复——旧扫描面对它零痕迹。
+    """
     out = git_output(
-        root, "log", "--all", "--pretty=format:", "--name-only", "--diff-filter=A",
+        root, "log", "--all", "--reflog", "--pretty=format:",
+        "--name-only", "--diff-filter=A",
     )
     return sorted({
         line.strip() for line in out.splitlines()
@@ -335,11 +341,16 @@ def historical_commit_message_hits(root: Path) -> list[tuple[str, str, int, str]
     提交入口可被 `--no-verify` / fast-forward 合并绕过（D-A-305 同一教训），
     故历史里已有的提交信息必须由门禁自己复核。只读 message、不读 patch，
     实测 912 条历史零命中、代价可忽略。
+
+    `--reflog` 必需（D-A-322）：被 `--amend` / `reset --hard` 摘掉的提交不在
+    `--all` 可达面内，但其信息仍在对象库中；消息闸不能只信当前 ref。
     """
     from . import privacy
 
     rules = privacy.load_rules(root)
-    out = git_output(root, "log", "--all", f"--format=%H{MSG_FIELD_SEP}%B{MSG_RECORD_SEP}")
+    out = git_output(
+        root, "log", "--all", "--reflog", f"--format=%H{MSG_FIELD_SEP}%B{MSG_RECORD_SEP}",
+    )
     hits: list[tuple[str, str, int, str]] = []
     for record in out.split(MSG_RECORD_SEP):
         record = record.strip("\n")
@@ -529,13 +540,17 @@ def historical_content_hits(root: Path) -> list[tuple[str, str, str, str]]:
     时写入的行不来自任何父提交——evil merge 的新增内容因此是历史内容闸的盲区。
     `-m` 让合并提交对每个父提交分别出 diff，只取 `+` 行的解析逻辑不变；重复内容
     早已在各自提交中被扫到，重复命中只影响展示条数，不引入新判据。
+
+    `--reflog` 必需（D-A-322）：`--all` 只覆盖当前 ref 可达的提交。`--amend` /
+    `reset --hard` 摘掉的提交仍在对象库（可经 reflog 恢复），其新增行若不被扫描，
+    就形成与 `git replace`（D-A-321）同类的输入视图盲区。
     """
     from . import privacy
 
     baseline = load_history_content_baseline(root)
     rules = privacy.load_rules(root)
     out = git_output(
-        root, "log", "--all", "--not", baseline, "-m", "-p", "--unified=0",
+        root, "log", "--all", "--reflog", "--not", baseline, "-m", "-p", "--unified=0",
         "--no-color", "--no-ext-diff", f"--format={PATCH_COMMIT_PREFIX}%H",
     )
     hits: list[tuple[str, str, str, str]] = []
