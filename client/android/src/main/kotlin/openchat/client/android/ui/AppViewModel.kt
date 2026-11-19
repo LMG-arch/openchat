@@ -25,6 +25,17 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
+import openchat.client.android.media.GalleryAccess
+import openchat.client.android.media.GalleryAccessPolicy
+import openchat.client.android.media.ImagePickOutcome
+import openchat.client.android.media.ImageUploadQueue
+import openchat.client.android.media.MediaGateway
+import openchat.client.android.media.MediaSendPlanner
+import openchat.client.android.media.OrderedImageSelection
+import openchat.client.android.media.PickedImage
+import openchat.client.android.media.PreparedImage
+import openchat.client.android.media.UploadOutcome
+import openchat.client.android.media.UploadState
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ConversationSummary
@@ -88,6 +99,14 @@ data class AppState(
     val chatDraft: String = "",
     val sending: Boolean = false,
     val chatAction: UiState<String>? = null,
+    /** Image outbox for the open conversation, in send order (T-P3-02). */
+    val pickedImages: List<PickedImage> = emptyList(),
+    /** Per-image upload state, keyed by [PickedImage.id]. */
+    val imageUploads: Map<String, UploadState> = emptyMap(),
+    val uploadingImages: Boolean = false,
+    /** Inline gallery-permission / rejection notice; other features stay usable. */
+    val pickerNotice: String? = null,
+    val imageAction: UiState<String>? = null,
 )
 
 /**
@@ -108,6 +127,9 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private val profileSubmit = SubmitGuard()
+
+    /** Ordered image outbox; all ordering rules live in the tested pure class. */
+    private val imageSelection = OrderedImageSelection()
 
     init {
         refreshServers()
@@ -533,8 +555,14 @@ class AppViewModel(
                 outgoing = it.outgoing.filter { pending -> pending.conversationId == conversation.conversationId },
                 chatDraft = "",
                 chatAction = null,
+                pickedImages = emptyList(),
+                imageUploads = emptyMap(),
+                uploadingImages = false,
+                pickerNotice = null,
+                imageAction = null,
             )
         }
+        imageSelection.clear()
         loadMessages()
     }
 
@@ -667,7 +695,12 @@ class AppViewModel(
 
     private fun deliver(server: ServerProfile, token: String, pending: OutgoingMessage) {
         scope.launch {
-            val request = ConversationSendMessageRequest(content = pending.content)
+            val request = if (pending.mediaId != null) {
+                // A media message carries the asset id and no body text (FR-MED-004).
+                ConversationSendMessageRequest(mediaId = pending.mediaId)
+            } else {
+                ConversationSendMessageRequest(content = pending.content)
+            }
             when (
                 val result = api.sendMessage(
                     server.baseUrl,
@@ -707,6 +740,198 @@ class AppViewModel(
                     )
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- images (T-P3-02)
+
+    /**
+     * Gallery permission is advisory only: denial switches to the system photo
+     * picker and shows a notice, but never disables chat or any other page
+     * (AC-14).
+     */
+    fun onGalleryAccess(access: GalleryAccess) {
+        val plan = GalleryAccessPolicy.plan(access)
+        _state.update { it.copy(pickerNotice = plan.notice) }
+    }
+
+    /** Applies one picker callback; selection order is the send order. */
+    fun applyImagePick(outcome: ImagePickOutcome) {
+        if (outcome is ImagePickOutcome.PermissionDenied) {
+            onGalleryAccess(GalleryAccess.DENIED)
+            return
+        }
+        val applied = imageSelection.apply(outcome)
+        val rejected = applied.rejections.map { it.message }.distinct()
+        _state.update {
+            it.copy(
+                pickedImages = imageSelection.images,
+                imageAction = when {
+                    rejected.isNotEmpty() -> UiState.Failure(rejected.joinToString("；"))
+                    applied.duplicates > 0 -> UiState.Content("已跳过 ${applied.duplicates} 张重复图片")
+                    applied.added.isNotEmpty() ->
+                        UiState.Content("已选择 ${imageSelection.size} 张图片，按顺序发送")
+                    else -> it.imageAction
+                },
+            )
+        }
+    }
+
+    fun removePickedImage(id: String) {
+        if (imageSelection.remove(id)) syncImageSelection()
+    }
+
+    fun movePickedImageUp(id: String) {
+        if (imageSelection.moveUp(id)) syncImageSelection()
+    }
+
+    fun movePickedImageDown(id: String) {
+        if (imageSelection.moveDown(id)) syncImageSelection()
+    }
+
+    /** A file the intake layer refused (unsupported / too large / unreadable). */
+    fun rejectPickedImage(message: String) {
+        _state.update { it.copy(imageAction = UiState.Failure(message)) }
+    }
+
+    fun clearPickedImages() {
+        imageSelection.clear()
+        _state.update {
+            it.copy(pickedImages = emptyList(), imageUploads = emptyMap(), imageAction = null)
+        }
+    }
+
+    private fun syncImageSelection() {
+        _state.update { it.copy(pickedImages = imageSelection.images) }
+    }
+
+    /**
+     * Uploads the outbox strictly in order, then sends one media message per
+     * image. Upload retries reuse the same idempotency key, so a retry cannot
+     * create a duplicate asset.
+     */
+    fun sendPickedImages() {
+        val (server, token) = context() ?: return
+        val conversation = _state.value.chat ?: return
+        if (_state.value.uploadingImages || _state.value.sending) return
+        val prepared = imageSelection.images.mapNotNull { image ->
+            val format = image.format ?: return@mapNotNull null
+            PreparedImage(
+                id = image.id,
+                bytes = image.bytes,
+                format = format,
+                width = image.width,
+                height = image.height,
+            )
+        }
+        if (prepared.isEmpty()) {
+            _state.update { it.copy(imageAction = UiState.Failure("请先选择图片")) }
+            return
+        }
+        _state.update {
+            it.copy(
+                uploadingImages = true,
+                imageAction = null,
+                imageUploads = prepared.associate { image -> image.id to UploadState.Queued },
+            )
+        }
+        scope.launch {
+            val queue = ImageUploadQueue(
+                gateway = object : MediaGateway {
+                    override suspend fun requestUpload(
+                        request: openchat.contracts.model.MediaUploadRequest,
+                        idempotencyKey: String,
+                    ) = api.requestMediaUpload(server.baseUrl, token, request, idempotencyKey)
+
+                    override suspend fun uploadContent(
+                        mediaId: String,
+                        bytes: ByteArray,
+                        idempotencyKey: String,
+                    ) = api.uploadMediaContent(server.baseUrl, token, mediaId, bytes, idempotencyKey)
+                },
+                keyFactory = { id, phase -> "img-$id-$phase" },
+                onState = { id, upload ->
+                    _state.update { current ->
+                        current.copy(imageUploads = current.imageUploads + (id to upload))
+                    }
+                },
+            )
+            val outcomes = queue.uploadAll(prepared)
+            val steps = MediaSendPlanner.from(outcomes)
+            var sendFailures = 0
+            steps.forEach { step ->
+                val pending = OutgoingMessage(
+                    localId = UuidV7.newId(),
+                    conversationId = conversation.conversationId,
+                    content = "",
+                    idempotencyKey = UuidV7.newId(),
+                    delivery = OutgoingDelivery.SENDING,
+                    mediaId = step.mediaId,
+                )
+                _state.update { it.copy(outgoing = it.outgoing + pending, sending = true) }
+                when (
+                    val sent = api.sendMessage(
+                        server.baseUrl,
+                        token,
+                        conversation.conversationId,
+                        step.toRequest(),
+                        pending.idempotencyKey,
+                    )
+                ) {
+                    is ApiResult.Success -> _state.update { current ->
+                        current.copy(
+                            sending = false,
+                            outgoing = current.outgoing.map { row ->
+                                if (row.localId == pending.localId) {
+                                    row.copy(
+                                        delivery = OutgoingDelivery.ACCEPTED,
+                                        serverMessageId = sent.value.messageId,
+                                    )
+                                } else {
+                                    row
+                                }
+                            },
+                        )
+                    }
+                    is ApiResult.Failure -> {
+                        sendFailures += 1
+                        _state.update { current ->
+                            current.copy(
+                                sending = false,
+                                outgoing = current.outgoing.map { row ->
+                                    if (row.localId == pending.localId) {
+                                        row.copy(delivery = OutgoingDelivery.FAILED)
+                                    } else {
+                                        row
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            // Images that became a message leave the outbox; failures stay for retry.
+            val sentMediaIds = steps.map { it.mediaId }.toSet()
+            outcomes.filterIsInstance<UploadOutcome.Success>()
+                .filter { it.mediaId in sentMediaIds }
+                .forEach { imageSelection.remove(it.id) }
+            val failedCount = (prepared.size - steps.size) + sendFailures
+            _state.update {
+                it.copy(
+                    uploadingImages = false,
+                    sending = false,
+                    pickedImages = imageSelection.images,
+                    imageUploads = it.imageUploads.filterKeys { key ->
+                        imageSelection.images.any { image -> image.id == key }
+                    },
+                    imageAction = if (failedCount > 0) {
+                        UiState.Failure("$failedCount 张图片未发送成功，可重试")
+                    } else {
+                        UiState.Content("已发送 ${steps.size} 张图片")
+                    },
+                )
+            }
+            if (steps.isNotEmpty()) loadMessages()
         }
     }
 

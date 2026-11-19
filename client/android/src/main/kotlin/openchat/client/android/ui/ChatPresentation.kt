@@ -21,6 +21,8 @@ data class OutgoingMessage(
     val idempotencyKey: String,
     val delivery: OutgoingDelivery,
     val serverMessageId: String? = null,
+    /** Registered media asset id; an image travels as its own message (T-P3-02). */
+    val mediaId: String? = null,
 )
 
 /** One renderable chat row; every field needed for visible provenance is present. */
@@ -33,9 +35,14 @@ data class ChatLine(
     val serverSeq: Long,
     val quoteSummary: String?,
     val deliveryLabel: String?,
+    /** Media asset referenced by this message, if any. */
+    val mediaId: String? = null,
 )
 
 const val RECALLED_TEXT = "已撤回"
+
+/** Shown instead of an empty body for a media-only message. */
+const val IMAGE_PLACEHOLDER = "[图片]"
 
 fun deliveryLabel(delivery: OutgoingDelivery): String = when (delivery) {
     OutgoingDelivery.SENDING -> "发送中…"
@@ -62,7 +69,11 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
         messageId = view.messageId,
         mine = mine,
         // A recalled message never shows its original text (appendix F).
-        content = if (recalled) RECALLED_TEXT else view.content,
+        content = if (recalled) {
+            RECALLED_TEXT
+        } else {
+            view.content.ifBlank { if (view.media != null) IMAGE_PLACEHOLDER else "" }
+        },
         sourceLabel = sourceLabel(view.source),
         recalled = recalled,
         serverSeq = view.serverSeq,
@@ -72,6 +83,7 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
         } else {
             null
         },
+        mediaId = view.media?.mediaId,
     )
 }
 
@@ -124,12 +136,13 @@ fun mergeOutgoing(
             ChatLine(
                 messageId = it.localId,
                 mine = true,
-                content = it.content,
+                content = it.content.ifBlank { if (it.mediaId != null) IMAGE_PLACEHOLDER else "" },
                 sourceLabel = sourceLabel(Source.APP),
                 recalled = false,
                 serverSeq = Long.MAX_VALUE,
                 quoteSummary = null,
                 deliveryLabel = deliveryLabel(it.delivery),
+                mediaId = it.mediaId,
             )
         }
     return serverLines + pendingLines
