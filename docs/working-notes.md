@@ -7065,4 +7065,4 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 
 **D-A-320 收口（续会话 106）**：`annotated_tag_messages()` 用 `git for-each-ref refs/tags --format=%(objecttype)\x1f%(refname:short)\x1f%(contents)\x1e` 仅取 `objecttype == tag`，`historical_tag_message_hits()` 逐行复用 `privacy.scan_text`，`check_historical_tag_messages()` 接入 `run_release_check`（CK-14），命中 exit 4，规则缺失 / git 失败 fail-closed。判据 `tests/unit/test_tag_message_privacy_guard.py` **9 项**全绿；负向验证摘掉接线 → **2 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **766 项 / 0 失败**，757 → 766；CK-13 扫描面 825 → **826 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
 
-**D-A-320 合并哈希**：待合并后补记。
+**D-A-320 合并哈希**：合并提交 **`16efb49`**；分支提交 `63a9be2`（实现+判据）/ `370283d`（决策、进度与门禁证据）。
