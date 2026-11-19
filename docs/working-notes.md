@@ -7052,3 +7052,17 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **D-A-319 收口（续会话 105）**：`historical_content_hits()` 增加 `-m`，docstring 同步改为「合并提交默认不出 diff 是盲区」。判据 `tests/unit/test_history_merge_content_guard.py` **7 项**全绿；负向验证摘 `-m` → **3 FAILED**，`cp` 还原后 `cmp` 逐字节一致。相关历史闸 54 项（D-A-317/318/305/307/306 + 新判据）一次全绿。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **757 项 / 0 失败**，750 → 757；CK-13 扫描面 824 → **825 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
 
 **D-A-319 合并哈希**：合并提交 **`2b162aa`**；分支提交 `0df9277`（实现+判据）/ `f76ece2`（决策与门禁证据）。
+
+## 续会话 106（2026-11-19）：D-A-320 附注 tag 的消息必须过 CK-13
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `0408f05`；分支 `feature/T-P8-08-tag-message-guard`。
+
+**本轮缺口（先测后施工）**：`privacy.yaml` 的 `metadata_carrier` 明列「commit 文本、PR / issue 描述、代码注释、示例配置、文档、测试夹具」。现有闸覆盖文件树（CK-13）、暂存 index、commit message（D-A-307）、历史提交 message 与 patch（D-A-317/319）。**附注 tag（annotated tag）的消息自成一个 git object，既不在 `git log --all` 里，也不经过任何钩子**：`git tag -a v1.0.0 -m "<未脱密内容>"` 后 `dev check` / CK-14 全部判绿；tag 又可被 `git push --tags` 原样上传。与 D-A-296…319 同族（扫描面静默盲区）。轻量 tag（lightweight）没有独立消息，不重复计入（其指向提交的 message 已由 D-A-307 覆盖）。
+
+**设计（最保守）**：`release_check.py` 新增 `annotated_tag_messages()`（`git for-each-ref refs/tags --format=%(objecttype)\x1f%(refname:short)\x1f%(contents)\x1e`，仅取 `objecttype == tag`）与 `historical_tag_message_hits()`（逐行复用 `privacy.scan_text`，含 NFKC / 零宽 / 分隔符归一化视图）及 `check_historical_tag_messages()`，接入 `run_release_check`（CK-14），命中即 exit 4；规则集缺失 / git 读失败一律 fail-closed。不新增 T 编号、不改 `contracts/`。
+
+**下一步**：实现 → 判据 `tests/unit/test_tag_message_privacy_guard.py`（附注 tag 泄漏必红 / 干净绿 / 轻量 tag 不重复计入 / 全角形态命中 / CK-14 端到端 exit 4 / 反死代码自证 / 真实仓零命中 / fail-closed）→ 负向验证 → `bash .dc8.sh` → 进度/决策 → 合回 develop。
+
+**D-A-320 收口（续会话 106）**：`annotated_tag_messages()` 用 `git for-each-ref refs/tags --format=%(objecttype)\x1f%(refname:short)\x1f%(contents)\x1e` 仅取 `objecttype == tag`，`historical_tag_message_hits()` 逐行复用 `privacy.scan_text`，`check_historical_tag_messages()` 接入 `run_release_check`（CK-14），命中 exit 4，规则缺失 / git 失败 fail-closed。判据 `tests/unit/test_tag_message_privacy_guard.py` **9 项**全绿；负向验证摘掉接线 → **2 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **766 项 / 0 失败**，757 → 766；CK-13 扫描面 825 → **826 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+**D-A-320 合并哈希**：待合并后补记。
