@@ -7003,3 +7003,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **设计（最保守）**：`release_check.py` 新增 `historical_content_hits()`：`git log --all -p --no-color --no-ext-diff --format=<记录分隔>`，只取 patch 中以 `+` 开头的新增行（被删内容必在其更早的某个 `+` 行出现过；合并提交不产生新内容），逐行用 `privacy.scan_text` 同一规则集扫描；接入 CK-14，命中即 exit 4。先实测本仓历史是否有真实命中与耗时，再决定判据阈值。误报只能改写历史，不放宽规则。
 
 **下一步**：探针实测 → 实现 → 判据（泄漏必红 / 干净必绿 / 删除后仍红 / 无假阳性 / 真实仓零命中）→ 负向验证 → `dev check` → 进度 + 决策 → 合回 develop。
+
+**D-A-317 收口（续会话 102）**：`historical_content_hits()` 用基线提交划范围扫 `+` 新增行，接入 CK-14 fail-closed；基线文件 `docs/privacy-history-content-baseline.json`（`baseline_commit=2fdbcb6…`，`known_pre_baseline_hits=48`）。判据 `tests/unit/test_history_content_guard.py` **10 项**全绿，另修正 3 份既有干净仓夹具先登记基线。负向验证摘掉接线 → **1 FAILED**，`git checkout` 逐字节还原。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **741 项 / 0 失败**，731 → 741；CK-13 扫描面 821 → **823 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。后续可查：基线文件本身的篡改防护（把 baseline 后移即可缩小扫描面）尚无判据——基线只能由新增提交前移，需另立判据比对基线是否为既有提交的祖先且未被下移。
