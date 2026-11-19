@@ -7007,3 +7007,17 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **D-A-317 收口（续会话 102）**：`historical_content_hits()` 用基线提交划范围扫 `+` 新增行，接入 CK-14 fail-closed；基线文件 `docs/privacy-history-content-baseline.json`（`baseline_commit=2fdbcb6…`，`known_pre_baseline_hits=48`）。判据 `tests/unit/test_history_content_guard.py` **10 项**全绿，另修正 3 份既有干净仓夹具先登记基线。负向验证摘掉接线 → **1 FAILED**，`git checkout` 逐字节还原。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **741 项 / 0 失败**，731 → 741；CK-13 扫描面 821 → **823 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。后续可查：基线文件本身的篡改防护（把 baseline 后移即可缩小扫描面）尚无判据——基线只能由新增提交前移，需另立判据比对基线是否为既有提交的祖先且未被下移。
 
 **D-A-317 合并哈希**：合并提交 **`0041049`**；分支提交 `ee015b4` / `12c349f` / `16ae9cc` / `ba55328`。
+
+## 续会话 103（2026-11-19）：D-A-318 历史内容基线不得后移
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `63c99a6`；新分支 `feature/T-P8-08-baseline-tamper-guard`。
+
+**本轮缺口**：D-A-317 的 `load_history_content_baseline()` 只校验 `baseline_commit` 是合法 40 位 SHA 且在本仓存在。任何人把该值改成更靠后的提交（极端情况改成 HEAD），`git log --not <baseline>` 的扫描面缩小到零，历史泄漏全部回到「未检查但判绿」——与 D-A-296…317「判据自身可被绕过」同族。且基线文件本身参与扫描，改它不触发任何闸。
+
+**设计（最保守）**：新增不变量——
+① 基线必须是 `HEAD` 的祖先（`git merge-base --is-ancestor`）；
+② 当前基线值必须等于该文件**首次引入提交**里的基线值（`git log --all --diff-filter=A --format=%H -- <file>` 取最早一条，`git show <commit>:<path>` 解析比对）。首次引入提交是不可变历史锚点；删除后重加、直接编辑都会被判篡改。改动基线只能通过改写历史（发布前整体脱密动作）完成。
+③ 首次引入提交读不到 / 无引入记录 → fail-closed。
+判据覆盖：后移必红 / 删除重加必红 / 非祖先必红 / 原值放行 / 真实仓锚点一致 / 缺失仍红 / 端到端 exit 4。
+
+**下一步**：改 `load_history_content_baseline` → 判据 → 负向验证 → `dev check`（`.dc8.sh`）→ 文档 → 合回 develop。
