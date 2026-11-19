@@ -7414,3 +7414,39 @@ ViewModel → Compose → 单测 → 编译 → 决策 / 进度 → 合回 devel
 `Conversations`/`Chat` 屏幕、Compose 会话列表与聊天页。判据 `ApiEnvelopeTest` 7 项 +
 `ChatPresentationTest` 11 项；`:client:android:testDebugUnitTest --rerun-tasks` 35 项 / 0 失败、
 `assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell）。**下一任务编号 = T-P3-02**。
+
+## 续会话 118（2026-11-20）：T-P3-02 Android 图片链路
+
+**开工定位**：T-P2-11 已合入 develop（merge `f939f07`），下一任务 = **T-P3-02**；依赖 T-P3-01（媒体模块）已完成。
+新分支 `feature/T-P3-02-android-image`。
+
+**任务判据（计划书 line 346）**：图片选择、压缩、上传、预览、多图顺序、Android 相册权限降级；
+DoD：无相册权限时其他核心功能可用（AC-14）。
+
+**已确认契约**：`POST /api/app/v1/media/uploads`（`MediaUploadRequest{media_type:"image",format,byte_size}`，
+返回 `MediaAssetView{status:pending}`）→ `POST /api/app/v1/media/uploads/{media_id}/content`
+（原始字节 + 幂等键，返回 `status:available` + sha256/尺寸固化）→
+`GET /api/app/v1/media/{media_id}`（元数据）、`GET .../media/{media_id}/content`（受控读取，带
+`X-Openchat-Media-Sha256`）。消息侧 `ConversationSendMessageRequest.media_id` 与 content 互斥，
+**首版每消息至多一条媒体引用（position=0）**，故多图顺序 = 按选择顺序逐张上传并逐条发送。
+
+**设计决定（纯 Kotlin 可单测 + Android 薄适配）**：
+1. `media/ImageSelection.kt`：`PickedImage`（bytes/mime/宽高/名称）+ `OrderedSelection`（插入保序、
+   上移/下移/移除、去重同字节同 mime）；`GalleryAccess`（Granted/Denied）与
+   `ImagePickOutcome`——权限被拒只返回 `PermissionDenied` 结果，**不改变任何其它屏幕状态**（AC-14）。
+2. `media/ImageCompression.kt`：纯函数 `planCompression(width,height,sourceBytes)`——长边上限 2048、
+   JPEG 质量阶梯 85→70→55→40、软目标 1 MiB；只压缩 `image/jpeg|png|webp`，GIF 与未知类型拒绝
+   （`Rejected(reason)`），服务端 20 MB 上限前置预检（超过 → 拒绝并提示，不发请求）。
+3. `media/ImageUploadPipeline.kt`：`MediaGateway` 接口（申请上传 / 上传内容），状态机
+   `Queued → Uploading → Uploaded(mediaId) | Failed(code)`；严格按选择顺序串行上传，失败项可单独重试
+   且不改变其余顺序，每张图一个稳定幂等键（重试复用，避免重复资源）。
+4. `media/MediaSendPlan.kt`：上传完成后生成逐条消息发送计划（每图一条 `media_id` 消息，顺序号即发送
+   顺序），`position` 恒为 0——与「首版每消息至多一条引用」对齐；不把文件路径写入正文。
+5. Compose 薄层：聊天页「选择图片」入口 + 已选图片预览（序号 / 缩略信息 / 上移 / 下移 / 移除）+
+   上传状态行 + 权限被拒提示；**其余输入发送、加载、返回等仍可用**。
+6. Android 适配：优先系统 Photo Picker（`PickMultipleVisualMedia`，无需权限）；Manifest 仅声明
+   `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE(maxSdk=32)` 供旧路径，权限被拒不阻塞；Bitmap 压缩在
+   `AndroidImageCompressor`（非单测层），纯算法规格由 `ImageCompression` 决定。
+
+**下一步**：落 notes commit → 契约 DTO 名核对 → 纯 Kotlin 三件 + 单测 → ApiClient 媒体接口 →
+ViewModel / Compose → Manifest / 适配 → 编译与单测（局部 SDK 环境变量子 shell）→ 决策 / 进度 → 合回 develop。
