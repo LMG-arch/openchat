@@ -4773,3 +4773,27 @@
 - **取舍**：未新增 Android 仪器化测试与真机运行证据——本机无设备 / 模拟器，
   属 T-P8-02（B-004）范围，按纪律不伪造；AC-01 的 E2E 判据仍按用户授权走
   「API 侧等价复评」路径，不因客户端代码存在而改写 AC 条文。
+
+## D-A-330 T-P2-11 Android 会话列表 / 聊天页 / 消息六态与来源标注（2026-11-20）
+
+- **问题**：`OpenchatApiClient` 原先直接把响应体反序列化成资源对象，而服务端所有
+  响应统一封装为 `{data, meta, error}`（`ServerRoutes.respondEnvelope`）；真实服务上
+  全部调用都会解码失败，分页游标也无处读取。同时计划书 T-P2-11 要求会话列表、
+  聊天页、消息六态与来源标注，且「平台已接收不得显示为对方已理解」。
+- **决定**：① 新增 `ApiEnvelope`，成功响应取 `data`、分页游标取 `meta.next_cursor /
+  has_more`、错误体取 `error`；保留未封装响应回退，避免破坏非信封接口；
+  ② `OutgoingDelivery` 只有 SENDING / ACCEPTED / FAILED，文案固定为
+  「已发送（平台已受理）」，从类型与文案两层禁止「已读 / 已理解」；
+  ③ 来源标注对 APP / AGENT / WEB / ADMIN / 缺失分别给出可见文案，缺失显示
+  「来源：未知」而不是隐藏；撤回消息恒显示「已撤回」，不泄漏原文；
+  ④ 已读位置 `advanceReadPosition` 只前进不回退，消息 / 会话分页按主键去重后
+  合并；⑤ 本地已发送行与服务端历史合并时，服务端已确认的同 ID 行自动消失；
+  空历史状态下本地待发送 / 已受理行仍渲染，避免首条消息不可见。
+- **依据**：规格附录 G（六态）；计划书 T-P2-11 完成判据；手册 2.4（`meta` 段分页，
+  字段缺失时省略而不填假值）；硬约束 2（只调用已登记路由与契约 DTO）。
+- **验证**：`ApiEnvelopeTest` 7 项 + `ChatPresentationTest` 11 项，共 18 项新增；
+  `:client:android:testDebugUnitTest --rerun-tasks` 全模块 **35 项 / 0 失败**，
+  `:client:android:assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell，
+  未写全局环境）。无路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+- **取舍**：未做真机 / 仪器化验证，属 B-004 与 T-P8-02 范围，按纪律不伪造；
+  实时 WS 消息推送不在 T-P2-11，页面以打开会话时拉取最新一页 + 已读推进为准。
