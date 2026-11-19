@@ -17,6 +17,7 @@ D-A-305 给 CK-14 加了历史禁名文件判据（`git log --all`），但浅�
 from __future__ import annotations
 
 import contextlib
+import json
 import io
 import os
 import shutil
@@ -73,6 +74,15 @@ class _FullRepoCase(unittest.TestCase):
         seeded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: seed probe")
         self.assertEqual(seeded.returncode, 0, f"seed 提交失败: {seeded.stderr}")
         _git(self.repo, "branch", "-m", "develop")
+        # D-A-317：CK-14 新增历史内容闸，完整仓夹具须登记基线后才算「干净」。
+        baseline = self.repo / release_check.HISTORY_CONTENT_BASELINE
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        baseline.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
+                                        "known_pre_baseline_hits": 0}), encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        recorded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: record history baseline")
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
         _git(self.repo, "config", "core.hooksPath", ".githooks")
 
     def _run(self, root: Path) -> tuple[int, str]:

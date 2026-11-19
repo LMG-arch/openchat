@@ -19,6 +19,7 @@ CK-14 历史判据只查路径名（D-A-305）与首行格式（R70）。提交�
 from __future__ import annotations
 
 import contextlib
+import json
 import io
 import os
 import shutil
@@ -109,7 +110,20 @@ class _RepoCase(unittest.TestCase):
 
 
 class HistoricalMessageTest(_RepoCase):
+    def _write_baseline(self) -> None:
+        """D-A-317：CK-14 新增历史内容闸，干净仓夹具须登记基线后才算「干净」。"""
+        path = self.repo / release_check.HISTORY_CONTENT_BASELINE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        path.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
+                                    "known_pre_baseline_hits": 0}), encoding="utf-8")
+        _git(self.repo, "add", path.relative_to(self.repo).as_posix())
+        done = _git(self.repo, "commit", "-q", "--no-verify",
+                    "-m", "T-P8-08: record history baseline")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_clean_history_passes(self):
+        self._write_baseline()
         self.assertEqual(release_check.historical_commit_message_hits(self.repo), [])
         self.assertIsNone(release_check.check_historical_commit_messages(self.repo))
         rc, out = self._run_ck14()

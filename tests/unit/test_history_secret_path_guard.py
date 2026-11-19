@@ -24,6 +24,7 @@ CK-13 只扫当前工作区已跟踪文件——文件若随后被删除，历�
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -131,6 +132,14 @@ class Ck14EndToEndTest(_RepoCase):
                     self.repo / ".github" / "PULL_REQUEST_TEMPLATE.md")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-q", "-m", "T-P8-08: add guards")
+        # D-A-317：CK-14 新增历史内容闸，干净仓夹具须登记基线后才算「干净」。
+        baseline = self.repo / release_check.HISTORY_CONTENT_BASELINE
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        baseline.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
+                                        "known_pre_baseline_hits": 0}), encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "T-P8-08: record history baseline")
         _git(self.repo, "config", "core.hooksPath", ".githooks")
         for hook in release_check.REQUIRED_HOOKS:
             _git(self.repo, "update-index", "--chmod=+x", f".githooks/{hook}")
