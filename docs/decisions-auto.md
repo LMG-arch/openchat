@@ -4425,3 +4425,33 @@
   `_id` 指向 `UuidV7`（复合透明标识会逼人改错契约）；接受 relay 面内联 `format: date-time`。
 - **判据**：7 项全绿；负向回退 `governance.schema.json` 至裸 string → 2 项 FAILED
   （全量扫描 + 活体字段），逐字节还原后 7 项全绿。
+
+## D-A-316 写接口 operation 必须精确 `$ref` 幂等键组件（2026-11-19）
+
+- **问题**：手册 2.7 要求全部写接口必填 `X-Openchat-Idempotency-Key`。既有判据
+  `test_route_doc_idempotency_guard`（D-A-265）只把「operation 是否引用幂等键」
+  压成一个布尔值，判定式为 `ref.rsplit("/", 1)[-1] == "idempotencyKey"`：
+  不校验引用是否指向**本文件**的组件（外部路径或拼错前缀同样判真），不校验组件
+  定义（头名 / `in` / `required` / `schema.$ref`），写 operation 内联同名请求头也
+  可能绕过组件。实测当前 88 个写 operation 全部精确引用、4 份含写接口的文档组件
+  四要素齐全——**零现存违约**，缺的是防回归判据。
+- **决定**：新增 `tests/unit/test_openapi_idempotency_ref_guard.py`（8 项）。对每份
+  `contracts/openapi/*.yaml` 的 POST / PUT / PATCH / DELETE operation 做精确审计：
+  ① `parameters` 必须**恰好一次**包含
+  `#/components/parameters/idempotencyKey`；② 含写 operation 的文档必须定义该组件，
+  且 `name` / `in: header` / `required: true` /
+  `schema.$ref == ../schemas/common.schema.json#/$defs/IdempotencyKey` 四要素齐全；
+  ③ 写 operation 不得内联声明同名请求头（大小写不敏感）；④
+  `common.schema.json#/$defs/IdempotencyKey` 必须为有界字符串；⑤ 扫描面非平凡
+  （≥5 文档、≥88 写 operation、≥4 份带组件文档、3 个活体 operationId）；
+  ⑥ 纯函数负向自证（缺参数 / 内联头 / 外部引用 / 组件缺失 / 四要素漂移）。
+- **依据**：手册 2.7（写接口必填幂等键）与 3.5（契约面为唯一真相源）。与
+  D-A-272 … 315 同族：把「实现/文档口头一致」固化成机器可执行判据，违约点名
+  文件 / 方法 / 路径 / operationId / 实际引用。
+- **取舍**：只判写方法**必须**带组件，不判读方法**不得**带——手册未禁止读接口
+  携带幂等键，强行禁止会制造伪缺口；内联头仅在写 operation 上判红，因为它直接
+  绕过组件定义。`openchat.server.v1.yaml` 只有 GET，无组件属正确形态，判据显式
+  放行（防止逼迫添加无用组件）。
+- **判据**：8 项全绿；负向验证把 `openchat.app.v1.yaml` 的
+  `#/components/parameters/idempotencyKey` 改为 `.../idempotency_key` →
+  1 项 FAILED 并点名 40 个写 operation，`cmp` 逐字节还原后全绿。

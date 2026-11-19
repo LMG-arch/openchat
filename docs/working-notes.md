@@ -6991,3 +6991,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **下一步**：实现判据 → 单测全绿 → 负向验证（临时改一处引用为内联 / 改组件名 → 必红，逐字节还原）→
 `dev check`（复用 `.dc8.sh` 或环境变量 `JAVA_HOME` + `OPENCHATCTL_GRADLE_HOME`，Python 用
 `D:\tools\python313\python.exe`）→ 进度表 + 决策 → 合回 develop。
+
+**D-A-316 收口（续会话 101）**：判据 `tests/unit/test_openapi_idempotency_ref_guard.py` **8 项**全绿；负向验证改组件名 → **1 FAILED**（点名 40 个写 operation），`cmp` 逐字节还原；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **731 项 / 0 失败**，723 → 731；CK-13 扫描面 820 → **821 文件**零命中；CK-14 OK）。**下一任务编号 = 无**；下一可选开工点：读接口是否被误加幂等键（本轮按手册未禁止，未立项）、文档正文历史内容级判据（D-A-307 只做提交信息）。
