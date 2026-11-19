@@ -4551,3 +4551,28 @@
   tag / 干净附注 tag 绿 / 轻量 tag 不重复计入 / 全角形态同样命中 / CK-14 端到端 exit 4 /
   反死代码自证 `run_release_check` 真的调用 / 规则集缺失 fail-closed / 真实仓零命中 /
   扫描面只含附注 tag）。负向验证：摘掉接线 → 2 项 FAILED，`cp` 还原后 `cmp` 逐字节一致。
+
+### D-A-321 git replace 引用不得绕过历史判据（2026-11-19）
+
+- **问题**：`git replace` 让任意对象在本地视图里被另一对象替换。探针实测：历史
+  `base → leak(含合成手机号)`，`git replace <leak> <clean>` 后 `git log -p` **零命中**，
+  `GIT_NO_REPLACE_OBJECTS=1 git log -p` **命中 1 次**。替换引用只影响本地对象视图，
+  `git push` 上传的仍是**原始对象**与原始历史——CK-14 的路径、commit message、历史
+  patch、tag message 判据全部可被静默绕过，且钩子与 `dev check` 无任何输出变化。
+  与 D-A-296…320「扫描面静默盲区」同族，这次被替换的是判据的输入视图。
+- **决定**：① `git_output()` 与基线读取中的直接 git 调用（`show` / `cat-file` /
+  `merge-base`）统一加全局选项 `--no-replace-objects`，历史判据永远看原始对象；
+  ② 新增 `replacement_refs()`（`git for-each-ref refs/replace --format=%(refname)`）与
+  `check_replacement_refs()`，接入 `run_release_check`（CK-14）：只要存在任何替换引用
+  即 exit 4（fail-closed，不判断替换是否有害——发布仓不应存在替换引用）。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史，禁止先上传再删除）；硬约束 4
+  （版本可追溯：判据看到的对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4 禁止
+  合并」；同族 fail-closed 原则（D-A-296…320）。
+- **取舍**：判红而非「按无替换视图照常扫描后放行」——替换引用本身就让本地判据与远端
+  内容脱节，且无法证明它无害；清空只需 `git replace -d <ref>`，代价可忽略。不新增规则、
+  不改 `contracts/`，复用既有归一化扫描。
+- **判据**：`tests/unit/test_git_replace_guard.py` **7 项**（替换后朴素 `git log` 盲区自证 /
+  门禁仍命中原始泄漏提交 / `replacement_refs` 点名且说明原因 / 干净仓绿色 / 无害替换
+  仍判红 / CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含
+  `--no-replace-objects`）。负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，`cp` 还原后
+  `cmp` 逐字节一致。

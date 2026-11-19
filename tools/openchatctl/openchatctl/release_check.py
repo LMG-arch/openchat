@@ -203,8 +203,12 @@ def check_hooks_active(root: Path) -> str | None:
 
 
 def git_output(root: Path, *args: str) -> str:
+    # `--no-replace-objects`：`git replace` 只在本地视图里替换对象，push 上传的
+    # 仍是原始对象。不加此选项时，历史判据看到的是被替换后的“干净”历史，
+    # 实际会被上传的泄漏对象却完全不在扫描面内（D-A-321）。
     return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True,
+        ["git", "--no-replace-objects", *args], cwd=root, check=True,
+        capture_output=True,
     ).stdout.decode("utf-8", "replace")
 
 
@@ -240,6 +244,28 @@ def check_history_coverage(root: Path) -> str | None:
             "请先 `git fetch --unshallow`（或完整克隆）后再跑门禁。"
         )
     return None
+
+
+def replacement_refs(root: Path) -> list[str]:
+    """`refs/replace/*`：本地对象替换引用。
+
+    它们只影响本地对象视图，`git push` 上传的仍是原始对象。任何一条都足以
+    让历史判据对着替换后的“干净”历史判绿，而远端拿到原始泄漏内容（D-A-321）。
+    """
+    out = git_output(root, "for-each-ref", "refs/replace", "--format=%(refname)")
+    return sorted(line.strip() for line in out.splitlines() if line.strip())
+
+
+def check_replacement_refs(root: Path) -> str | None:
+    refs = replacement_refs(root)
+    if not refs:
+        return None
+    shown = ", ".join(refs[:3]) + (" …" if len(refs) > 3 else "")
+    return (
+        f"仓库存在 git replace 引用（D-A-321）: {shown}。替换只在本地生效："
+        f"历史判据看到的是替换后的对象，而 git push 上传的是原始对象，"
+        f"未脱密内容对 CK-14 不可见。发布前必须 `git replace -d <ref>` 清空全部替换引用再复核。"
+    )
 
 
 def historical_secret_paths(root: Path) -> list[str]:
@@ -439,7 +465,7 @@ def baseline_introduction(root: Path) -> tuple[str, str]:
             f"，无法锚定基线值（D-A-318）")
     introducing = commits[0]
     shown = subprocess.run(
-        ["git", "show", f"{introducing}:{rel}"],
+        ["git", "--no-replace-objects", "show", f"{introducing}:{rel}"],
         cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if shown.returncode != 0:
@@ -469,7 +495,7 @@ def load_history_content_baseline(root: Path) -> str:
         raise ValueError(f"历史内容基线不可读或不合法: {HISTORY_CONTENT_BASELINE}: {exc}") from exc
     sha = _parse_baseline_commit(text, str(HISTORY_CONTENT_BASELINE))
     ok = subprocess.run(
-        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        ["git", "--no-replace-objects", "cat-file", "-e", f"{sha}^{{commit}}"],
         cwd=root, capture_output=True,
     )
     if ok.returncode != 0:
@@ -483,7 +509,7 @@ def load_history_content_baseline(root: Path) -> str:
             f"{introducing[:12]} 登记的 {anchored} 不一致；基线只能随历史改写前移，"
             f"不得就地后移缩小扫描面")
     ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+        ["git", "--no-replace-objects", "merge-base", "--is-ancestor", sha, "HEAD"],
         cwd=root, capture_output=True,
     )
     if ancestor.returncode != 0:
@@ -586,6 +612,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # 前置面：历史判据必须真能看到历史。浅克隆下 `git log --all` 只覆盖截断后的
     # 提交，历史闸会静默判绿（D-A-306）。
     failure = check_history_coverage(repo)
+    if failure:
+        problems.append(failure)
+
+    # 对象视图面：replace 引用让历史判据看到替换后的对象，push 却上传原始对象
+    # （D-A-321）。存在即红，不判断替换是否有害。
+    failure = check_replacement_refs(repo)
     if failure:
         problems.append(failure)
 
