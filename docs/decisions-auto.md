@@ -4718,3 +4718,27 @@
   本地 process 红 / 被引用的全局 smudge 红 / 未被引用的全局 smudge 绿 /
   仅 clean 绿 / CK-14 端到端 exit 4 / 真实仓零命中。负向验证：摘掉 CK-14 接线 →
   **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+
+## D-A-327 sparse checkout 缺失文件不得静默退出 CK-13 扫描面（2026-11-19）
+
+- **问题**：CK-13 按 `git ls-files` 列举路径后读**工作区**内容。
+  `git sparse-checkout` 让部分 tracked 文件在磁盘上不存在，
+  `read_scannable_texts()` 对 `FileNotFoundError` 返回 `None`（D-A-314 为扫描期
+  删除竞态保留的口径），这些文件**静默掉出扫描面**；而 `git push` 上传的是完整
+  对象库。与 D-A-296…326 同族：输入视图静默缺失，未检查被写成通过。
+- **决定**：① 新增 `sparse_checkout_enabled(root)`（`git config --bool --get
+  core.sparseCheckout`，worktree 级配置经同一命令读取）；② 在
+  `run_release_check`（CK-14）中，启用 sparse checkout 即 exit 4，问题文案给出
+  `git sparse-checkout disable` 修复路径——与 D-A-306 拒绝浅克隆同口径：截断 /
+  缺失的扫描面无法证明干净，判绿等于把未检查写成通过；③ 不修改 D-A-314 的
+  `FileNotFoundError → None`（扫描期删除竞态属正常，sparse 由 ② 前置拦截）。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史）；硬约束 4（判据看到的
+  对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4 禁止合并」；同族
+  fail-closed 原则（D-A-296…326）。
+- **取舍**：未采用「扫描时改读 `git cat-file` 的对象库内容」——CK-13 的 staged
+  闸本就按 index blob 扫描，工作区树扫描改为对象库会改变豁免 / 行号口径，超出
+  本轮最小修复范围；sparse 是明确的运维状态，前置判红更保守且可操作。
+- **判据**：`tests/unit/test_sparse_checkout_guard.py` **5 项**——盲区自证
+  （稀疏后工作区扫描命中 0、`git show` 原文命中、守卫点名 D-A-327 与修复路径）/
+  默认仓绿 / 显式 `false` 绿 / CK-14 端到端 exit 4 / 真实仓未启用 sparse。
+  负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。

@@ -267,6 +267,36 @@ def check_history_coverage(root: Path) -> str | None:
     return None
 
 
+def sparse_checkout_enabled(root: Path) -> bool:
+    """`core.sparseCheckout=true` 时部分 tracked 文件在磁盘上不存在。
+
+    CK-13 按 `git ls-files` 列举路径后读**工作区**内容；sparse checkout 让
+    缺席文件读不到（D-A-314 为扫描期删除竞态保留的 `FileNotFoundError → None`
+    口径会静默跳过），而 `git push` 上传的是完整对象库。与 D-A-296…326 同族：
+    扫描面静默缺失，未检查被写成通过。worktree 级配置也经 `git config` 统一读取。
+    """
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "config", "--bool", "--get", "core.sparseCheckout"],
+        cwd=root, capture_output=True, env=git_env(),
+    )
+    if proc.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            proc.returncode, proc.args, proc.stdout, proc.stderr,
+        )
+    return proc.returncode == 0 and proc.stdout.decode("utf-8", "replace").strip() == "true"
+
+
+def check_sparse_checkout(root: Path) -> str | None:
+    if not sparse_checkout_enabled(root):
+        return None
+    return (
+        "当前仓库启用了 sparse checkout（D-A-327）: 部分受管文件不在工作区，"
+        "CK-13 只扫描实际存在的文件，它们静默掉出扫描面，而 git push 上传的是"
+        "完整对象库——缺失的扫描面无法证明干净。发布前请 `git sparse-checkout disable`"
+        "（或移除 core.sparseCheckout 配置）并重新检出全部文件后再复核。"
+    )
+
+
 def replacement_refs(root: Path) -> list[str]:
     """`refs/replace/*`：本地对象替换引用。
 
@@ -944,6 +974,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # 前置面：历史判据必须真能看到历史。浅克隆下 `git log --all` 只覆盖截断后的
     # 提交，历史闸会静默判绿（D-A-306）。
     failure = check_history_coverage(repo)
+    if failure:
+        problems.append(failure)
+
+    # 扫描面完整性：sparse checkout 让部分 tracked 文件在工作区缺席，CK-13
+    # 静默跳过它们，而 push 上传的是完整对象库（D-A-327）。启用即红。
+    failure = check_sparse_checkout(repo)
     if failure:
         problems.append(failure)
 
