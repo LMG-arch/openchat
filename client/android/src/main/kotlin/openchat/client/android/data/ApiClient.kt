@@ -31,6 +31,8 @@ import openchat.contracts.model.ErrorBody
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanLoginView
 import openchat.contracts.model.HumanRegistrationRequest
+import openchat.contracts.model.MediaAssetView
+import openchat.contracts.model.MediaUploadRequest
 import openchat.contracts.model.MessageHistoryPage
 import openchat.contracts.model.MessageView
 import openchat.contracts.model.ReadPosition
@@ -207,6 +209,46 @@ class OpenchatApiClient(
             ),
         )
 
+    // ---------------------------------------------------------------- media
+
+    /** FR-MED-004 step one: register an image asset and receive its media_id. */
+    suspend fun requestMediaUpload(
+        baseUrl: String,
+        accessToken: String,
+        request: MediaUploadRequest,
+        idempotencyKey: String,
+    ): ApiResult<MediaAssetView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/media/uploads",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(MediaUploadRequest.serializer(), request),
+        )
+
+    /** FR-MED-004 step two: post the raw bytes; server re-measures everything. */
+    suspend fun uploadMediaContent(
+        baseUrl: String,
+        accessToken: String,
+        mediaId: String,
+        bytes: ByteArray,
+        idempotencyKey: String,
+    ): ApiResult<MediaAssetView> =
+        when (
+            val paged = callEnvelope<MediaAssetView>(
+                baseUrl = baseUrl,
+                method = HttpMethod.Post,
+                path = "/api/app/v1/media/uploads/$mediaId/content",
+                token = accessToken,
+                idempotencyKey = idempotencyKey,
+                rawBody = bytes,
+            )
+        ) {
+            is ApiResult.Success -> ApiResult.Success(paged.value.value, paged.status)
+            is ApiResult.Failure -> paged
+        }
+
     private suspend inline fun <reified T> call(
         baseUrl: String,
         method: HttpMethod,
@@ -234,6 +276,7 @@ class OpenchatApiClient(
         idempotencyKey: String? = null,
         body: String? = null,
         query: Map<String, String?> = emptyMap(),
+        rawBody: ByteArray? = null,
     ): ApiResult<Paged<T>> {
         val response = try {
             http.request(join(baseUrl, path)) {
@@ -246,6 +289,10 @@ class OpenchatApiClient(
                 if (body != null) {
                     contentType(ContentType.Application.Json)
                     setBody(body)
+                }
+                if (rawBody != null) {
+                    contentType(ContentType.Application.OctetStream)
+                    setBody(rawBody)
                 }
             }
         } catch (cancelled: CancellationException) {
