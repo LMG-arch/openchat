@@ -1,0 +1,9 @@
+{
+  "baseline_commit": "2fdbcb657f851230a57072777fdf6091f987aa48",
+  "recorded_at": "2026-11-19",
+  "recorded_by": "D-A-317",
+  "known_pre_baseline_hits": 48,
+  "scope": "baseline commit 及更早的全部可达历史：新增行内容按 contracts/privacy.yaml 规则集扫描后的已知命中数（主要是判据测试夹具的样本形态）。",
+  "policy": "基线之后的任何提交，其新增行内容必须零命中；命中即 CK-14 exit 4。",
+  "pre_baseline_note": "既有历史在正式上传 / 发布前仍需按硬约束 3 整体脱密（改写历史），本文件不构成对历史泄漏的豁免，只把前向复核范围固定下来。"
+}
