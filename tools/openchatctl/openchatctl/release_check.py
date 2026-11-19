@@ -345,6 +345,48 @@ HISTORY_CONTENT_BASELINE = Path("docs/privacy-history-content-baseline.json")
 PATCH_COMMIT_PREFIX = "@@@"
 
 
+def _parse_baseline_commit(text: str, context: str) -> str:
+    """Parse the baseline document and return its 40-hex commit, else ValueError."""
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"历史内容基线不可读或不合法: {context}: {exc}") from exc
+    sha = data.get("baseline_commit") if isinstance(data, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError(f"历史内容基线缺少合法的 40 位 baseline_commit: {context}")
+    return sha
+
+
+def baseline_introduction(root: Path) -> tuple[str, str]:
+    """Return (commit that first added the baseline file, value recorded there).
+
+    首次引入提交是不可变历史锚点：此后任何编辑都不得改变基线值。把基线
+    后移可把 `git log --not <baseline>` 的扫描面缩到零，让全部历史泄漏回到
+    「未检查但判绿」；删除后重加同理。读不到引入记录即 fail-closed
+    （D-A-318，与 D-A-296…317「判据自身可被绕过」同族）。
+    """
+    rel = HISTORY_CONTENT_BASELINE.as_posix()
+    out = git_output(
+        root, "log", "--all", "--reverse", "--diff-filter=A",
+        "--format=%H", "--", rel,
+    )
+    commits = [line.strip() for line in out.splitlines() if line.strip()]
+    if not commits:
+        raise ValueError(
+            f"历史内容基线没有引入记录（文件从未提交？）：{HISTORY_CONTENT_BASELINE}"
+            f"，无法锚定基线值（D-A-318）")
+    introducing = commits[0]
+    shown = subprocess.run(
+        ["git", "show", f"{introducing}:{rel}"],
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if shown.returncode != 0:
+        raise ValueError(
+            f"历史内容基线引入提交 {introducing} 中读不到 {HISTORY_CONTENT_BASELINE}："
+            f"基线锚点不可验证（D-A-318）")
+    return introducing, _parse_baseline_commit(shown.stdout, f"{HISTORY_CONTENT_BASELINE}@{introducing}")
+
+
 def load_history_content_baseline(root: Path) -> str:
     """基线提交：此提交（含）之前的历史内容已登记，只复核其后的提交。
 
@@ -353,16 +395,17 @@ def load_history_content_baseline(root: Path) -> str:
     「基线登记 + 前向零新增」执行：基线及更早的命中写进基线文件的
     `known_pre_baseline_hits`，基线之后的任何新增行都必须干净（D-A-317）。
     基线文件缺失 / 结构非法 / 提交不存在一律抛 ValueError（fail-closed）。
+
+    基线值同时被钉在**首次引入提交**登记的值上，且必须是 `HEAD` 的祖先：
+    只校验「是合法 SHA 且存在」时，把值改成更靠后的提交即可缩小扫描面
+    （D-A-318）。
     """
     path = root / HISTORY_CONTENT_BASELINE
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
         raise ValueError(f"历史内容基线不可读或不合法: {HISTORY_CONTENT_BASELINE}: {exc}") from exc
-    sha = data.get("baseline_commit") if isinstance(data, dict) else None
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise ValueError(
-            f"历史内容基线缺少合法的 40 位 baseline_commit: {HISTORY_CONTENT_BASELINE}")
+    sha = _parse_baseline_commit(text, str(HISTORY_CONTENT_BASELINE))
     ok = subprocess.run(
         ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
         cwd=root, capture_output=True,
@@ -371,6 +414,20 @@ def load_history_content_baseline(root: Path) -> str:
         raise ValueError(
             f"历史内容基线提交 {sha} 不在本仓（浅克隆 / 未 fetch？）："
             f"历史内容闸无法确定范围（D-A-317）")
+    introducing, anchored = baseline_introduction(root)
+    if sha != anchored:
+        raise ValueError(
+            f"历史内容基线被后移或篡改（D-A-318）：当前 {sha} 与引入提交 "
+            f"{introducing[:12]} 登记的 {anchored} 不一致；基线只能随历史改写前移，"
+            f"不得就地后移缩小扫描面")
+    ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+        cwd=root, capture_output=True,
+    )
+    if ancestor.returncode != 0:
+        raise ValueError(
+            f"历史内容基线 {sha} 不是 HEAD 的祖先（D-A-318）："
+            f"扫描范围必须位于当前历史内")
     return sha
 
 

@@ -83,6 +83,10 @@ class _RepoCase(unittest.TestCase):
             "recorded_at": "2026-11-19",
             "known_pre_baseline_hits": 0,
         }), encoding="utf-8")
+        # D-A-318：基线值以「首次引入提交」为不可变锚点，夹具必须真实提交它。
+        _git(self.repo, "add", path.relative_to(self.repo).as_posix())
+        done = _git(self.repo, "commit", "-q", "--no-verify", "-m", "T-P8-08: record baseline")
+        self.assertEqual(done.returncode, 0, f"基线提交失败: {done.stderr}")
 
     def _commit(self, rel: str, content: str, message: str = "T-P8-08: probe") -> str:
         target = self.repo / rel
