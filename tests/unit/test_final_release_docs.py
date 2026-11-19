@@ -216,9 +216,19 @@ class ProgressFinalStateTest(unittest.TestCase):
         self.assertEqual(len(set(ids)), 80, "任务编号重复")
 
     def test_status_totals_match_final_state(self):
+        """任务表状态统计必须与「最终状态」汇总行逐项相等。
+
+        2026-11-19 用户授权从零补做 8 项 Android 任务后，完成 / 缺席数量会随
+        补做推进变化；因此不再硬编码快照，而是把汇总行当作唯一真相源，禁止
+        两处口径漂移（仍要求 80 项且每个未开始项点名阻塞编号）。
+        """
         done = sum(1 for cells in self.rows if cells[2] == "已完成")
         pending = sum(1 for cells in self.rows if cells[2] == "未开始")
-        self.assertEqual((done, pending), (70, 10), "完成 / 未开始数量与最终状态不符")
+        self.assertEqual(done + pending, 80, "已完成 + 未开始必须覆盖全部 80 项")
+        match = re.search(r"\| \*\*合计\*\* \| \*\*80\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|", self.text)
+        self.assertIsNotNone(match, "最终状态汇总行缺失")
+        self.assertEqual((done, pending), (int(match.group(1)), int(match.group(2))),
+                         "任务表统计与最终状态汇总行不一致")
         for cells in self.rows:
             if cells[2] == "未开始":
                 self.assertRegex(
@@ -228,8 +238,8 @@ class ProgressFinalStateTest(unittest.TestCase):
                 )
 
     def test_breakpoint_card_and_summary_table(self):
-        self.assertIn("80 个 T 任务已全部收口", self.text)
-        self.assertIn("| **合计** | **80** | **70** | **10** |", self.text)
+        # 仍有缺席任务时必须点名一个具体的下一 T 任务；全部收口后才允许写「无」。
+        self.assertRegex(self.text, r"\*\*下一任务编号\*\*：\*\*T-P\d-\d{2}\*\*")
         self.assertIn("T-P8-08", self.text)
         self.assertIn("| T-P8-08 | P8 | 已完成 |", self.text)
 

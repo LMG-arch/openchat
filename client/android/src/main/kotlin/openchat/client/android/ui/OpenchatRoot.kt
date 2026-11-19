@@ -139,7 +139,8 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
     val busy = state.auth is UiState.Loading
 
     PageColumn(title = "登录 / 注册") {
-        val server = state.servers.let { if (it is UiState.Content) it.value.lastOrNull() else null }
+        val server = state.selectedServer
+            ?: state.servers.let { if (it is UiState.Content) it.value.lastOrNull() else null }
         if (server != null) {
             Text("服务器：${server.displayName}", style = MaterialTheme.typography.bodyMedium)
         }

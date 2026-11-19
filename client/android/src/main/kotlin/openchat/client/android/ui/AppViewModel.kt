@@ -53,6 +53,8 @@ sealed interface AppScreen {
 data class AppState(
     val screen: AppScreen = AppScreen.ServerSelection,
     val servers: UiState<List<ServerProfile>> = UiState.Empty,
+    /** Server picked on the selection page; auth always acts against this one. */
+    val selectedServer: ServerProfile? = null,
     val serverAction: UiState<Unit>? = null,
     val auth: UiState<AccountSummary>? = null,
     val accounts: List<AccountSummary> = emptyList(),
@@ -148,17 +150,17 @@ class AppViewModel(
             when (val result = api.checkServer(baseUrl)) {
                 is ApiResult.Success -> {
                     val meta: ServerMetadata = result.value
-                    registry.addServer(
-                        ServerProfile(
-                            serverId = meta.serverId,
-                            displayName = displayName.ifBlank { meta.displayName },
-                            baseUrl = meta.baseUrl.ifBlank { baseUrl },
-                        ),
+                    val profile = ServerProfile(
+                        serverId = meta.serverId,
+                        displayName = displayName.ifBlank { meta.displayName },
+                        baseUrl = meta.baseUrl.ifBlank { baseUrl },
                     )
+                    registry.addServer(profile)
                     refreshServers()
                     _state.update {
                         it.copy(
                             serverAction = UiState.Content(Unit),
+                            selectedServer = profile,
                             screen = AppScreen.Auth,
                             actionMessage = UiState.Content("已连接 ${meta.displayName}"),
                         )
@@ -172,7 +174,11 @@ class AppViewModel(
 
     fun selectServer(server: ServerProfile) {
         _state.update {
-            it.copy(serverAction = UiState.Content(Unit), screen = AppScreen.Auth)
+            it.copy(
+                serverAction = UiState.Content(Unit),
+                selectedServer = server,
+                screen = AppScreen.Auth,
+            )
         }
     }
 
@@ -181,8 +187,12 @@ class AppViewModel(
         refreshServers()
     }
 
-    /** Base URL of the server the auth page is talking to (last in the list). */
-    fun currentServer(): ServerProfile? = registry.servers().lastOrNull()
+    /**
+     * Server the auth page is talking to. The explicit selection wins; the
+     * last-added server is only a fallback for a cold start with no pick yet.
+     */
+    fun currentServer(): ServerProfile? =
+        _state.value.selectedServer ?: registry.servers().lastOrNull()
 
     // ---------------------------------------------------------------- auth
 
@@ -454,6 +464,7 @@ class AppViewModel(
         _state.update {
             it.copy(
                 submitting = false,
+                selectedServer = server,
                 activeAccount = sessions.activeAccount,
                 screen = AppScreen.Home,
                 profile = null,

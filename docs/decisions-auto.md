@@ -4742,3 +4742,34 @@
   （稀疏后工作区扫描命中 0、`git show` 原文命中、守卫点名 D-A-327 与修复路径）/
   默认仓绿 / 显式 `false` 绿 / CK-14 端到端 exit 4 / 真实仓未启用 sparse。
   负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+
+## D-A-329 T-P1-09 Android 客户端从零补做（2026-11-19）
+
+- **问题**：B-002 解除后，`client/android` 仍只有 `.gitkeep` + `build.gradle.kts`；
+  计划书 T-P1-09 要求的服务器选择、登录 / 注册、我的、资料编辑、Agent 凭证、
+  好友申请、多服务器 + 多账号切换全部没有实现代码。用户已明确授权从零补做。
+- **决定**：① 采用「纯 Kotlin 可单测核心 + Compose 薄层」结构，六态
+  `UiState`（Loading / Content / Empty / Failure / Offline / PermissionDenied）
+  统一由 `PageStateHost` 渲染，网络不可达映射 Offline、401/403 映射
+  PermissionDenied、其余（含版本不兼容 / 解码失败）映射 Failure，任何页面不出现
+  空白兜底；② `AccountScopedStore` 只允许访问当前激活账号命名空间，跨账号读取
+  抛 `CrossAccountAccessException`，从存储层落实「切换账号不读其他账号缓存」；
+  ③ `DraftStore` 按账号保存资料草稿，进入编辑页恢复、成功提交或显式放弃才清除；
+  `SubmitGuard` 以 CAS 标志拒绝并发 / 重复提交（按钮 disabled + 二次入口拒绝）；
+  ④ `SessionController.switchTo()` 先 `stop()` 旧连接再激活新账号，任意时刻至多
+  一个 `LiveConnection`；⑤ 本任务只做计划书点名的页面，不越界实现消息 / 联系人 /
+  动态业务；⑥ 修复实测缺陷：服务器选择页原先所有「登录」都落到 `servers.last()`，
+  现新增显式 `selectedServer`，登录 / 注册严格作用于用户选中的服务器，仅在冷启动
+  未选择时回落到最后添加的服务器。
+- **依据**：规格附录 G 六态；计划书 T-P1-09 DoD（六态、草稿恢复与重复提交保护、
+  账号缓存隔离、仅当前账号保持实时连接）；硬约束 2（接口 / 字段只调用已登记契约，
+  DTO 复用 `contracts` 生成 Kotlin 模型）；硬约束 8（「星语」只出现在界面文案，
+  不进入包名 / API 路径 / 代码标识符）。
+- **验证**：`UiStateTest` 7 项 + `AccountScopingTest` 9 项全过（六态可表达与映射、
+  提交守卫、账号命名空间隔离、草稿按账号恢复、凭证元数据隔离、切换单连接、
+  无会话不建连接、退出清空命名空间）；`:client:android:assembleDebug` BUILD
+  SUCCESSFUL。SDK 环境变量只在子 shell 内局部设置，未写入 `env.ps1` / 系统环境，
+  Android 模块仍按 `settings.gradle.kts` 条件包含。
+- **取舍**：未新增 Android 仪器化测试与真机运行证据——本机无设备 / 模拟器，
+  属 T-P8-02（B-004）范围，按纪律不伪造；AC-01 的 E2E 判据仍按用户授权走
+  「API 侧等价复评」路径，不因客户端代码存在而改写 AC 条文。

@@ -7368,3 +7368,10 @@ tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` �
 
 **下一步**：查契约 DTO 与已登记路由 → 落 Manifest + 核心纯 Kotlin 类 + 单测 → 页面 Compose →
 编译验证 → 进度 / 决策 → 合回 develop。
+
+**T-P1-09 收口（续会话 116，2026-11-19）**：补修实测缺陷——登录原先固定落到
+`servers.last()`，现新增 `selectedServer`，服务器选择 / 添加 / 登录完成后均显式记录，
+`currentServer()` 优先返回选中项，仅冷启动无选择时才回落最后添加项；`AuthScreen`
+同步显示选中服务器。验证：`:client:android:testDebugUnitTest --rerun-tasks`
+**16 项 / 0 失败**、`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK
+环境变量子 shell，未写全局）。D-A-329 已登记。**下一任务编号 = T-P2-11**。
