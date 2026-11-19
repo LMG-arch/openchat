@@ -64,6 +64,8 @@ fun OpenchatRoot(container: AppContainer) {
         AppScreen.AgentCredential -> AgentCredentialScreen(state)
         AppScreen.RelationRequests -> RelationRequestsScreen(vm, state)
         AppScreen.AccountSwitch -> AccountSwitchScreen(vm, state)
+        AppScreen.Conversations -> ConversationsScreen(vm, state)
+        AppScreen.Chat -> ChatScreen(vm, state)
     }
 }
 
@@ -205,6 +207,7 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         Text("当前账号：${active.displayName}", style = MaterialTheme.typography.titleMedium)
         Text(active.key.accountId, style = MaterialTheme.typography.bodySmall)
         MessageBanner(state.actionMessage)
+        MenuButton("消息") { vm.openConversations() }
         MenuButton("我的资料") { vm.go(AppScreen.Profile) }
         MenuButton("资料编辑") { vm.go(AppScreen.ProfileEdit) }
         MenuButton("Agent 凭证") { vm.go(AppScreen.AgentCredential) }
@@ -421,6 +424,148 @@ private fun AccountRow(account: AccountSummary, state: AppState, vm: AppViewMode
                 onClick = { vm.switchAccount(account) },
                 enabled = !active && !state.submitting,
             ) { Text(if (active) "当前账号" else "切换") }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ conversations / chat
+
+@Composable
+private fun ConversationsScreen(vm: AppViewModel, state: AppState) {
+    PageColumn(title = "消息") {
+        val list = state.conversations
+        if (list == null) {
+            Text("正在进入…")
+            return@PageColumn
+        }
+        PageStateHost(
+            state = list,
+            emptyText = "还没有会话",
+            onRetry = { vm.loadConversations() },
+        ) { items ->
+            items.forEach { summary ->
+                ConversationRow(summary) { vm.openChat(summary) }
+            }
+            if (state.conversationHasMore) {
+                OutlinedButton(
+                    onClick = { vm.loadConversations(loadMore = true) },
+                    enabled = !state.conversationsLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (state.conversationsLoadingMore) "加载中…" else "加载更多会话") }
+            }
+        }
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+    }
+}
+
+@Composable
+private fun ConversationRow(summary: openchat.contracts.model.ConversationSummary, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                summary.counterpartAccountId.ifBlank { summary.conversationId },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                summary.lastMessageContent?.takeIf { it.isNotBlank() } ?: "（暂无消息）",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            unreadBadge(summary.unreadCount)?.let {
+                Text("未读 $it", style = MaterialTheme.typography.labelSmall)
+            }
+            Button(onClick = onClick) { Text("打开会话") }
+        }
+    }
+}
+
+@Composable
+private fun ChatScreen(vm: AppViewModel, state: AppState) {
+    val conversation = state.chat
+    val title = conversation?.let { it.counterpartAccountId.ifBlank { it.conversationId } } ?: "聊天"
+    PageColumn(title = title) {
+        if (conversation == null) {
+            Text("未选择会话")
+            return@PageColumn
+        }
+        if (state.messageHasMore) {
+            OutlinedButton(
+                onClick = { vm.loadMessages(loadMore = true) },
+                enabled = !state.messagesLoadingMore,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (state.messagesLoadingMore) "加载中…" else "加载更早消息") }
+        }
+        val messages = state.messages
+        if (messages == null) {
+            Text("正在进入…")
+            return@PageColumn
+        }
+        when (messages) {
+            // A locally accepted/pending row must stay visible even when the
+            // server has no history yet, so Empty renders the merged rows too.
+            is openchat.client.android.core.UiState.Content,
+            is openchat.client.android.core.UiState.Empty,
+            -> {
+                val lines = chatLines(state)
+                if (lines.isEmpty()) {
+                    Text("还没有消息，发送第一条吧")
+                } else {
+                    lines.forEach { line ->
+                        ChatRow(line, onRetry = { vm.retryMessage(line.messageId) })
+                    }
+                }
+            }
+            else -> PageStateHost(
+                state = messages,
+                emptyText = "还没有消息，发送第一条吧",
+                onRetry = { vm.loadMessages() },
+            ) {}
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedTextField(
+                value = state.chatDraft,
+                onValueChange = { vm.editChatDraft(it) },
+                label = { Text("消息") },
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = { vm.sendMessage() },
+                enabled = !state.sending && state.chatDraft.isNotBlank(),
+            ) { Text(if (state.sending) "发送中…" else "发送") }
+        }
+        MessageBanner(state.chatAction)
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回会话列表") }
+    }
+}
+
+@Composable
+private fun ChatRow(line: ChatLine, onRetry: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(line.content, style = MaterialTheme.typography.bodyLarge)
+            line.quoteSummary?.let {
+                Text("引用：$it", style = MaterialTheme.typography.bodySmall)
+            }
+            // Provenance is always visible, including the explicit unknown case.
+            Text(
+                line.sourceLabel + if (line.mine) " · 我方消息" else "",
+                style = MaterialTheme.typography.labelSmall,
+            )
+            line.deliveryLabel?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall)
+            }
+            if (line.deliveryLabel == deliveryLabel(OutgoingDelivery.FAILED)) {
+                OutlinedButton(onClick = onRetry) { Text("重试发送") }
+            }
         }
     }
 }

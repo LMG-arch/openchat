@@ -7375,3 +7375,42 @@ tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` �
 同步显示选中服务器。验证：`:client:android:testDebugUnitTest --rerun-tasks`
 **16 项 / 0 失败**、`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK
 环境变量子 shell，未写全局）。D-A-329 已登记。**下一任务编号 = T-P2-11**。
+
+## 续会话 117（2026-11-19）：T-P2-11 Android 会话列表 / 聊天页 / 消息六态与来源标注
+
+**开工定位**：T-P1-09 已合入 develop（merge `a826456`），新分支
+`feature/T-P2-11-android-chat`。任务判据（计划书 line 338）：会话列表、聊天页、
+消息六态、来源标注；**平台已接收不得显示为对方已理解；来源标注可见**。
+
+**已确认契约**：`GET /api/app/v1/conversations`（keyset，cursor/limit）、
+`GET /api/app/v1/conversations/{id}/messages`（cursor 绑 server_seq，默认 30）、
+`POST .../messages`（idempotent，body 四选一）、`PATCH .../read_position`
+（`ReadPositionRequest.lastReadSeq`，单调不回退）。模型 `ConversationSummary` /
+`MessageView`（含 `source: Source?`、`status: SENT|RECALLED`）/ `MessageHistoryPage` /
+`ReadPosition` 均复用 `contracts/generated/kotlin`。
+
+**实测缺陷（本任务必修）**：`OpenchatApiClient` 把响应体直接反序列化成资源对象，
+但服务端统一三段封装 `{data, meta, error}`（`ServerRoutes.respondEnvelope`），
+现有所有调用在真实服务上都会 Decode 失败；错误体也在 `error` 段而非顶层。
+本轮改为解析信封：成功取 `data`，分页取 `meta.next_cursor / has_more`，失败取
+`error`；补纯函数判据。
+
+**设计**：① `ChatPresentation.kt` 纯 Kotlin：`OutgoingDelivery` 仅
+SENDING / ACCEPTED / FAILED，**没有 READ 态**，标签「已发送（平台已受理）」
+绝不出现「已读」；`sourceLabel` 对 APP/AGENT/WEB/ADMIN/缺失分别给出可见文案；
+撤回态恒显示「已撤回」不显示原文；`advanceReadPosition` 只前进不回退；
+`appendPage` 去重并按 serverSeq 排序。② ViewModel 增 `Conversations` / `Chat`
+两个屏幕与 `conversations` / `messages` 六态字段；打开会话加载 30 条并推进已读。
+③ Compose 薄层：会话列表（对方 ID / 摘要 / 未读）、聊天页（消息行 + 来源 +
+状态 + 输入发送 + 加载更多）。
+
+**下一步**：落 notes commit → ApiClient 信封 + 分页方法 → ChatPresentation →
+ViewModel → Compose → 单测 → 编译 → 决策 / 进度 → 合回 develop。
+
+**T-P2-11 收口（2026-11-20）**：实现提交 `ea1f461`、决策 `bdab9dd`、进度 `c843072`。
+`client/android` 新增 `data/ApiEnvelope.kt`（信封 `data/meta/error` 解包、`next_cursor/has_more`）、
+`ui/ChatPresentation.kt`（`OutgoingDelivery` 仅 SENDING/ACCEPTED/FAILED、来源标注、单调已读、
+分页去重合并、空历史下本地发送行可见）、`ApiClient` 会话三接口 + 已读接口、`AppViewModel`
+`Conversations`/`Chat` 屏幕、Compose 会话列表与聊天页。判据 `ApiEnvelopeTest` 7 项 +
+`ChatPresentationTest` 11 项；`:client:android:testDebugUnitTest --rerun-tasks` 35 项 / 0 失败、
+`assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell）。**下一任务编号 = T-P3-02**。
