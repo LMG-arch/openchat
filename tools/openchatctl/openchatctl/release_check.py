@@ -13,6 +13,7 @@ Exit code 4 on any violation (CK-14 hard gate).
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 import subprocess
 import sys
@@ -340,6 +341,94 @@ def check_historical_commit_messages(root: Path) -> str | None:
     )
 
 
+HISTORY_CONTENT_BASELINE = Path("docs/privacy-history-content-baseline.json")
+PATCH_COMMIT_PREFIX = "@@@"
+
+
+def load_history_content_baseline(root: Path) -> str:
+    """基线提交：此提交（含）之前的历史内容已登记，只复核其后的提交。
+
+    硬约束 3 要求未脱密内容不得进入任何提交及历史。仓内既有历史里的
+    扫描规则样本（测试夹具）无法在不改写全部历史的前提下清零，故按
+    「基线登记 + 前向零新增」执行：基线及更早的命中写进基线文件的
+    `known_pre_baseline_hits`，基线之后的任何新增行都必须干净（D-A-317）。
+    基线文件缺失 / 结构非法 / 提交不存在一律抛 ValueError（fail-closed）。
+    """
+    path = root / HISTORY_CONTENT_BASELINE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"历史内容基线不可读或不合法: {HISTORY_CONTENT_BASELINE}: {exc}") from exc
+    sha = data.get("baseline_commit") if isinstance(data, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError(
+            f"历史内容基线缺少合法的 40 位 baseline_commit: {HISTORY_CONTENT_BASELINE}")
+    ok = subprocess.run(
+        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        cwd=root, capture_output=True,
+    )
+    if ok.returncode != 0:
+        raise ValueError(
+            f"历史内容基线提交 {sha} 不在本仓（浅克隆 / 未 fetch？）："
+            f"历史内容闸无法确定范围（D-A-317）")
+    return sha
+
+
+def historical_content_hits(root: Path) -> list[tuple[str, str, str, str]]:
+    """Scan every added line of every commit after the baseline with CK-13 rules.
+
+    `+` 行覆盖泄漏面：被删除的内容必在其更早的某个提交里以 `+` 行出现；
+    合并提交不引入新内容。`--unified=0` 去掉上下文行，避免同一命中重复计数。
+    """
+    from . import privacy
+
+    baseline = load_history_content_baseline(root)
+    rules = privacy.load_rules(root)
+    out = git_output(
+        root, "log", "--all", "--not", baseline, "-p", "--unified=0",
+        "--no-color", "--no-ext-diff", f"--format={PATCH_COMMIT_PREFIX}%H",
+    )
+    hits: list[tuple[str, str, str, str]] = []
+    sha = "unknown"
+    current_file = "unknown"
+    prev = ""
+    for line in out.splitlines():
+        if line.startswith(PATCH_COMMIT_PREFIX):
+            sha = line[len(PATCH_COMMIT_PREFIX):].strip()[:12] or sha
+            current_file = "unknown"
+            prev = line
+            continue
+        if line.startswith("+++ ") and prev.startswith("--- "):
+            current_file = line[4:].strip()
+            prev = line
+            continue
+        if line.startswith("+"):
+            for rule_name, _line_no, snippet in privacy.scan_text(line[1:], rules):
+                hits.append((sha, current_file, rule_name, snippet))
+        prev = line
+    return hits
+
+
+def check_historical_file_content(root: Path) -> str | None:
+    from . import privacy
+
+    try:
+        hits = historical_content_hits(root)
+    except ValueError as exc:
+        return f"{exc}。历史内容闸不得静默跳过（fail-closed）。"
+    except FileNotFoundError:
+        return "CK-13 规则集缺失（contracts/privacy.yaml），历史提交内容无法扫描（D-A-317）"
+    if not hits:
+        return None
+    shown = "; ".join(f"{sha} {path} [{rule}]" for sha, path, rule, _ in hits[:5])
+    more = " …" if len(hits) > 5 else ""
+    return (
+        f"历史提交的新增内容中出现未脱密内容（硬约束 3 / CK-13 / D-A-317）: {shown}{more}。"
+        f"提交入口可被 --no-verify / fast-forward 绕过；内容即使后来删除仍留在历史中，"
+        f"必须改写历史移除后再合并（禁止先上传再删除）。"
+    )
+
+
 def run_release_check(argv: list[str], root: Path | None = None) -> int:
     repo = root or Path.cwd()
     as_json = "--json" in argv
@@ -384,6 +473,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 内容面：历史闸此前只查路径名（D-A-305），commit 文本本身从未被扫描（D-A-307）。
     failure = check_historical_commit_messages(repo)
+    if failure:
+        problems.append(failure)
+
+    # 文件内容面：路径名 / 提交信息都已覆盖，但普通文件名里的历史新增行从未被扫描。
+    # 文件后来被清理或删除时，工作区树扫描看不到任何痕迹（D-A-317）。
+    failure = check_historical_file_content(repo)
     if failure:
         problems.append(failure)
 
