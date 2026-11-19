@@ -7021,3 +7021,23 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 判据覆盖：后移必红 / 删除重加必红 / 非祖先必红 / 原值放行 / 真实仓锚点一致 / 缺失仍红 / 端到端 exit 4。
 
 **下一步**：改 `load_history_content_baseline` → 判据 → 负向验证 → `dev check`（`.dc8.sh`）→ 文档 → 合回 develop。
+
+**D-A-318 收口（续会话 103）**：`load_history_content_baseline()` 新增两条不变量：基线必须是 `HEAD` 的祖先；基线值必须等于基线文件首次引入提交（`git log --all --reverse --diff-filter=A`）登记的值，无引入记录 / 读不到均 fail-closed。判据 `tests/unit/test_history_baseline_tamper_guard.py` **9 项**全绿（后移 / 删除重加 / 非祖先 / 无记录 / 原值 / 真实仓锚点 / 纯函数 / CK-14 端到端），既有 `test_history_content_guard.py` 夹具改为真实提交基线后 **10 项**全绿。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **750 项 / 0 失败**，741 → 750；CK-13 扫描面 823 → **824 文件**零命中；CK-14 OK）。合并提交 **`33f5a24`**。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+## 续会话 104（2026-11-19）：D-A-319 合并提交冲突消解引入的新行必须过 CK-13
+
+**开工定位**：下一任务编号 = 无；develop 顶端 `33f5a24`；新分支 `feature/T-P8-08-merge-content-guard`。
+
+**本轮缺口（代码实证）**：`historical_content_hits()` 的 docstring 断言「合并提交不引入新内容」，
+实际不成立——`git log -p` 默认**不输出合并提交的 diff**。若在 `git merge` 冲突消解时写入一行
+未脱密内容（evil merge / 冲突解错），该行不出现在任一父提交的提交里，D-A-317 的历史内容闸
+完全看不到，网关判绿。与 D-A-296…318 同族：扫描面存在静默盲区。
+
+**设计（最保守）**：`git log` 增加 `-m`，让合并提交对每个父提交分别出 diff，解析逻辑不变
+（仍只取 `+` 行）。重复内容（来自另一父分支的正常提交）早已在其自身提交中被扫，重复命中
+只影响展示条数、不引入新判据；冲突消解新行必然出现在对两个父的 diff 中，从而被扫到。
+基线范围 / CK-14 接线 / 命中格式不变。判据覆盖：合成仓里构造冲突消解写入泄漏行 → 必红且点名
+合并提交；纯合并（无新内容）→ 绿；真实仓零新增命中（先探针实测 `-m` 后命中集合与耗时）。
+
+**下一步**：探针对比 `-m` 前后 → 改 `historical_content_hits` → 判据 → 负向验证 → `dev check`
+（`bash .dc8.sh`）→ 文档 → 合回 develop。
