@@ -15,3 +15,10 @@
 - **环境面已解除**：用户明确授权「安装缺少文件，全部装 D 盘」。Android SDK 已全量装到 `D:\tools\android-sdk`（cmdline-tools 12.0 / platforms;android-36 / build-tools;36.0.0 / platform-tools 37.0.1，共 431M），`TEMP`/`ANDROID_USER_HOME`/Gradle 缓存全部重定向 D 盘，C 盘零写入。构建前置修复已提交 `e2fa741`（feature/T-P1-09-android-sdk-config）：root `build.gradle.kts` 补四个 Android 插件 `apply false`、两个 android 模块锁 `buildToolsVersion=36.0.0`、新增 `gradle.properties`（`android.useAndroidX=true`）。验证：Kotlin 插件冲突 / AAR 元数据 / 资源合并三段全过，JVM 主管线仍 BUILD SUCCESSFUL。
 - **但 9 项任务的实现代码从未存在（决定性发现，非环境问题）**：`client/android` 与 `server/android` 只有 `.gitkeep` + `build.gradle.kts`，Kotlin 源码 0 行、无 `AndroidManifest.xml`、无 Activity / Service。编译止步于 `processDebugMainManifest`（mainManifest 不存在）。当初因 B-002 整体跳过，这 9 项任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）的实现内容从未落盘——**不是"有代码没验证"，是"没有代码"**。
 - **结论 / 现状**：B-002 的"环境阻塞"部分已解除；"任务实现"部分转为 9 项完整 Android 功能的从零开发（Compose 客户端 + 内嵌 Ktor 服务器），远超"补跑编译"。按冻结后变更规则需另立新版本并重排任务，且 T-P8-02 仍受 B-004 真机缺失阻塞。**当前保持链路暂停（STOP.flag 在位、计划任务 Disabled），未自行启动 9 项开发**，等用户就"补做范围 / 新版本"给出明确指令后，由用户授权长跑 agent 或从零人工实施。未改任何 AC / CT / 冻结基线 / 契约。
+
+## 2026-11-19 B-002 环境面解除 + 9 项 Android 任务转入从零补做（用户明确授权）
+
+- **决定**：B-002 的「Android SDK 缺失」环境面**已解除**（SDK 全量装到 `D:\tools\android-sdk`；构建前置修复 `e2fa741` + `d435300`）。用户在被明确告知「9 项 Android 任务实现代码从未存在、补做=从零开发」后，仍明确裁决**从零补做**：T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03。这是冻结后范围变更的用户授权，不是待裁决项。
+- **依据**：`client/android` 与 `server/android` 此前只有 `.gitkeep` + `build.gradle.kts`（Kotlin 源码 0 行、无 Manifest/Activity/Service）；此前因 B-002 整体跳过，实现从未落盘。
+- **约束**：按计划书对应 DoD / AC / CT 逐项实现，禁止放宽判据、禁止改冻结基线；Android 编译环境变量只在任务子 shell 内局部设置，不写入 `env.ps1` 或系统环境；`settings.gradle.kts` 条件包含现状不变。
+- **仍未解除**：B-004 真机缺失 → T-P8-02 维持缺席、不伪造真机报告。

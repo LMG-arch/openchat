@@ -7333,3 +7333,38 @@ tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` �
 - **已完成的环境成果（勿重复安装/修复）**：SDK 431M 全在 D 盘；root build.gradle.kts 四插件 apply false；两 android 模块 buildToolsVersion=36.0.0；gradle.properties（android.useAndroidX=true）。编译已验证越过插件冲突/AAR/资源合并三段，止于 processDebugMainManifest（因无 Manifest——这正是要补的代码）。
 - **T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席，不伪造真机报告。**
 - **交接状态**：长跑链路当前暂停（STOP.flag 在位、计划任务 Disabled）。用户授权后由人工删 STOP.flag 并恢复链路，agent 从 T-P1-09 开工。
+
+## 续会话 115（2026-11-19）：T-P1-09 从零实现 Android 客户端页面
+
+**开工定位**：下一任务编号 = T-P1-09；分支 `feature/T-P1-09-android-sdk-config`（已含 `e2fa741` 构建前置修复）；工作树干净。
+
+**任务规格（计划书 line 320）**：Android 服务器选择、登录 / 注册、我的、资料编辑、Agent 凭证页、
+好友申请页、多「服务器 + 账号」快速切换；DoD：六态齐全（附录 G）、编辑页有草稿恢复与重复提交
+保护、切换账号不读其他账号缓存且仅当前账号保持实时连接。
+
+**前缀**：`client/android` 现只有 `.gitkeep` + `build.gradle.kts`，无 Manifest / Kotlin 源码。
+
+**设计决定（最保守，全部落为纯 Kotlin 可单测类 + Compose 薄层）**：
+1. `core/UiState.kt`：`UiState<T>` 六态 sealed（Loading / Content / Empty / Failure / Offline /
+   PermissionDenied）；`classifyFailure(ApiError)` 把网络不可达 → Offline、401/403 → PermissionDenied、
+   其余 → Failure；每屏 `PageStateHost` 统一渲染六态，未知资源/版本不兼容也落在 Failure，不出现空白页。
+2. `data/AccountKey`（serverId + accountId）虽是复合键，但按纪律改用 `ServerAccountKey` 名称（已是
+   `AccountScopeKey`）；`AccountScopedStore` 只允许读写 **当前激活账号** 命名空间，访问非当前账号缓存
+   抛 `IllegalStateException`——直接落实「切换账号不读其他账号缓存」。
+3. `data/DraftStore`：按账号命名空间保存资料编辑草稿（昵称 / 简介 / 头像引用），进入编辑页恢复、
+   成功提交或显式放弃才清除；`SubmitGuard` 用 CAS 标志拒绝并发/重复提交（按钮 disabled + 二次入口拒绝）。
+4. `data/LiveConnection`（接口）+ `SessionController.switchTo()`：切换前先 `stop()` 旧连接、再激活
+   新账号；任意时刻至多一个 `activeConnection`。纯 Kotlin 状态机可单测。
+5. `data/ApiClient`（Ktor client）：仅调用已登记路由；DTO 优先复用 `contracts` 生成 Kotlin；缺失时才在
+   client 内定义与契约字段同名的本地 DTO（先查 `contracts/generated/kotlin` 再定）。
+6. 页面与导航：服务器选择 → 登录/注册 → 主容器（消息 / 联系人 / 空间 / 我的占位入口）→ 我的 →
+   资料编辑 / Agent 凭证 / 好友申请 / 账号切换。首版 T-P1-09 只做本任务点名的页面，不越界实现
+   消息/联系人/空间业务（T-P2-11 / T-P3-02 等后续任务补）。
+7. 主题：最小 `OpenchatTheme`（Material3 深/浅色跟随系统）；T-P5-07 再做版本化主题接口。
+
+**验证方式**：`client/android` 单测（纯 JVM 逻辑，JUnit 5 + coroutines-test）覆盖六态映射、账号隔离、
+草稿恢复、重复提交、连接切换单实例；再用局部环境变量子 shell 跑
+`:client:android:assembleDebug` 与 `:client:android:testDebugUnitTest`（**不得写进 env.ps1 / 系统环境**）。
+
+**下一步**：查契约 DTO 与已登记路由 → 落 Manifest + 核心纯 Kotlin 类 + 单测 → 页面 Compose →
+编译验证 → 进度 / 决策 → 合回 develop。
