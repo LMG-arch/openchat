@@ -7277,3 +7277,18 @@ smudge 必红 / 未被引用的全局 smudge 绿 / 仅 clean 绿 / CK-14 端到�
 exit 4 / 真实仓未启用 sparse / 纯函数自证。
 
 **下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
+
+**D-A-327 实施（续会话 113）**：新增 `sparse_checkout_enabled()`（`git config --bool
+--get core.sparseCheckout`，worktree 作用域一并读取）与 `check_sparse_checkout()`，
+接入 CK-14（紧跟 `check_history_coverage`）：启用 sparse checkout 即 exit 4，文案给出
+`git sparse-checkout disable` 修复路径。不修改 D-A-314 的 `FileNotFoundError → None`。
+判据 `tests/unit/test_sparse_checkout_guard.py` **5 项**全绿（盲区自证：稀疏后工作区
+扫描 0 命中 / `git show` 原文命中 / 默认与显式 false 绿 / CK-14 端到端 exit 4 / 真实仓
+未启用）。负向验证摘掉 CK-14 接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+实现+判据+决策提交 `95adb9e`。首次运行因新判据文件未跟踪触发
+`test_privacy_scan_surface_guard` 的 scanned ⊃ tracked 断言（D-A-313 预期），提交后复跑。
+
+**D-A-327 收口（续会话 113）**：提交后复跑 `dev check` **ALL 13 STAGES GREEN /
+`EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **814 项 / 0 失败**，809 → 814；
+CK-13 扫描面 831 → **832 文件**零命中；CK-14 OK）。**下一任务编号 = 无**
+（70 完成 / 10 环境缺席）。
