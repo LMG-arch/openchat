@@ -474,6 +474,84 @@ def _referenced_diff_drivers(root: Path) -> set[str]:
     return drivers
 
 
+def _filter_view_config_keys(root: Path, *args: str) -> set[str]:
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "config", *args],
+        cwd=root, capture_output=True, env=git_env(),
+    )
+    if proc.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            proc.returncode, proc.args, proc.stdout, proc.stderr,
+        )
+    return {
+        line.partition(" ")[0].strip()
+        for line in proc.stdout.decode("utf-8", "replace").splitlines()
+        if line.partition(" ")[0].strip()
+    }
+
+
+def _referenced_filter_drivers(root: Path) -> set[str]:
+    """返回全部受管路径经 attributes 求值后引用到的 filter driver 名。"""
+    tracked = git_output(root, "ls-files", "-z")
+    if not tracked:
+        return set()
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "check-attr", "-z", "--all", "--stdin"],
+        cwd=root, check=True, capture_output=True, env=git_env(),
+        input=tracked.encode("utf-8"),
+    )
+    fields = proc.stdout.decode("utf-8", "replace").split("\0")
+    drivers: set[str] = set()
+    for offset in range(0, len(fields) - 2, 3):
+        name, value = fields[offset + 1], fields[offset + 2]
+        if name == "filter" and value not in ("", "unset", "unspecified", "set"):
+            drivers.add(value)
+    return drivers
+
+
+def filter_view_drivers(root: Path) -> list[str]:
+    """`filter.<driver>.smudge` / `.process` 会改写 checkout 后的工作区内容。
+
+    attributes 写 `*.txt filter=mask` + config 写 `filter.mask.clean=cat`、
+    `filter.mask.smudge=<掩码命令>` 后，对象库与 push 上传的仍是原文，但
+    `git checkout` / `git reset --hard` 落到工作区的是命令输出。CK-13 扫描的是
+    工作区，看到的是掩码视图（探针 `D:/work/toolchain/probe_da326` 实证：
+    工作区命中 0、`git show HEAD:a.txt` 命中 1），与 D-A-324/325 同族——
+    输入视图静默失明，发布闸判绿而原文照常上传。
+
+    判定口径（与 D-A-325 的 textconv 一致，避免误报宿主全局配置，如
+    `git lfs install` 写入的 `filter.lfs.*`）：
+      ① 仓库本地 config 里的任何 smudge / process driver 一律判红；
+      ② 其它 scope 的同名键只在该 driver 被 attributes 实际引用时判红。
+    `.clean` 不在此列：clean 改写的是写入对象库的内容，push 上传的就是
+    clean 后的结果，不存在「原文上传而闸看到另一视图」的失明路径。
+    """
+    pattern = r"^filter\..*\.(smudge|process)$"
+    local = _filter_view_config_keys(root, "--local", "--get-regexp", pattern)
+    every = _filter_view_config_keys(root, "--get-regexp", pattern)
+    referenced = _referenced_filter_drivers(root)
+    drivers = set(local)
+    for key in every - local:
+        # filter.<driver>.smudge / .process；driver 名本身可以含点。
+        driver = key[len("filter."):].rsplit(".", 1)[0]
+        if driver in referenced:
+            drivers.add(key)
+    return sorted(drivers)
+
+
+def check_filter_view_drivers(root: Path) -> str | None:
+    drivers = filter_view_drivers(root)
+    if not drivers:
+        return None
+    shown = ", ".join(drivers[:3]) + (" …" if len(drivers) > 3 else "")
+    return (
+        f"存在改写工作区内容的 filter driver 配置（D-A-326）: {shown}。"
+        f"smudge / process 在 checkout 时用命令输出替换工作区文件：CK-13 扫描的"
+        f"工作区内容不再是 push 上传的原文，未脱密内容对发布闸不可见。"
+        f"发布前必须移除这些 filter.<driver>.smudge / .process 配置。"
+    )
+
+
 def check_diff_suppressing_attributes(root: Path) -> str | None:
     suppressing = diff_suppressing_attributes(root)
     drivers = diff_binary_drivers(root)
@@ -883,6 +961,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # diff 生成面：attributes / binary driver 让历史内容闸看不到新增行，
     # push 上传的仍是原文（D-A-324）。受管文本路径被抑制即红，fail-closed。
     failure = check_diff_suppressing_attributes(repo)
+    if failure:
+        problems.append(failure)
+
+    # 工作区视图面：smudge / process filter 在 checkout 时改写文件内容，
+    # CK-13 看到的是掩码视图，push 上传的仍是对象库原文（D-A-326）。
+    failure = check_filter_view_drivers(repo)
     if failure:
         problems.append(failure)
 
