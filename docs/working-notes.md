@@ -7005,3 +7005,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **下一步**：探针实测 → 实现 → 判据（泄漏必红 / 干净必绿 / 删除后仍红 / 无假阳性 / 真实仓零命中）→ 负向验证 → `dev check` → 进度 + 决策 → 合回 develop。
 
 **D-A-317 收口（续会话 102）**：`historical_content_hits()` 用基线提交划范围扫 `+` 新增行，接入 CK-14 fail-closed；基线文件 `docs/privacy-history-content-baseline.json`（`baseline_commit=2fdbcb6…`，`known_pre_baseline_hits=48`）。判据 `tests/unit/test_history_content_guard.py` **10 项**全绿，另修正 3 份既有干净仓夹具先登记基线。负向验证摘掉接线 → **1 FAILED**，`git checkout` 逐字节还原。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **741 项 / 0 失败**，731 → 741；CK-13 扫描面 821 → **823 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。后续可查：基线文件本身的篡改防护（把 baseline 后移即可缩小扫描面）尚无判据——基线只能由新增提交前移，需另立判据比对基线是否为既有提交的祖先且未被下移。
+
+**D-A-317 合并哈希**：合并提交 **`0041049`**；分支提交 `ee015b4` / `12c349f` / `16ae9cc` / `ba55328`。
