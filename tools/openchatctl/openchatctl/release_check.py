@@ -582,6 +582,50 @@ def check_filter_view_drivers(root: Path) -> str | None:
     )
 
 
+def working_tree_encoding_paths(root: Path) -> list[str]:
+    """`working-tree-encoding` 让工作区内容与对象库内容不同编码。
+
+    attributes 写 `*.txt working-tree-encoding=IBM037` 后，对象库与 push 上传的
+    仍是 UTF-8 原文，`git checkout` 落到工作区的是该编码的字节流。UTF-16 已由
+    D-A-309/310 的 BOM / NUL 启发式覆盖，但 EBCDIC 类编码会让 ASCII 数字彻底
+    变形：CK-13 按字节读 **工作区**，判据在编码视图上匹配 0，而
+    `git show HEAD:<path>` 原文仍命中（探针 `D:/work/toolchain/probe_da328`
+    实证：工作区命中 0、blob 命中 1）。与 D-A-324…327 同族：工作区视图静默
+    失明。存在即判红，不判断编码后内容是否真的匹配不到。
+    """
+    tracked = git_output(root, "ls-files", "-z")
+    if not tracked:
+        return []
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "check-attr", "-z", "--all", "--stdin"],
+        cwd=root, check=True, capture_output=True, env=git_env(),
+        input=tracked.encode("utf-8"),
+    )
+    fields = proc.stdout.decode("utf-8", "replace").split("\0")
+    paths: set[str] = set()
+    for offset in range(0, len(fields) - 2, 3):
+        path, name, value = fields[offset], fields[offset + 1], fields[offset + 2]
+        if name != "working-tree-encoding":
+            continue
+        if value not in ("", "unspecified", "unset"):
+            paths.add(path)
+    return sorted(paths)
+
+
+def check_working_tree_encoding(root: Path) -> str | None:
+    paths = working_tree_encoding_paths(root)
+    if not paths:
+        return None
+    shown = ", ".join(paths[:3]) + (" …" if len(paths) > 3 else "")
+    return (
+        f"{len(paths)} 个受管路径设置了 working-tree-encoding（D-A-328）: {shown}。"
+        f"checkout 后的工作区内容与对象库编码不同：CK-13 扫描的是工作区，"
+        f"UTF-8 判据在这些文件上匹配不到，而 git push 上传的仍是可读原文，"
+        f"未脱密内容对发布闸不可见。发布前移除这些 working-tree-encoding 属性"
+        f"（或把文件改为仓库原生 UTF-8）后再复核。"
+    )
+
+
 def check_diff_suppressing_attributes(root: Path) -> str | None:
     suppressing = diff_suppressing_attributes(root)
     drivers = diff_binary_drivers(root)
@@ -1003,6 +1047,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # 工作区视图面：smudge / process filter 在 checkout 时改写文件内容，
     # CK-13 看到的是掩码视图，push 上传的仍是对象库原文（D-A-326）。
     failure = check_filter_view_drivers(repo)
+    if failure:
+        problems.append(failure)
+
+    # 工作区编码面：working-tree-encoding 让 checkout 后的字节流与对象库不同编码，
+    # CK-13 的工作区扫描对 UTF-8 判据失明，push 上传的仍是原文（D-A-328）。
+    failure = check_working_tree_encoding(repo)
     if failure:
         problems.append(failure)
 

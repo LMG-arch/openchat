@@ -7296,3 +7296,82 @@ CK-13 扫描面 831 → **832 文件**零命中；CK-14 OK）。**下一任务�
 **D-A-327 合并哈希**：分支 `feature/T-P8-08-sparse-worktree-guard` 以 `a85f904`
 （开工笔记）/ `95adb9e`（实现+判据+决策）/ `c02e408`（门禁证据与进度）合回
 `develop`，合并提交 **`38a0639`**。工作树零未提交改动。
+
+## 续会话 114（2026-11-19）：D-A-328 working-tree-encoding 不得让工作区扫描致盲
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `a4117e4`；
+新分支 `feature/T-P8-08-worktree-encoding-guard`。
+
+**本轮缺口（待探针实证）**：`.gitattributes` 写 `*.txt working-tree-encoding=UTF-16LE`
+后，对象库 / push 上传的是 UTF-8 原文，`git checkout` 落到工作区的是 UTF-16 编码。
+CK-13 按字节读工作区，UTF-8 判据（手机号 / 邮箱 / 密钥样式）在 UTF-16 视图上匹配 0，
+而 `git show HEAD:a.txt` 原文仍命中。与 D-A-324…327 同族：工作区视图静默失明。
+
+**设计（最保守，fail-closed）**：① 新增 `working_tree_encoding_paths(root)`：对全部
+tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` 为具体值
+（非 `unspecified` / `unset` / 空）即判红并点名路径；② `check_working_tree_encoding()`
+接入 CK-14，命中 exit 4，文案给出移除 attribute 的修复路径；③ 不判断编码后内容是否
+真的匹配不到（存在即改写视图，fail-closed）。
+
+**判据**：`tests/unit/test_worktree_encoding_guard.py`——盲区自证（工作区命中 0 /
+`git show` 原文命中）/ 带属性必红并点名 / 干净仓绿 / CK-14 端到端 exit 4 /
+真实仓零命中。
+
+**下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
+
+---
+
+## 2026-11-19 20:45 用户新裁决交接（人工写入，非 agent 轮次）：从零补做 9 项 Android 任务
+
+**这是用户明确授权的重大范围变更，优先级高于上面所有「下一任务=无 / 终态冻结」的旧笔记。**
+
+- **背景**：用户先授权安装缺失文件（全部 D 盘），SDK 已全量装到 `D:\tools\android-sdk`；构建前置修复已提交 `e2fa741` + `d435300`（分支 `feature/T-P1-09-android-sdk-config`）。随后用户在被明确告知「9 项 Android 任务的实现代码从未存在、补做=从零开发」后，仍裁决「从零补做 9 项 Android 任务」。
+- **决定性事实**：`client/android` 与 `server/android` 只有 `.gitkeep` + `build.gradle.kts`（Kotlin 源码 0 行、无 Manifest/Activity/Service）。此前因 B-002 整体跳过，实现从未落盘，不是「有码未验」。
+- **下一任务编号 = T-P1-09**，按 T 顺序串行补做这 9 项：T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03。每项按计划书对应 DoD + 对应 AC/CT 实现，**禁止放宽判据、禁止改冻结基线**。
+- **开工第一步**：把 `docs/01-progress.md` 断点卡「下一任务编号」从「无——80 个 T 任务已全部收口」改为 T-P1-09；把上述 9 行任务状态从「未开始（环境缺席 B-002）」保持「未开始」但备注改为「环境已具备，待从零补做」，同步更新阶段小计说明（不再写「环境缺席」）。断点卡改完立即 commit。
+- **Android 编译验证方式（关键，勿违反）**：SDK 环境变量只在当前任务的子 shell 内局部设置（`JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`；`ANDROID_HOME`/`ANDROID_SDK_ROOT=D:\tools\android-sdk`；`ANDROID_USER_HOME=D:\tools\android-sdk\.android`；`GRADLE_USER_HOME=D:\work\toolchain\gradle-home`；`TEMP`/`TMP`/`TMPDIR`/`JAVA_IO_TMPDIR=D:\work\toolchain\tmp`）。**绝不写进 env.ps1 或系统环境变量**——全局注入会让 `dev check` 的 `gradle test` 纳入空壳 Android 模块而失败。Android 模块保持 `settings.gradle.kts` 条件包含现状。
+- **已完成的环境成果（勿重复安装/修复）**：SDK 431M 全在 D 盘；root build.gradle.kts 四插件 apply false；两 android 模块 buildToolsVersion=36.0.0；gradle.properties（android.useAndroidX=true）。编译已验证越过插件冲突/AAR/资源合并三段，止于 processDebugMainManifest（因无 Manifest——这正是要补的代码）。
+- **T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席，不伪造真机报告。**
+- **交接状态**：长跑链路当前暂停（STOP.flag 在位、计划任务 Disabled）。用户授权后由人工删 STOP.flag 并恢复链路，agent 从 T-P1-09 开工。
+
+## 续会话 115（2026-11-19）：T-P1-09 从零实现 Android 客户端页面
+
+**开工定位**：下一任务编号 = T-P1-09；分支 `feature/T-P1-09-android-sdk-config`（已含 `e2fa741` 构建前置修复）；工作树干净。
+
+**任务规格（计划书 line 320）**：Android 服务器选择、登录 / 注册、我的、资料编辑、Agent 凭证页、
+好友申请页、多「服务器 + 账号」快速切换；DoD：六态齐全（附录 G）、编辑页有草稿恢复与重复提交
+保护、切换账号不读其他账号缓存且仅当前账号保持实时连接。
+
+**前缀**：`client/android` 现只有 `.gitkeep` + `build.gradle.kts`，无 Manifest / Kotlin 源码。
+
+**设计决定（最保守，全部落为纯 Kotlin 可单测类 + Compose 薄层）**：
+1. `core/UiState.kt`：`UiState<T>` 六态 sealed（Loading / Content / Empty / Failure / Offline /
+   PermissionDenied）；`classifyFailure(ApiError)` 把网络不可达 → Offline、401/403 → PermissionDenied、
+   其余 → Failure；每屏 `PageStateHost` 统一渲染六态，未知资源/版本不兼容也落在 Failure，不出现空白页。
+2. `data/AccountKey`（serverId + accountId）虽是复合键，但按纪律改用 `ServerAccountKey` 名称（已是
+   `AccountScopeKey`）；`AccountScopedStore` 只允许读写 **当前激活账号** 命名空间，访问非当前账号缓存
+   抛 `IllegalStateException`——直接落实「切换账号不读其他账号缓存」。
+3. `data/DraftStore`：按账号命名空间保存资料编辑草稿（昵称 / 简介 / 头像引用），进入编辑页恢复、
+   成功提交或显式放弃才清除；`SubmitGuard` 用 CAS 标志拒绝并发/重复提交（按钮 disabled + 二次入口拒绝）。
+4. `data/LiveConnection`（接口）+ `SessionController.switchTo()`：切换前先 `stop()` 旧连接、再激活
+   新账号；任意时刻至多一个 `activeConnection`。纯 Kotlin 状态机可单测。
+5. `data/ApiClient`（Ktor client）：仅调用已登记路由；DTO 优先复用 `contracts` 生成 Kotlin；缺失时才在
+   client 内定义与契约字段同名的本地 DTO（先查 `contracts/generated/kotlin` 再定）。
+6. 页面与导航：服务器选择 → 登录/注册 → 主容器（消息 / 联系人 / 空间 / 我的占位入口）→ 我的 →
+   资料编辑 / Agent 凭证 / 好友申请 / 账号切换。首版 T-P1-09 只做本任务点名的页面，不越界实现
+   消息/联系人/空间业务（T-P2-11 / T-P3-02 等后续任务补）。
+7. 主题：最小 `OpenchatTheme`（Material3 深/浅色跟随系统）；T-P5-07 再做版本化主题接口。
+
+**验证方式**：`client/android` 单测（纯 JVM 逻辑，JUnit 5 + coroutines-test）覆盖六态映射、账号隔离、
+草稿恢复、重复提交、连接切换单实例；再用局部环境变量子 shell 跑
+`:client:android:assembleDebug` 与 `:client:android:testDebugUnitTest`（**不得写进 env.ps1 / 系统环境**）。
+
+**下一步**：查契约 DTO 与已登记路由 → 落 Manifest + 核心纯 Kotlin 类 + 单测 → 页面 Compose →
+编译验证 → 进度 / 决策 → 合回 develop。
+
+**T-P1-09 收口（续会话 116，2026-11-19）**：补修实测缺陷——登录原先固定落到
+`servers.last()`，现新增 `selectedServer`，服务器选择 / 添加 / 登录完成后均显式记录，
+`currentServer()` 优先返回选中项，仅冷启动无选择时才回落最后添加项；`AuthScreen`
+同步显示选中服务器。验证：`:client:android:testDebugUnitTest --rerun-tasks`
+**16 项 / 0 失败**、`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK
+环境变量子 shell，未写全局）。D-A-329 已登记。**下一任务编号 = T-P2-11**。

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  openchat Android client entry. Permissions are limited to what the first
+  page set needs: network access for the registered app API routes and
+  connectivity observation so offline / remote-unreachable renders as a
+  page state instead of an empty screen (appendix G).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".OpenchatApplication"
+        android:allowBackup="false"
+        android:label="openchat"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Openchat">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="openchat">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
