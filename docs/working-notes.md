@@ -7318,3 +7318,18 @@ tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` �
 真实仓零命中。
 
 **下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
+
+---
+
+## 2026-11-19 20:45 用户新裁决交接（人工写入，非 agent 轮次）：从零补做 9 项 Android 任务
+
+**这是用户明确授权的重大范围变更，优先级高于上面所有「下一任务=无 / 终态冻结」的旧笔记。**
+
+- **背景**：用户先授权安装缺失文件（全部 D 盘），SDK 已全量装到 `D:\tools\android-sdk`；构建前置修复已提交 `e2fa741` + `d435300`（分支 `feature/T-P1-09-android-sdk-config`）。随后用户在被明确告知「9 项 Android 任务的实现代码从未存在、补做=从零开发」后，仍裁决「从零补做 9 项 Android 任务」。
+- **决定性事实**：`client/android` 与 `server/android` 只有 `.gitkeep` + `build.gradle.kts`（Kotlin 源码 0 行、无 Manifest/Activity/Service）。此前因 B-002 整体跳过，实现从未落盘，不是「有码未验」。
+- **下一任务编号 = T-P1-09**，按 T 顺序串行补做这 9 项：T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03。每项按计划书对应 DoD + 对应 AC/CT 实现，**禁止放宽判据、禁止改冻结基线**。
+- **开工第一步**：把 `docs/01-progress.md` 断点卡「下一任务编号」从「无——80 个 T 任务已全部收口」改为 T-P1-09；把上述 9 行任务状态从「未开始（环境缺席 B-002）」保持「未开始」但备注改为「环境已具备，待从零补做」，同步更新阶段小计说明（不再写「环境缺席」）。断点卡改完立即 commit。
+- **Android 编译验证方式（关键，勿违反）**：SDK 环境变量只在当前任务的子 shell 内局部设置（`JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`；`ANDROID_HOME`/`ANDROID_SDK_ROOT=D:\tools\android-sdk`；`ANDROID_USER_HOME=D:\tools\android-sdk\.android`；`GRADLE_USER_HOME=D:\work\toolchain\gradle-home`；`TEMP`/`TMP`/`TMPDIR`/`JAVA_IO_TMPDIR=D:\work\toolchain\tmp`）。**绝不写进 env.ps1 或系统环境变量**——全局注入会让 `dev check` 的 `gradle test` 纳入空壳 Android 模块而失败。Android 模块保持 `settings.gradle.kts` 条件包含现状。
+- **已完成的环境成果（勿重复安装/修复）**：SDK 431M 全在 D 盘；root build.gradle.kts 四插件 apply false；两 android 模块 buildToolsVersion=36.0.0；gradle.properties（android.useAndroidX=true）。编译已验证越过插件冲突/AAR/资源合并三段，止于 processDebugMainManifest（因无 Manifest——这正是要补的代码）。
+- **T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席，不伪造真机报告。**
+- **交接状态**：长跑链路当前暂停（STOP.flag 在位、计划任务 Disabled）。用户授权后由人工删 STOP.flag 并恢复链路，agent 从 T-P1-09 开工。
