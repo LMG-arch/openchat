@@ -4600,3 +4600,31 @@
   泄漏提交信息必红 / 干净 amend 放行 / CK-14 端到端 exit 4 / 真实仓三类历史闸零命中 /
   真实仓 reflog 扫描面不窄于 `--all`）。负向验证：摘掉三处 `--reflog` → **4 项 FAILED**，
   `cp` 还原后 `cmp` 逐字节一致。
+
+### D-A-323 .git/info/grafts 移植文件不得改写历史判据视图（2026-11-19）
+
+- **问题**：D-A-321 已处理 `refs/replace/*`，但 `.git/info/grafts` 是同一类
+  「输入视图改写」的遗留入口：一行 `<commit> <parent>…`（或只写 `<commit>`）就能在
+  本地视图里改写父链，而 `git push` 上传的仍是**原始历史**。grafts 没有
+  `--no-replace-objects` 这样的 CLI 开关，D-A-305 / D-A-307 / D-A-317 / D-A-319 /
+  D-A-320 的全部历史判据都会看到被 graft 截断后的范围，泄漏祖先内容对 CK-14 不可见。
+  与 D-A-296…322「扫描面静默盲区」同族——这次被改写的是父链视图。
+- **决定**：① `git_output()` 统一设置 `GIT_GRAFT_FILE=os.devnull`，所有历史读取
+  （含 `historical_secret_paths` / `historical_commit_message_hits` /
+  `historical_content_hits` / 基线相关调用）永远看原始父链；② `graft_file_path()`
+  用 `git rev-parse --git-path info/grafts` 定位（兼容 linked worktree），并**显式
+  去掉 `GIT_GRAFT_FILE`**（`git rev-parse --git-path` 会尊重该变量，保留会返回空设备
+  路径，导致真实 graft 文件永远读不到——实现自测发现）；③ `graft_entries()` 忽略
+  空行与 `#` 注释，`check_grafts()` 接入 `run_release_check`（CK-14），存在任何有效
+  条目即 exit 4（fail-closed，发布仓不应有 grafts）。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史，禁止先上传再删除）；硬约束 4
+  （版本可追溯：判据看到的对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4
+  禁止合并」；同族 fail-closed 原则（D-A-296…322）。
+- **取舍**：判红而非「按中和后的视图照常扫描后放行」——grafts 本身就让本地判据与远端
+  父链脱节，且无法证明它无害；删除 `.git/info/grafts` 即可恢复，代价可忽略。不新增
+  规则、不改 `contracts/`，复用既有扫描口径。
+- **判据**：`tests/unit/test_git_graft_guard.py` **8 项**（graft 后朴素视图看不到祖先
+  泄漏的盲区自证 / 门禁仍命中泄漏 / `graft_entries` 点名且忽略注释 / 干净仓绿色 /
+  CK-14 端到端 exit 4 / 真实仓零 grafts / `git_output` 静态含 `GIT_GRAFT_FILE` /
+  `graft_file_path` 不受 `GIT_GRAFT_FILE` 影响）。负向验证：摘掉 CK-14 接线 →
+  **1 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。

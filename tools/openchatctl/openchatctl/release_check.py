@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -202,13 +203,28 @@ def check_hooks_active(root: Path) -> str | None:
     return None
 
 
+def git_env() -> dict[str, str]:
+    """所有历史读取共用的 git 环境：中和 grafts（D-A-323）。
+
+    `.git/info/grafts` 会把提交写成另一个父链，`git log` / `merge-base` 都只看
+    改写后的视图，而 push 上传的仍是原始历史。grafts 没有 `--no-replace-objects`
+    这样的 CLI 开关，只能把 graft 文件指向空设备。
+    """
+    env = dict(os.environ)
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
+
+
 def git_output(root: Path, *args: str) -> str:
     # `--no-replace-objects`：`git replace` 只在本地视图里替换对象，push 上传的
     # 仍是原始对象。不加此选项时，历史判据看到的是被替换后的“干净”历史，
     # 实际会被上传的泄漏对象却完全不在扫描面内（D-A-321）。
+    # `GIT_GRAFT_FILE`：`.git/info/grafts` 是同一类输入视图改写（把提交写成无父
+    # 即可让 `git log` 看不到祖先内容，push 仍上传原始历史，D-A-323）。grafts
+    # 没有对应 CLI 开关，只能把 graft 文件指向空设备来中和。
     return subprocess.run(
         ["git", "--no-replace-objects", *args], cwd=root, check=True,
-        capture_output=True,
+        capture_output=True, env=git_env(),
     ).stdout.decode("utf-8", "replace")
 
 
@@ -265,6 +281,52 @@ def check_replacement_refs(root: Path) -> str | None:
         f"仓库存在 git replace 引用（D-A-321）: {shown}。替换只在本地生效："
         f"历史判据看到的是替换后的对象，而 git push 上传的是原始对象，"
         f"未脱密内容对 CK-14 不可见。发布前必须 `git replace -d <ref>` 清空全部替换引用再复核。"
+    )
+
+
+def graft_file_path(root: Path) -> Path:
+    """`info/grafts` 的实际路径（`git rev-parse --git-path` 兼容 linked worktree）。
+
+    不能用 `git_output`：它把 `GIT_GRAFT_FILE` 指向空设备以中和 grafts，而
+    `git rev-parse --git-path info/grafts` 会尊重该变量，返回的将是空设备路径，
+    导致真正的 graft 文件永远读不到（D-A-323 自测发现）。这里显式去掉该变量。
+    """
+    env = dict(os.environ)
+    env.pop("GIT_GRAFT_FILE", None)
+    out = subprocess.run(
+        ["git", "--no-replace-objects", "rev-parse", "--git-path", "info/grafts"],
+        cwd=root, check=True, capture_output=True, env=env,
+    ).stdout.decode("utf-8", "replace").strip()
+    path = Path(out)
+    return path if path.is_absolute() else root / path
+
+
+def graft_entries(root: Path) -> list[str]:
+    """`.git/info/grafts` 的有效条目（空行与 `#` 注释忽略）。
+
+    grafts 是 `git replace` 的前身：一行 `<commit> <parent>…`（或只有 `<commit>`）
+    就能在本地视图里改写父链。与替换引用一样，它只影响本地对象视图，`git push`
+    上传的仍是原始历史；`git log --all` 会因此看不到被 graft 掉的祖先内容。
+    """
+    path = graft_file_path(root)
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return [
+        line.strip() for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def check_grafts(root: Path) -> str | None:
+    entries = graft_entries(root)
+    if not entries:
+        return None
+    return (
+        f"仓库存在 .git/info/grafts 移植文件（D-A-323）: {len(entries)} 条有效映射。"
+        f"grafts 只在本地改写父链：历史判据看不到被 graft 掉的祖先内容，"
+        f"而 git push 上传的是原始历史，未脱密内容对 CK-14 不可见。"
+        f"发布前必须删除 .git/info/grafts 再复核。"
     )
 
 
@@ -478,6 +540,7 @@ def baseline_introduction(root: Path) -> tuple[str, str]:
     shown = subprocess.run(
         ["git", "--no-replace-objects", "show", f"{introducing}:{rel}"],
         cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=git_env(),
     )
     if shown.returncode != 0:
         raise ValueError(
@@ -507,7 +570,7 @@ def load_history_content_baseline(root: Path) -> str:
     sha = _parse_baseline_commit(text, str(HISTORY_CONTENT_BASELINE))
     ok = subprocess.run(
         ["git", "--no-replace-objects", "cat-file", "-e", f"{sha}^{{commit}}"],
-        cwd=root, capture_output=True,
+        cwd=root, capture_output=True, env=git_env(),
     )
     if ok.returncode != 0:
         raise ValueError(
@@ -521,7 +584,7 @@ def load_history_content_baseline(root: Path) -> str:
             f"不得就地后移缩小扫描面")
     ancestor = subprocess.run(
         ["git", "--no-replace-objects", "merge-base", "--is-ancestor", sha, "HEAD"],
-        cwd=root, capture_output=True,
+        cwd=root, capture_output=True, env=git_env(),
     )
     if ancestor.returncode != 0:
         raise ValueError(
@@ -633,6 +696,11 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
     # 对象视图面：replace 引用让历史判据看到替换后的对象，push 却上传原始对象
     # （D-A-321）。存在即红，不判断替换是否有害。
     failure = check_replacement_refs(repo)
+    if failure:
+        problems.append(failure)
+
+    # 遗留的同类入口：`.git/info/grafts` 同样只改本地父链（D-A-323）。存在即红。
+    failure = check_grafts(repo)
     if failure:
         problems.append(failure)
 

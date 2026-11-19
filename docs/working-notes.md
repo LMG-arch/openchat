@@ -7109,3 +7109,34 @@ CK-14 端到端 exit 4 / 真实仓零替换引用 / `git_output` 静态含 `--no
 `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；
 单元 **780 项 / 0 失败**，773 → 780；CK-13 扫描面 827 → **828 文件**零命中；CK-14 OK）。
 **下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+## 续会话 109（2026-11-19）：D-A-323 .git/info/grafts 移植文件不得改写历史判据视图
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `be455ec`；
+新分支 `feature/T-P8-08-graft-view-guard`。
+
+**本轮缺口**：D-A-321 已处理 `refs/replace/*`，但 **`.git/info/grafts`** 是同一类
+「输入视图改写」的遗留入口，尚无人检查：把某提交写成无父（grafts 单行 `<sha>`）后，
+`git log --all -p`、`git log --all --name-only`、提交信息视图全部只看得到 graft 之后的
+范围，`git push` 上传的却是**原始历史**。且 `git replace` 有 `--no-replace-objects`
+可免疫，grafts 没有对应 CLI 开关，只能靠 `GIT_GRAFT_FILE` 指向空设备中和。
+
+**设计（最保守）**：① `git_output()` 统一设置 `GIT_GRAFT_FILE=os.devnull`，历史判据
+永远看原始父链；② 新增 `graft_file_path()`（`git rev-parse --git-path info/grafts`，
+兼容 worktree）/ `graft_entries()` / `check_grafts()`，接入 `run_release_check`（CK-14），
+存在任何非注释条目即 exit 4（fail-closed，发布仓不该有 grafts）。
+
+**判据**：`tests/unit/test_git_graft_guard.py`——graft 后朴素视图看不到祖先泄漏（盲区自证）/
+门禁仍命中泄漏 / `graft_entries` 点名 / 干净仓绿 / CK-14 端到端 exit 4 / 真实仓零 grafts /
+`git_output` 静态含 `GIT_GRAFT_FILE`。
+
+**下一步**：改 `release_check.py` → 判据 → 负向验证 → `bash .dc8.sh` → 进度/决策 → 合回 develop。
+
+**D-A-323 收口（续会话 109）**：`git_output()` 统一 `GIT_GRAFT_FILE=os.devnull` 中和 grafts；
+新增 `graft_file_path()` / `graft_entries()` / `check_grafts()` 接入 CK-14，存在有效条目即
+exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`，否则
+`git rev-parse --git-path info/grafts` 返回空设备路径，真实 graft 文件永远读不到（自测发现）。
+判据 `tests/unit/test_git_graft_guard.py` **8 项**全绿；负向验证摘掉 CK-14 接线 →
+**1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
+（`D:/work/toolchain/tmp/dc13.log`；单元 **788 项 / 0 失败**，780 → 788；CK-13 扫描面
+828 → **829 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
