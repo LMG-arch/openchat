@@ -4658,3 +4658,35 @@
   `diff.<drv>.binary=true` 必红 / 干净仓绿 / CK-14 端到端 exit 4 / `git_env` 中和
   系统 attributes / 真实仓零命中）。负向验证：摘掉 CK-14 接线 → **1 项 FAILED**，
   `cp` 还原后 `cmp` 逐字节一致。
+
+### D-A-325 textconv driver 不得让历史内容闸失明（2026-11-19）
+
+- **问题**：`historical_content_hits()` 只解析 `git log -p` 的 `+` 行，而 textconv
+  driver 会用命令输出替换文件内容。探针 `D:/work/toolchain/probe_da325` 实证：
+  历史提交含合成手机号，随后提交 `.gitattributes` 写 `*.txt diff=hide` 且
+  `git config diff.hide.textconv "sh -c 'echo'"`，`git log --all -p` 只输出一个空
+  `+` 行、泄漏行命中 **0**，而 `git show` 原文仍在、push 上传的也是原文。
+  D-A-324 只覆盖 `diff`/`text` 为 unset 与 `diff.<drv>.binary`，`diff=hide`
+  （属 set）与 textconv 是第三条同类改写通道。与 D-A-296…324 同族。
+- **决定**：① 新增 `diff_textconv_drivers(root)`，判定口径为
+  「仓库本地 config 中任何 `diff.<drv>.textconv` 一律判红（随仓库传播、fail-closed，
+  不判断是否被引用）」＋「全局 / 系统 scope 的 textconv 仅当
+  `.gitattributes` / `.git/info/attributes` 实际引用该 driver 时判红」；
+  ② 新增 `_referenced_diff_drivers()` 复用 `git check-attr -z --all --stdin`
+  对全部受管路径求 `diff` 属性值；③ 并入
+  `check_diff_suppressing_attributes()`，问题文案点名 driver 与 D-A-325，仍由
+  CK-14 命中 exit 4；④ `git_env()` 既有 `GIT_ATTR_NOSYSTEM` /
+  `GIT_GRAFT_FILE` / `--no-replace-objects` 不变，无新增环境项。
+- **依据**：硬约束 3（未脱密内容禁止进入任何提交及历史）；硬约束 4（判据看到的
+  对象必须与上传对象一致）；手册 12.x「CK-14 失败退出码 4 禁止合并」；同族
+  fail-closed 原则（D-A-296…324）。
+- **取舍**：未采用「任何 scope 的 textconv 存在即红」的最初设想——本机 Git for
+  Windows 系统 config 自带 `diff.astextplain.textconv`，该 driver 不在仓库内、
+  不随 push 传播，无条件判红会让真实仓门禁恒红。改为按「仓库本地 config 无条件
+  红 + 外部 driver 仅在 attributes 实际引用时红」，既覆盖真实失明路径，又不误报
+  宿主默认配置。不新增规则、不改 `contracts/`。
+- **判据**：`tests/unit/test_diff_attribute_guard.py` **14 项**（原 9 项 + textconv
+  盲区自证且点名 driver / 未被引用的本地 driver 仍红 / 未被引用的全局 driver 绿 /
+  被 attributes 引用的全局 driver 红 / CK-14 端到端 exit 4 / 真实仓零 textconv）。
+  负向验证：将 `textconv = diff_textconv_drivers(root)` 摘成 `textconv = []` →
+  **4 项 FAILED**，`cp` 还原后 `cmp` 逐字节一致。

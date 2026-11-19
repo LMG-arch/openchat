@@ -16,7 +16,9 @@
   5. `diff.<driver>.binary=true` 判红（fail-closed）；
   6. 干净仓绿色；
   7. CK-14 端到端 exit 4；
-  8. 真实仓零命中，`git_env` 含 `GIT_ATTR_NOSYSTEM`。
+  8. 真实仓零命中，`git_env` 含 `GIT_ATTR_NOSYSTEM`；
+  9. D-A-325：`diff=<driver>` + `diff.<driver>.textconv` 是第三条失明通道——
+     仓库本地任何 textconv 判红；全局 / 系统 driver 仅在 attributes 引用时判红。
 """
 
 from __future__ import annotations
@@ -67,6 +69,7 @@ class _RepoCase(unittest.TestCase):
         # 隔离全局 / 系统 git config，避免宿主机上的 binary driver 影响判据。
         empty_cfg = self.repo / "empty.gitconfig"
         empty_cfg.write_text("", encoding="utf-8")
+        self.global_cfg = empty_cfg
         patcher = mock.patch.dict(os.environ, {
             "GIT_CONFIG_GLOBAL": str(empty_cfg),
             "GIT_CONFIG_SYSTEM": str(empty_cfg),
@@ -141,6 +144,32 @@ class BlindSpotTests(_RepoCase):
         self.assertIn("D-A-324", problem)
 
 
+class TextconvBlindSpotTests(_RepoCase):
+    def test_textconv_hides_plain_log_and_gate_but_guard_red(self):
+        """D-A-325：`diff=<driver>` + `diff.<driver>.textconv` 是第三条失明通道。"""
+        self._commit("docs/leak.txt", f"联系 {PHONE}\n", "T-P8-08: leak")
+        self._commit(".gitattributes", "*.txt diff=hide\n", "T-P8-08: attr")
+        done = _git(self.repo, "config", "diff.hide.textconv", "echo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        plain = subprocess.run(
+            ["git", "log", "--all", "--not", self.baseline, "-p", "--unified=0",
+             "--no-color", f"--format={release_check.PATCH_COMMIT_PREFIX}%H"],
+            cwd=self.repo, env=_env(), capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertNotIn(PHONE, plain.stdout,
+                         "盲区自证：textconv 后朴素 git log 不应包含泄漏行")
+        self.assertEqual(release_check.historical_content_hits(self.repo), [],
+                         "盲区自证：仅靠 patch 行的内容闸在 textconv 下看不到泄漏")
+        drivers = release_check.diff_textconv_drivers(self.repo)
+        self.assertEqual(drivers, ["diff.hide.textconv"])
+        problem = release_check.check_diff_suppressing_attributes(self.repo)
+        self.assertIsNotNone(problem, "存在 textconv driver 必须判红")
+        self.assertIn("D-A-325", problem)
+        self.assertIn("diff.hide.textconv", problem)
+
+
 class DetectionTests(_RepoCase):
     def test_allowlisted_binary_extension_is_green(self):
         """既有 `.gitattributes` 里的真实二进制扩展名不属于「让文本失明」。"""
@@ -173,10 +202,46 @@ class DetectionTests(_RepoCase):
                          ["diff.probe.binary"])
         self.assertIsNotNone(release_check.check_diff_suppressing_attributes(self.repo))
 
+    def test_unreferenced_textconv_driver_is_red(self):
+        """fail-closed：发布闸不判断 driver 是否真被 attributes 引用。"""
+        done = _git(self.repo, "config", "diff.unused.textconv", "echo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(release_check.diff_textconv_drivers(self.repo),
+                         ["diff.unused.textconv"])
+        problem = release_check.check_diff_suppressing_attributes(self.repo)
+        self.assertIsNotNone(problem)
+        self.assertIn("D-A-325", problem)
+
+    def test_unreferenced_global_textconv_driver_is_green(self):
+        """宿主自带 driver（如 Git for Windows 的 astextplain）未被引用时不误报。
+
+        该 driver 不在仓库里、不随 push 传播；只有 attributes 引用它时才可能
+        让本地历史闸失明（见下一个用例）。
+        """
+        self.global_cfg.write_text(
+            "[diff \"astextplain\"]\n\ttextconv = as_text\n", encoding="utf-8",
+        )
+        self._commit("docs/note.md", "hi\n", "T-P8-08: note")
+        self.assertEqual(release_check.diff_textconv_drivers(self.repo), [])
+        self.assertIsNone(release_check.check_diff_suppressing_attributes(self.repo))
+
+    def test_referenced_global_textconv_driver_is_red(self):
+        self.global_cfg.write_text(
+            "[diff \"astextplain\"]\n\ttextconv = as_text\n", encoding="utf-8",
+        )
+        self._commit("docs/note.txt", "hi\n", "T-P8-08: note")
+        self._commit(".gitattributes", "*.txt diff=astextplain\n", "T-P8-08: attr")
+        self.assertEqual(release_check.diff_textconv_drivers(self.repo),
+                         ["diff.astextplain.textconv"])
+        problem = release_check.check_diff_suppressing_attributes(self.repo)
+        self.assertIsNotNone(problem)
+        self.assertIn("D-A-325", problem)
+
     def test_clean_repo_is_green(self):
         self._commit("docs/note.md", "hi\n", "T-P8-08: note")
         self.assertEqual(release_check.diff_suppressing_attributes(self.repo), [])
         self.assertEqual(release_check.diff_binary_drivers(self.repo), [])
+        self.assertEqual(release_check.diff_textconv_drivers(self.repo), [])
         self.assertIsNone(release_check.check_diff_suppressing_attributes(self.repo))
 
 
@@ -189,6 +254,15 @@ class Ck14EndToEndTests(_RepoCase):
             code = release_check.run_release_check([], root=self.repo)
         self.assertEqual(code, 4)
         self.assertIn("D-A-324", buf.getvalue())
+
+    def test_run_release_check_exits_4_on_textconv_driver(self):
+        done = _git(self.repo, "config", "diff.hide.textconv", "echo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = release_check.run_release_check([], root=self.repo)
+        self.assertEqual(code, 4)
+        self.assertIn("D-A-325", buf.getvalue())
 
 
 class StaticAndRealRepoTests(unittest.TestCase):
@@ -205,6 +279,10 @@ class StaticAndRealRepoTests(unittest.TestCase):
         self.assertEqual(
             release_check.diff_binary_drivers(REPO_ROOT), [],
             "真实仓不得配置将 diff 视为二进制的 driver",
+        )
+        self.assertEqual(
+            release_check.diff_textconv_drivers(REPO_ROOT), [],
+            "真实仓不得配置任何 textconv 内容改写 driver",
         )
         self.assertIsNone(release_check.check_diff_suppressing_attributes(REPO_ROOT))
 
