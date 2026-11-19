@@ -204,14 +204,19 @@ def check_hooks_active(root: Path) -> str | None:
 
 
 def git_env() -> dict[str, str]:
-    """所有历史读取共用的 git 环境：中和 grafts（D-A-323）。
+    """所有历史读取共用的 git 环境：中和本地输入视图改写。
 
-    `.git/info/grafts` 会把提交写成另一个父链，`git log` / `merge-base` 都只看
-    改写后的视图，而 push 上传的仍是原始历史。grafts 没有 `--no-replace-objects`
-    这样的 CLI 开关，只能把 graft 文件指向空设备。
+    - `GIT_GRAFT_FILE`（D-A-323）：`.git/info/grafts` 会把提交写成另一个父链，
+      `git log` / `merge-base` 都只看改写后的视图，而 push 上传的仍是原始历史。
+      grafts 没有 `--no-replace-objects` 这样的 CLI 开关，只能把 graft 文件指向空设备。
+    - `GIT_ATTR_NOSYSTEM`（D-A-324）：系统级 / 全局 attributes（含
+      `core.attributesFile`）不得参与 diff 生成。仓库内 `.gitattributes` 与
+      `.git/info/attributes` 无法用环境变量屏蔽，由 `check_diff_suppressing_attributes`
+      fail-closed 判红。
     """
     env = dict(os.environ)
     env["GIT_GRAFT_FILE"] = os.devnull
+    env["GIT_ATTR_NOSYSTEM"] = "1"
     return env
 
 
@@ -328,6 +333,95 @@ def check_grafts(root: Path) -> str | None:
         f"而 git push 上传的是原始历史，未脱密内容对 CK-14 不可见。"
         f"发布前必须删除 .git/info/grafts 再复核。"
     )
+
+
+# 既有 `.gitattributes`（D-A-183）显式声明的真实二进制扩展名。只有这些扩展名
+# 允许 `diff` / `text` 被 unset（`binary` 宏）；其它路径一旦被标记为「不产生
+# 文本 diff」，历史内容闸就看不到其新增行（D-A-324）。
+BINARY_PATH_EXTENSIONS = (
+    ".jar", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp",
+    ".zip", ".gz", ".pdf",
+)
+
+
+def diff_suppressing_attributes(root: Path) -> list[str]:
+    """返回被 attributes 标记为「不产生文本 diff」的受管文本路径。
+
+    `git log -p` 是否输出新增行由 attributes 决定：`* -diff`（或 `-text` /
+    `binary`）会让所有文件只显示 `Binary files ... differ`，`historical_content_hits`
+    的 `+` 行扫描对泄漏内容完全失明，而 push 上传的仍是原始文本（D-A-324，
+    探针 `D:/work/toolchain/probe_da324` 实证：加 `* -diff` 后命中 0）。
+    仓库内 `.gitattributes`、`.git/info/attributes` 与（未中和的）全局 attributes
+    都生效，因此用 `git check-attr` 对全部受管路径求值，而不是只读某一个文件。
+    """
+    tracked = git_output(root, "ls-files", "-z")
+    if not tracked:
+        return []
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "check-attr", "-z", "--all", "--stdin"],
+        cwd=root, check=True, capture_output=True, env=git_env(),
+        input=tracked.encode("utf-8"),
+    )
+    fields = proc.stdout.decode("utf-8", "replace").split("\0")
+    suppressing: set[str] = set()
+    for offset in range(0, len(fields) - 2, 3):
+        path, name, value = fields[offset], fields[offset + 1], fields[offset + 2]
+        if not path or name not in ("diff", "text") or value != "unset":
+            continue
+        if path.lower().endswith(BINARY_PATH_EXTENSIONS):
+            continue
+        suppressing.add(path)
+    return sorted(suppressing)
+
+
+def diff_binary_drivers(root: Path) -> list[str]:
+    """`diff.<driver>.binary=true` 让引用该 driver 的文件不产生文本 diff。
+
+    driver 只能定义在 config 里（仓库内文件无法定义），但本地 / 全局 config
+    同样能让历史上的文本文件在 `git log -p` 里变成 `Binary files ... differ`。
+    发布闸不依赖任何这类设置，存在即判红（fail-closed，D-A-324）。
+    """
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "config", "--get-regexp", r"^diff\..*\.binary$"],
+        cwd=root, capture_output=True, env=git_env(),
+    )
+    if proc.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            proc.returncode, proc.args, proc.stdout, proc.stderr,
+        )
+    drivers: list[str] = []
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        key, _, value = line.partition(" ")
+        # `git config` 里无值的布尔项等价于 true。
+        if value.strip().lower() in ("", "true", "yes", "on", "1"):
+            drivers.append(key)
+    return sorted(drivers)
+
+
+def check_diff_suppressing_attributes(root: Path) -> str | None:
+    suppressing = diff_suppressing_attributes(root)
+    drivers = diff_binary_drivers(root)
+    if not suppressing and not drivers:
+        return None
+    problems: list[str] = []
+    if suppressing:
+        shown = ", ".join(suppressing[:3]) + (" …" if len(suppressing) > 3 else "")
+        problems.append(
+            f"{len(suppressing)} 个受管文本路径被 attributes 标记为不产生文本 diff"
+            f"（D-A-324）: {shown}。`git log -p` 对它们只输出 `Binary files ... differ`，"
+            f"历史内容闸看不到新增行，而 push 上传的仍是原始文本。"
+            f"移除 `-diff` / `-text` / `binary` 标记（或改用受控的二进制扩展名）后再复核。"
+        )
+    if drivers:
+        shown = ", ".join(drivers[:3]) + (" …" if len(drivers) > 3 else "")
+        problems.append(
+            f"存在将 diff 视为二进制的 driver 配置（D-A-324）: {shown}。"
+            f"被引用的文件在 `git log -p` 里不产生新增行，历史内容闸会静默失明。"
+            f"发布前必须移除这些 binary driver 设置。"
+        )
+    return "；".join(problems)
 
 
 def historical_secret_paths(root: Path) -> list[str]:
@@ -701,6 +795,12 @@ def run_release_check(argv: list[str], root: Path | None = None) -> int:
 
     # 遗留的同类入口：`.git/info/grafts` 同样只改本地父链（D-A-323）。存在即红。
     failure = check_grafts(repo)
+    if failure:
+        problems.append(failure)
+
+    # diff 生成面：attributes / binary driver 让历史内容闸看不到新增行，
+    # push 上传的仍是原文（D-A-324）。受管文本路径被抑制即红，fail-closed。
+    failure = check_diff_suppressing_attributes(repo)
     if failure:
         problems.append(failure)
 
