@@ -7140,3 +7140,30 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**
 （`D:/work/toolchain/tmp/dc13.log`；单元 **788 项 / 0 失败**，780 → 788；CK-13 扫描面
 828 → **829 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+## 续会话 110（2026-11-19）：D-A-324 diff 抑制属性不得让历史内容闸失明
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `e8fec04`；
+新分支 `feature/T-P8-08-history-completeness-guard`（首提交 `6495cde` 补记 D-A-323 合并哈希）。
+
+**本轮缺口（已探针实证）**：`historical_content_hits()` 只解析 `git log -p` 的 `+` 行，
+而 diff 输出受 **attributes** 控制。探针 `D:/work/toolchain/probe_da324`：历史提交含合成手机号，
+再提交 `.gitattributes` 写入 `* -diff` 后，`git log --all -p` 对泄漏文件只输出
+`Binary files ... differ`，`^+` 命中 **0**；`-c core.attributesFile=<devnull>` 与
+`GIT_ATTR_NOSYSTEM=1` 均无效（仓库内 `.gitattributes` 仍然生效）。`.git/info/attributes`
+与本地 `diff.<driver>.binary=true` 是同类本地视图改写。与 D-A-296…323 同族：输入视图静默失明。
+
+**设计（最保守，fail-closed）**：
+① `git_env()` 增加 `GIT_ATTR_NOSYSTEM=1`（系统级 attributes 不参与）；
+② 新增 `diff_suppressing_attributes(root)`：用 `git check-attr -z --all --stdin` 对全部
+`git ls-files` 路径求值（同时覆盖仓库内 / `.git/info` / 全局 attributes），凡某路径
+`diff` 为 unset 或 `text` 为 unset，且其扩展名不在既有合法二进制白名单
+（jar/png/jpg/jpeg/gif/ico/webp/zip/gz/pdf）内，即视为「属性让内容闸失明」；
+③ 新增 `diff_binary_drivers(root)`：`git config --get-regexp '^diff\..*\.binary$'` 任一为 true 即红；
+④ `check_diff_suppressing_attributes()` 接入 `run_release_check`（CK-14），命中 exit 4。
+
+**判据**：`tests/unit/test_diff_attribute_guard.py`——`* -diff` 必红且点名 leak.txt /
+既有显式二进制白名单放行 / `-text` 必红 / `.git/info/attributes` 必红 /
+`diff.<drv>.binary=true` 必红 / 干净仓绿 / CK-14 端到端 exit 4 / 真实仓零命中。
+
+**下一步**：实现 → 判据 → 负向验证（摘接线必红）→ `bash .dc8.sh` → 进度/决策 → 合回 develop。
