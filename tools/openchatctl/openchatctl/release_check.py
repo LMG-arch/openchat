@@ -400,10 +400,85 @@ def diff_binary_drivers(root: Path) -> list[str]:
     return sorted(drivers)
 
 
+def diff_textconv_drivers(root: Path) -> list[str]:
+    """`diff.<driver>.textconv` 会用命令输出替换 `git log -p` 里的文件内容。
+
+    attributes 写 `*.txt diff=hide` + config `diff.hide.textconv=<cmd>` 后，历史
+    泄漏行不再出现在 diff 输出中（探针 `D:/work/toolchain/probe_da325` 实证：
+    `^+<合成手机号>` 命中 0，而 `git show` 原文仍在）。D-A-324 只覆盖 `diff`/`text`
+    unset 与 `.binary`，textconv 是第三条同类改写通道。发布闸不依赖任何内容改写
+    驱动，存在即判红（fail-closed，D-A-325）。
+
+    判定口径（避免误报宿主自带、未被引用的 driver，如 Git for Windows 的
+    `diff.astextplain.textconv`）：
+      ① 仓库本地 config 里的任何 textconv driver 一律判红（随仓库传播）；
+      ② 其它 scope（全局 / 系统）的 textconv 只有在 `.gitattributes` /
+         `.git/info/attributes` 实际引用了该 driver 时才判红——此时历史内容闸
+         确实会失明。仍不判断该 driver 是否真的改变内容。
+    """
+    local = subprocess.run(
+        ["git", "--no-replace-objects", "config", "--local", "--get-regexp",
+         r"^diff\..*\.textconv$"],
+        cwd=root, capture_output=True, env=git_env(),
+    )
+    if local.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            local.returncode, local.args, local.stdout, local.stderr,
+        )
+    local_keys = {
+        line.partition(" ")[0].strip()
+        for line in local.stdout.decode("utf-8", "replace").splitlines()
+        if line.partition(" ")[0].strip()
+    }
+
+    every = subprocess.run(
+        ["git", "--no-replace-objects", "config", "--get-regexp",
+         r"^diff\..*\.textconv$"],
+        cwd=root, capture_output=True, env=git_env(),
+    )
+    if every.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(
+            every.returncode, every.args, every.stdout, every.stderr,
+        )
+    all_keys = {
+        line.partition(" ")[0].strip()
+        for line in every.stdout.decode("utf-8", "replace").splitlines()
+        if line.partition(" ")[0].strip()
+    }
+
+    referenced = _referenced_diff_drivers(root)
+    drivers = set(local_keys)
+    for key in all_keys:
+        driver = key[len("diff."):-len(".textconv")]
+        if driver in referenced:
+            drivers.add(key)
+    return sorted(drivers)
+
+
+def _referenced_diff_drivers(root: Path) -> set[str]:
+    """返回全部受管路径经 attributes 求值后引用到的 diff driver 名。"""
+    tracked = git_output(root, "ls-files", "-z")
+    if not tracked:
+        return set()
+    proc = subprocess.run(
+        ["git", "--no-replace-objects", "check-attr", "-z", "--all", "--stdin"],
+        cwd=root, check=True, capture_output=True, env=git_env(),
+        input=tracked.encode("utf-8"),
+    )
+    fields = proc.stdout.decode("utf-8", "replace").split("\0")
+    drivers: set[str] = set()
+    for offset in range(0, len(fields) - 2, 3):
+        name, value = fields[offset + 1], fields[offset + 2]
+        if name == "diff" and value not in ("", "unset", "unspecified", "set"):
+            drivers.add(value)
+    return drivers
+
+
 def check_diff_suppressing_attributes(root: Path) -> str | None:
     suppressing = diff_suppressing_attributes(root)
     drivers = diff_binary_drivers(root)
-    if not suppressing and not drivers:
+    textconv = diff_textconv_drivers(root)
+    if not suppressing and not drivers and not textconv:
         return None
     problems: list[str] = []
     if suppressing:
@@ -420,6 +495,13 @@ def check_diff_suppressing_attributes(root: Path) -> str | None:
             f"存在将 diff 视为二进制的 driver 配置（D-A-324）: {shown}。"
             f"被引用的文件在 `git log -p` 里不产生新增行，历史内容闸会静默失明。"
             f"发布前必须移除这些 binary driver 设置。"
+        )
+    if textconv:
+        shown = ", ".join(textconv[:3]) + (" …" if len(textconv) > 3 else "")
+        problems.append(
+            f"存在 textconv diff driver 配置（D-A-325）: {shown}。"
+            f"被引用的文件在 `git log -p` 里用命令输出替换原文，历史内容闸看不到"
+            f"泄漏行，而 `git push` 上传的仍是原始内容。发布前必须移除这些 textconv 设置。"
         )
     return "；".join(problems)
 
