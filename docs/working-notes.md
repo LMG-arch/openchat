@@ -7048,3 +7048,5 @@ CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\pytho
 **本轮唯一动作**：`historical_content_hits()` 的 `git log` 增加 `-m`，让合并提交对每个父提交分别出 diff，只取 `+` 行逻辑不变；同步改 docstring（原断言「合并提交不引入新内容」不成立）。
 **判据**：`tests/unit/test_history_merge_content_guard.py`——合成仓里合并冲突消解写入泄漏行必红且点名合并提交；纯合并绿色；真实仓零新增命中。
 **步骤**：① 改 `release_check.py`；② 写判据；③ 负向验证（摘 `-m` 应红）；④ `bash .dc8.sh`；⑤ 进度/决策/笔记；⑥ 合回 develop。
+
+**D-A-319 收口（续会话 105）**：`historical_content_hits()` 增加 `-m`，docstring 同步改为「合并提交默认不出 diff 是盲区」。判据 `tests/unit/test_history_merge_content_guard.py` **7 项**全绿；负向验证摘 `-m` → **3 FAILED**，`cp` 还原后 `cmp` 逐字节一致。相关历史闸 54 项（D-A-317/318/305/307/306 + 新判据）一次全绿。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **757 项 / 0 失败**，750 → 757；CK-13 扫描面 824 → **825 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
