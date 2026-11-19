@@ -7252,3 +7252,43 @@ smudge 必红 / 未被引用的全局 smudge 绿 / 仅 clean 绿 / CK-14 端到�
 **D-A-326 收口（续会话 112）**：新增 `filter_view_drivers()`——仓库本地 config 的任何 `filter.<driver>.smudge` / `.process` 一律判红；全局 / 系统 scope 仅当 attributes 经 `_referenced_filter_drivers()` 实际引用时判红（避免 `git lfs install` 全局 `filter.lfs.*` 恒红）；`.clean` 不判。`check_filter_view_drivers()` 接入 CK-14，命中 exit 4。判据 `tests/unit/test_filter_driver_guard.py` **7 项**全绿；负向验证摘掉接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **809 项 / 0 失败**，802 → 809；CK-13 扫描面 830 → **831 文件**零命中；CK-14 OK）。**下一任务编号 = 无**（70 完成 / 10 环境缺席）。
 
 **D-A-326 合并哈希**：分支 `feature/T-P8-08-filter-driver-guard` 以 `eaa1725`（实现+判据）/ `00e728b`（决策、进度与门禁证据）合回 `develop`，合并提交 **`dc42c7b`**。下一任务编号 = 无（70 完成 / 10 环境缺席）。
+
+## 续会话 113（2026-11-19）：D-A-327 sparse checkout 缺失文件不得静默退出 CK-13 扫描面
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `9793858`；
+新分支 `feature/T-P8-08-sparse-worktree-guard`。
+
+**本轮缺口（待探针实证）**：CK-13 由 `git ls-files` 列举路径后读**工作区**内容。
+`git sparse-checkout` 让部分 tracked 文件在磁盘上不存在，`read_scannable_texts()`
+对 `FileNotFoundError` 返回 `None`（D-A-314 为扫描期删除竞态保留的口径），于是
+这些文件**静默掉出扫描面**；而 `git push` 上传的是完整对象库。与 D-A-296…326
+同族：输入视图静默失明。
+
+**设计（最保守，fail-closed）**：① 新增 `sparse_checkout_enabled(root)`
+（`git config --bool core.sparseCheckout`，worktree 配置也读）；
+② 在 `run_release_check`（CK-14）中，启用 sparse checkout 即 exit 4，问题文案
+给出 `git sparse-checkout disable` 修复路径——与 D-A-306 拒绝浅克隆同口径：
+截断/缺失的扫描面无法证明干净，判绿等于把未检查写成通过；
+③ 不修改 D-A-314 的 `FileNotFoundError → None`（删除竞态属正常，且 sparse
+由 ② 前置拦截）。
+
+**判据**：`tests/unit/test_sparse_checkout_guard.py`——稀疏后工作区扫描命中 0
+而 `git show` 原文命中（盲区自证）/ 门禁判红且点名 / 干净仓绿 / CK-14 端到端
+exit 4 / 真实仓未启用 sparse / 纯函数自证。
+
+**下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
+
+**D-A-327 实施（续会话 113）**：新增 `sparse_checkout_enabled()`（`git config --bool
+--get core.sparseCheckout`，worktree 作用域一并读取）与 `check_sparse_checkout()`，
+接入 CK-14（紧跟 `check_history_coverage`）：启用 sparse checkout 即 exit 4，文案给出
+`git sparse-checkout disable` 修复路径。不修改 D-A-314 的 `FileNotFoundError → None`。
+判据 `tests/unit/test_sparse_checkout_guard.py` **5 项**全绿（盲区自证：稀疏后工作区
+扫描 0 命中 / `git show` 原文命中 / 默认与显式 false 绿 / CK-14 端到端 exit 4 / 真实仓
+未启用）。负向验证摘掉 CK-14 接线 → **1 FAILED**，`cp` 还原后 `cmp` 逐字节一致。
+实现+判据+决策提交 `95adb9e`。首次运行因新判据文件未跟踪触发
+`test_privacy_scan_surface_guard` 的 scanned ⊃ tracked 断言（D-A-313 预期），提交后复跑。
+
+**D-A-327 收口（续会话 113）**：提交后复跑 `dev check` **ALL 13 STAGES GREEN /
+`EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；单元 **814 项 / 0 失败**，809 → 814；
+CK-13 扫描面 831 → **832 文件**零命中；CK-14 OK）。**下一任务编号 = 无**
+（70 完成 / 10 环境缺席）。
