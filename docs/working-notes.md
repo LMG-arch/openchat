@@ -7296,3 +7296,25 @@ CK-13 扫描面 831 → **832 文件**零命中；CK-14 OK）。**下一任务�
 **D-A-327 合并哈希**：分支 `feature/T-P8-08-sparse-worktree-guard` 以 `a85f904`
 （开工笔记）/ `95adb9e`（实现+判据+决策）/ `c02e408`（门禁证据与进度）合回
 `develop`，合并提交 **`38a0639`**。工作树零未提交改动。
+
+## 续会话 114（2026-11-19）：D-A-328 working-tree-encoding 不得让工作区扫描致盲
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `a4117e4`；
+新分支 `feature/T-P8-08-worktree-encoding-guard`。
+
+**本轮缺口（待探针实证）**：`.gitattributes` 写 `*.txt working-tree-encoding=UTF-16LE`
+后，对象库 / push 上传的是 UTF-8 原文，`git checkout` 落到工作区的是 UTF-16 编码。
+CK-13 按字节读工作区，UTF-8 判据（手机号 / 邮箱 / 密钥样式）在 UTF-16 视图上匹配 0，
+而 `git show HEAD:a.txt` 原文仍命中。与 D-A-324…327 同族：工作区视图静默失明。
+
+**设计（最保守，fail-closed）**：① 新增 `working_tree_encoding_paths(root)`：对全部
+tracked 路径 `git check-attr -z --all --stdin`，凡 `working-tree-encoding` 为具体值
+（非 `unspecified` / `unset` / 空）即判红并点名路径；② `check_working_tree_encoding()`
+接入 CK-14，命中 exit 4，文案给出移除 attribute 的修复路径；③ 不判断编码后内容是否
+真的匹配不到（存在即改写视图，fail-closed）。
+
+**判据**：`tests/unit/test_worktree_encoding_guard.py`——盲区自证（工作区命中 0 /
+`git show` 原文命中）/ 带属性必红并点名 / 干净仓绿 / CK-14 端到端 exit 4 /
+真实仓零命中。
+
+**下一步**：探针 → 实现 → 判据 → 负向验证 → `bash .dc8.sh` → 决策 / 进度 → 合回 develop。
