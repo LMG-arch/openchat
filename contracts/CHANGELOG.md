@@ -4,6 +4,40 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-11-19（时间戳字段收敛到共享 `Timestamp` 类型，D-A-315）
+
+- **变更 ID**：CHG-027
+- **日期**：2026-11-19
+- **关联任务 ID**：T-P8-08（终态维护，按门禁守卫族方法施工，不新增 T 编号，D-A-315）
+- **影响 FG / CT**：FG-09 / FG-14 / FG-18；CT-09 / CT-14 / CT-18（治理面举报裁决、账号封禁、会话封禁）
+- **变更内容**：`contracts/schemas/governance.schema.json` 中 4 个可空时间戳字段的内层
+  声明由裸 `{"type": "string"}` 改为 `{"$ref": "common.schema.json#/$defs/Timestamp"}`：
+  `resolved_at`（举报裁决）、`banned_at` / `lifted_at`（账号封禁）、`blocked_at`（会话封禁）。
+  外层 `anyOf: [..., {"type": "null"}]` 与字段名、必填性、描述、顺序**一字未动**；
+  零字段增删、零路径 / operation / 参数 / 错误码 / 事件改动。
+- **缺陷描述**：手册 2.9 规定全平台时间统一为 RFC 3339 UTC、毫秒精度；
+  `common.schema.json#/$defs/Timestamp` 同时声明 `format: date-time` 与
+  `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$` 形态，与实现侧
+  `UtcClock.now()` 的产出一致。裸 `type: string` 让 SDK 生成器、请求校验与 Mock 服务
+  只看到「任意字符串」——毫秒精度、UTC 时区、可解析性全部丢失。实测 18 份 schema 的
+  53 个时间戳属性中这 4 个是裸字符串（其余 49 个已指向 `Timestamp`，`relay.lease_expires_at`
+  内联 `format: date-time`），而 CK-01 与既有 schema 守卫只查结构可解析，整条守卫链全绿。
+- **是否破坏性**：否（类型**收敛**到本契约既定的共享时间类型；对既有合法数据无影响，
+  仅拒绝此前被宽松放行的任意字符串。契约版本维持 0.1.0，无兼容性基线变更）
+- **版本处理**：契约版本维持 0.1.0；`contracts/generated/` 由既有生成流程按
+  `SOURCE_DATE_EPOCH=1794832176` 复核逐字节复现（`contract check` 为判据）
+- **门禁新增**：`tests/unit/test_schema_timestamp_type_guard.py` **7 项**——真实仓 18 份
+  schema / 53 个时间戳属性全量扫描（违约点名文件 / 字段 / 类型片段）；扫描面非平凡 +
+  活体（必含 `banned_at` / `lease_expires_at` / `created_at` / `expires_at`）；
+  纯函数负向自证（裸字符串判红、可空 `Timestamp` 放行、内联 `date-time` 放行、空 schema 判红）。
+  修复前实测 4 个违约，修复后归零。
+- **口径取舍**：只判命名形如时间戳的字段（`*_at` / `timestamp` / `created` / `updated`），
+  不按 description 语义推断（自由文本推断必造假阳性）；不要求 `_id` 字段全部指向 `UuidV7`
+  （`device_id` / `credential_id` / `account_id` 等是透明标识）；接受内联 `format: date-time`
+  （relay 面既有写法，收窄到毫秒 pattern 属另一处独立取舍，本轮不扩大改动面）。
+- **测试同步**：新增守卫测试 7 项；全套 `dev test unit` 计入。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-315 记录。
+
 ## [0.1.0] - 2026-11-18（OpenAPI operation 引用的 tag 补齐顶层 `tags:` 登记，D-A-290）
 
 - **变更 ID**：CHG-026

@@ -166,7 +166,7 @@
         "resolved_at": {
           "anyOf": [
             {
-              "type": "string"
+              "$ref": "common.schema.json#/$defs/Timestamp"
             },
             {
               "type": "null"
@@ -327,7 +327,7 @@
         "banned_at": {
           "anyOf": [
             {
-              "type": "string"
+              "$ref": "common.schema.json#/$defs/Timestamp"
             },
             {
               "type": "null"
@@ -338,7 +338,7 @@
         "lifted_at": {
           "anyOf": [
             {
-              "type": "string"
+              "$ref": "common.schema.json#/$defs/Timestamp"
             },
             {
               "type": "null"
@@ -393,7 +393,7 @@
         "blocked_at": {
           "anyOf": [
             {
-              "type": "string"
+              "$ref": "common.schema.json#/$defs/Timestamp"
             },
             {
               "type": "null"

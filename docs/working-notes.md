@@ -6932,3 +6932,27 @@ staged 模式不变（仍只读 index）。判据覆盖：未跟踪命中必暴�
 CK-14 OK）。**环境要点**：`dev check` 必须用 `D:\tools\python313\python.exe`
 （3.15 无 `rpds.rpds`），并设 `JAVA_HOME` 与 `OPENCHATCTL_GRADLE_HOME`。
 **下一任务编号 = 无**（70 完成 / 10 环境缺席）。
+
+## 续会话 100（2026-11-19）：D-A-315 契约时间戳字段必须指向共享 Timestamp 类型
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；分支 `feature/T-P8-08-timestamp-type-guard`（基于 `develop` 08e7969）。
+
+**本轮缺口（先测后施工）**：18 份 `contracts/schemas/*.json` 的 53 个时间戳属性中，
+`governance.schema.json` 的 `resolved_at` / `banned_at` / `lifted_at` / `blocked_at`
+是裸 `{"type": "string"}`；其余 49 个指向 `common.schema.json#/$defs/Timestamp`
+（唯一例外 `relay.lease_expires_at` 内联 `format: date-time`）。CK-01 / 既有
+`*_schema*` 守卫只查结构可解析，不查「时间字段是否仍带毫秒 UTC 约束」，故全绿。
+
+**设计（最保守）**：4 个字段改为可空 `$ref Timestamp`（`anyOf` 结构不变，仅把内层
+裸 string 换成共享引用）；新增 `tests/unit/test_schema_timestamp_type_guard.py` 7 项：
+真实仓全量扫描（违约点名文件/字段/片段）、扫描面非平凡且含 4 个活体字段、
+裸字符串判红、可空 Timestamp 放行、内联 date-time 放行、空 schema 判红。
+契约变更按 CHG-027 登记（纯类型收敛、字段零增删、非破坏性）。
+
+**待办（编号 D-A-316）**：写接口 operation 是否真的 `$ref` 了
+`components.parameters.idempotencyKey` 尚无判据——留待下一轮按同族方法施工。
+
+**下一步**：CHANGELOG CHG-027 → decisions-auto → 判据 7 项全绿 → 负向验证 → `dev check`
+（`PYTHONPATH=D:\work	oolchain\pylib;D:\work\openchat	ools\openchatctl`，
+`JAVA_HOME=D:	ools\jdk21\jdk-21.0.13+9`，`OPENCHATCTL_GRADLE_HOME=D:	ools\gradle-8.14.2`，
+`D:	ools\python313\python.exe`）→ 合回 develop。
