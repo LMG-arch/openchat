@@ -7181,3 +7181,28 @@ exit 4。实现要点：`graft_file_path()` 必须显式移除 `GIT_GRAFT_FILE`�
 **D-A-324 合并哈希**：分支 `feature/T-P8-08-history-completeness-guard` 以 `6495cde`
 （开工笔记）/ `d74df31`（实现+判据）/ `c94e5f7`（决策、进度+门禁证据）合回
 `develop`，合并提交 **`2250079`**。下一任务编号 = 无（70 完成 / 10 环境缺席）。
+
+## 续会话 111（2026-11-19）：D-A-325 textconv driver 不得让历史内容闸失明
+
+**开工定位**：下一任务编号 = 无（70 完成 / 10 环境缺席）；develop 顶端 `6e273bb`；
+新分支 `feature/T-P8-08-textconv-guard`。
+
+**本轮缺口（已探针实证）**：`D:/work/toolchain/probe_da325`——历史提交含合成手机号，
+再提交 `.gitattributes` 写 `*.txt diff=hide`、`git config diff.hide.textconv "sh -c 'echo'"`，
+`git log --all -p` 只输出一个空 `+` 行，`^+合成手机号（本笔记不复述）` 命中 **0**；`git show` 原文仍在。
+`diff_suppressing_attributes()` 只判 `diff`/`text` 为 unset（`diff=hide` 是 set，不命中），
+`diff_binary_drivers()` 只判 `.binary`；textconv 是第三条同类改写通道。与 D-A-296…324
+同族：输入视图静默失明，push 上传的仍是原文。
+
+**设计（最保守，fail-closed）**：
+① 新增 `diff_textconv_drivers(root)`：`git config --get-regexp '^diff\..*\.textconv$'`
+任一存在即红（发布闸不依赖任何内容改写驱动，不判断该 driver 是否被 attributes 引用）；
+② 并入 `check_diff_suppressing_attributes()`，问题文案点名 driver，仍由 CK-14 命中 exit 4；
+③ `git_env()` 已含 `GIT_ATTR_NOSYSTEM=1` / `GIT_GRAFT_FILE` / `--no-replace-objects`，
+无新增环境项。
+
+**判据**：`tests/unit/test_diff_attribute_guard.py` 追加——textconv 盲区自证（朴素 log 命中 0）
+/ 有 textconv 必红并点名 driver / CK-14 端到端 exit 4 / 干净仓（无 textconv）绿。
+
+**下一步**：实现 → 判据 → 负向验证（摘 textconv 接线必红）→ `bash .dc8.sh` →
+进度/决策 → 合回 develop。
