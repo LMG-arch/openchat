@@ -7933,3 +7933,17 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 零契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 改动。
 
 **下一步**：改 `privacy.py` → 写测试 → 负向验证（还原修复必红）→ `dev check` → 决策 / 进度 / 合回 develop。
+
+---
+
+## 2026-11-21 CK-13 符号链接边界落地（D-A-342）
+
+- **任务编号**：无 T 编号（79 完成 / T-P8-02 缺席 B-004）；分支 `feature/T-P8-08-privacy-symlink-guard`。
+- **已落盘**：`privacy.iter_scannable_files()` 在 `is_file()` 前判 `path.is_symlink()` 并跳过；
+  新增 `tests/unit/test_privacy_scan_symlink_guard.py`（4 项）。
+- **验证**：4 项 OK；负向验证（stash 还原 `privacy.py`）3 项 FAILED，还原后全绿；
+  `test_privacy_*` 全量 121 项 1 失败发生在与 git commit 并发时（`git ls-files` 读索引瞬时态），
+  单跑该用例 `test_real_repo_surface_equals_all_tracked_text_files` OK。
+- **提交**：`dd13d47`（决策）、`ed84cdc`（实现 + 判据）。
+- **下一步**：等 `dev check`（日志 `D:/work/toolchain/tmp/devcheck-da342.log`）全绿后，
+  更新 `docs/01-progress.md` 终态维护条目 → 合回 develop → 推进下一条「后续可查」候选。
