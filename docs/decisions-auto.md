@@ -4850,3 +4850,25 @@
   **BUILD SUCCESSFUL**（局部 SDK 环境变量子 shell，未写全局环境 / `env.ps1`）。
 - **取舍**：未做真机录音 / 播放 E2E——本机无设备 / 模拟器，属 B-004 与 T-P8-02 范围，
   按纪律不伪造；录音临时文件只写应用私有缓存并在读取后删除，不进入消息正文或对外路径。
+
+## D-A-333 T-P4-06 Android 动态补做：受众目标本地记忆与重启恢复口径
+
+- **问题**：服务端 `MomentView` 只下发 `audienceScope` + `audienceVersion`，不下发
+  `specified` 的目标账号清单；而 DoD 要求「受众选择可回显」。若在客户端臆造目标字段，
+  即违反契约白名单硬约束。
+- **决定**：① 受众 scope 与目标清单存于账号隔离的 `MomentDraftStore`，仅本地使用；
+  回显时 scope 来自服务端 / 本地，`specified` 目标来自本地记忆，服务端响应不增字段。
+  ② 服务端草稿（`GET /moment_drafts`）恢复正文与 `media_ids`；本地草稿同时保留同内容，
+  打开发布页先本地回显再以服务端草稿覆盖（用户已编辑则不覆盖），发布成功两侧均清除。
+  ③ `MomentDraftStore.load()` 在无活动账号时返回 null 而非抛异常：进程重启后、会话恢复前
+  的读取不是跨账号访问；显式读取其它账号仍由 `AccountScopedStore.getFor` 抛
+  `CrossAccountAccessException`。④ `updateMomentAudience` 参数改名 `audienceScope`，
+  避免遮蔽 ViewModel 的 `CoroutineScope` 导致 `scope.launch` 无法解析。
+- **依据**：规格 AC-05 / FR-MOM-008 / FR-MOM-014；计划书 T-P4-06 完成判据与 DoD；
+  手册账号隔离与幂等键要求；硬约束 2（仅使用 `contracts/generated` 已登记 DTO 与路由）。
+- **验证**：`:client:android:testDebugUnitTest` **105 项 / 0 失败**（含
+  `MomentCompositionTest` / `MomentFeedTest` / `MomentDraftStoreTest` 共 23 项），
+  `:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 环境变量子 shell，
+  未写全局环境 / `env.ps1`）。
+- **取舍**：未做真机动态 E2E（发布 → 杀进程 → 重启回显）；本机无设备 / 模拟器，属 B-004
+  与 T-P8-02，按纪律不伪造；以服务端持久化契约 + 单测覆盖重启语义。

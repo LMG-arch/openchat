@@ -7538,3 +7538,16 @@ AAC/MPEG_4 私有缓存文件字节；MediaPlayer 播放字节，单实例），
 发布 / 改受众 / 删除；③ Compose 动态流 / 发布页 / 详情 / 个人空间；④ 跑
 `:client:android:testDebugUnitTest --rerun-tasks` 与 `assembleDebug`（局部 SDK 环境变量子 shell）；
 ⑤ 决策 / 进度 / 合回 develop。
+
+**本轮续接（2026-11-20，T-P4-06 第 3 轮）已完成**：AppContainer 已构造 `MomentDraftStore`、
+`AppViewModel` 四屏（Moments / MomentDetail / MomentComposer / PersonalSpace）与六态、
+Compose 动态流 / 发布页 / 详情 / 个人空间均已落盘。编译修复两处：`updateMomentAudience`
+参数 `scope` 遮蔽 `CoroutineScope` → 改名 `audienceScope`；无活动账号时
+`MomentDraftStore.load()` 返回 null。**验证**：`:client:android:testDebugUnitTest`
+**105 项 / 0 失败**，`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 子 shell）。
+实现提交 `788254c`，决策 D-A-333，进度已更新。**T-P4-06 完成**。
+
+**下一任务：T-P5-07**（Android 授权补做序列第 6 项，P5 阶段首项）。开工先读计划书
+T-P5-07 完成判据与 `contracts/` 中对应已登记路由 / DTO，在
+`feature/T-P5-07-...` 分支从零实现；仍用局部 SDK 环境变量子 shell 跑
+`:client:android:testDebugUnitTest` + `assembleDebug`。B-004 真机缺失，T-P8-02 维持缺席。
