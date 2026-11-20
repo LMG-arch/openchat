@@ -86,6 +86,9 @@ sealed interface AppScreen {
     data object MomentDetail : AppScreen
     data object MomentComposer : AppScreen
     data object PersonalSpace : AppScreen
+
+    /** Display-only theme settings (T-P5-07 / spec 10.8). */
+    data object Theme : AppScreen
 }
 
 /**

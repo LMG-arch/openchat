@@ -15,6 +15,7 @@ import openchat.client.android.data.Registry
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.SharedPreferencesKeyValueStore
 import openchat.client.android.data.SyncPollingConnection
+import openchat.client.android.data.ThemePreferences
 
 /**
  * Manual dependency container (kept explicit instead of a DI framework).
@@ -30,6 +31,7 @@ class AppContainer(context: Context) {
     val scoped = AccountScopedStore(store)
     val drafts = DraftStore(scoped)
     val momentDrafts = MomentDraftStore(scoped)
+    val themePreferences = ThemePreferences(store)
     val agentCredentials = AgentCredentialStore(scoped)
     val network: NetworkMonitor = AndroidNetworkMonitor(appContext)
 

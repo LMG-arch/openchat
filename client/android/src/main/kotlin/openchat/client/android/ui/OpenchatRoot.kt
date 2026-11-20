@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.ServerProfile
+import openchat.client.android.data.ThemePreferences
 import openchat.client.android.media.AndroidImageIntake
 import openchat.client.android.media.AndroidVoicePlayer
 import openchat.client.android.media.AndroidVoiceRecorder
@@ -55,6 +58,9 @@ import openchat.client.android.media.VoicePlaybackState
 import openchat.client.android.media.VoiceRecordingState
 import openchat.client.android.media.formatVoiceDuration
 import openchat.client.android.moments.MomentFeed
+import openchat.client.android.ui.theme.LocalThemeDefinition
+import openchat.client.android.ui.theme.ThemeAppearance
+import openchat.client.android.ui.theme.ThemeMode
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.MomentAudienceScope
 import openchat.contracts.model.MomentView
@@ -97,6 +103,7 @@ fun OpenchatRoot(container: AppContainer) {
         AppScreen.MomentDetail -> MomentDetailScreen(vm, state)
         AppScreen.MomentComposer -> MomentComposerScreen(vm, state)
         AppScreen.PersonalSpace -> PersonalSpaceScreen(vm, state)
+        AppScreen.Theme -> ThemeScreen(container.themePreferences)
     }
 }
 
@@ -245,8 +252,62 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         MenuButton("好友申请") { vm.go(AppScreen.RelationRequests) }
         MenuButton("动态流") { vm.openMoments() }
         MenuButton("发布动态") { vm.openMomentComposer() }
+        MenuButton("主题设置") { vm.go(AppScreen.Theme) }
         MenuButton("切换服务器 / 账号") { vm.go(AppScreen.AccountSwitch) }
         OutlinedButton(onClick = { vm.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("退出当前账号") }
+    }
+}
+
+// ------------------------------------------------------------------ theme
+
+/**
+ * Display-only theme settings (T-P5-07 / spec 10.8). The page only edits a
+ * device-level preference; business pages are untouched by theme changes.
+ */
+@Composable
+private fun ThemeScreen(prefs: ThemePreferences) {
+    val selection by prefs.selection.collectAsStateWithLifecycle()
+    val definition = LocalThemeDefinition.current
+    PageColumn(title = "主题") {
+        Text("主题模式", style = MaterialTheme.typography.titleMedium)
+        ThemeMode.entries.forEach { mode ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { prefs.chooseMode(mode) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(selected = selection.mode == mode, onClick = { prefs.chooseMode(mode) })
+                Text(
+                    when (mode) {
+                        ThemeMode.SIMPLE -> "简洁（浅色，默认）"
+                        ThemeMode.DARK -> "深色"
+                        ThemeMode.SYSTEM -> "跟随系统"
+                    },
+                )
+            }
+        }
+        HorizontalDivider()
+        Text("当前生效主题", style = MaterialTheme.typography.titleMedium)
+        LabeledValue("主题 ID", definition.themeId)
+        LabeledValue("名称", definition.name)
+        LabeledValue("作者", definition.author)
+        LabeledValue("主题版本", definition.version.toString())
+        LabeledValue("主题接口版本", definition.apiVersion.toString())
+        LabeledValue(
+            "兼容应用版本",
+            "${definition.minAppVersion} ~ ${definition.maxAppVersion?.toString() ?: "不限"}",
+        )
+        LabeledValue("外观", if (definition.appearance == ThemeAppearance.DARK) "深色" else "浅色")
+        LabeledValue(
+            "资源清单",
+            if (definition.resources.isEmpty()) {
+                "无自定义资源"
+            } else {
+                definition.resources.joinToString { "${it.kind.name.lowercase()}:${it.name}" }
+            },
+        )
     }
 }
 
