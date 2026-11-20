@@ -7774,3 +7774,37 @@ Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:t
 
 **下一步**：决策 / 进度 / 阻塞登记 → 合回 `develop`。**下一任务编号 = 无**：9 项授权补做全部完成，
 仅 T-P8-02 因 B-004 真机缺失维持缺席，不伪造真机报告。
+
+---
+
+## 终态维护：兼容基线（CK-12）与契约版本一致性守卫（2026-11-21 开工笔记）
+
+**任务编号**：无 T 编号（全部 80 项 T 任务已完成；按 docs/known-issues.md 与既有「后续可查」口径继续补判据）。
+
+**候选来源**：`docs/01-progress.md` 第 98 行「后续可查」——CK-12 只报「有没有未登记的破坏性变更」，
+**不判 `contracts/compat.baseline.json` 的版本号是否与 `contracts/version.yaml` 同步**，
+也不判基线快照是否覆盖五份 OpenAPI / schemas / errors / events。若升了 `contract_version` 却没重生成基线，
+`contract diff` 会拿旧基线比对，把破坏性变更误判为「相对旧版无变更」。
+
+**设计决定（写死执行）**：
+1. 先做变异实测：读基线顶层键，与 `version.yaml` 的 `contract_version` 比对；若当前已同步，
+   把基线里的版本号改成旧值，确认既有 `dev check` / `contract diff` / 单测是否抓不到。
+2. 判据只加不减：新增纯 Python 单测（放 `tests/unit/`），断言
+   ① 基线版本号 == `version.yaml` 的 `contract_version`；
+   ② 基线快照覆盖全部五份 OpenAPI + schemas + errors + events（按基线实际结构取键）；
+   ③ 扫描面非平凡自证 + 负向纯函数自证。
+3. 若实测发现既有缺陷（版本漂移），最保守修复：重新生成基线，不手改内容；登记 CHG 若需要。
+4. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动；不改冻结基线目录。
+
+**2026-11-21 复核（防止重复施工）**：本开工笔记要求的判据**已于更早提交 `c51c0fd`（D-A-294）**
+完整实现：`tests/unit/test_contract_version_consistency_guard.py`（215 行）已在本分支祖先中，
+覆盖「基线 `generated_from_contract_version` / `contract_version` / `event_contract_version` ↔
+`contracts/version.yaml`」三对版本号；实测基线当前 `contract_version=0.1.0`、
+`generated_from_contract_version=0.1.0`、`event_contract_version=1`，与 `version.yaml` 同步。
+因此**不再新增判据**（重复判定会造双源），本轮改为：复核该判据真实通过 → 收口本分支为「重复开工、
+零新增代码」并合回 develop / 或直接删除重复分支。
+
+**收口（2026-11-21，D-A-338）**：`test_contract_version_consistency_guard.py` 3 项实测 **OK / 0 失败**
+（Python 3.13 + `PYTHONPATH=D:/work/toolchain/pylib`；系统 Python 3.15 无 PyYAML，需用项目工具链库）。
+已在 `docs/decisions-auto.md` 登记 D-A-338、更新 `docs/01-progress.md` 断点卡，合回 `develop`。
+**零新增判据 / 零代码 / 零契约 / 零生成物改动**；下一任务编号仍为「无」，仅 T-P8-02 因 B-004 维持缺席。
