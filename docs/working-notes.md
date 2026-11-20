@@ -7808,3 +7808,29 @@ Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:t
 （Python 3.13 + `PYTHONPATH=D:/work/toolchain/pylib`；系统 Python 3.15 无 PyYAML，需用项目工具链库）。
 已在 `docs/decisions-auto.md` 登记 D-A-338、更新 `docs/01-progress.md` 断点卡，合回 `develop`。
 **零新增判据 / 零代码 / 零契约 / 零生成物改动**；下一任务编号仍为「无」，仅 T-P8-02 因 B-004 维持缺席。
+
+---
+
+## 终态维护：OpenAPI `operationId` 唯一性与命名形态守卫（2026-11-21 开工笔记）
+
+**任务编号**：无 T 编号（80 项 T 任务已全部完成；按 `docs/01-progress.md` 第 89 行「后续可查」施工）。
+
+**候选来源**：`docs/01-progress.md` 第 89 行——CK-01 只校验 OpenAPI 结构，**没有判据检查
+`operationId` 在单份 OpenAPI 内是否唯一**。`operationId` 重复会让 SDK 生成器后写覆盖先写，
+**方法静默丢失**；也不判命名形态（lowerCamelCase / 非空 / 无空白）。
+
+**实测（先测后施工）**：五份 OpenAPI 共 **135 个 operation**（app 60 / agent 65 / admin 5 /
+relay 4 / server 1），逐份 `operationId` 唯一；跨文件因 agent 前缀区分而全局也唯一。当前无实测缺陷。
+
+**设计决定（写死执行）**：
+1. 新增 `tests/unit/test_openapi_operation_id_unique_guard.py`，纯 Python 解析 YAML（PyYAML 经
+   `D:/work/toolchain/pylib`），断言：
+   ① 每个 operation 必须有非空 `operationId`，且形态为 `^[a-z][A-Za-z0-9]*$`（lowerCamelCase、无空白 / 连字符 / 下划线）；
+   ② **同一份 OpenAPI 文件内** `operationId` 唯一（跨文件不强制：各文件独立生成 SDK）；
+   ③ 扫描面非平凡：五份文件齐全、operation 总数 = 135、每份都至少 1 个；
+   ④ 负向纯函数自证：虚构同文件重复 / 非法形态必须被判红、跨文件同名不得误报。
+2. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变更；不改 `contracts/` 源与生成物。
+3. 若实测发现缺陷：最保守修复为改重复的 `operationId`（契约 additive 语义不变）并重生成，不放宽判据。
+
+**下一步**：读 `tests/unit/test_route_doc_op_id_guard.py` 取解析 / 自证写法 → 写守卫 → 变异实测
+（复制一个 operationId）→ 单测 → `dev check` → 决策 / 进度 / 合回 develop。
