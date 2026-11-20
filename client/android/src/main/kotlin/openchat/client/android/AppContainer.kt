@@ -8,6 +8,7 @@ import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.AndroidNetworkMonitor
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.Registry
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val registry = Registry(store)
     val scoped = AccountScopedStore(store)
     val drafts = DraftStore(scoped)
+    val momentDrafts = MomentDraftStore(scoped)
     val agentCredentials = AgentCredentialStore(scoped)
     val network: NetworkMonitor = AndroidNetworkMonitor(appContext)
 
