@@ -4902,3 +4902,11 @@
   - **决定**：**不新增任何判据、不改契约源 / 生成物 / 代码**；本分支仅保留「重复开工识别」笔记并合回 `develop`，避免留下未合并的重复分支。断点卡下一任务编号维持「无」。
   - **依据**：硬约束 5（禁止冗余死代码 / 无意义重复）；D-A-294 的判据语义已完整覆盖本候选来源；重复判定会造双源，后续任一实现改动需同步两处，违背「唯一真相源」原则。
   - **取舍**：本轮未重跑 `dev check`（零代码 / 零契约 / 零生成物变更，仅文档），以目标判据 3 项实测通过为 DoD 证据；不把「已由 D-A-294 完成」虚报为本轮新增成果。
+
+- **2026-11-21 OpenAPI `operationId` 唯一性与命名形态守卫（D-A-339）**：
+  - **问题**：CK-01 只校验 OpenAPI 结构合法，**没有判据检查 `operationId` 在同一份契约内是否唯一**。`operationId` 是 SDK 生成器决定方法名的唯一来源；同文件重复时生成器通常「后写覆盖先写」，一个接口的方法会静默消失，而契约测试与文档仍全绿；缺失或含 `-` / `_` / 空白 / 大写首字母的 ID 也会让生成结果随生成器而异。
+  - **实测**：五份 OpenAPI 共 **135 个 operation**（app 60 / agent 65 / admin 5 / relay 4 / server 1），逐份 `operationId` 唯一、形态全部为 lowerCamelCase；**当前无实测缺陷**。
+  - **决定**：新增 `tests/unit/test_openapi_operation_id_unique_guard.py`（4 项，纯 Python + PyYAML）：① 每个 operation 必须有非空 `operationId` 且匹配 `^[a-z][A-Za-z0-9]*$`；② 同一份 OpenAPI 文件内唯一（跨文件不强制，各文件独立生成 SDK，App / Agent 双面对等接口允许同名）；③ 扫描面非平凡：五份文件齐全、operation 总数 = 135、每份至少 1 个；④ 纯函数负向自证：同文件重复 / 非法形态 / 缺失必须判红，跨文件同名不得误报。零路由 / 字段 / 错误码 / 事件 / `contracts/` 源与生成物改动。
+  - **依据**：规格 v1.1.3 唯一真相源与接口登记原则；硬约束 2（未登记接口不实现）、硬约束 5（禁止无意义重复实现）、硬约束 6；D-A-256 / D-A-294 同类守卫的既有口径。
+  - **验证**：4 项 **OK / 0 失败**；文件级变异实测——把 `openchat.admin.v1.yaml` 的 `adminListReports` 改为同文件已存在的 `issueAdminSession`，守卫 **FAILED 并点名 GET /api/admin/v1/moderation/reports 与 POST /api/admin/v1/sessions**，`git checkout` 逐字节还原后全绿。
+  - **取舍**：保守不动任何已登记 `operationId`（实测无缺陷，不造假修复）；跨文件唯一性故意不判，避免把合法的双面对等登记误判为缺陷。

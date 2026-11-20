@@ -7834,3 +7834,19 @@ relay 4 / server 1），逐份 `operationId` 唯一；跨文件因 agent 前缀�
 
 **下一步**：读 `tests/unit/test_route_doc_op_id_guard.py` 取解析 / 自证写法 → 写守卫 → 变异实测
 （复制一个 operationId）→ 单测 → `dev check` → 决策 / 进度 / 合回 develop。
+
+### 2026-11-21 dev check 实测：阶段 1 依赖方向红（T-P7-03 遗留）
+
+`dev check` 首次在新守卫下重跑，阶段 1 `check-deps` **exit 4**：`client:android` 声明
+`implementation(project(":server:android"))`，而计划书 3.3 矩阵只允许 `client:android -> contracts`。
+这不是本轮引入的，是 T-P7-03「单 APK」实现的遗留——当时只跑了模块级 Gradle 任务，未跑全量 `dev check`。
+
+**修复方案（不放宽矩阵、不改冻结基线）**：新增薄打包模块 `:app:android`（`com.android.application`），
+只承载三处真正依赖 server 的代码：`OpenchatApplication`、`AndroidModeRuntime`、`LoopbackMetadataTest`，
+依赖 `:client:android` + `:server:android`；`client:android` 降为 `com.android.library`，仅依赖 `:contracts`。
+单 APK 仍只有 `chat.openchat.app` 一个 applicationId，`assembleDebug` 改由 `:app:android` 产出。
+- 同步登记 `modules.py`（`MODULE_PACKAGES` / `ALLOWED_DEPS`）与 `settings.gradle.kts` 条件 include；
+- `versionName` 随 application 模块移到 `app/android/build.gradle.kts`，同步 `docs/release.md` 与
+  `test_release_metadata.py` 的读取路径（判据不删不减）；
+- `client:android` 的 build 保留资源 / Compose / 打包排除配置，Manifest 保留权限与 Activity，
+  仅移除 `android:name`（由 app 模块声明 `openchat.app.android.OpenchatApplication`）。
