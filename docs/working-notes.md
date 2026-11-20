@@ -7634,3 +7634,21 @@ OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → �
 
 **下一步**：先落 `GroupConsole.kt` + `AccountConsole.kt` 与单测 → ApiClient → AppViewModel → Compose 页面 →
 局部 SDK 子 shell 跑 `testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P6-10 第 2 轮续接（2026-11-20）
+
+**现状**：`groups/GroupConsole.kt`、`account/AccountConsole.kt`、两份单测、`ApiClient` 的群 / 账号状态 / 注销 12 个方法已落盘（上轮）。
+**本轮开工决定（写死执行，不再推演）**：
+1. `AppScreen` 新增 `Groups` / `GroupManagement` / `AccountStatus` / `AccountDeletion`；`AppState` 新增
+   groups / openedGroup / groupMembers / groupIncludeInactive / groupBusy / groupAction / groupRenameDraft /
+   groupInviteDraft / groupJoinDraft / accountStatus / accountStatusBusy / deletion / deletionFlow /
+   deletionBusy / deletionAction。
+2. 群会话入口：由 `GroupView` 投影 `ConversationSummary(type="group", counterpartAccountId="")` 复用 `openChat`，
+   不新增消息实现；无效成员 / 已解散群不提供入口。
+3. 邀请接受路由必须有调用点：Groups 页提供「接受群邀请」输入框（conversation_id），用当前账号 ID 调用。
+4. 注销两步：`acknowledgeDeletion()`（展示服务端 notice → POST confirmation → `DeletionFlow.issue`）→
+   `confirmDeletion()`（`markSubmitting` → POST deletion → `settle`）；冷却中 `cancelDeletion()`。
+   服务端 notice 缺失时用 `FALLBACK_NOTICE` 且 `noticeFromServer=false`，UI 明示为保守固定文案。
+5. 幂等键：每个写操作单独 `UuidV7.newId()` 并缓存于对应草稿键；失败重试复用。
+**下一步**：AppViewModel 四屏 + 函数 → `ui/GroupAccountScreens.kt` Compose → OpenchatRoot 路由 / 首页入口 →
+局部 SDK 子 shell 跑 `testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
