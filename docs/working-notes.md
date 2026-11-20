@@ -7460,3 +7460,27 @@ ViewModel / Compose → Manifest / 适配 → 编译与单测（局部 SDK 环�
 `D:/work/toolchain/tmp/p302-test.log`），`:client:android:assembleDebug`
 **BUILD SUCCESSFUL**（`p302-verify.log`；局部 SDK 环境变量子 shell）。
 **下一任务编号 = T-P3-03**（Android 任务第 4 项）。
+
+## 续会话 119（2026-11-20）：T-P3-03 Android 语音链路
+
+**开工定位**：T-P3-02 已合入 develop（merge `8984a4c`），下一任务 = **T-P3-03**（Android 任务第 4 项），依赖 T-P3-01 媒体模块（已完成）。分支 `feature/T-P3-03-android-voice`。
+
+**任务判据（计划书 line 347 / AC-05）**：录音、取消、时长显示、播放、上传与麦克风权限降级（FR-AUD-001）；60 秒上限；状态明确。
+
+**已确认契约**：`POST /api/app/v1/media/uploads`（`media_type:"voice"`、`format:"mp4"|"wav"`、`byte_size`、`duration_ms` 必填）→
+`POST /api/app/v1/media/uploads/{media_id}/content`（原始字节 + 幂等键）→ `MediaAssetView{status:available,duration_ms}`（服务端复核 CFG-12，超 60 s 返回 OCH-1007 不裁剪）。
+消息侧 `MessageView.type` 登记 `text|image|voice`，`media` 段引用 `media_id`；接收方播放走 `GET /api/app/v1/media/{media_id}`（元数据）+ `GET /api/app/v1/media/{media_id}/content`（受控字节）。
+
+**已落盘（上一轮中断产物，本轮已验证可编译纳入）**：`media/VoiceRecording.kt` 纯 Kotlin：
+`VoiceRecorderMachine`（Idle/Recording/Ready/TooShort/Failed，60 s 自停、1 s 以下丢弃、乱序 tick 不超前）、
+`MicrophoneAccessPolicy`（拒绝仅禁用录音并提示，其它功能不受影响）、`VoiceValidator`（空/过短/超 60 s/未登记格式/超 20 MB/容器签名不符本地前置拒绝）、
+`VoiceUploader`（幂等键 `voice-<id>-request|content`，available 跳过内容上传，字节数不一致判失败）、
+`VoicePlaybackController`（同一时刻仅一条播放，返回需停止的上一条 id）、`formatVoiceDuration`（mm:ss）。单测 `VoiceRecordingTest` 16 项。
+
+**本轮待做**：① Manifest 增 `RECORD_AUDIO`（运行时请求，拒绝降级不阻塞其它功能）；② `media/AndroidVoiceAudio.kt` 薄适配
+（MediaRecorder → AAC/MPEG_4 临时文件 → 字节；MediaPlayer 播放字节；错误 → `VoiceFailure`）；③ ApiClient 增媒体元数据 / 内容下载
+（接收方播放用）；④ AppViewModel 增录音状态 / 计时协程 / 取消 / 上传发送 / 播放状态 / 麦克风权限入口；⑤ Compose 聊天页录音条
+（按钮 + 实时时长 + 取消 / 发送 + 上传状态）与语音消息行（播放 / 暂停 / 时长）；⑥ 编译 + 单测（局部 SDK 环境变量子 shell）；
+⑦ 决策 / 进度 / 合回 develop。
+
+**关键决定**：录音时长以纯状态机实测值为准（服务端复核），播放上限 60 s；上传前本地校验，校验失败不发请求；取消不发请求且不保留字节。
