@@ -7796,5 +7796,14 @@ Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:t
 3. 若实测发现既有缺陷（版本漂移），最保守修复：重新生成基线，不手改内容；登记 CHG 若需要。
 4. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变量改动；不改冻结基线目录。
 
-**下一步**：读 `contracts/compat.baseline.json` + `contracts/version.yaml` + CK-12 实现 →
-变异实测 → 落判据 → 跑相关单测与 `dev check` → 决策 / 进度 → 合回 develop。
+**2026-11-21 复核（防止重复施工）**：本开工笔记要求的判据**已于更早提交 `c51c0fd`（D-A-294）**
+完整实现：`tests/unit/test_contract_version_consistency_guard.py`（215 行）已在本分支祖先中，
+覆盖「基线 `generated_from_contract_version` / `contract_version` / `event_contract_version` ↔
+`contracts/version.yaml`」三对版本号；实测基线当前 `contract_version=0.1.0`、
+`generated_from_contract_version=0.1.0`、`event_contract_version=1`，与 `version.yaml` 同步。
+因此**不再新增判据**（重复判定会造双源），本轮改为：复核该判据真实通过 → 收口本分支为「重复开工、
+零新增代码」并合回 develop / 或直接删除重复分支。
+
+**下一步**：跑 `test_contract_version_consistency_guard.py` 验证 → 在 `docs/decisions-auto.md` 登记
+「重复开工复核」→ 更新 `docs/01-progress.md` 断点卡 → 合回 `develop` 并删除 `feature/T-P8-08-compat-baseline-guard`
+（分支无独有代码，仅笔记）。
