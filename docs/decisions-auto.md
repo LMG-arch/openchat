@@ -4872,3 +4872,10 @@
   未写全局环境 / `env.ps1`）。
 - **取舍**：未做真机动态 E2E（发布 → 杀进程 → 重启回显）；本机无设备 / 模拟器，属 B-004
   与 T-P8-02，按纪律不伪造；以服务端持久化契约 + 单测覆盖重启语义。
+
+- **2026-11-20 T-P5-07 主题系统从零补做完成（D-A-334）**：
+  - **问题**：T-P5-07 要求设计令牌、简洁 / 深色 / 系统跟随与版本化主题接口；`contracts/` 未登记任何主题接口，需确定实现边界与接口归属。
+  - **决定**：主题为纯展示层，只落 `client/android`：`ui/theme/ThemeModel.kt` 定义 `THEME_INTERFACE_VERSION=1` 与 `ThemeDefinition{apiVersion, themeId, name, author, version, minAppVersion, maxAppVersion, appearance, tokens, resources}`；`DesignTokens` 覆盖颜色、字体缩放、圆角、间距；`ThemeResourceRef` 只允许 icon/image/font 白名单扩展名，禁止脚本、绝对路径与 `..`，单文件 ≤ 2 MiB、总量 ≤ 8 MiB；`ThemeCatalog` 内置 `openchat.simple`（默认简洁浅色）与 `openchat.dark`，`resolve(mode, systemDark)` 处理 SIMPLE/DARK/SYSTEM，未知或禁用主题回落到模式内置主题；`ThemePreferences` 设备级持久化（非账号隔离、不上送服务端），未知 / 损坏值回落默认；`OpenchatTheme` 将 tokens 映射为 MaterialTheme 并暴露 `LocalOpenchatSpacing` / `LocalThemeDefinition`，业务页面零改动即可获得新主题。
+  - **依据**：规格 10.8（主题为展示层、默认简洁 / 深色 / 系统跟随、版本化接口含 ID/名称/作者/版本/兼容版本/资源清单）；AC-25；计划书 T-P5-07；硬约束 2（未登记接口不实现，故零 `contracts/` / 路由 / 字段 / 错误码改动）；硬约束 8（「星语」不进入代码标识符）。
+  - **验证**：`ThemeModelTest` 16 项 + `ThemePreferencesTest` 7 项；`:client:android:testDebugUnitTest --rerun-tasks` **128 项 / 0 失败**；`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 环境变量子 shell，未写全局环境）。实测修复：`LocalDensity` 导入改为 `androidx.compose.ui.platform`；主题显示名允许中文（仅禁控制字符）。
+  - **取舍**：未做真机主题切换截图（B-004 / T-P8-02 维持缺席，不伪造）；DoD「新增合法主题不需改业务页面」以「业务页面只读 MaterialTheme + 目录外用 `ThemeCatalog.with` 增主题」的结构约束 + 单测证明，未以 UI 回归测试替代。

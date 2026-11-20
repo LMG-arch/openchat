@@ -7582,3 +7582,12 @@ DoD：新增合法主题不需改业务页面（AC-25：默认简洁主题可切
 
 **下一步**：写 ThemeModel + ThemePreferences → 单测 → Theme.kt / MainActivity / AppViewModel /
 OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → 决策 / 进度 → 合回 develop。
+
+**T-P5-07 收口（2026-11-20）**：实现 = `ui/theme/ThemeModel.kt`、`data/ThemePreferences.kt`、
+重写 `ui/theme/Theme.kt`、`MainActivity` 按偏好包裹主题、`AppScreen.Theme` + 首页入口 + 主题页
+（三模式单选与当前主题元数据）。判据 `ThemeModelTest` 16 项 + `ThemePreferencesTest` 7 项；
+`:client:android:testDebugUnitTest --rerun-tasks` **128 项 / 0 失败**，
+`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 子 shell，日志
+`D:/work/toolchain/p507-test.log`、`p507-assemble.log`）。编译修复两点：`LocalDensity`
+正确包为 `androidx.compose.ui.platform`；主题名允许中文后校验器改用仅禁控制字符的模式。
+**下一任务编号 = T-P6-10**（Android 授权补做序列第 7 项）；B-004 真机仍缺，T-P8-02 维持缺席。
