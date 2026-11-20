@@ -370,6 +370,11 @@ def iter_scannable_files(root: Path) -> list[Path]:
     工作树里新落盘的 `.env` / 含手机号的样本在 `git add` 之前完全游离于 CK-13
     树扫描之外，`dev scan` / `dev check` 一律判绿。`--exclude-standard` 排除
     `.gitignore` 命中的构建产物与缓存，保持 R63 的「不按目录豁免、按内容判定」。
+
+    符号链接条目跳过（D-A-342）：`Path.is_file()` 会跟随链接，工作树里指向仓库外
+    普通文件的链接会被当成仓库内容读取（越界读取、外部大文件拖垮门禁，且命中
+    记在仓库路径上）。提交进 git 的是链接对象本身而非外部目标内容，所以扫描面
+    按「可提交内容」口径排除链接条目；合法符号链接本身不阻断开发。
     """
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -380,6 +385,8 @@ def iter_scannable_files(root: Path) -> list[Path]:
         if not rel:
             continue
         path = root / rel
+        if path.is_symlink():
+            continue
         if not path.is_file():
             continue
         if read_scannable_text(path) is not None:
