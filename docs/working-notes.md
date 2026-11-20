@@ -7591,3 +7591,74 @@ OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → �
 `D:/work/toolchain/p507-test.log`、`p507-assemble.log`）。编译修复两点：`LocalDensity`
 正确包为 `androidx.compose.ui.platform`；主题名允许中文后校验器改用仅禁控制字符的模式。
 **下一任务编号 = T-P6-10**（Android 授权补做序列第 7 项）；B-004 真机仍缺，T-P8-02 维持缺席。
+
+---
+
+## T-P6-10 Android 群会话页、群管理页、账号状态与注销页（2026-11-20 开工笔记）
+
+**任务判据（计划书 line 391）**：Android 群会话页、群管理页、账号状态与注销页；依赖 T-P6-02/06/07；
+产物 Compose 页面；DoD：六态齐全；注销页显示冷却与不可恢复说明。
+
+**冻结依据与契约**（contracts 已登记，只读）：
+- 群（App 面，routes.allowlist.yaml 641-740）：POST/GET `/api/app/v1/groups`、GET/PATCH/DELETE
+  `/api/app/v1/groups/{conversation_id}`、GET `.../members`（include_inactive）、PATCH
+  `.../members/{account_id}/role`、DELETE `.../members/{account_id}`、POST `.../invites`、
+  POST `.../invites/accept`、POST `.../leave`（无请求体，响应 GroupMemberView）。
+- 账号状态（843-861）：GET/PATCH `/api/app/v1/accounts/status`；
+  请求 `UpdateAccountStatusRequest{status: PresenceUpdateState}`（仅 online/offline/invisible）。
+- 注销（884-920）：POST `/api/app/v1/accounts/deletion/confirmation` → `DeletionConfirmationIssued`；
+  POST `/api/app/v1/accounts/deletion`，体 `AccountDeletionRequest{confirmation_token}` → `AccountDeletionView`；
+  DELETE 同路径（撤销）→ `AccountDeletionView`；GET 同路径 → `AccountDeletionView`。
+- 群消息复用既有 `/api/app/v1/conversations/{id}/messages`（H09 无第二套消息逻辑），
+  群会话页只复用 Chat 屏幕并叠加群管理入口，不新增消息实现。
+
+**设计决定**：
+1. 纯 Kotlin 可单测层 `groups/GroupConsole.kt`：角色能力矩阵（owner/admin/member × rename/invite/
+   remove/role/dissolve/leave）、成员排序（owner→admin→member，账号 ID 兜底稳定序）、群名客户端预校验
+   （非空、≤64 字符，服务端仍权威）、`GroupAction` 与可用性判定。权限模型与计划书 FR-GRP-003/006 对齐：
+   仅 owner 解散与改角色；owner/admin 改名；任一有效成员可邀请；owner 可移除任意非 owner，admin 仅可移除
+   member；不得移除自己、不得移除 owner；owner 不得直接退群（须先解散）。
+2. 纯 Kotlin `account/AccountConsole.kt`：`PresenceChoice`（online/offline/invisible，`deactivating` 不可选）、
+   可见性文案（online 对外可见；offline 与 invisible 对外同为不可见且不可区分）、注销页模型
+   `DeletionPage`（status / remaining / cooldownEndsAt / irreversibleNotice / canApply / canUndo / 终态），
+   倒计时格式化（`N 小时 M 分 S 秒`，≤0 显示「冷却已结束」）、注销两步状态机
+   `DeletionFlow`（Idle → NoticeShown → TokenIssued → Submitting → Cooling；凭证过期/跨账号不在客户端判定，
+   以服务端 OCH-1007 为准）。
+3. `ApiClient` 只调用已登记 App 路由；所有写操作带 UUID v7 幂等键（不可变令牌复用：注销凭证签发与申请各一次）。
+4. `AppViewModel` 新增屏幕 `Groups` / `GroupManagement` / `AccountStatus` / `AccountDeletion`，
+   状态字段全部为 `UiState`（六态经 `PageStateHost` 渲染）。群会话页入口复用 `AppScreen.Chat`，
+   群详情页 `GroupManagement` 承担成员/邀请/改名/移除/角色/退群/解散。
+5. 注销页强制展示服务端下发的 `irreversible_notice`（缺失时用保守固定文案「注销不可恢复」并禁用申请），
+   冷却中显示剩余时间与撤销按钮；completed 为终态只读。
+6. 首页新增「群组」「账号状态」「注销账号」入口；不加任何未登记路由 / 字段 / 错误码 / 事件。
+
+**下一步**：先落 `GroupConsole.kt` + `AccountConsole.kt` 与单测 → ApiClient → AppViewModel → Compose 页面 →
+局部 SDK 子 shell 跑 `testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P6-10 第 2 轮续接（2026-11-20）
+
+**现状**：`groups/GroupConsole.kt`、`account/AccountConsole.kt`、两份单测、`ApiClient` 的群 / 账号状态 / 注销 12 个方法已落盘（上轮）。
+**本轮开工决定（写死执行，不再推演）**：
+1. `AppScreen` 新增 `Groups` / `GroupManagement` / `AccountStatus` / `AccountDeletion`；`AppState` 新增
+   groups / openedGroup / groupMembers / groupIncludeInactive / groupBusy / groupAction / groupRenameDraft /
+   groupInviteDraft / groupJoinDraft / accountStatus / accountStatusBusy / deletion / deletionFlow /
+   deletionBusy / deletionAction。
+2. 群会话入口：由 `GroupView` 投影 `ConversationSummary(type="group", counterpartAccountId="")` 复用 `openChat`，
+   不新增消息实现；无效成员 / 已解散群不提供入口。
+3. 邀请接受路由必须有调用点：Groups 页提供「接受群邀请」输入框（conversation_id），用当前账号 ID 调用。
+4. 注销两步：`acknowledgeDeletion()`（展示服务端 notice → POST confirmation → `DeletionFlow.issue`）→
+   `confirmDeletion()`（`markSubmitting` → POST deletion → `settle`）；冷却中 `cancelDeletion()`。
+   服务端 notice 缺失时用 `FALLBACK_NOTICE` 且 `noticeFromServer=false`，UI 明示为保守固定文案。
+5. 幂等键：每个写操作单独 `UuidV7.newId()` 并缓存于对应草稿键；失败重试复用。
+**下一步**：AppViewModel 四屏 + 函数 → `ui/GroupAccountScreens.kt` Compose → OpenchatRoot 路由 / 首页入口 →
+局部 SDK 子 shell 跑 `testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P6-10 收口（2026-11-20）
+
+实现提交 `8053949`（四屏 + ViewModel 接线 + Compose 页面，已在上轮落盘）。判据 `GroupConsoleTest` +
+`AccountConsoleTest` 全绿；`:client:android:testDebugUnitTest --rerun-tasks` **151 项 / 0 失败**
+（日志 `D:/work/toolchain/p610-test.log`），`:client:android:assembleDebug` **BUILD SUCCESSFUL**
+（`p610-assemble.log`，局部 SDK 环境变量子 shell）。**环境要点**：本仓无 `gradlew`，Android 构建命令为
+`/d/tools/gradle-8.14.2/bin/gradle`，需在子 shell 内设 JAVA_HOME / ANDROID_HOME / GRADLE_USER_HOME / TEMP。
+决策 D-A-335。**下一任务编号 = T-P7-02**（Android 补做第 8 项，`server/android/` 前台服务）；
+B-004 真机仍缺，T-P8-02 维持缺席。

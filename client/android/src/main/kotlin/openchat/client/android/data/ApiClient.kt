@@ -25,11 +25,24 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
+import openchat.contracts.model.AccountDeletionRequest
+import openchat.contracts.model.AccountDeletionView
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.AccountRegistrationView
+import openchat.contracts.model.AccountStatusView
 import openchat.contracts.model.ConversationListPage
 import openchat.contracts.model.ConversationSendMessageRequest
+import openchat.contracts.model.DeletionConfirmationIssued
 import openchat.contracts.model.ErrorBody
+import openchat.contracts.model.GroupCreateRequest
+import openchat.contracts.model.GroupInviteAcceptRequest
+import openchat.contracts.model.GroupInviteRequest
+import openchat.contracts.model.GroupListPage
+import openchat.contracts.model.GroupMemberList
+import openchat.contracts.model.GroupMemberView
+import openchat.contracts.model.GroupRenameRequest
+import openchat.contracts.model.GroupRoleChangeRequest
+import openchat.contracts.model.GroupView
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanLoginView
 import openchat.contracts.model.HumanRegistrationRequest
@@ -50,6 +63,7 @@ import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationRequestView
 import openchat.contracts.model.ServerMetadata
 import openchat.contracts.model.UpdateAccountProfileRequest
+import openchat.contracts.model.UpdateAccountStatusRequest
 
 /**
  * Decoded resource plus the envelope's paging metadata. [nextCursor] is the
@@ -449,6 +463,228 @@ class OpenchatApiClient(
             token = accessToken,
             idempotencyKey = idempotencyKey,
         )
+
+    // ---------------------------------------------------------------- groups (T-P6-10)
+
+    suspend fun groups(
+        baseUrl: String,
+        accessToken: String,
+    ): ApiResult<GroupListPage> =
+        call(baseUrl, HttpMethod.Get, "/api/app/v1/groups", accessToken)
+
+    suspend fun group(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+    ): ApiResult<GroupView> =
+        call(baseUrl, HttpMethod.Get, "/api/app/v1/groups/$conversationId", accessToken)
+
+    suspend fun createGroup(
+        baseUrl: String,
+        accessToken: String,
+        request: GroupCreateRequest,
+        idempotencyKey: String,
+    ): ApiResult<GroupView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/groups",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(GroupCreateRequest.serializer(), request),
+        )
+
+    suspend fun renameGroup(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        request: GroupRenameRequest,
+        idempotencyKey: String,
+    ): ApiResult<GroupView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Patch,
+            path = "/api/app/v1/groups/$conversationId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(GroupRenameRequest.serializer(), request),
+        )
+
+    suspend fun dissolveGroup(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/groups/$conversationId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun groupMembers(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        includeInactive: Boolean = false,
+    ): ApiResult<GroupMemberList> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/groups/$conversationId/members",
+            token = accessToken,
+            query = mapOf("include_inactive" to includeInactive.toString()),
+        )
+
+    suspend fun changeGroupMemberRole(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        accountId: String,
+        request: GroupRoleChangeRequest,
+        idempotencyKey: String,
+    ): ApiResult<GroupMemberView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Patch,
+            path = "/api/app/v1/groups/$conversationId/members/$accountId/role",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(GroupRoleChangeRequest.serializer(), request),
+        )
+
+    suspend fun removeGroupMember(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        accountId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/groups/$conversationId/members/$accountId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun inviteGroupMember(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        request: GroupInviteRequest,
+        idempotencyKey: String,
+    ): ApiResult<GroupMemberView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/groups/$conversationId/invites",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(GroupInviteRequest.serializer(), request),
+        )
+
+    suspend fun acceptGroupInvite(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        request: GroupInviteAcceptRequest,
+        idempotencyKey: String,
+    ): ApiResult<GroupMemberView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/groups/$conversationId/invites/accept",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(GroupInviteAcceptRequest.serializer(), request),
+        )
+
+    suspend fun leaveGroup(
+        baseUrl: String,
+        accessToken: String,
+        conversationId: String,
+        idempotencyKey: String,
+    ): ApiResult<GroupMemberView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/groups/$conversationId/leave",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    // ---------------------------------------------------------------- account status / deletion (T-P6-10)
+
+    suspend fun accountStatus(
+        baseUrl: String,
+        accessToken: String,
+    ): ApiResult<AccountStatusView> =
+        call(baseUrl, HttpMethod.Get, "/api/app/v1/accounts/status", accessToken)
+
+    suspend fun updateAccountStatus(
+        baseUrl: String,
+        accessToken: String,
+        request: UpdateAccountStatusRequest,
+        idempotencyKey: String,
+    ): ApiResult<AccountStatusView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Patch,
+            path = "/api/app/v1/accounts/status",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(UpdateAccountStatusRequest.serializer(), request),
+        )
+
+    suspend fun requestDeletionConfirmation(
+        baseUrl: String,
+        accessToken: String,
+        idempotencyKey: String,
+    ): ApiResult<DeletionConfirmationIssued> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/accounts/deletion/confirmation",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun requestAccountDeletion(
+        baseUrl: String,
+        accessToken: String,
+        request: AccountDeletionRequest,
+        idempotencyKey: String,
+    ): ApiResult<AccountDeletionView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/accounts/deletion",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(AccountDeletionRequest.serializer(), request),
+        )
+
+    suspend fun cancelAccountDeletion(
+        baseUrl: String,
+        accessToken: String,
+        idempotencyKey: String,
+    ): ApiResult<AccountDeletionView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/accounts/deletion",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun accountDeletion(
+        baseUrl: String,
+        accessToken: String,
+    ): ApiResult<AccountDeletionView> =
+        call(baseUrl, HttpMethod.Get, "/api/app/v1/accounts/deletion", accessToken)
 
     private suspend inline fun <reified T> call(
         baseUrl: String,

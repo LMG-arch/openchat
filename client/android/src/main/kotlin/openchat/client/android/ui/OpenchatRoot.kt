@@ -41,7 +41,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import openchat.client.android.AppContainer
+import openchat.client.android.account.AccountDeletionConsole
+import openchat.client.android.account.AccountStatusConsole
+import openchat.client.android.account.DeletionFlowState
+import openchat.client.android.account.PresenceChoice
 import openchat.client.android.core.UiState
+import openchat.client.android.groups.GroupConsole
+import openchat.client.android.groups.GroupViewer
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.ServerProfile
@@ -103,6 +109,10 @@ fun OpenchatRoot(container: AppContainer) {
         AppScreen.MomentDetail -> MomentDetailScreen(vm, state)
         AppScreen.MomentComposer -> MomentComposerScreen(vm, state)
         AppScreen.PersonalSpace -> PersonalSpaceScreen(vm, state)
+        AppScreen.Groups -> GroupsScreen(vm, state)
+        AppScreen.GroupManagement -> GroupManagementScreen(vm, state)
+        AppScreen.AccountStatus -> AccountStatusScreen(vm, state)
+        AppScreen.AccountDeletion -> AccountDeletionScreen(vm, state)
         AppScreen.Theme -> ThemeScreen(container.themePreferences)
     }
 }
@@ -253,6 +263,9 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         MenuButton("动态流") { vm.openMoments() }
         MenuButton("发布动态") { vm.openMomentComposer() }
         MenuButton("主题设置") { vm.go(AppScreen.Theme) }
+        MenuButton("群组") { vm.go(AppScreen.Groups) }
+        MenuButton("账号状态") { vm.go(AppScreen.AccountStatus) }
+        MenuButton("注销账号") { vm.go(AppScreen.AccountDeletion) }
         MenuButton("切换服务器 / 账号") { vm.go(AppScreen.AccountSwitch) }
         OutlinedButton(onClick = { vm.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("退出当前账号") }
     }

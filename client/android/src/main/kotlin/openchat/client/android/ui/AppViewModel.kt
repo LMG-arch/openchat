@@ -69,6 +69,24 @@ import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationView
 import openchat.contracts.model.ServerMetadata
 import openchat.contracts.model.UpdateAccountProfileRequest
+import openchat.contracts.model.AccountDeletionRequest
+import openchat.contracts.model.AccountDeletionView
+import openchat.contracts.model.AccountStatusView
+import openchat.contracts.model.GroupCreateRequest
+import openchat.contracts.model.GroupInviteAcceptRequest
+import openchat.contracts.model.GroupInviteRequest
+import openchat.contracts.model.GroupMemberView
+import openchat.contracts.model.GroupRenameRequest
+import openchat.contracts.model.GroupRole
+import openchat.contracts.model.GroupRoleChangeRequest
+import openchat.contracts.model.GroupView
+import openchat.contracts.model.UpdateAccountStatusRequest
+import openchat.client.android.account.AccountDeletionConsole
+import openchat.client.android.account.AccountStatusConsole
+import openchat.client.android.account.DeletionFlow
+import openchat.client.android.account.DeletionFlowState
+import openchat.client.android.account.PresenceChoice
+import openchat.client.android.groups.GroupConsole
 
 /** Top-level destinations. The back stack is deliberately flat for this task. */
 sealed interface AppScreen {
@@ -89,6 +107,14 @@ sealed interface AppScreen {
 
     /** Display-only theme settings (T-P5-07 / spec 10.8). */
     data object Theme : AppScreen
+
+    /** Group list and one group's management page (T-P6-10 / FR-GRP-003). */
+    data object Groups : AppScreen
+    data object GroupManagement : AppScreen
+
+    /** Account presence and account deletion pages (T-P6-10 / FR-STS-001..004). */
+    data object AccountStatus : AppScreen
+    data object AccountDeletion : AppScreen
 }
 
 /**
@@ -169,6 +195,28 @@ data class AppState(
     val personalSpaceHasMore: Boolean = false,
     val personalSpaceLoadingMore: Boolean = false,
     val momentAction: UiState<String>? = null,
+    /** Group list (FR-GRP-003) and the currently opened group's management page. */
+    val groups: UiState<List<GroupView>>? = null,
+    val openedGroup: UiState<GroupView>? = null,
+    val groupMembers: UiState<List<GroupMemberView>>? = null,
+    val groupIncludeInactive: Boolean = false,
+    val groupBusy: Boolean = false,
+    val groupAction: UiState<String>? = null,
+    val groupRenameDraft: String = "",
+    val groupInviteDraft: String = "",
+    /** Conversation id typed on the group list to accept an invite (FR-GRP-008). */
+    val groupJoinDraft: String = "",
+    /** New-group form on the group list (POST /groups). */
+    val groupNewNameDraft: String = "",
+    val groupNewMembersDraft: String = "",
+    /** Account presence page (FR-STS-001 / 002). */
+    val accountStatus: UiState<AccountStatusView>? = null,
+    val accountStatusBusy: Boolean = false,
+    /** Account deletion page; the flow holds the one-time confirmation token. */
+    val accountDeletion: UiState<AccountDeletionView>? = null,
+    val deletionFlow: DeletionFlowState = DeletionFlowState.Idle,
+    val deletionBusy: Boolean = false,
+    val deletionAction: UiState<String>? = null,
 )
 
 /**
@@ -238,6 +286,9 @@ class AppViewModel(
             AppScreen.AccountSwitch -> refreshAccounts()
             AppScreen.Conversations -> loadConversations()
             AppScreen.Moments -> loadMoments()
+            AppScreen.Groups -> loadGroups()
+            AppScreen.AccountStatus -> loadAccountStatus()
+            AppScreen.AccountDeletion -> loadAccountDeletion()
             else -> Unit
         }
     }
@@ -250,6 +301,9 @@ class AppViewModel(
             AppScreen.Conversations -> AppScreen.Home
             AppScreen.MomentDetail -> _state.value.momentDetailParent
             AppScreen.Moments, AppScreen.MomentComposer, AppScreen.PersonalSpace -> AppScreen.Moments
+            AppScreen.GroupManagement -> AppScreen.Groups
+            AppScreen.Groups -> AppScreen.Home
+            AppScreen.AccountStatus, AppScreen.AccountDeletion -> AppScreen.Home
             else -> AppScreen.Home
         }
         if (target == AppScreen.Home && _state.value.activeAccount == null) {
@@ -1858,6 +1912,657 @@ class AppViewModel(
     }
 
     // ---------------------------------------------------------------- helpers
+
+    // ---------------------------------------------------------------- groups (T-P6-10)
+
+    private val deletionFlow = DeletionFlow()
+
+    fun openGroups() {
+        _state.update { it.copy(screen = AppScreen.Groups, groupAction = null) }
+        loadGroups()
+    }
+
+    fun loadGroups() {
+        val (server, token) = context() ?: return
+        _state.update { it.copy(groups = UiState.Loading) }
+        scope.launch {
+            when (val result = api.groups(server.baseUrl, token)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        groups = if (result.value.items.isEmpty()) {
+                            UiState.Empty
+                        } else {
+                            UiState.Content(result.value.items)
+                        },
+                    )
+                }
+                is ApiResult.Failure -> _state.update { it.copy(groups = result.error.toUiState()) }
+            }
+        }
+    }
+
+    fun onGroupNewNameChange(value: String) {
+        _state.update { it.copy(groupNewNameDraft = value) }
+    }
+
+    fun onGroupNewMembersChange(value: String) {
+        _state.update { it.copy(groupNewMembersDraft = value) }
+    }
+
+    /** Splits the comma/space separated account ids and drops duplicates. */
+    fun createGroup() {
+        val (server, token) = context() ?: return
+        if (_state.value.groupBusy) return
+        val name = GroupConsole.normalizeName(_state.value.groupNewNameDraft)
+        GroupConsole.nameError(name)?.let { message ->
+            _state.update { it.copy(groupAction = UiState.Failure(message)) }
+            return
+        }
+        val members = _state.value.groupNewMembersDraft
+            .split(',', '，', ' ', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.createGroup(
+                server.baseUrl,
+                token,
+                GroupCreateRequest(name, members),
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        groupNewNameDraft = "",
+                        groupNewMembersDraft = "",
+                        groupAction = UiState.Content("群「${result.value.name}」已创建"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+            if (result is ApiResult.Success) loadGroups()
+        }
+    }
+
+    fun onGroupJoinDraftChange(value: String) {
+        _state.update { it.copy(groupJoinDraft = value) }
+    }
+
+    /** Accepts an invite for the active account; the invite row is created by another member. */
+    fun acceptGroupInvite() {
+        val (server, token) = context() ?: return
+        if (_state.value.groupBusy) return
+        val accountId = _state.value.activeAccount?.key?.accountId
+        if (accountId == null) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前没有活动账号")) }
+            return
+        }
+        val conversationId = _state.value.groupJoinDraft.trim()
+        if (conversationId.isEmpty()) {
+            _state.update { it.copy(groupAction = UiState.Failure("请输入群会话 ID")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.acceptGroupInvite(
+                server.baseUrl,
+                token,
+                conversationId,
+                GroupInviteAcceptRequest(accountId),
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        groupJoinDraft = "",
+                        groupAction = UiState.Content("已加入该群"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+            if (result is ApiResult.Success) loadGroups()
+        }
+    }
+
+    fun openGroup(group: GroupView) {
+        _state.update {
+            it.copy(
+                screen = AppScreen.GroupManagement,
+                openedGroup = UiState.Content(group),
+                groupMembers = UiState.Loading,
+                groupRenameDraft = group.name,
+                groupInviteDraft = "",
+                groupAction = null,
+                groupBusy = false,
+            )
+        }
+        loadGroupDetail(group.conversationId)
+    }
+
+    fun loadGroupDetail(conversationId: String? = null) {
+        val (server, token) = context() ?: return
+        val id = conversationId
+            ?: (_state.value.openedGroup as? UiState.Content)?.value?.conversationId
+            ?: return
+        _state.update { it.copy(openedGroup = UiState.Loading, groupMembers = UiState.Loading) }
+        scope.launch {
+            when (val groupResult = api.group(server.baseUrl, token, id)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(openedGroup = UiState.Content(groupResult.value))
+                }
+                is ApiResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            openedGroup = groupResult.error.toUiState(),
+                            groupMembers = groupResult.error.toUiState(),
+                        )
+                    }
+                    return@launch
+                }
+            }
+            when (
+                val membersResult = api.groupMembers(
+                    server.baseUrl,
+                    token,
+                    id,
+                    includeInactive = _state.value.groupIncludeInactive,
+                )
+            ) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        groupMembers = if (membersResult.value.items.isEmpty()) {
+                            UiState.Empty
+                        } else {
+                            UiState.Content(membersResult.value.items)
+                        },
+                    )
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(groupMembers = membersResult.error.toUiState())
+                }
+            }
+        }
+    }
+
+    fun toggleGroupInactive() {
+        _state.update { it.copy(groupIncludeInactive = !it.groupIncludeInactive) }
+        loadGroupDetail()
+    }
+
+    fun onGroupRenameDraftChange(value: String) {
+        _state.update { it.copy(groupRenameDraft = value) }
+    }
+
+    fun onGroupInviteDraftChange(value: String) {
+        _state.update { it.copy(groupInviteDraft = value) }
+    }
+
+    private fun currentViewer(): openchat.client.android.groups.GroupViewer? {
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return null
+        val members = (_state.value.groupMembers as? UiState.Content)?.value ?: return null
+        val accountId = _state.value.activeAccount?.key?.accountId ?: return null
+        return GroupConsole.viewer(group, members, accountId)
+    }
+
+    fun renameOpenedGroup() {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canRename(currentViewer())) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前角色不能修改群名称")) }
+            return
+        }
+        val name = GroupConsole.normalizeName(_state.value.groupRenameDraft)
+        GroupConsole.nameError(name)?.let { message ->
+            _state.update { it.copy(groupAction = UiState.Failure(message)) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.renameGroup(
+                server.baseUrl,
+                token,
+                group.conversationId,
+                GroupRenameRequest(name),
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        openedGroup = UiState.Content(result.value),
+                        groupRenameDraft = result.value.name,
+                        groupAction = UiState.Content("群名称已更新"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun inviteGroupMember() {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canInvite(currentViewer())) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前角色不能邀请成员")) }
+            return
+        }
+        val accountId = _state.value.groupInviteDraft.trim()
+        if (accountId.isEmpty()) {
+            _state.update { it.copy(groupAction = UiState.Failure("请输入要邀请的账号 ID")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.inviteGroupMember(
+                server.baseUrl,
+                token,
+                group.conversationId,
+                GroupInviteRequest(accountId),
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        groupInviteDraft = "",
+                        groupAction = UiState.Content("邀请已提交"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+            if (result is ApiResult.Success) loadGroupDetail()
+        }
+    }
+
+    fun changeGroupMemberRole(accountId: String, role: GroupRole) {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        val target = (_state.value.groupMembers as? UiState.Content)?.value
+            ?.firstOrNull { it.accountId == accountId } ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canChangeRole(currentViewer(), target, role)) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前角色不能修改该成员的角色")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.changeGroupMemberRole(
+                server.baseUrl,
+                token,
+                group.conversationId,
+                accountId,
+                GroupRoleChangeRequest(role),
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        groupAction = UiState.Content("角色已更新"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+            if (result is ApiResult.Success) loadGroupDetail()
+        }
+    }
+
+    fun removeGroupMember(accountId: String) {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        val target = (_state.value.groupMembers as? UiState.Content)?.value
+            ?.firstOrNull { it.accountId == accountId } ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canRemove(currentViewer(), target)) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前角色不能移除该成员")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            val result = api.removeGroupMember(
+                server.baseUrl,
+                token,
+                group.conversationId,
+                accountId,
+                UuidV7.newId(),
+            )
+            _state.update { current ->
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        groupBusy = false,
+                        groupAction = UiState.Content("成员已移除"),
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        groupBusy = false,
+                        groupAction = result.error.toUiState(),
+                    )
+                }
+            }
+            if (result is ApiResult.Success) loadGroupDetail()
+        }
+    }
+
+    fun leaveOpenedGroup() {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canLeave(currentViewer())) {
+            _state.update { it.copy(groupAction = UiState.Failure("群主不能直接退群，请解散群")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            when (
+                val result = api.leaveGroup(server.baseUrl, token, group.conversationId, UuidV7.newId())
+            ) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            groupBusy = false,
+                            screen = AppScreen.Groups,
+                            openedGroup = null,
+                            groupMembers = null,
+                            groupAction = UiState.Content("已退出该群"),
+                        )
+                    }
+                    loadGroups()
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                }
+            }
+        }
+    }
+
+    fun dissolveOpenedGroup() {
+        val (server, token) = context() ?: return
+        val group = (_state.value.openedGroup as? UiState.Content)?.value ?: return
+        if (_state.value.groupBusy) return
+        if (!GroupConsole.canDissolve(currentViewer())) {
+            _state.update { it.copy(groupAction = UiState.Failure("只有群主可以解散群")) }
+            return
+        }
+        _state.update { it.copy(groupBusy = true, groupAction = null) }
+        scope.launch {
+            when (
+                val result = api.dissolveGroup(
+                    server.baseUrl,
+                    token,
+                    group.conversationId,
+                    UuidV7.newId(),
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            groupBusy = false,
+                            screen = AppScreen.Groups,
+                            openedGroup = null,
+                            groupMembers = null,
+                            groupAction = UiState.Content("群已解散"),
+                        )
+                    }
+                    loadGroups()
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                }
+            }
+        }
+    }
+
+    /** Reuses the normal chat screen; group messages are the same message routes (H09). */
+    fun openGroupChat(group: GroupView) {
+        val members = (_state.value.groupMembers as? UiState.Content)?.value.orEmpty()
+        val accountId = _state.value.activeAccount?.key?.accountId
+        val viewer = accountId?.let { GroupConsole.viewer(group, members, it) }
+        if (!GroupConsole.canOpenChat(viewer)) {
+            _state.update { it.copy(groupAction = UiState.Failure("当前账号不是该群的有效成员")) }
+            return
+        }
+        val summary = ConversationSummary(
+            conversationId = group.conversationId,
+            type = "group",
+            counterpartAccountId = "",
+            lastSeq = group.lastSeq,
+            lastMessageAt = null,
+            lastMessageSenderAccountId = null,
+            lastMessageContent = null,
+            unreadCount = 0,
+            readPosition = null,
+            createdAt = group.createdAt,
+        )
+        openChat(summary)
+    }
+
+    // ---------------------------------------------------------------- account status (T-P6-10)
+
+    fun openAccountStatus() {
+        _state.update { it.copy(screen = AppScreen.AccountStatus, actionMessage = null) }
+        loadAccountStatus()
+    }
+
+    fun loadAccountStatus() {
+        val (server, token) = context() ?: return
+        _state.update { it.copy(accountStatus = UiState.Loading) }
+        scope.launch {
+            when (val result = api.accountStatus(server.baseUrl, token)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(accountStatus = UiState.Content(result.value))
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(accountStatus = result.error.toUiState())
+                }
+            }
+        }
+    }
+
+    fun setPresence(choice: PresenceChoice) {
+        val (server, token) = context() ?: return
+        val current = (_state.value.accountStatus as? UiState.Content)?.value ?: return
+        if (_state.value.accountStatusBusy) return
+        if (!AccountStatusConsole.controlsEnabled(current)) {
+            _state.update { it.copy(actionMessage = UiState.Failure("注销冷却期内不能手动修改在线状态")) }
+            return
+        }
+        _state.update { it.copy(accountStatusBusy = true, actionMessage = null) }
+        scope.launch {
+            val result = api.updateAccountStatus(
+                server.baseUrl,
+                token,
+                UpdateAccountStatusRequest(choice.wire),
+                UuidV7.newId(),
+            )
+            _state.update { state ->
+                when (result) {
+                    is ApiResult.Success -> state.copy(
+                        accountStatusBusy = false,
+                        accountStatus = UiState.Content(result.value),
+                        actionMessage = UiState.Content("在线状态已更新为${choice.label}"),
+                    )
+                    is ApiResult.Failure -> state.copy(
+                        accountStatusBusy = false,
+                        actionMessage = result.error.toUiState(),
+                    )
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- account deletion (T-P6-10)
+
+    fun openAccountDeletion() {
+        _state.update { it.copy(screen = AppScreen.AccountDeletion, deletionAction = null) }
+        loadAccountDeletion()
+    }
+
+    fun loadAccountDeletion() {
+        val (server, token) = context() ?: return
+        _state.update { it.copy(accountDeletion = UiState.Loading) }
+        scope.launch {
+            when (val result = api.accountDeletion(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    val view = result.value
+                    deletionFlow.reset()
+                    val flowState = when (view.status) {
+                        openchat.contracts.model.DeletionStatus.COOLING ->
+                            DeletionFlowState.Cooling(view.remainingSeconds, view.cooldownEndsAt)
+                        openchat.contracts.model.DeletionStatus.COMPLETED ->
+                            DeletionFlowState.Completed
+                        openchat.contracts.model.DeletionStatus.NONE -> DeletionFlowState.Idle
+                    }
+                    deletionFlow.restore(flowState)
+                    _state.update {
+                        it.copy(
+                            accountDeletion = UiState.Content(view),
+                            deletionFlow = flowState,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(accountDeletion = result.error.toUiState())
+                }
+            }
+        }
+    }
+
+    /**
+     * Step one: the server's notice is shown, then a one-time confirmation
+     * token is requested. The token never leaves this view model.
+     */
+    fun startDeletion() {
+        val (server, token) = context() ?: return
+        val view = (_state.value.accountDeletion as? UiState.Content)?.value ?: return
+        if (_state.value.deletionBusy) return
+        if (view.status != openchat.contracts.model.DeletionStatus.NONE) return
+        val notice = view.irreversibleNotice?.takeIf { it.isNotBlank() }
+            ?: AccountDeletionConsole.FALLBACK_NOTICE
+        deletionFlow.reset()
+        deletionFlow.showNotice(notice)
+        _state.update {
+            it.copy(
+                deletionBusy = true,
+                deletionFlow = deletionFlow.state,
+                deletionAction = null,
+            )
+        }
+        scope.launch {
+            when (val result = api.requestDeletionConfirmation(server.baseUrl, token, UuidV7.newId())) {
+                is ApiResult.Success -> {
+                    deletionFlow.issue(result.value)
+                    _state.update {
+                        it.copy(
+                            deletionBusy = false,
+                            deletionFlow = deletionFlow.state,
+                            deletionAction = UiState.Content("确认凭证已签发，请核对影响范围后在有效期内确认"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    deletionFlow.fail((result.error.toUiState() as? UiState.Failure)?.message ?: "注销确认凭证签发失败")
+                    _state.update {
+                        it.copy(
+                            deletionBusy = false,
+                            deletionFlow = deletionFlow.state,
+                            deletionAction = result.error.toUiState(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Step two: submits the held token; without one the route is never called. */
+    fun confirmDeletion() {
+        val (server, token) = context() ?: return
+        if (_state.value.deletionBusy) return
+        val confirmation = deletionFlow.token
+        if (confirmation == null) {
+            _state.update { it.copy(deletionAction = UiState.Failure("确认凭证缺失，请重新获取")) }
+            return
+        }
+        if (!deletionFlow.markSubmitting()) return
+        _state.update {
+            it.copy(deletionBusy = true, deletionFlow = deletionFlow.state, deletionAction = null)
+        }
+        scope.launch {
+            val result = api.requestAccountDeletion(
+                server.baseUrl,
+                token,
+                AccountDeletionRequest(confirmation),
+                UuidV7.newId(),
+            )
+            when (result) {
+                is ApiResult.Success -> {
+                    deletionFlow.settle(result.value)
+                    _state.update {
+                        it.copy(
+                            deletionBusy = false,
+                            deletionFlow = deletionFlow.state,
+                            accountDeletion = UiState.Content(result.value),
+                            deletionAction = UiState.Content("注销已进入冷却期，可在冷却结束前撤销"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    val message = (result.error.toUiState() as? UiState.Failure)?.message ?: "注销请求失败"
+                    deletionFlow.fail(message)
+                    _state.update {
+                        it.copy(
+                            deletionBusy = false,
+                            deletionFlow = deletionFlow.state,
+                            deletionAction = result.error.toUiState(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelDeletion() {
+        val (server, token) = context() ?: return
+        if (_state.value.deletionBusy) return
+        _state.update { it.copy(deletionBusy = true, deletionAction = null) }
+        scope.launch {
+            val result = api.cancelAccountDeletion(server.baseUrl, token, UuidV7.newId())
+            when (result) {
+                is ApiResult.Success -> {
+                    deletionFlow.reset()
+                    _state.update {
+                        it.copy(
+                            deletionBusy = false,
+                            deletionFlow = deletionFlow.state,
+                            accountDeletion = UiState.Content(result.value),
+                            deletionAction = UiState.Content("注销申请已撤销，账号数据保留"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(deletionBusy = false, deletionAction = result.error.toUiState())
+                }
+            }
+        }
+    }
 
     private fun context(): Pair<ServerProfile, String>? {
         val account = _state.value.activeAccount ?: run {
