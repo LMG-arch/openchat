@@ -7652,3 +7652,13 @@ OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → �
 5. 幂等键：每个写操作单独 `UuidV7.newId()` 并缓存于对应草稿键；失败重试复用。
 **下一步**：AppViewModel 四屏 + 函数 → `ui/GroupAccountScreens.kt` Compose → OpenchatRoot 路由 / 首页入口 →
 局部 SDK 子 shell 跑 `testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P6-10 收口（2026-11-20）
+
+实现提交 `8053949`（四屏 + ViewModel 接线 + Compose 页面，已在上轮落盘）。判据 `GroupConsoleTest` +
+`AccountConsoleTest` 全绿；`:client:android:testDebugUnitTest --rerun-tasks` **151 项 / 0 失败**
+（日志 `D:/work/toolchain/p610-test.log`），`:client:android:assembleDebug` **BUILD SUCCESSFUL**
+（`p610-assemble.log`，局部 SDK 环境变量子 shell）。**环境要点**：本仓无 `gradlew`，Android 构建命令为
+`/d/tools/gradle-8.14.2/bin/gradle`，需在子 shell 内设 JAVA_HOME / ANDROID_HOME / GRADLE_USER_HOME / TEMP。
+决策 D-A-335。**下一任务编号 = T-P7-02**（Android 补做第 8 项，`server/android/` 前台服务）；
+B-004 真机仍缺，T-P8-02 维持缺席。
