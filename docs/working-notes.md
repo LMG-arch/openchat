@@ -7484,3 +7484,13 @@ ViewModel / Compose → Manifest / 适配 → 编译与单测（局部 SDK 环�
 ⑦ 决策 / 进度 / 合回 develop。
 
 **关键决定**：录音时长以纯状态机实测值为准（服务端复核），播放上限 60 s；上传前本地校验，校验失败不发请求；取消不发请求且不保留字节。
+
+**T-P3-03 收口（2026-11-20）**：实现提交 `0f022ec`；Manifest 增 `RECORD_AUDIO`
+（运行时请求、拒绝仅禁用录音），新增 `media/AndroidVoiceAudio.kt`（MediaRecorder →
+AAC/MPEG_4 私有缓存文件字节；MediaPlayer 播放字节，单实例），`ApiClient` 增
+`GET /api/app/v1/media/{id}` 与 `.../content`，`AppViewModel` 增录音 / 计时 / 取消 /
+上传发送 / 播放状态与麦克风权限入口，`OpenchatRoot` 增录音条与语音消息播放行。
+判据 `VoiceRecordingTest` 17 项 + `ChatPresentationTest` 语音 2 项，
+`:client:android:testDebugUnitTest --rerun-tasks` **82 项 / 0 失败**，
+`:client:android:assembleDebug` **BUILD SUCCESSFUL**（日志 `p303-verify.log`，局部 SDK
+环境变量子 shell）。**下一任务编号 = T-P4-06**（Android 任务第 5 项，按授权补做序列）。
