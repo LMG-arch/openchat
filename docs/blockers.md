@@ -28,3 +28,9 @@
 - T-P3-02 已从零实现并验证：`client/android` 媒体层 4 个源文件 + 3 个判据文件，`testDebugUnitTest` 63 项 / 0 失败、`assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell，未写全局环境）。
 - 9 项补做剩余：T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03（T-P1-09 / T-P2-11 / T-P3-02 已完成）。
 - B-004 真机缺失仍未解除，T-P8-02 维持缺席、不伪造真机报告。
+
+## 2026-11-21 B-002 授权补做全部完成（T-P7-03 收口）
+
+- 9 项授权补做 T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03 已全部从零实现并验证，最后一项 T-P7-03 判据：client 168 项 / server 65 项 / 0 失败，`:client:android:assembleDebug` BUILD SUCCESSFUL（约 20 MB APK，含内嵌服务器；局部 SDK 环境变量子 shell，未写全局环境）。
+- 剩余唯一缺席任务：**T-P8-02 真机兼容**，仍受 B-004（无真实 Android 设备）阻塞，维持缺席登记，不伪造真机报告。
+- B-002 环境面不再构成阻塞；下一步无待实现 T 任务，恢复条件仅为 B-004 解除后补做 T-P8-02。

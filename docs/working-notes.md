@@ -7748,3 +7748,29 @@ AC-26 的隧道 / 中继不可读明文属 T-P7-04，本任务不实现、不宣
 **下一步**：落 notes commit → server:android 身份 + 元信息模块 → client 模式模型 / 偏好 / 接线 →
 Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:testDebugUnitTest`（局部 SDK 子 shell）→
 决策 / 进度 → 合回 develop。
+
+### T-P7-03 收口（2026-11-21）
+
+实现提交 `4007d30`。单 APK 三模式：`AppRunMode` / `RunModePlan`（CLIENT_ONLY 不启服务；SERVER_ONLY
+绑 `0.0.0.0` 且客户端界面停用；COMBINED 绑 `127.0.0.1` 并给出回环 baseUrl），`ModePreferences` 设备级持久化
+（未知值回落 CLIENT_ONLY），`ModeSelection` / `ServerHost` 两屏与 `ModeInitStatus`。`server:android` 增
+`ServerIdentityStore`（EC P-256 私钥存 `filesDir/identity/`，数据根之外；server_id UUID v7 持久化）与
+`MetadataServerModule`（只装配已登记 `GET /api/server/v1/metadata`，统一信封 + 版本门 OCH-4003）。
+`client:android` 依赖 `:server:android` 使前台服务合并进同一 APK。
+
+**本轮实测修复**：
+1. `server/android` 缺 `kotlinx-serialization-json` 依赖 → 补 `libs.kotlinx.serialization.json`。
+2. `MetadataServerModule` 在 `ApplicationCall` 上直接读 `headers` → 改 `request.headers`。
+3. `ModePreferences.recordStatus` 未 trim（判据要求去空白）→ trim 后截断。
+4. 客户端 APK 合并 Netty jar 时 `META-INF/INDEX.LIST` / `io.netty.versions.properties` /
+   `versions/9/OSGI-INF/MANIFEST.MF` 重复 → `packaging.resources.excludes` 排除。
+5. 客户端版本头原发 `0.1.0`，与路径主版本 `v1` 不一致会全线 OCH-4003 → 默认改 `API_MAJOR_VERSION = "v1"`。
+
+**判据 / 构建**：`:client:android:testDebugUnitTest --rerun-tasks` **168 项 / 0 失败**，
+`:server:android:testDebugUnitTest --rerun-tasks` **65 项 / 0 失败**，`:client:android:assembleDebug`
+**BUILD SUCCESSFUL**（`android-debug.apk` 约 20 MB，含内嵌服务器；局部 SDK 环境变量子 shell，未写全局环境；
+日志 `D:/work/toolchain/p703-test.log`）。组合模式回环由 `LoopbackMetadataTest` 用真实 Ktor Netty 在
+127.0.0.1 随机端口启动元信息模块并经 `checkServer` 解出同一 `server_id`。
+
+**下一步**：决策 / 进度 / 阻塞登记 → 合回 `develop`。**下一任务编号 = 无**：9 项授权补做全部完成，
+仅 T-P8-02 因 B-004 真机缺失维持缺席，不伪造真机报告。
