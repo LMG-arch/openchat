@@ -7551,3 +7551,34 @@ Compose 动态流 / 发布页 / 详情 / 个人空间均已落盘。编译修复
 T-P5-07 完成判据与 `contracts/` 中对应已登记路由 / DTO，在
 `feature/T-P5-07-...` 分支从零实现；仍用局部 SDK 环境变量子 shell 跑
 `:client:android:testDebugUnitTest` + `assembleDebug`。B-004 真机缺失，T-P8-02 维持缺席。
+
+---
+
+## T-P5-07 主题系统（2026-11-20 开工笔记）
+
+**任务判据（计划书 line 374）**：主题系统：设计令牌、简洁 / 深色 / 系统跟随、版本化主题接口。
+DoD：新增合法主题不需改业务页面（AC-25：默认简洁主题可切深色）。
+
+**冻结依据**：规格 10.8（默认简洁 / 深色 / 系统跟随；颜色、字体缩放、圆角、间距、组件样式、
+资源引用统一主题模型；接口版本化含主题 ID / 名称 / 作者 / 版本 / 兼容应用版本 / 资源清单；
+自定义资源校验大小 / 类型 / 路径，不执行脚本；主题属展示层）。`contracts/` 无主题接口登记，
+故主题模型只落在 `client/android`，零契约 / 路由 / 字段 / 错误码改动。
+
+**设计决定**：
+1. `ui/theme/ThemeModel.kt` 纯 Kotlin（可 JVM 单测）：`THEME_INTERFACE_VERSION=1`、
+   `ThemeDefinition{apiVersion, themeId, name, author, version, minAppVersion, maxAppVersion?,
+   appearance, tokens, resources}`、`DesignTokens{colors, typography{fontScale},
+   shape{cornerRadiusDp}, spacing{baseDp, sectionDp}}`、`ThemeResourceRef{kind,name,path,sizeBytes}`。
+2. `ThemeMode{SIMPLE, DARK, SYSTEM}`；`ThemeCatalog` 内置 `simple`（默认浅色）与 `dark`，
+   `resolve(mode, systemDark)` 返回实际 `ThemeDefinition`；`with(theme)` 追加主题不改内置项。
+3. `ThemeValidator`：ID 规则、接口版本、应用版本兼容区间、颜色 / 缩放 / 圆角 / 间距范围、
+   资源仅允许 `icon/image/font` + 白名单扩展名、相对路径禁 `..`、单文件 ≤ 2 MiB 且总量 ≤ 8 MiB、
+   内置 ID 不可覆盖。
+4. `ThemePreferences`：设备级（非账号隔离）持久化所选模式；默认 `SIMPLE`；未知值回落默认。
+5. `OpenchatTheme(mode, systemDark)` 把 tokens 映射为 MaterialTheme colorScheme / typography /
+   shapes，并提供 `LocalOpenchatSpacing`；业务页面继续只读 `MaterialTheme`。
+6. `MainActivity` 用 `themePreferences.mode` 包裹根 UI；新增 `AppScreen.Theme` + 首页入口，
+   主题页列出三种模式、当前主题 ID / 版本 / 作者 / 兼容版本 / 资源清单。
+
+**下一步**：写 ThemeModel + ThemePreferences → 单测 → Theme.kt / MainActivity / AppViewModel /
+OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → 决策 / 进度 → 合回 develop。
