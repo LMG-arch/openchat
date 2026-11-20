@@ -23,6 +23,8 @@ data class OutgoingMessage(
     val serverMessageId: String? = null,
     /** Registered media asset id; an image travels as its own message (T-P3-02). */
     val mediaId: String? = null,
+    /** Registered media kind of [mediaId]: "image" (T-P3-02) or "voice" (T-P3-03). */
+    val mediaKind: String? = null,
 )
 
 /** One renderable chat row; every field needed for visible provenance is present. */
@@ -37,12 +39,17 @@ data class ChatLine(
     val deliveryLabel: String?,
     /** Media asset referenced by this message, if any. */
     val mediaId: String? = null,
+    /** Registered media kind: "image" / "voice" (MessageView.type). */
+    val mediaKind: String? = null,
 )
 
 const val RECALLED_TEXT = "已撤回"
 
 /** Shown instead of an empty body for a media-only message. */
 const val IMAGE_PLACEHOLDER = "[图片]"
+
+/** Voice messages are rendered as a playable row, never as hidden text. */
+const val VOICE_PLACEHOLDER = "[语音]"
 
 fun deliveryLabel(delivery: OutgoingDelivery): String = when (delivery) {
     OutgoingDelivery.SENDING -> "发送中…"
@@ -72,7 +79,9 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
         content = if (recalled) {
             RECALLED_TEXT
         } else {
-            view.content.ifBlank { if (view.media != null) IMAGE_PLACEHOLDER else "" }
+            view.content.ifBlank {
+                if (view.media == null) "" else if (view.type == "voice") VOICE_PLACEHOLDER else IMAGE_PLACEHOLDER
+            }
         },
         sourceLabel = sourceLabel(view.source),
         recalled = recalled,
@@ -84,6 +93,7 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
             null
         },
         mediaId = view.media?.mediaId,
+        mediaKind = view.media?.let { view.type },
     )
 }
 
@@ -136,13 +146,20 @@ fun mergeOutgoing(
             ChatLine(
                 messageId = it.localId,
                 mine = true,
-                content = it.content.ifBlank { if (it.mediaId != null) IMAGE_PLACEHOLDER else "" },
+                content = it.content.ifBlank {
+                    when {
+                        it.mediaId == null -> ""
+                        it.mediaKind == "voice" -> VOICE_PLACEHOLDER
+                        else -> IMAGE_PLACEHOLDER
+                    }
+                },
                 sourceLabel = sourceLabel(Source.APP),
                 recalled = false,
                 serverSeq = Long.MAX_VALUE,
                 quoteSummary = null,
                 deliveryLabel = deliveryLabel(it.delivery),
                 mediaId = it.mediaId,
+                mediaKind = it.mediaKind,
             )
         }
     return serverLines + pendingLines

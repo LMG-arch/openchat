@@ -37,6 +37,33 @@ object VoiceLimits {
 /** Microphone permission is a client-side fact; denial never blocks other screens. */
 enum class MicrophoneAccess { GRANTED, DENIED }
 
+/**
+ * Platform recorder port. The Android implementation writes AAC/MPEG_4 to a
+ * private cache file; the pure state machine above decides when it starts and
+ * stops. [start] returns a failure message instead of throwing.
+ */
+interface VoiceRecorderPort {
+    fun start(): String?
+    fun stop(): ByteArray?
+    fun cancel()
+}
+
+/**
+ * Platform playback port. Progress / completion / errors come back through
+ * callbacks so the UI state machine stays observable without polling.
+ */
+interface VoicePlayerPort {
+    fun play(
+        bytes: ByteArray,
+        onProgress: (positionMs: Long, durationMs: Long) -> Unit,
+        onCompleted: () -> Unit,
+        onError: (String) -> Unit,
+    ): Boolean
+    fun pause()
+    fun resume()
+    fun stop()
+}
+
 data class VoiceEntryPlan(val enabled: Boolean, val notice: String?)
 
 object MicrophoneAccessPolicy {

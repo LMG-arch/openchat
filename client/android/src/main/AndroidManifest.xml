@@ -20,6 +20,13 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!--
+      Microphone access only for voice messages (T-P3-03). It is requested at
+      the moment the user taps record; denial disables recording alone and
+      leaves text, images and every other page usable (FR-AUD-001, AC-14).
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <application
         android:name=".OpenchatApplication"
         android:allowBackup="false"

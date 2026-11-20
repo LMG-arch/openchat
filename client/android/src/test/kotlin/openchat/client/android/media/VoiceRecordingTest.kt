@@ -115,17 +115,19 @@ class VoiceRecordingTest {
             ),
         )
         assertTrue(
-            VoiceValidator.validate(RecordedVoice("e", ByteArray(0), 5_000)),
+            VoiceValidator.validate(RecordedVoice("e", ByteArray(0), 5_000)) is
+                VoiceValidation.Rejected,
         )
-        assertTrue(VoiceValidator.validate(voice(500)))
-        assertTrue(VoiceValidator.validate(voice(60_001)))
+        assertTrue(VoiceValidator.validate(voice(500)) is VoiceValidation.Rejected)
+        assertTrue(VoiceValidator.validate(voice(60_001)) is VoiceValidation.Rejected)
         assertTrue(
-            VoiceValidator.validate(RecordedVoice("f", byteArrayOf(1, 2, 3), 2_000)),
+            VoiceValidator.validate(RecordedVoice("f", byteArrayOf(1, 2, 3), 2_000)) is
+                VoiceValidation.Rejected,
         )
         assertTrue(
             VoiceValidator.validate(
                 RecordedVoice("g", mp4(21 * 1024 * 1024), 2_000),
-            ),
+            ) is VoiceValidation.Rejected,
         )
     }
 

@@ -249,6 +249,52 @@ class OpenchatApiClient(
             is ApiResult.Failure -> paged
         }
 
+    /** Registered read route: media metadata (voice duration, type, status). */
+    suspend fun getMedia(
+        baseUrl: String,
+        accessToken: String,
+        mediaId: String,
+    ): ApiResult<MediaAssetView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/media/$mediaId",
+            token = accessToken,
+        )
+
+    /**
+     * Registered controlled read channel: raw media bytes. A received voice
+     * message is played from these bytes; nothing about the local path leaks.
+     */
+    suspend fun downloadMediaContent(
+        baseUrl: String,
+        accessToken: String,
+        mediaId: String,
+    ): ApiResult<ByteArray> {
+        val response = try {
+            http.request(join(baseUrl, "/api/app/v1/media/$mediaId/content")) {
+                method = HttpMethod.Get
+                header(API_VERSION_HEADER, apiVersion)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                accept(ContentType.Application.OctetStream)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            return ApiResult.Failure(ApiFailure.Network(failure.message ?: "network unavailable"))
+        }
+        if (response.status.isSuccess()) {
+            return try {
+                ApiResult.Success(response.body<ByteArray>(), response.status.value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                ApiResult.Failure(ApiFailure.Decode(failure.message ?: "unexpected response shape"))
+            }
+        }
+        return ApiResult.Failure(errorFrom(response))
+    }
+
     private suspend inline fun <reified T> call(
         baseUrl: String,
         method: HttpMethod,

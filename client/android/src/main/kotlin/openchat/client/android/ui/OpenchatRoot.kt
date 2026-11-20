@@ -43,15 +43,22 @@ import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.media.AndroidImageIntake
+import openchat.client.android.media.AndroidVoicePlayer
+import openchat.client.android.media.AndroidVoiceRecorder
 import openchat.client.android.media.GalleryPermission
 import openchat.client.android.media.ImagePickOutcome
+import openchat.client.android.media.MicrophoneAccess
 import openchat.client.android.media.PickedImage
 import openchat.client.android.media.UploadState
+import openchat.client.android.media.VoicePlaybackState
+import openchat.client.android.media.VoiceRecordingState
+import openchat.client.android.media.formatVoiceDuration
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.RelationView
 
 @Composable
 fun OpenchatRoot(container: AppContainer) {
+    val appContext = LocalContext.current.applicationContext
     val vm = remember {
         AppViewModel(
             api = container.api,
@@ -62,6 +69,8 @@ fun OpenchatRoot(container: AppContainer) {
             network = container.network,
             store = container.store,
             scope = container.scope,
+            voiceRecorder = AndroidVoiceRecorder(appContext),
+            voicePlayer = AndroidVoicePlayer(appContext),
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -535,6 +544,23 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
             permission.launch(permissionName)
         }
     }
+    val microphone = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        vm.onMicrophoneAccess(if (granted) MicrophoneAccess.GRANTED else MicrophoneAccess.DENIED)
+        // Denial only disables recording; the rest of the chat keeps working.
+        if (granted) vm.startVoiceRecording()
+    }
+    val requestVoice = {
+        val granted = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            vm.onMicrophoneAccess(MicrophoneAccess.GRANTED)
+            vm.startVoiceRecording()
+        } else {
+            microphone.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
     PageColumn(title = title) {
         if (conversation == null) {
             Text("未选择会话")
@@ -563,7 +589,12 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                     Text("还没有消息，发送第一条吧")
                 } else {
                     lines.forEach { line ->
-                        ChatRow(line, onRetry = { vm.retryMessage(line.messageId) })
+                        ChatRow(
+                            line = line,
+                            onRetry = { vm.retryMessage(line.messageId) },
+                            state = state,
+                            onToggleVoice = { mediaId -> vm.toggleVoicePlayback(mediaId) },
+                        )
                     }
                 }
             }
@@ -590,6 +621,7 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
             ) { Text(if (state.sending) "发送中…" else "发送") }
         }
         ImageOutbox(vm, state, onPick = requestPick)
+        VoiceBar(vm, state, onRecord = requestVoice)
         MessageBanner(state.chatAction)
         OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回会话列表") }
     }
@@ -703,13 +735,22 @@ private fun uploadLabel(state: UploadState?): String = when (state) {
 }
 
 @Composable
-private fun ChatRow(line: ChatLine, onRetry: () -> Unit) {
+private fun ChatRow(
+    line: ChatLine,
+    onRetry: () -> Unit,
+    state: AppState,
+    onToggleVoice: (String) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(line.content, style = MaterialTheme.typography.bodyLarge)
+            val mediaId = line.mediaId
+            if (line.mediaKind == "voice" && mediaId != null && !line.recalled) {
+                VoicePlaybackRow(mediaId, state, onToggleVoice)
+            }
             line.quoteSummary?.let {
                 Text("引用：$it", style = MaterialTheme.typography.bodySmall)
             }
@@ -726,6 +767,120 @@ private fun ChatRow(line: ChatLine, onRetry: () -> Unit) {
             }
         }
     }
+}
+
+/** Play / pause / resume for one voice message; only one clip plays at a time. */
+@Composable
+private fun VoicePlaybackRow(mediaId: String, state: AppState, onToggle: (String) -> Unit) {
+    val playback = state.voicePlayback
+    val label = when {
+        playback is VoicePlaybackState.Playing && playback.mediaId == mediaId ->
+            "暂停 ${formatVoiceDuration(playback.positionMs)} / ${formatVoiceDuration(playback.durationMs)}"
+        playback is VoicePlaybackState.Paused && playback.mediaId == mediaId ->
+            "继续 ${formatVoiceDuration(playback.positionMs)}"
+        else -> {
+            val duration = state.voiceDurations[mediaId]
+            if (duration == null) "播放语音" else "播放语音 ${formatVoiceDuration(duration)}"
+        }
+    }
+    OutlinedButton(onClick = { onToggle(mediaId) }) { Text(label) }
+    if (playback is VoicePlaybackState.Failed && playback.mediaId == mediaId) {
+        Text("播放失败：${playback.message}", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/**
+ * Voice bar: record, live duration against the frozen 60 s limit, cancel,
+ * send and upload state. Microphone denial leaves every other control usable.
+ */
+@Composable
+private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when (val voice = state.voice) {
+            VoiceRecordingState.Idle -> {
+                OutlinedButton(
+                    onClick = onRecord,
+                    enabled = !state.voiceSending,
+                ) { Text("按住说话") }
+            }
+            is VoiceRecordingState.Recording -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "录音中 ${formatVoiceDuration(voice.elapsedMs)} / " +
+                            formatVoiceDuration(60_000),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = { vm.stopVoiceRecording() }) { Text("停止") }
+                    OutlinedButton(onClick = { vm.cancelVoiceRecording() }) { Text("取消") }
+                }
+                Text("上限 1:00，到点自动停止", style = MaterialTheme.typography.labelSmall)
+            }
+            is VoiceRecordingState.Ready -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "已录音 ${formatVoiceDuration(voice.durationMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(
+                        onClick = { vm.sendRecordedVoice() },
+                        enabled = !state.voiceSending,
+                    ) {
+                        Text(
+                            if (state.voiceSending) "发送中…" else "发送语音",
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { vm.cancelVoiceRecording() },
+                        enabled = !state.voiceSending,
+                    ) { Text("删除") }
+                }
+            }
+            is VoiceRecordingState.TooShort -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "录音过短（${formatVoiceDuration(voice.elapsedMs)}），未上传",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(onClick = onRecord) { Text("重新录音") }
+                }
+            }
+            is VoiceRecordingState.Failed -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(voice.failure.message, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { vm.resetVoiceResult() }) { Text("知道了") }
+                }
+            }
+        }
+        state.voiceUpload?.let {
+            Text(voiceUploadLabel(it), style = MaterialTheme.typography.labelSmall)
+        }
+        state.microphoneNotice?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall)
+        }
+        MessageBanner(state.voiceAction)
+    }
+}
+
+private fun voiceUploadLabel(state: UploadState?): String = when (state) {
+    null, UploadState.Queued -> "待上传"
+    UploadState.Uploading -> "语音上传中…"
+    is UploadState.Uploaded -> "语音已上传"
+    is UploadState.Failed -> "语音上传失败：${state.message}，可重试"
 }
 
 // ------------------------------------------------------------------ shared bits
