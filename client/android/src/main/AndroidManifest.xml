@@ -10,6 +10,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      Optional gallery read access only (T-P3-02). Photos can also be chosen
+      through the system photo picker, which needs no permission, so denying
+      these never disables chat or any other core feature (AC-14).
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
     <application
         android:name=".OpenchatApplication"
         android:allowBackup="false"

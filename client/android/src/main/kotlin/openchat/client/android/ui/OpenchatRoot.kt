@@ -1,12 +1,18 @@
 package openchat.client.android.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -34,6 +42,11 @@ import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.ServerProfile
+import openchat.client.android.media.AndroidImageIntake
+import openchat.client.android.media.GalleryPermission
+import openchat.client.android.media.ImagePickOutcome
+import openchat.client.android.media.PickedImage
+import openchat.client.android.media.UploadState
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.RelationView
 
@@ -485,6 +498,43 @@ private fun ConversationRow(summary: openchat.contracts.model.ConversationSummar
 private fun ChatScreen(vm: AppViewModel, state: AppState) {
     val conversation = state.chat
     val title = conversation?.let { it.counterpartAccountId.ifBlank { it.conversationId } } ?: "聊天"
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9),
+    ) { uris ->
+        if (uris.isEmpty()) {
+            vm.applyImagePick(ImagePickOutcome.Cancelled)
+            return@rememberLauncherForActivityResult
+        }
+        val picked = mutableListOf<PickedImage>()
+        var rejection: String? = null
+        uris.forEach { uri ->
+            when (val result = AndroidImageIntake.prepare(context, uri)) {
+                is AndroidImageIntake.Result.Picked -> picked += result.image
+                is AndroidImageIntake.Result.Rejected -> rejection = result.message
+            }
+        }
+        vm.applyImagePick(ImagePickOutcome.Picked(picked))
+        rejection?.let(vm::rejectPickedImage)
+    }
+    val permission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // Denied still opens the system photo picker; nothing else is disabled.
+        vm.onGalleryAccess(GalleryPermission.access(granted))
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    val requestPick = {
+        val permissionName = GalleryPermission.requiredPermission(Build.VERSION.SDK_INT)
+        val granted = context.checkSelfPermission(permissionName) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            vm.onGalleryAccess(GalleryPermission.access(true))
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            permission.launch(permissionName)
+        }
+    }
     PageColumn(title = title) {
         if (conversation == null) {
             Text("未选择会话")
@@ -539,9 +589,117 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                 enabled = !state.sending && state.chatDraft.isNotBlank(),
             ) { Text(if (state.sending) "发送中…" else "发送") }
         }
+        ImageOutbox(vm, state, onPick = requestPick)
         MessageBanner(state.chatAction)
         OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回会话列表") }
     }
+}
+
+/** Image outbox: ordered preview, per-image upload state and the send entry. */
+@Composable
+private fun ImageOutbox(vm: AppViewModel, state: AppState, onPick: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedButton(onClick = onPick, enabled = !state.uploadingImages) { Text("选择图片") }
+        if (state.pickedImages.isNotEmpty()) {
+            OutlinedButton(
+                onClick = { vm.clearPickedImages() },
+                enabled = !state.uploadingImages,
+            ) { Text("清空") }
+            Button(
+                onClick = { vm.sendPickedImages() },
+                enabled = !state.uploadingImages,
+            ) {
+                Text(
+                    if (state.uploadingImages) {
+                        "上传中…"
+                    } else {
+                        "发送图片（${state.pickedImages.size}）"
+                    },
+                )
+            }
+        }
+    }
+    state.pickerNotice?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall)
+    }
+    state.pickedImages.forEachIndexed { index, image ->
+        PickedImageRow(
+            index = index,
+            lastIndex = state.pickedImages.lastIndex,
+            image = image,
+            upload = state.imageUploads[image.id],
+            busy = state.uploadingImages,
+            vm = vm,
+        )
+    }
+    MessageBanner(state.imageAction)
+}
+
+@Composable
+private fun PickedImageRow(
+    index: Int,
+    lastIndex: Int,
+    image: PickedImage,
+    upload: UploadState?,
+    busy: Boolean,
+    vm: AppViewModel,
+) {
+    val thumbnail = remember(image.id) { AndroidImageIntake.thumbnail(image.bytes) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (thumbnail != null) {
+                Image(
+                    bitmap = thumbnail,
+                    contentDescription = "第 ${index + 1} 张图片",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(56.dp),
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "#${index + 1} ${image.displayName ?: "图片"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "${image.width}x${image.height} · ${image.bytes.size / 1024} KB",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Text(uploadLabel(upload), style = MaterialTheme.typography.labelSmall)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                OutlinedButton(
+                    onClick = { vm.movePickedImageUp(image.id) },
+                    enabled = !busy && index > 0,
+                ) { Text("上移") }
+                OutlinedButton(
+                    onClick = { vm.movePickedImageDown(image.id) },
+                    enabled = !busy && index < lastIndex,
+                ) { Text("下移") }
+                OutlinedButton(
+                    onClick = { vm.removePickedImage(image.id) },
+                    enabled = !busy,
+                ) { Text("移除") }
+            }
+        }
+    }
+}
+
+private fun uploadLabel(state: UploadState?): String = when (state) {
+    null, UploadState.Queued -> "待上传"
+    UploadState.Uploading -> "上传中…"
+    is UploadState.Uploaded -> "已上传（${state.mediaId}）"
+    is UploadState.Failed -> "上传失败：${state.message}，可重试"
 }
 
 @Composable
