@@ -24,6 +24,7 @@ import openchat.server.android.lifecycle.ServerNotifications
 import openchat.server.android.lifecycle.ServerPhase
 import openchat.server.android.runtime.AndroidServerRuntime
 import openchat.server.android.runtime.KtorAndroidServerRuntime
+import openchat.server.android.runtime.ServerMetadataRuntime
 import openchat.server.android.runtime.ServerModuleRegistry
 import openchat.server.android.runtime.ServerStartResult
 import openchat.server.android.store.DataRoot
@@ -115,6 +116,8 @@ class OpenchatServerService : Service() {
             return START_NOT_STICKY
         }
 
+        // Publish the bound address for the metadata module before the socket opens.
+        ServerMetadataRuntime.updateFor(address)
         val change = lifecycle.start(address, userInitiated = true)
         if (change is LifecycleChange.Rejected) {
             enterFailed("当前状态不允许启动：${lifecycle.state.phase}")

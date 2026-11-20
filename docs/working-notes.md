@@ -7707,3 +7707,70 @@ B-004 真机仍缺，T-P8-02 维持缺席。
 
 **下一任务编号 = T-P7-03**（Android 补做第 9 项，也是最后一项：单 APK 三模式与模式切换、
 组合模式回环通信，依赖 T-P7-02）；B-004 真机仍缺，T-P8-02 维持缺席。
+
+---
+
+## T-P7-03 单 APK 三模式与模式切换、组合模式回环通信（2026-11-20 开工笔记）
+
+**任务判据（计划书 line 400）**：单 APK 三模式与模式切换、组合模式回环通信；
+依赖 T-P7-02；产物「构建变体 / 模式入口」；DoD **三模式均可运行（AC-26 第一句）**。
+
+**冻结依据**：规格 C31 / C34（同一 APK 仅客户端 / 仅手机服务器 / 组合三模式）、
+10.7（组合模式同机同时运行服务器与客户端，通过内部接口或回环地址通信，模块边界不变；
+同机默认只监听回环地址）、9.2「启动与模式选择页」（三入口、初始化状态、查看上次状态）。
+AC-26 的隧道 / 中继不可读明文属 T-P7-04，本任务不实现、不宣称。
+
+**设计决定（写死执行）**：
+1. 单 APK 结构：`client:android` 增 `implementation(project(":server:android"))`，
+   库模块的 Manifest（前台服务）合并进同一 APK；构建变体 = 同一 application 模块，
+   运行模式由 `AppRunMode` 在运行期选择，不拆三个 APK（规格 C34「同一 APK」）。
+2. 纯 Kotlin `mode/AppRunMode.kt`：`CLIENT_ONLY` / `SERVER_ONLY` / `COMBINED`；
+   `RunModePlan{startsLocalServer, clientEnabled, loopbackBaseUrl}`：
+   仅客户端=false/true/null；仅服务器=true/false/null；组合=true/true/`http://127.0.0.1:<port>`。
+   `LoopbackEndpoint` 固定 host `127.0.0.1`、默认端口 17650，只接受回环地址判定。
+3. `data/ModePreferences.kt`：设备级持久化所选模式与上次状态文案；默认 `CLIENT_ONLY`
+   （最保守：不启动本地端口）。未知值回落默认。
+4. `server:android` 新增 `identity/ServerIdentityStore.kt`：首次启动生成 EC P-256 密钥对，
+   私钥存 `filesDir/identity/`（**数据根目录之外**，符合 10.7），server_id 用 UUID v7 持久化，
+   cert_fingerprint = 公钥 X.509 编码的 SHA-256 十六进制；重启稳定。
+5. `server:android` 新增 `runtime/MetadataServerModule.kt`：只装配**已登记**路由
+   `GET /api/server/v1/metadata`（FG-01），统一 `{data, meta, error}` 三段封装、
+   `X-Openchat-Api-Version` 版本门（不一致 OCH-4003 / 409）；不新增路由 / 字段 / 错误码。
+   媒体 / 注册等配置取保守固定值（20 MiB / 60 秒 / 1 GiB / 自助注册关闭），记入决策。
+6. `OpenchatApplication` 进程启动即 `ServerModuleRegistry.install` 元信息模块；
+   服务启动路径不变（T-P7-02 的 Registry 注入点由此补齐）。
+7. `AppViewModel` 新增 `ModeSelection` / `ServerHost` 两屏与 `ModeInitStatus`
+   （IDLE / STARTING / READY / FAILED，含上次状态）；选择模式 → 持久化 → 仅客户端不启动服务、
+   仅服务器启动服务且客户端界面停用、组合模式启动服务后探测回环并自动登记回环服务器。
+8. 组合模式回环验收：客户端单测用真实 Ktor Netty 在 127.0.0.1 随机端口启动元信息模块，
+   `OpenchatApiClient.checkServer` 解出同一 `server_id`，证明端到端回环通路。
+
+**下一步**：落 notes commit → server:android 身份 + 元信息模块 → client 模式模型 / 偏好 / 接线 →
+Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:testDebugUnitTest`（局部 SDK 子 shell）→
+决策 / 进度 → 合回 develop。
+
+### T-P7-03 收口（2026-11-21）
+
+实现提交 `4007d30`。单 APK 三模式：`AppRunMode` / `RunModePlan`（CLIENT_ONLY 不启服务；SERVER_ONLY
+绑 `0.0.0.0` 且客户端界面停用；COMBINED 绑 `127.0.0.1` 并给出回环 baseUrl），`ModePreferences` 设备级持久化
+（未知值回落 CLIENT_ONLY），`ModeSelection` / `ServerHost` 两屏与 `ModeInitStatus`。`server:android` 增
+`ServerIdentityStore`（EC P-256 私钥存 `filesDir/identity/`，数据根之外；server_id UUID v7 持久化）与
+`MetadataServerModule`（只装配已登记 `GET /api/server/v1/metadata`，统一信封 + 版本门 OCH-4003）。
+`client:android` 依赖 `:server:android` 使前台服务合并进同一 APK。
+
+**本轮实测修复**：
+1. `server/android` 缺 `kotlinx-serialization-json` 依赖 → 补 `libs.kotlinx.serialization.json`。
+2. `MetadataServerModule` 在 `ApplicationCall` 上直接读 `headers` → 改 `request.headers`。
+3. `ModePreferences.recordStatus` 未 trim（判据要求去空白）→ trim 后截断。
+4. 客户端 APK 合并 Netty jar 时 `META-INF/INDEX.LIST` / `io.netty.versions.properties` /
+   `versions/9/OSGI-INF/MANIFEST.MF` 重复 → `packaging.resources.excludes` 排除。
+5. 客户端版本头原发 `0.1.0`，与路径主版本 `v1` 不一致会全线 OCH-4003 → 默认改 `API_MAJOR_VERSION = "v1"`。
+
+**判据 / 构建**：`:client:android:testDebugUnitTest --rerun-tasks` **168 项 / 0 失败**，
+`:server:android:testDebugUnitTest --rerun-tasks` **65 项 / 0 失败**，`:client:android:assembleDebug`
+**BUILD SUCCESSFUL**（`android-debug.apk` 约 20 MB，含内嵌服务器；局部 SDK 环境变量子 shell，未写全局环境；
+日志 `D:/work/toolchain/p703-test.log`）。组合模式回环由 `LoopbackMetadataTest` 用真实 Ktor Netty 在
+127.0.0.1 随机端口启动元信息模块并经 `checkServer` 解出同一 `server_id`。
+
+**下一步**：决策 / 进度 / 阻塞登记 → 合回 `develop`。**下一任务编号 = 无**：9 项授权补做全部完成，
+仅 T-P8-02 因 B-004 真机缺失维持缺席，不伪造真机报告。
