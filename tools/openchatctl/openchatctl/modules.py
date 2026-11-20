@@ -32,6 +32,7 @@ MODULE_PACKAGES: dict[str, str] = {
     ":adapters:push": "openchat.adapters.push",
     ":adapters:media-asr": "openchat.adapters.mediaasr",
     ":client:android": "openchat.client.android",
+    ":app:android": "openchat.app.android",
     ":tools:mock-agent": "openchat.mockagent",
 }
 
@@ -64,6 +65,9 @@ ALLOWED_DEPS: dict[str, set[str]] = {
     ":adapters:push": {":contracts"},
     ":adapters:media-asr": {":contracts"},
     ":client:android": {":contracts"},
+    # The packaging module is the only place allowed to assemble the single APK from
+    # both sides (spec C34); it contains no business logic of its own (D-A-340).
+    ":app:android": {":client:android", ":server:android"},
     ":tools:mock-agent": {":contracts"},
 }
 

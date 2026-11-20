@@ -4910,3 +4910,11 @@
   - **依据**：规格 v1.1.3 唯一真相源与接口登记原则；硬约束 2（未登记接口不实现）、硬约束 5（禁止无意义重复实现）、硬约束 6；D-A-256 / D-A-294 同类守卫的既有口径。
   - **验证**：4 项 **OK / 0 失败**；文件级变异实测——把 `openchat.admin.v1.yaml` 的 `adminListReports` 改为同文件已存在的 `issueAdminSession`，守卫 **FAILED 并点名 GET /api/admin/v1/moderation/reports 与 POST /api/admin/v1/sessions**，`git checkout` 逐字节还原后全绿。
   - **取舍**：保守不动任何已登记 `operationId`（实测无缺陷，不造假修复）；跨文件唯一性故意不判，避免把合法的双面对等登记误判为缺陷。
+
+- **2026-11-21 T-P7-03 依赖方向整改：新增 `:app:android` 薄打包模块（D-A-340）**：
+  - **问题**：T-P7-03 为实现「单 APK 三模式」让 `client:android` 直接 `implementation(project(":server:android"))`，违反计划书 3.3 依赖矩阵（`client:android` 只允许依赖 `:contracts`），全量 `dev check` 阶段 1 `check-deps` 因此 exit 4。该问题在 T-P7-03 收口时只跑了模块级 Gradle 任务、未跑全量门禁而漏检。
+  - **决定**：新增薄打包模块 `:app:android`（`com.android.application`，namespace `openchat.app.android`，applicationId 仍为唯一的 `chat.openchat.app`），只承载三处真正同时需要两侧的代码：`OpenchatApplication`、`AndroidModeRuntime`、`LoopbackMetadataTest`；依赖集合固定为 `{:client:android, :server:android}`。`client:android` 降为 `com.android.library`、只依赖 `:contracts`，新增 `OpenchatHost` 接口（`val container: AppContainer`）供 `MainActivity` 在不知道 app 模块的情况下取容器；`AppContainer` 改为构造参数注入 `ModeRuntime`。APK 由 `:app:android:assembleDebug` 产出。
+  - **同步改动**：`settings.gradle.kts` 条件 include 加 `:app:android`；root `build.gradle.kts` 的 Android 模块集合加 `:app:android`；`tools/openchatctl/modules.py` 登记 `MODULE_PACKAGES` 与 `ALLOWED_DEPS`；`versionName` 随 application 模块移至 `app/android/build.gradle.kts`，`docs/release.md` 与 `tests/unit/test_release_metadata.py` 的读取路径同步（判据不删不减）。
+  - **依据**：计划书 3.3 模块依赖矩阵（目录层级与依赖方向是硬约束）；规格 C34「同一 APK 三模式」；硬约束 5（禁止为过检而放宽判据）；D-A-337 的单 APK 行为语义不变，仅调整打包归属。
+  - **验证**：`:client:android:testDebugUnitTest` 166 项 / 0 失败、`:server:android:testDebugUnitTest` 65 项 / 0 失败、`:app:android:testDebugUnitTest` 2 项 / 0 失败（合计 233 项，与拆分前 168 + 65 等价，`LoopbackMetadataTest` 迁移至 app 模块且仍用真实 Ktor Netty 回环）；`:app:android:assembleDebug` **BUILD SUCCESSFUL**，产出单一 `android-debug.apk`（约 20 MB）。全量 `dev check` 见同轮收口记录。
+  - **取舍**：不把 `server:android` 拆小或复制到 client 侧来绕过矩阵（会造双源）；不修改冻结的计划书矩阵；`app:android` 只做装配与模式接线，不含业务逻辑，避免形成第二个 client 实现。

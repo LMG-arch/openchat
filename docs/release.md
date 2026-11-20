@@ -12,7 +12,7 @@
 | `server/jvm/src/main/kotlin/openchat/server/ServerVersions.kt` | `SERVER_VERSION` |
 | `contracts/asyncapi/openchat.events.v1.yaml` | `info.version` |
 | `contracts/compat.baseline.json` | `contract_version` |
-| `client/android/build.gradle.kts` | `versionName` |
+| `app/android/build.gradle.kts` | `versionName` |
 
 规则（与 `CHANGELOG.md`、契约版本、兼容性基线对齐）：
 
@@ -32,7 +32,7 @@
 | `SHA256SUMS` | `tools/release/checksums.py` | 发布物的 SHA-256 校验和，随发布页公布 |
 | 容器镜像 | `Dockerfile`（只 COPY 上述 jar） | 建议同时公布镜像 digest |
 | 源码归档 | Git tag `vX.Y.Z` | Apache-2.0，含 `LICENSE` / `NOTICE` |
-| Android APK / AAB | `:client:android` | **当前受 B-002（Android SDK 缺失）阻塞**，解除后按第 4 节签名 |
+| Android APK / AAB | `:app:android`（打包模块，聚合 `:client:android` 与 `:server:android`） | 按第 4 节签名 |
 
 ## 3. 校验和
 

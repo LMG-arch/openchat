@@ -1,7 +1,9 @@
 // client/android: Compose UI, local cache, sync, recording, navigation, theme.
+// Library module only: the single application/APK is packaged by :app:android
+// (plan 3.3 allows the packaging module to see both client and phone server).
 // Built only when an Android SDK is configured (see settings.gradle.kts).
 plugins {
-    alias(libs.plugins.android.application)
+    alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.compiler)
@@ -15,11 +17,7 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "chat.openchat.app"
         minSdk = 26   // spec: minimum Android 8.0 (API 26)
-        targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
     }
 
     buildTypes {
@@ -43,15 +41,6 @@ android {
         }
     }
 
-    // Single APK merges the embedded Ktor/Netty server (spec C34). Netty jars each ship
-    // META-INF/INDEX.LIST, which is a JAR index and is meaningless once merged.
-    packaging {
-        resources {
-            excludes += "META-INF/INDEX.LIST"
-            excludes += "META-INF/io.netty.versions.properties"
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
-        }
-    }
 }
 
 kotlin {
@@ -62,9 +51,6 @@ kotlin {
 
 dependencies {
     implementation(project(":contracts"))
-    // Single APK (spec C34): the phone-server library and its foreground service are
-    // merged into the client APK; the run mode decides at runtime what actually starts.
-    implementation(project(":server:android"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -84,6 +70,4 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotlinx.coroutines.test)
-    // Real Ktor Netty engine for the combined-mode loopback acceptance test.
-    testImplementation(libs.ktor.server.netty)
 }

@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val container = (application as OpenchatApplication).container
+        val container = (application as OpenchatHost).container
         setContent {
             // The theme choice is device-level display preference; SYSTEM mode
             // resolves against the current OS setting inside OpenchatTheme.

@@ -124,7 +124,7 @@ class VersionConsistencyTest(unittest.TestCase):
         return json.loads(read("contracts/compat.baseline.json"))["contract_version"]
 
     def _android_version(self) -> str:
-        match = re.search(r'versionName\s*=\s*"([^"]+)"', read("client/android/build.gradle.kts"))
+        match = re.search(r'versionName\s*=\s*"([^"]+)"', read("app/android/build.gradle.kts"))
         self.assertIsNotNone(match)
         return match.group(1)
 

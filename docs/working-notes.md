@@ -7850,3 +7850,42 @@ relay 4 / server 1），逐份 `operationId` 唯一；跨文件因 agent 前缀�
   `test_release_metadata.py` 的读取路径（判据不删不减）；
 - `client:android` 的 build 保留资源 / Compose / 打包排除配置，Manifest 保留权限与 Activity，
   仅移除 `android:name`（由 app 模块声明 `openchat.app.android.OpenchatApplication`）。
+
+### 2026-11-21 实施记录（:app:android 已落盘，构建验证中）
+
+1. 新增 `app/android`：`com.android.application`，namespace `openchat.app.android`，
+   applicationId 仍为 `chat.openchat.app`，versionName 0.1.0（版本一致性判据读取路径同步改为
+   `app/android/build.gradle.kts`）；打包排除 Netty 三处重复资源由 client 移到 app。
+2. `client:android` 改为 `com.android.library`：移除 applicationId / versionCode / versionName
+   与 `implementation(project(":server:android"))`，只保留 `:contracts`；Manifest 去掉
+   `android:name`，Activity / 权限 / 主题仍由库模块声明并合并进 APK。
+3. 代码切分：`OpenchatApplication` 包名改 `openchat.app.android`，实现 client 新增的
+   `OpenchatHost`（暴露 `AppContainer`）；`ModeRuntime` 接口留在 client，生产实现
+   `AndroidModeRuntime` 移到 `openchat.app.android.mode`；`AppContainer` 构造改为
+   `(context, modeRuntime)` 由 app 注入；`MainActivity` 改 `(application as OpenchatHost)`。
+4. `LoopbackMetadataTest` 移到 `app/android/src/test/kotlin/openchat/app/android/mode/`（包名同步，
+   补 `LoopbackEndpoint` import），仍用真实 Ktor Netty 回环。
+5. 登记 `modules.py`：`:app:android` -> `openchat.app.android`，允许依赖
+   `{":client:android", ":server:android"}`；`settings.gradle.kts` 的 Android 条件分支加入 `:app:android`。
+6. 验证命令（局部环境子 shell）：`:client:android:testDebugUnitTest` +
+   `:server:android:testDebugUnitTest` + `:app:android:testDebugUnitTest` +
+   `:app:android:assembleDebug --rerun-tasks`。
+
+**下一步**：构建绿后跑 `openchatctl dev check`，然后决策 D-A-339 / 进度 / 合回 develop。
+
+### 2026-11-21 构建与判据实测
+
+1. `operationId` 守卫 `tests/unit/test_openapi_operation_id_unique_guard.py` **4 项 OK / 0 失败**
+   （Python 3.13.7 + `D:/work/toolchain/pylib`；系统 `C:\Python315` 无 pytest / PyYAML，不能用）。
+2. 模块级 Gradle（局部 SDK 环境子 shell，未写全局环境；`D:/tools/gradle-8.14.2/bin/gradle.bat`，
+   仓库无 wrapper）：
+   - `:client:android:testDebugUnitTest` **166 / 0**
+   - `:server:android:testDebugUnitTest` **65 / 0**
+   - `:app:android:testDebugUnitTest` **2 / 0**（`LoopbackMetadataTest` 迁移后仍走真实 Ktor Netty 回环）
+   - `:app:android:assembleDebug` **BUILD SUCCESSFUL**（102 tasks，1m03s，产出唯一 20 MB APK）
+   - 合计 233 项 = 拆分前 168 + 65，数量守恒、无判据丢失。
+3. `dev check` 首跑：阶段 1–6 全绿（含 `check-deps`，证明 `:app:android` 拆分解决依赖方向红），
+   阶段 7 因未设置 `OPENCHATCTL_GRADLE_HOME` 而 `FileNotFoundError`（工具从该变量找 `gradle.bat`，
+   不读 PATH）。补 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2` 重跑。
+4. 决策编号更正：模块拆分登记为 **D-A-340**（D-A-339 已是 operationId 守卫），
+   `modules.py` 注释同步修正。

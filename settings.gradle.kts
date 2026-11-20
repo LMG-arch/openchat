@@ -61,8 +61,8 @@ fun hasAndroidSdk(): Boolean {
 }
 
 if (hasAndroidSdk()) {
-    include(":server:android", ":client:android")
-    logger.lifecycle("Android SDK detected: including :server:android and :client:android")
+    include(":server:android", ":client:android", ":app:android")
+    logger.lifecycle("Android SDK detected: including :server:android, :client:android and :app:android")
 } else {
-    logger.lifecycle("Android SDK not configured: :server:android and :client:android are excluded (JVM pipeline only)")
+    logger.lifecycle("Android SDK not configured: :server:android, :client:android and :app:android are excluded (JVM pipeline only)")
 }
