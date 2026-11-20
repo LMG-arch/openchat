@@ -7494,3 +7494,37 @@ AAC/MPEG_4 私有缓存文件字节；MediaPlayer 播放字节，单实例），
 `:client:android:testDebugUnitTest --rerun-tasks` **82 项 / 0 失败**，
 `:client:android:assembleDebug` **BUILD SUCCESSFUL**（日志 `p303-verify.log`，局部 SDK
 环境变量子 shell）。**下一任务编号 = T-P4-06**（Android 任务第 5 项，按授权补做序列）。
+
+## 续会话 120（2026-11-20）：T-P4-06 Android 发布动态 / 动态流 / 详情 / 个人空间
+
+**开工定位**：T-P3-03 已合入 develop（merge `1ac0dad`），下一任务 = **T-P4-06**（Android 任务第 5 项）。
+分支 `feature/T-P4-06-android-moments`。任务判据（计划书 line 361）：发布动态页、动态流、详情、个人空间、
+六态与草稿恢复；DoD：**重启后动态仍存在；受众选择可回显**。
+
+**已确认契约（只读核对）**：
+- `POST /api/app/v1/moments`（`MomentPublishRequest{content?, media_ids[], audience?}`，幂等）；
+  `GET /api/app/v1/moments`（动态流，keyset `cursor`/`limit`，倒序）；`GET /api/app/v1/moments/{id}`（详情）；
+  `GET /api/app/v1/accounts/{account_id}/moments`（个人空间）；`PATCH /api/app/v1/moments/{id}/audience`
+  （`MomentAudienceSpec`）；`DELETE /api/app/v1/moments/{id}`；
+  `GET|POST|DELETE /api/app/v1/moment_drafts`（每账号单行，`MomentDraftView{content, media_ids, updated_at}`）。
+- 模型：`MomentView{momentId, authorAccountId, content, audienceScope, audienceVersion, media[], source?, createdAt, updatedAt}`、
+  `MomentListPage{items}`、`MomentAudienceScope{ALL_CONTACTS, SPECIFIED, SELF_ONLY}`、`MomentMediaRefView`。
+- 服务端**不下发受众目标清单**（只回 `audienceScope` + `audienceVersion`），故「受众选择可回显」按
+  scope 回显；`specified` 的目标账号清单仅由本地按账号持久化记忆（不臆造服务端字段）。
+
+**设计决定**：
+1. `moments/MomentComposition.kt` 纯 Kotlin：正文上限 2000 字、图片上限 9、空动态拒绝（OCH-1007 同口径）、
+   `specified` 必须至少一个目标且去重、`all_contacts`/`self_only` 丢弃目标；`toPublishRequest()`；
+   图片保序增删移；草稿还原。
+2. `moments/MomentFeed.kt` 纯 Kotlin：分页合并去重（按 `momentId`，同 id 取新版）、`createdAt` 倒序 +
+   `momentId` 稳定序、本地新发布插入、删除移除；受众回显文案。
+3. `data/MomentDraftStore.kt`：账号隔离本地存储（正文/图片/受众选择），配合服务端草稿；
+   发布成功后清本地草稿；重启后从服务端 `GET /moment_drafts` 恢复正文与图片，受众从本地记忆恢复。
+4. `ApiClient` 增 8 个方法；`AppViewModel` 增 `Moments`（动态流）/ `MomentDetail` / `MomentComposer` /
+   `PersonalSpace` 屏幕与六态字段、草稿保存/恢复、发布、改受众、删除。
+5. Compose：动态流（作者、正文、图片数、来源、受众标签、时间）、发布页（正文计数、图片列表、受众选择、
+   保存草稿、发布）、详情（含修改受众 / 删除）、个人空间（某账号动态）。
+6. 图片复用 T-P3-02 的 `ImageUploadPipeline`：先上传得 `mediaId` 再进入动态草稿的 `media_ids`。
+
+**下一步**：落 notes commit → ApiClient → 纯 Kotlin 层 + 单测 → Store → ViewModel → Compose → 编译 / 单测
+（局部 SDK 环境变量子 shell）→ 决策 / 进度 → 合回 develop。
