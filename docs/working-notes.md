@@ -7662,3 +7662,48 @@ OpenchatRoot 主题页 → 局部 SDK 子 shell 跑单测与 assembleDebug → �
 `/d/tools/gradle-8.14.2/bin/gradle`，需在子 shell 内设 JAVA_HOME / ANDROID_HOME / GRADLE_USER_HOME / TEMP。
 决策 D-A-335。**下一任务编号 = T-P7-02**（Android 补做第 8 项，`server/android/` 前台服务）；
 B-004 真机仍缺，T-P8-02 维持缺席。
+
+---
+
+## T-P7-02 Android 前台服务 / 常驻通知 / 异常恢复（2026-11-20 开工笔记）
+
+**任务判据（计划书 line 399）**：Android 前台服务、常驻通知、启动 / 停止 / 重启、异常停止恢复、地址变化提示；
+产物 `server/android/`；DoD **不误报消息已送达（AC-24）**，AC-24 另含「数据全部在单一根目录内、根目录外无散落持久化文件」。
+
+**冻结依据（规格）**：手机服务器必须由用户从可见界面主动启动前台服务并显示不可隐藏的常驻通知（Android 12 起
+禁止后台启动 FGS，line 753）；前台服务异常停止后可恢复数据与队列、**不会误报消息已送达**（line 1146）；
+手机服务器管理页需展示服务状态、地址、端口、访问范围、存储、日志与常驻通知（line 555）。
+
+**设计决定**（纯 Kotlin 核心 + Android 薄适配，全部落在 `server/android/`，零契约改动）：
+1. `lifecycle/ServerLifecycle.kt`：`ServerPhase{STOPPED,STARTING,RUNNING,STOPPING,FAILED}` +
+   `start(address, userInitiated)`（非用户主动 → `NotUserInitiated` 拒绝，对齐 Android 12 FGS 限制）/
+   `started` / `startFailed` / `stop` / `stopped` / `crash`；崩溃只进入 FAILED、绝不停留在 RUNNING。
+2. `lifecycle/ServerNotification.kt`：常驻通知模型（ongoing、通道、停止 / 重启动作、状态文案），
+   文案绝不出现「消息已送达」；FAILED 明示「数据与未确认消息已保留」。
+3. `lifecycle/OutboxRecovery.kt`：崩溃恢复把 `SENDING` 一律回退 `PENDING`；`DELIVERED` 缺少服务端序号
+   一律降级 `PENDING`（**只有带服务端 ack 序号才可宣称已送达**，AC-24）。
+4. `lifecycle/AddressChange.kt`：绑定到具体局域网 IP 且该地址消失时给出变更提示与候选地址；回环 / 通配
+   地址不触发；提示不改服务器身份。
+5. `store/DataRoot.kt`：数据根目录模型，子路径必须严格位于根内（拒绝绝对路径、`..`、分隔符），对外只暴露
+   根下的固定子目录，落实 AC-24「根目录外无散落持久化文件」。
+6. `store/ServerStateStore.kt`：数据根内 `server/state.properties` 原子写入（临时文件 + move），供异常停止
+   后恢复生命周期状态与 outbox。
+7. `runtime/ServerRuntime.kt`：`AndroidServerRuntime` 接口 + `KtorAndroidServerRuntime`（Ktor Netty 引擎启停，
+   Application 装配由模式层注入，T-P7-03 接真实路由；**不新增任何未登记路由**）。
+8. `service/OpenchatServerService.kt`：前台服务（API 26 通知通道 / API 34 `dataSync` 类型）、
+   启动即 `startForeground`、停止动作、`START_NOT_STICKY`（异常停止不静默重启，由用户再次主动启动并触发恢复）。
+
+**下一步**：落 notes commit → 纯 Kotlin 五件 + 单测 → Manifest / Service / Runtime → build.gradle 测试依赖 →
+局部 SDK 子 shell 跑 `:server:android:testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P7-02 收口（2026-11-20）
+
+实现提交见本轮 `feature/T-P7-02-android-foreground-service`。新增 `runtime/ServerRuntime.kt`
+（`ServerModule` / `ServerModuleRegistry` / `KtorAndroidServerRuntime` / Ktor Netty 引擎）、
+`service/OpenchatServerService.kt`（前台服务、常驻通知、停止 / 重启动作、`START_NOT_STICKY`、
+网络回调地址提示、用户主动启动门禁、outbox 启动恢复）与 `src/main/AndroidManifest.xml`；
+`build.gradle.kts` 增 JUnit 5 测试配置与 `jvmTarget=17`。判据 7 个测试类共 **60 项 / 0 失败**，
+`:server:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 子 shell）。决策 D-A-336。
+
+**下一任务编号 = T-P7-03**（Android 补做第 9 项，也是最后一项：单 APK 三模式与模式切换、
+组合模式回环通信，依赖 T-P7-02）；B-004 真机仍缺，T-P8-02 维持缺席。

@@ -1,0 +1,164 @@
+package openchat.server.android.store
+
+import openchat.server.android.lifecycle.DeliveryState
+import openchat.server.android.lifecycle.OutboxEntry
+import openchat.server.android.lifecycle.ServerAddress
+import openchat.server.android.lifecycle.ServerLifecycleState
+import openchat.server.android.lifecycle.ServerPhase
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+
+class ServerStateStoreTest {
+    @TempDir
+    lateinit var tempDir: Path
+
+    private val address = ServerAddress("192.168.1.20", 8080)
+
+    private fun root(): DataRoot = DataRoot.of(tempDir)
+
+    @Test
+    fun `missing state file reads as stopped`() {
+        val state = ServerStateStore(root()).load()
+
+        assertEquals(ServerPhase.STOPPED, state.phase)
+        assertNull(state.requested)
+        assertNull(state.lastError)
+        assertFalse(state.userStopped)
+    }
+
+    @Test
+    fun `state round trips inside the data root`() {
+        val store = ServerStateStore(root())
+        val saved = ServerLifecycleState(
+            phase = ServerPhase.STOPPED,
+            requested = address,
+            userStopped = true,
+            generation = 4,
+        )
+        store.save(saved)
+
+        val loaded = store.load()
+        assertEquals(ServerPhase.STOPPED, loaded.phase)
+        assertEquals(address, loaded.requested)
+        assertTrue(loaded.userStopped)
+        assertEquals(4L, loaded.generation)
+        assertNull(loaded.bound, "bound is never trusted from disk")
+        assertTrue(Files.isRegularFile(root().stateFile))
+    }
+
+    @Test
+    fun `interrupted phases read back as failed`() {
+        listOf(ServerPhase.STARTING, ServerPhase.RUNNING, ServerPhase.STOPPING).forEach { phase ->
+            val store = ServerStateStore(root())
+            Files.createDirectories(root().stateFile.parent)
+            Files.write(root().stateFile, "phase=${phase.name}\nrequested=${address.display}\n".toByteArray())
+
+            val loaded = store.load()
+            assertEquals(ServerPhase.FAILED, loaded.phase, "phase $phase must not survive a restart")
+            assertEquals(address, loaded.requested)
+        }
+    }
+
+    @Test
+    fun `unknown phase reads back as stopped`() {
+        Files.createDirectories(root().stateFile.parent)
+        Files.write(root().stateFile, "phase=SOMETHING_ELSE\n".toByteArray())
+
+        val loaded = ServerStateStore(root()).load()
+        assertEquals(ServerPhase.STOPPED, loaded.phase)
+        assertNull(loaded.lastError)
+    }
+
+    @Test
+    fun `failed state without stored error gets a readable default`() {
+        Files.createDirectories(root().stateFile.parent)
+        Files.write(root().stateFile, "phase=FAILED\n".toByteArray())
+
+        assertEquals("上次运行未正常停止", ServerStateStore(root()).load().lastError)
+    }
+
+    @Test
+    fun `state write leaves no temporary file behind`() {
+        ServerStateStore(root()).save(ServerLifecycleState(phase = ServerPhase.STOPPED, requested = address))
+        ServerStateStore(root()).save(ServerLifecycleState(phase = ServerPhase.STOPPED, requested = address))
+
+        val leftovers = Files.list(root().serverDirectory).use { stream ->
+            stream.filter { it.fileName.toString().endsWith(".tmp") }.toList()
+        }
+        assertTrue(leftovers.isEmpty(), "temporary files must be atomically moved: $leftovers")
+    }
+
+    @Test
+    fun `outbox round trips with sequence numbers`() {
+        val store = OutboxStore(root())
+        val entries = listOf(
+            OutboxEntry("msg-1", DeliveryState.PENDING),
+            OutboxEntry("msg-2", DeliveryState.DELIVERED, serverSequence = 12),
+        )
+        store.save(entries)
+
+        assertEquals(entries, store.load())
+    }
+
+    @Test
+    fun `outbox ignores malformed lines`() {
+        Files.createDirectories(root().outboxFile.parent)
+        Files.write(
+            root().outboxFile,
+            """
+            msg-1|PENDING|-
+            broken-line
+            |SENDING|-
+            msg-2|UNKNOWN|-
+            msg-3|DELIVERED|0
+            msg-4|DELIVERED|5
+            """.trimIndent().toByteArray(),
+        )
+
+        val entries = OutboxStore(root()).load()
+        assertEquals(listOf("msg-1", "msg-4"), entries.map { it.messageId })
+    }
+
+    @Test
+    fun `recovery on startup persists corrected entries`() {
+        val store = OutboxStore(root())
+        store.save(
+            listOf(
+                OutboxEntry("msg-1", DeliveryState.SENDING),
+                OutboxEntry("msg-2", DeliveryState.DELIVERED),
+                OutboxEntry("msg-3", DeliveryState.DELIVERED, serverSequence = 9),
+            ),
+        )
+
+        val outcome = store.recoverOnStartup()
+
+        assertEquals(1, outcome.resetInFlight)
+        assertEquals(1, outcome.downgradedUnacked)
+        assertEquals(1, outcome.confirmedDelivered)
+        assertEquals(0, outcome.entries.count { it.state == DeliveryState.SENDING })
+        assertEquals(0, outcome.entries.count { it.state == DeliveryState.DELIVERED && it.serverSequence == null })
+        assertEquals(outcome.entries, store.load())
+    }
+
+    @Test
+    fun `all persisted files stay below the single data root`() {
+        val dataRoot = root()
+        ServerStateStore(dataRoot).save(ServerLifecycleState(phase = ServerPhase.STOPPED, requested = address))
+        OutboxStore(dataRoot).save(listOf(OutboxEntry("msg-1", DeliveryState.PENDING)))
+
+        val files = Files.walk(dataRoot.root).use { stream -> stream.filter { Files.isRegularFile(it) }.toList() }
+        assertTrue(files.isNotEmpty())
+        files.forEach { file ->
+            assertTrue(
+                file.normalize().startsWith(dataRoot.root.normalize()),
+                "persisted file escaped the data root: $file",
+            )
+        }
+    }
+}
