@@ -7889,3 +7889,15 @@ relay 4 / server 1），逐份 `operationId` 唯一；跨文件因 agent 前缀�
    不读 PATH）。补 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2` 重跑。
 4. 决策编号更正：模块拆分登记为 **D-A-340**（D-A-339 已是 operationId 守卫），
    `modules.py` 注释同步修正。
+
+### 2026-11-21 dev check 复跑：823 项 1 失败（进度表计数漂移，已修）
+
+`dev check`（`D:/work/toolchain/tmp/dc-da340.log`）阶段 1–6 全绿，阶段 7
+`test_status_totals_match_final_state` 报 `(79, 1) != (71, 9)`：9 项 Android 补做完成后
+任务表实际为 **79 已完成 + 1 缺席（T-P8-02）**，但「合计」汇总行仍是补做前的 71 / 9，
+P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更新**，不是实现回归。
+
+- 修复：`docs/01-progress.md` 汇总表 P2 12/0、P3 6/0、P4 7/0、P5 9/0、P6 11/0、P7 8/0，
+  合计 **80 / 79 / 1（1 项真机 B-004）**；判据本身不改。
+- 单测复跑 `tests.unit.test_final_release_docs` **14 项 OK / 0 失败**。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席登记）。
