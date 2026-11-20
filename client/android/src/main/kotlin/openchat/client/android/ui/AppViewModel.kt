@@ -1,6 +1,9 @@
 package openchat.client.android.ui
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,9 +36,21 @@ import openchat.client.android.media.MediaGateway
 import openchat.client.android.media.MediaSendPlanner
 import openchat.client.android.media.OrderedImageSelection
 import openchat.client.android.media.PickedImage
+import openchat.client.android.media.MicrophoneAccess
+import openchat.client.android.media.MicrophoneAccessPolicy
 import openchat.client.android.media.PreparedImage
+import openchat.client.android.media.RecordedVoice
 import openchat.client.android.media.UploadOutcome
 import openchat.client.android.media.UploadState
+import openchat.client.android.media.VoiceFailure
+import openchat.client.android.media.VoicePlaybackController
+import openchat.client.android.media.VoicePlaybackState
+import openchat.client.android.media.VoicePlayerPort
+import openchat.client.android.media.VoiceRecorderMachine
+import openchat.client.android.media.VoiceRecorderPort
+import openchat.client.android.media.VoiceRecordingState
+import openchat.client.android.media.VoiceUploadOutcome
+import openchat.client.android.media.VoiceUploader
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ConversationSummary
@@ -107,6 +122,17 @@ data class AppState(
     /** Inline gallery-permission / rejection notice; other features stay usable. */
     val pickerNotice: String? = null,
     val imageAction: UiState<String>? = null,
+    /** Voice recording state machine snapshot (T-P3-03, FR-AUD-001). */
+    val voice: VoiceRecordingState = VoiceRecordingState.Idle,
+    val voiceUpload: UploadState? = null,
+    val voiceSending: Boolean = false,
+    /** Inline microphone-permission notice; denial disables recording only. */
+    val microphoneNotice: String? = null,
+    val voiceAction: UiState<String>? = null,
+    /** Playback of at most one voice clip; the controller enforces that. */
+    val voicePlayback: VoicePlaybackState = VoicePlaybackState.Idle,
+    /** Durations learned locally or from media metadata, keyed by media_id. */
+    val voiceDurations: Map<String, Long> = emptyMap(),
 )
 
 /**
@@ -122,6 +148,10 @@ class AppViewModel(
     private val network: NetworkMonitor,
     private val store: KeyValueStore,
     private val scope: CoroutineScope,
+    /** Platform recorder; null in JVM tests, recording then reports unavailable. */
+    private val voiceRecorder: VoiceRecorderPort? = null,
+    /** Platform player; null means playback reports a clear failure. */
+    private val voicePlayer: VoicePlayerPort? = null,
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -130,6 +160,15 @@ class AppViewModel(
 
     /** Ordered image outbox; all ordering rules live in the tested pure class. */
     private val imageSelection = OrderedImageSelection()
+
+    /** Voice take in progress; the machine owns all limits (T-P3-03). */
+    private val voiceMachine = VoiceRecorderMachine()
+    private val voicePlayback = VoicePlaybackController()
+    private var voiceTickJob: Job? = null
+    private var voiceTakeId: String? = null
+    private var voiceTakeBytes: ByteArray? = null
+    /** Bytes of clips recorded or downloaded on this device, keyed by media_id. */
+    private val voiceClips = HashMap<String, ByteArray>()
 
     init {
         refreshServers()
@@ -560,9 +599,23 @@ class AppViewModel(
                 uploadingImages = false,
                 pickerNotice = null,
                 imageAction = null,
+                voice = VoiceRecordingState.Idle,
+                voiceUpload = null,
+                voiceSending = false,
+                microphoneNotice = null,
+                voiceAction = null,
+                voicePlayback = VoicePlaybackState.Idle,
             )
         }
         imageSelection.clear()
+        voiceTickJob?.cancel()
+        voiceTickJob = null
+        voiceRecorder?.cancel()
+        voiceMachine.reset()
+        voiceTakeId = null
+        voiceTakeBytes = null
+        voicePlayer?.stop()
+        voicePlayback.stop()
         loadMessages()
     }
 
@@ -932,6 +985,360 @@ class AppViewModel(
                 )
             }
             if (steps.isNotEmpty()) loadMessages()
+        }
+    }
+
+    // ---------------------------------------------------------------- voice (T-P3-03)
+
+    /**
+     * Microphone is requested when the user taps record. A denial only
+     * disables recording and explains why; text and images stay usable
+     * (FR-AUD-001, AC-14).
+     */
+    fun onMicrophoneAccess(access: MicrophoneAccess) {
+        val plan = MicrophoneAccessPolicy.plan(access)
+        _state.update { it.copy(microphoneNotice = plan.notice) }
+    }
+
+    fun startVoiceRecording() {
+        if (_state.value.chat == null) return
+        if (_state.value.voice is VoiceRecordingState.Recording) return
+        if (_state.value.voiceSending) return
+        val port = voiceRecorder ?: run {
+            _state.update { it.copy(voiceAction = UiState.Failure("录音组件不可用")) }
+            return
+        }
+        voiceMachine.reset()
+        if (!voiceMachine.start(System.currentTimeMillis())) return
+        val error = port.start()
+        if (error != null) {
+            voiceMachine.fail(VoiceFailure.RECORDER_ERROR)
+            _state.update {
+                it.copy(voice = voiceMachine.state, voiceAction = UiState.Failure(error))
+            }
+            return
+        }
+        voiceTakeId = UuidV7.newId()
+        voiceTakeBytes = null
+        _state.update {
+            it.copy(
+                voice = VoiceRecordingState.Recording(0),
+                voiceAction = null,
+                voiceUpload = null,
+                microphoneNotice = null,
+            )
+        }
+        voiceTickJob?.cancel()
+        voiceTickJob = scope.launch {
+            while (isActive) {
+                delay(100)
+                val tick = voiceMachine.tick(System.currentTimeMillis())
+                if (tick.limitReached) {
+                    // The 60 s limit stops capture by itself; nothing is trimmed.
+                    finalizeVoiceTake()
+                    break
+                }
+                _state.update { it.copy(voice = voiceMachine.state) }
+            }
+        }
+    }
+
+    fun stopVoiceRecording() {
+        if (_state.value.voice !is VoiceRecordingState.Recording) return
+        voiceMachine.stop(System.currentTimeMillis())
+        finalizeVoiceTake()
+    }
+
+    /** Cancel drops the take locally; no upload request is ever sent. */
+    fun cancelVoiceRecording() {
+        voiceTickJob?.cancel()
+        voiceTickJob = null
+        voiceRecorder?.cancel()
+        voiceMachine.reset()
+        voiceTakeId = null
+        voiceTakeBytes = null
+        _state.update {
+            it.copy(
+                voice = VoiceRecordingState.Idle,
+                voiceUpload = null,
+                voiceAction = UiState.Content("已取消录音"),
+            )
+        }
+    }
+
+    /** Acknowledge a failed / too-short result so the controls return to idle. */
+    fun resetVoiceResult() {
+        voiceMachine.reset()
+        voiceTakeId = null
+        voiceTakeBytes = null
+        _state.update {
+            it.copy(voice = VoiceRecordingState.Idle, voiceAction = null)
+        }
+    }
+
+    private fun finalizeVoiceTake() {
+        voiceTickJob?.cancel()
+        voiceTickJob = null
+        when (val state = voiceMachine.state) {
+            is VoiceRecordingState.Ready -> {
+                val bytes = voiceRecorder?.stop()
+                if (bytes == null || bytes.isEmpty()) {
+                    voiceMachine.fail(VoiceFailure.RECORDER_ERROR)
+                    _state.update {
+                        it.copy(
+                            voice = voiceMachine.state,
+                            voiceAction = UiState.Failure("录音未能保存，请重试"),
+                        )
+                    }
+                } else {
+                    voiceTakeBytes = bytes
+                    _state.update { it.copy(voice = state) }
+                }
+            }
+            is VoiceRecordingState.TooShort -> {
+                voiceRecorder?.cancel()
+                _state.update {
+                    it.copy(
+                        voice = state,
+                        voiceAction = UiState.Failure("录音过短（不足 1 秒），已丢弃"),
+                    )
+                }
+            }
+            else -> {
+                voiceRecorder?.cancel()
+                _state.update { it.copy(voice = state) }
+            }
+        }
+    }
+
+    /** Upload the current take, then send exactly one voice message. */
+    fun sendRecordedVoice() {
+        val (server, token) = context() ?: return
+        val conversation = _state.value.chat ?: return
+        val ready = _state.value.voice as? VoiceRecordingState.Ready ?: return
+        if (_state.value.voiceSending || _state.value.sending) return
+        val id = voiceTakeId ?: return
+        val bytes = voiceTakeBytes ?: return
+        val voice = RecordedVoice(id = id, bytes = bytes, durationMs = ready.durationMs)
+        _state.update {
+            it.copy(voiceSending = true, voiceUpload = UploadState.Queued, voiceAction = null)
+        }
+        scope.launch {
+            val uploader = VoiceUploader(
+                gateway = object : MediaGateway {
+                    override suspend fun requestUpload(
+                        request: openchat.contracts.model.MediaUploadRequest,
+                        idempotencyKey: String,
+                    ) = api.requestMediaUpload(server.baseUrl, token, request, idempotencyKey)
+
+                    override suspend fun uploadContent(
+                        mediaId: String,
+                        bytes: ByteArray,
+                        idempotencyKey: String,
+                    ) = api.uploadMediaContent(server.baseUrl, token, mediaId, bytes, idempotencyKey)
+                },
+                keyFactory = { takeId, phase -> "voice-$takeId-$phase" },
+                onState = { upload -> _state.update { it.copy(voiceUpload = upload) } },
+            )
+            when (val outcome = uploader.upload(voice)) {
+                is VoiceUploadOutcome.Failure -> _state.update {
+                    it.copy(
+                        voiceSending = false,
+                        voiceAction = UiState.Failure(
+                            outcome.code?.let { code -> "${outcome.message}（$code）" } ?: outcome.message,
+                        ),
+                    )
+                }
+                is VoiceUploadOutcome.Success -> {
+                    voiceClips[outcome.mediaId] = bytes
+                    val pending = OutgoingMessage(
+                        localId = UuidV7.newId(),
+                        conversationId = conversation.conversationId,
+                        content = "",
+                        idempotencyKey = UuidV7.newId(),
+                        delivery = OutgoingDelivery.SENDING,
+                        mediaId = outcome.mediaId,
+                        mediaKind = "voice",
+                    )
+                    _state.update {
+                        it.copy(
+                            outgoing = it.outgoing + pending,
+                            sending = true,
+                            voiceDurations = it.voiceDurations + (outcome.mediaId to outcome.durationMs),
+                        )
+                    }
+                    val sent = api.sendMessage(
+                        server.baseUrl,
+                        token,
+                        conversation.conversationId,
+                        ConversationSendMessageRequest(mediaId = outcome.mediaId),
+                        pending.idempotencyKey,
+                    )
+                    when (sent) {
+                        is ApiResult.Success -> {
+                            voiceTakeId = null
+                            voiceTakeBytes = null
+                            voiceMachine.reset()
+                            _state.update {
+                                it.copy(
+                                    sending = false,
+                                    voiceSending = false,
+                                    voice = VoiceRecordingState.Idle,
+                                    voiceUpload = null,
+                                    voiceAction = UiState.Content("语音已发送"),
+                                    outgoing = it.outgoing.map { row ->
+                                        if (row.localId == pending.localId) {
+                                            row.copy(
+                                                delivery = OutgoingDelivery.ACCEPTED,
+                                                serverMessageId = sent.value.messageId,
+                                            )
+                                        } else {
+                                            row
+                                        }
+                                    },
+                                )
+                            }
+                            loadMessages()
+                        }
+                        is ApiResult.Failure -> _state.update {
+                            it.copy(
+                                sending = false,
+                                voiceSending = false,
+                                voiceAction = sent.error.toUiState(),
+                                outgoing = it.outgoing.map { row ->
+                                    if (row.localId == pending.localId) {
+                                        row.copy(delivery = OutgoingDelivery.FAILED)
+                                    } else {
+                                        row
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ voice playback
+
+    /** Play / pause / resume one clip; starting another stops the previous. */
+    fun toggleVoicePlayback(mediaId: String) {
+        val current = _state.value.voicePlayback
+        when {
+            current is VoicePlaybackState.Playing && current.mediaId == mediaId -> {
+                voicePlayer?.pause()
+                _state.update { it.copy(voicePlayback = voicePlayback.pause(current.positionMs)) }
+            }
+            current is VoicePlaybackState.Paused && current.mediaId == mediaId -> {
+                voicePlayer?.resume()
+                _state.update { it.copy(voicePlayback = voicePlayback.resume(current.positionMs).state) }
+            }
+            else -> startVoicePlayback(mediaId)
+        }
+    }
+
+    fun stopVoicePlayback() {
+        voicePlayer?.stop()
+        voicePlayback.stop()
+        _state.update { it.copy(voicePlayback = VoicePlaybackState.Idle) }
+    }
+
+    private fun startVoicePlayback(mediaId: String) {
+        val transition = voicePlayback.play(mediaId, _state.value.voiceDurations[mediaId] ?: 0L)
+        transition.stopPreviousMediaId?.let { voicePlayer?.stop() }
+        _state.update { it.copy(voicePlayback = transition.state) }
+        val port = voicePlayer ?: run {
+            failPlayback(mediaId, "播放组件不可用")
+            return
+        }
+        val cached = voiceClips[mediaId]
+        if (cached != null) {
+            startPlayer(port, mediaId, cached)
+            return
+        }
+        val (server, token) = context() ?: run { failPlayback(mediaId, "会话已失效"); return }
+        scope.launch {
+            val meta = api.getMedia(server.baseUrl, token, mediaId)
+            val asset = when (meta) {
+                is ApiResult.Failure -> {
+                    failPlayback(mediaId, meta.error.message)
+                    return@launch
+                }
+                is ApiResult.Success -> meta.value
+            }
+            if (asset.mediaType != openchat.contracts.model.MediaType.VOICE) {
+                failPlayback(mediaId, "该媒体不是语音")
+                return@launch
+            }
+            when (val content = api.downloadMediaContent(server.baseUrl, token, mediaId)) {
+                is ApiResult.Failure -> failPlayback(mediaId, content.error.message)
+                is ApiResult.Success -> {
+                    val bytes = content.value
+                    voiceClips[mediaId] = bytes
+                    asset.durationMs?.let { duration ->
+                        _state.update { it.copy(voiceDurations = it.voiceDurations + (mediaId to duration)) }
+                    }
+                    val current = _state.value.voicePlayback
+                    if (current is VoicePlaybackState.Playing && current.mediaId == mediaId) {
+                        startPlayer(port, mediaId, bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startPlayer(port: VoicePlayerPort, mediaId: String, bytes: ByteArray) {
+        val ok = port.play(
+            bytes = bytes,
+            onProgress = { position, duration ->
+                _state.update { current ->
+                    val playing = current.voicePlayback
+                    if (playing is VoicePlaybackState.Playing && playing.mediaId == mediaId) {
+                        current.copy(
+                            voicePlayback = VoicePlaybackState.Playing(
+                                mediaId = mediaId,
+                                positionMs = position,
+                                durationMs = if (duration > 0) duration else playing.durationMs,
+                            ),
+                            voiceDurations = if (duration > 0) {
+                                current.voiceDurations + (mediaId to duration)
+                            } else {
+                                current.voiceDurations
+                            },
+                        )
+                    } else {
+                        current
+                    }
+                }
+            },
+            onCompleted = {
+                _state.update { current ->
+                    val active = current.voicePlayback
+                    val same = active is VoicePlaybackState.Playing && active.mediaId == mediaId
+                    if (same) {
+                        current.copy(voicePlayback = VoicePlaybackState.Finished(mediaId))
+                    } else {
+                        current
+                    }
+                }
+            },
+            onError = { message -> failPlayback(mediaId, message) },
+        )
+        if (!ok) failPlayback(mediaId, "录音播放失败")
+    }
+
+    private fun failPlayback(mediaId: String, message: String) {
+        voicePlayback.fail(message)
+        _state.update { current ->
+            val active = current.voicePlayback
+            val same = (active as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
+                (active as? VoicePlaybackState.Paused)?.mediaId == mediaId
+            if (same || active is VoicePlaybackState.Finished) {
+                current.copy(voicePlayback = VoicePlaybackState.Failed(mediaId, message))
+            } else {
+                current
+            }
         }
     }
 

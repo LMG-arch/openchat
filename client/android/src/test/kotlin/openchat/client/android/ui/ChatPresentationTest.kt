@@ -5,6 +5,9 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import openchat.contracts.model.ConversationSummary
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaType
+import openchat.contracts.model.MessageMediaRefView
 import openchat.contracts.model.MessageStatus
 import openchat.contracts.model.MessageView
 import openchat.contracts.model.Source
@@ -167,6 +170,49 @@ class ChatPresentationTest {
         )
         lines.map { it.messageId } shouldContainExactly listOf("local-1")
         lines.single().deliveryLabel shouldBe "已发送（平台已受理）"
+    }
+
+    @Test
+    fun `received voice message keeps media kind and renders as voice`() {
+        val line = presentMessage(
+            message("m-v", 3, content = "").copy(
+                type = "voice",
+                media = MessageMediaRefView(
+                    mediaId = "media-v",
+                    mediaType = MediaType.VOICE,
+                    format = MediaFormat.MP4,
+                    byteSize = 1_024,
+                    position = 0,
+                    durationMs = 5_000,
+                ),
+            ),
+            selfAccountId = "acc-1",
+        )
+        line.content shouldBe VOICE_PLACEHOLDER
+        line.mediaId shouldBe "media-v"
+        line.mediaKind shouldBe "voice"
+    }
+
+    @Test
+    fun `pending outgoing voice row renders as playable voice not empty text`() {
+        val lines = mergeOutgoing(
+            messages = emptyList(),
+            outgoing = listOf(
+                OutgoingMessage(
+                    localId = "local-v",
+                    conversationId = "conv-1",
+                    content = "",
+                    idempotencyKey = "k-v",
+                    delivery = OutgoingDelivery.SENDING,
+                    mediaId = "media-v",
+                    mediaKind = "voice",
+                ),
+            ),
+            selfAccountId = "acc-1",
+            conversationId = "conv-1",
+        )
+        lines.single().content shouldBe VOICE_PLACEHOLDER
+        lines.single().mediaKind shouldBe "voice"
     }
 
     @Test

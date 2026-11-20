@@ -4827,3 +4827,26 @@
 - **取舍**：未做真机相册读取与真实上传 E2E——本机无设备 / 模拟器，属 B-004 与
   T-P8-02 范围，按纪律不伪造；多图顺序采用「逐张上传、逐条发送」而非单消息多图，
   与首版契约「每消息至多一条媒体引用」一致。
+
+## D-A-332 T-P3-03 Android 语音链路（2026-11-20）
+
+- **问题**：Android 客户端需补齐录音、取消、时长显示、播放、上传与麦克风权限降级
+  （FR-AUD-001 / AC-05），且不得引入未登记路由、字段或错误码。
+- **决定**：① 纯 Kotlin 状态机 `VoiceRecorderMachine` 承担 60 秒自停、1 秒以下丢弃、
+  乱序 tick 不超前；`MicrophoneAccessPolicy` 让权限拒绝只禁用录音并提示，其余功能不变。
+  ② `VoiceValidator` 在上传前本地复核空 / 过短 / 超 60 秒 / 未登记格式 / 超 20 MB /
+  容器签名，失败不发请求。③ `VoiceUploader` 走已登记的两段式媒体写入，幂等键
+  `voice-<id>-request|content`，`available` 跳过内容上传，字节数不一致判失败。
+  ④ 录音输出 MPEG_4 容器 + AAC（契约 `format=mp4`），接收方以 `GET /media/{id}`
+  元数据 + `GET /media/{id}/content` 受控字节播放，本地缓存避免重复下载。
+  ⑤ 同一时刻至多一条语音播放，`VoicePlaybackController` 返回需停止的上一条 id。
+  ⑥ Compose 聊天页固定展示录音条（实时时长 / 60 秒上限 / 停止 / 取消 / 发送 /
+  上传状态）与语音消息行（播放 / 暂停 / 继续 / 时长），状态文案明确。
+- **依据**：规格 AC-05 与 FR-AUD-001；计划书 T-P3-03 完成判据；手册媒体三段式与
+  幂等键要求；硬约束 2（仅使用 `contracts/generated` 已登记 DTO 与路由）。
+- **验证**：新增 / 扩充 `VoiceRecordingTest` 17 项 + `ChatPresentationTest` 新增 2 项
+  语音渲染判据；`:client:android:testDebugUnitTest --rerun-tasks` **82 项 / 0 失败**
+  （日志 `D:/work/toolchain/tmp/p303-verify.log`），`:client:android:assembleDebug`
+  **BUILD SUCCESSFUL**（局部 SDK 环境变量子 shell，未写全局环境 / `env.ps1`）。
+- **取舍**：未做真机录音 / 播放 E2E——本机无设备 / 模拟器，属 B-004 与 T-P8-02 范围，
+  按纪律不伪造；录音临时文件只写应用私有缓存并在读取后删除，不进入消息正文或对外路径。
