@@ -20,6 +20,8 @@ import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.KeyValueStore
+import openchat.client.android.data.MomentDraftMemory
+import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.ProfileDraft
@@ -51,12 +53,18 @@ import openchat.client.android.media.VoiceRecorderPort
 import openchat.client.android.media.VoiceRecordingState
 import openchat.client.android.media.VoiceUploadOutcome
 import openchat.client.android.media.VoiceUploader
+import openchat.client.android.moments.MomentAudienceChoice
+import openchat.client.android.moments.MomentComposerError
+import openchat.client.android.moments.MomentComposerState
+import openchat.client.android.moments.MomentFeed
 import openchat.contracts.model.AccountProfileView
 import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanRegistrationRequest
 import openchat.contracts.model.MessageView
+import openchat.contracts.model.MomentAudienceScope
+import openchat.contracts.model.MomentView
 import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationView
 import openchat.contracts.model.ServerMetadata
@@ -74,6 +82,10 @@ sealed interface AppScreen {
     data object AccountSwitch : AppScreen
     data object Conversations : AppScreen
     data object Chat : AppScreen
+    data object Moments : AppScreen
+    data object MomentDetail : AppScreen
+    data object MomentComposer : AppScreen
+    data object PersonalSpace : AppScreen
 }
 
 /**
@@ -133,6 +145,27 @@ data class AppState(
     val voicePlayback: VoicePlaybackState = VoicePlaybackState.Idle,
     /** Durations learned locally or from media metadata, keyed by media_id. */
     val voiceDurations: Map<String, Long> = emptyMap(),
+    /** Moments feed (T-P4-06, FR-MOM-004); keyset pagination via envelope meta. */
+    val moments: UiState<List<MomentView>>? = null,
+    val momentCursor: String? = null,
+    val momentHasMore: Boolean = false,
+    val momentsLoadingMore: Boolean = false,
+    /** Single-moment detail page (FR-MOM-013). */
+    val openedMoment: UiState<MomentView>? = null,
+    /** Where the detail page returns to (feed or personal space). */
+    val momentDetailParent: AppScreen = AppScreen.Moments,
+    /** Composer state: content, ordered image ids and audience choice. */
+    val composer: MomentComposerState = MomentComposerState(),
+    val composerBusy: Boolean = false,
+    val composerError: String? = null,
+    val composerNotice: UiState<String>? = null,
+    /** Personal space of one account (FR-MOM-005). */
+    val personalSpaceAccountId: String? = null,
+    val personalSpace: UiState<List<MomentView>>? = null,
+    val personalSpaceCursor: String? = null,
+    val personalSpaceHasMore: Boolean = false,
+    val personalSpaceLoadingMore: Boolean = false,
+    val momentAction: UiState<String>? = null,
 )
 
 /**
@@ -147,6 +180,7 @@ class AppViewModel(
     private val credentials: AgentCredentialStore,
     private val network: NetworkMonitor,
     private val store: KeyValueStore,
+    private val momentDrafts: MomentDraftStore,
     private val scope: CoroutineScope,
     /** Platform recorder; null in JVM tests, recording then reports unavailable. */
     private val voiceRecorder: VoiceRecorderPort? = null,
@@ -170,6 +204,18 @@ class AppViewModel(
     /** Bytes of clips recorded or downloaded on this device, keyed by media_id. */
     private val voiceClips = HashMap<String, ByteArray>()
 
+    /**
+     * Stable idempotency keys for the composer: a retry after a network error
+     * must return the first result instead of publishing twice. Editing any
+     * composer field starts a new intent and therefore a new key.
+     */
+    private var momentPublishKey: String? = null
+    private var momentDraftKey: String? = null
+    private var momentAudienceKey: String? = null
+
+    /** True once the user typed in the composer; an in-flight draft fetch must not clobber it. */
+    private var composerLocalEdited = false
+
     init {
         refreshServers()
     }
@@ -188,6 +234,7 @@ class AppViewModel(
             AppScreen.RelationRequests -> loadRelations()
             AppScreen.AccountSwitch -> refreshAccounts()
             AppScreen.Conversations -> loadConversations()
+            AppScreen.Moments -> loadMoments()
             else -> Unit
         }
     }
@@ -198,6 +245,8 @@ class AppViewModel(
             AppScreen.Auth, AppScreen.Home -> AppScreen.ServerSelection
             AppScreen.Chat -> AppScreen.Conversations
             AppScreen.Conversations -> AppScreen.Home
+            AppScreen.MomentDetail -> _state.value.momentDetailParent
+            AppScreen.Moments, AppScreen.MomentComposer, AppScreen.PersonalSpace -> AppScreen.Moments
             else -> AppScreen.Home
         }
         if (target == AppScreen.Home && _state.value.activeAccount == null) {
@@ -1402,6 +1451,407 @@ class AppViewModel(
                 actionMessage = UiState.Content("已退出当前账号"),
             )
         }
+    }
+
+    // ---------------------------------------------------------------- moments (T-P4-06)
+
+    fun openMoments() {
+        _state.update { it.copy(screen = AppScreen.Moments, momentAction = null) }
+        loadMoments()
+    }
+
+    fun loadMoments(loadMore: Boolean = false) {
+        val (server, token) = context() ?: return
+        if (loadMore && (!_state.value.momentHasMore || _state.value.momentsLoadingMore)) return
+        val existing = (_state.value.moments as? UiState.Content)?.value.orEmpty()
+        val cursor = if (loadMore) _state.value.momentCursor else null
+        _state.update {
+            it.copy(
+                moments = if (loadMore) it.moments else UiState.Loading,
+                momentsLoadingMore = loadMore,
+            )
+        }
+        scope.launch {
+            when (val result = api.momentsFeed(server.baseUrl, token, cursor)) {
+                is ApiResult.Success -> {
+                    val merged = if (loadMore) {
+                        MomentFeed.merge(existing, result.value.value.items)
+                    } else {
+                        MomentFeed.sort(result.value.value.items)
+                    }
+                    _state.update {
+                        it.copy(
+                            moments = if (merged.isEmpty()) UiState.Empty else UiState.Content(merged),
+                            momentCursor = result.value.nextCursor,
+                            momentHasMore = result.value.hasMore,
+                            momentsLoadingMore = false,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        moments = if (loadMore) it.moments else result.error.toUiState(),
+                        momentsLoadingMore = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openMomentDetail(moment: MomentView) {
+        val parent = _state.value.screen
+        momentAudienceKey = null
+        _state.update {
+            it.copy(
+                screen = AppScreen.MomentDetail,
+                openedMoment = UiState.Loading,
+                momentDetailParent = if (parent == AppScreen.MomentDetail) it.momentDetailParent else parent,
+                momentAction = null,
+            )
+        }
+        loadMomentDetail(moment.momentId)
+    }
+
+    fun loadMomentDetail(momentId: String? = null) {
+        val (server, token) = context() ?: return
+        val id = momentId ?: (_state.value.openedMoment as? UiState.Content)?.value?.momentId ?: return
+        _state.update { it.copy(openedMoment = UiState.Loading) }
+        scope.launch {
+            when (val result = api.momentDetail(server.baseUrl, token, id)) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        openedMoment = UiState.Content(result.value),
+                        moments = upsertFeed(it.moments, result.value),
+                        personalSpace = upsertFeed(it.personalSpace, result.value),
+                    )
+                }
+                is ApiResult.Failure -> _state.update { it.copy(openedMoment = result.error.toUiState()) }
+            }
+        }
+    }
+
+    /** Opens the composer and restores the server draft plus the locally kept audience. */
+    fun openMomentComposer() {
+        val (server, token) = context() ?: return
+        val local = momentDrafts.load()
+        val localAudience = local?.let {
+            MomentAudienceChoice(it.audienceScope, it.targetAccountIds)
+        } ?: MomentAudienceChoice()
+        val restored = local?.let {
+            MomentComposerState.restore(it.content, it.mediaIds, localAudience)
+        } ?: MomentComposerState(audience = localAudience)
+        composerLocalEdited = false
+        momentPublishKey = null
+        momentDraftKey = null
+        _state.update {
+            it.copy(
+                screen = AppScreen.MomentComposer,
+                composer = restored,
+                composerBusy = false,
+                composerError = null,
+                composerNotice = if (restored.isEmpty) null else UiState.Content("已恢复未发布的草稿"),
+            )
+        }
+        scope.launch {
+            when (val result = api.momentDraft(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    val draft = result.value ?: return@launch
+                    _state.update { current ->
+                        if (composerLocalEdited) return@update current
+                        val audienceNow = momentDrafts.load()?.let {
+                            MomentAudienceChoice(it.audienceScope, it.targetAccountIds)
+                        } ?: current.composer.audience
+                        current.copy(
+                            composer = MomentComposerState.restore(draft.content, draft.mediaIds, audienceNow),
+                            composerNotice = UiState.Content("已恢复未发布的草稿"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    if (composerLocalEdited) it else it.copy(composerNotice = result.error.toUiState())
+                }
+            }
+        }
+    }
+
+    fun editMomentContent(text: String) {
+        composerLocalEdited = true
+        momentPublishKey = null
+        momentDraftKey = null
+        _state.update {
+            it.copy(composer = it.composer.withContent(text), composerError = null)
+        }
+        persistComposerDraft()
+    }
+
+    fun chooseMomentAudience(scope: MomentAudienceScope) {
+        composerLocalEdited = true
+        momentPublishKey = null
+        val choice = _state.value.composer.audience.copy(scope = scope)
+        _state.update {
+            it.copy(composer = it.composer.withAudience(choice), composerError = null)
+        }
+        persistComposerDraft()
+    }
+
+    fun setMomentAudienceTargets(ids: List<String>) {
+        composerLocalEdited = true
+        momentPublishKey = null
+        val choice = MomentAudienceChoice(MomentAudienceScope.SPECIFIED, ids)
+        _state.update {
+            it.copy(composer = it.composer.withAudience(choice), composerError = null)
+        }
+        persistComposerDraft()
+    }
+
+    fun removeMomentImage(mediaId: String) {
+        composerLocalEdited = true
+        momentPublishKey = null
+        _state.update { it.copy(composer = it.composer.removeImage(mediaId)) }
+        persistComposerDraft()
+    }
+
+    fun moveMomentImageUp(mediaId: String) {
+        composerLocalEdited = true
+        _state.update { it.copy(composer = it.composer.moveImageUp(mediaId)) }
+        persistComposerDraft()
+    }
+
+    fun moveMomentImageDown(mediaId: String) {
+        composerLocalEdited = true
+        _state.update { it.copy(composer = it.composer.moveImageDown(mediaId)) }
+        persistComposerDraft()
+    }
+
+    fun saveMomentDraft() {
+        val error = _state.value.composer.validationError()
+        if (error != null) {
+            _state.update { it.copy(composerError = error.message) }
+            return
+        }
+        val (server, token) = context() ?: return
+        if (_state.value.composerBusy) return
+        val key = momentDraftKey ?: UuidV7.newId().also { momentDraftKey = it }
+        persistComposerDraft()
+        _state.update { it.copy(composerBusy = true, composerError = null, composerNotice = UiState.Loading) }
+        scope.launch {
+            when (
+                val result = api.saveMomentDraft(
+                    server.baseUrl,
+                    token,
+                    _state.value.composer.toDraftRequest(),
+                    key,
+                )
+            ) {
+                is ApiResult.Success ->
+                    _state.update { it.copy(composerBusy = false, composerNotice = UiState.Content("草稿已保存")) }
+                is ApiResult.Failure ->
+                    _state.update { it.copy(composerBusy = false, composerNotice = result.error.toUiState()) }
+            }
+        }
+    }
+
+    fun publishMoment() {
+        val composer = _state.value.composer
+        val error = composer.validationError()
+        if (error != null) {
+            _state.update { it.copy(composerError = error.message) }
+            return
+        }
+        val (server, token) = context() ?: return
+        if (_state.value.composerBusy) return
+        val key = momentPublishKey ?: UuidV7.newId().also { momentPublishKey = it }
+        persistComposerDraft()
+        _state.update { it.copy(composerBusy = true, composerError = null, composerNotice = UiState.Loading) }
+        scope.launch {
+            when (val result = api.publishMoment(server.baseUrl, token, composer.toPublishRequest(), key)) {
+                is ApiResult.Success -> {
+                    momentPublishKey = null
+                    momentDraftKey = null
+                    momentDrafts.clear()
+                    // A published moment supersedes the server draft; best effort, not a user-visible step.
+                    runCatching { api.deleteMomentDraft(server.baseUrl, token, UuidV7.newId()) }
+                    _state.update {
+                        it.copy(
+                            screen = AppScreen.Moments,
+                            composer = MomentComposerState(),
+                            composerBusy = false,
+                            composerNotice = null,
+                            moments = upsertFeed(it.moments ?: UiState.Empty, result.value),
+                            momentAction = UiState.Content("动态已发布"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    // FR-MOM-008: a failed publish keeps a recoverable draft on both sides.
+                    runCatching {
+                        api.saveMomentDraft(server.baseUrl, token, composer.toDraftRequest(), momentDraftKey ?: UuidV7.newId())
+                    }
+                    _state.update { it.copy(composerBusy = false, composerNotice = result.error.toUiState()) }
+                }
+            }
+        }
+    }
+
+    fun discardMomentDraft() {
+        val (server, token) = context() ?: return
+        momentDrafts.clear()
+        momentPublishKey = null
+        momentDraftKey = null
+        _state.update {
+            it.copy(composer = MomentComposerState(), composerError = null, composerNotice = null)
+        }
+        scope.launch { runCatching { api.deleteMomentDraft(server.baseUrl, token, UuidV7.newId()) } }
+    }
+
+    /** Author-only audience change (FR-MOM-014); resets the detail page to the new snapshot. */
+    fun updateMomentAudience(audienceScope: MomentAudienceScope, targetAccountIds: List<String> = emptyList()) {
+        val (server, token) = context() ?: return
+        val moment = (_state.value.openedMoment as? UiState.Content)?.value ?: return
+        val choice = MomentAudienceChoice(audienceScope, targetAccountIds).normalized()
+        if (choice.scope == MomentAudienceScope.SPECIFIED && choice.targetAccountIds.isEmpty()) {
+            _state.update {
+                it.copy(momentAction = UiState.Failure(MomentComposerError.SPECIFIED_NEEDS_TARGET.message))
+            }
+            return
+        }
+        val key = momentAudienceKey ?: UuidV7.newId().also { momentAudienceKey = it }
+        _state.update { it.copy(momentAction = UiState.Loading) }
+        scope.launch {
+            when (
+                val result = api.updateMomentAudience(
+                    server.baseUrl,
+                    token,
+                    moment.momentId,
+                    choice.toSpec(),
+                    key,
+                )
+            ) {
+                is ApiResult.Success -> {
+                    momentAudienceKey = null
+                    _state.update {
+                        it.copy(
+                            openedMoment = UiState.Content(result.value),
+                            moments = upsertFeed(it.moments, result.value),
+                            personalSpace = upsertFeed(it.personalSpace, result.value),
+                            momentAction = UiState.Content("受众已更新：${MomentFeed.audienceLabel(result.value)}"),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update { it.copy(momentAction = result.error.toUiState()) }
+            }
+        }
+    }
+
+    fun deleteMoment(momentId: String) {
+        val (server, token) = context() ?: return
+        _state.update { it.copy(momentAction = UiState.Loading) }
+        scope.launch {
+            when (val result = api.deleteMoment(server.baseUrl, token, momentId, UuidV7.newId())) {
+                is ApiResult.Success -> _state.update {
+                    it.copy(
+                        screen = it.momentDetailParent,
+                        openedMoment = null,
+                        moments = removeFromFeed(it.moments, momentId),
+                        personalSpace = removeFromFeed(it.personalSpace, momentId),
+                        momentAction = UiState.Content("动态已删除"),
+                    )
+                }
+                is ApiResult.Failure -> _state.update { it.copy(momentAction = result.error.toUiState()) }
+            }
+        }
+    }
+
+    fun openPersonalSpace(accountId: String) {
+        _state.update {
+            it.copy(
+                screen = AppScreen.PersonalSpace,
+                personalSpaceAccountId = accountId,
+                personalSpace = UiState.Loading,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                momentAction = null,
+            )
+        }
+        loadPersonalSpace()
+    }
+
+    fun loadPersonalSpace(loadMore: Boolean = false) {
+        val (server, token) = context() ?: return
+        val accountId = _state.value.personalSpaceAccountId ?: return
+        if (loadMore && (!_state.value.personalSpaceHasMore || _state.value.personalSpaceLoadingMore)) return
+        val existing = (_state.value.personalSpace as? UiState.Content)?.value.orEmpty()
+        val cursor = if (loadMore) _state.value.personalSpaceCursor else null
+        _state.update {
+            it.copy(
+                personalSpace = if (loadMore) it.personalSpace else UiState.Loading,
+                personalSpaceLoadingMore = loadMore,
+            )
+        }
+        scope.launch {
+            when (val result = api.personalSpace(server.baseUrl, token, accountId, cursor)) {
+                is ApiResult.Success -> {
+                    val merged = if (loadMore) {
+                        MomentFeed.merge(existing, result.value.value.items)
+                    } else {
+                        MomentFeed.sort(result.value.value.items)
+                    }
+                    _state.update {
+                        it.copy(
+                            personalSpace = if (merged.isEmpty()) UiState.Empty else UiState.Content(merged),
+                            personalSpaceCursor = result.value.nextCursor,
+                            personalSpaceHasMore = result.value.hasMore,
+                            personalSpaceLoadingMore = false,
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _state.update {
+                    it.copy(
+                        personalSpace = if (loadMore) it.personalSpace else result.error.toUiState(),
+                        personalSpaceLoadingMore = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissMomentAction() {
+        _state.update { it.copy(momentAction = null) }
+    }
+
+    private fun persistComposerDraft() {
+        val composer = _state.value.composer
+        if (composer.isEmpty) {
+            momentDrafts.clear()
+            return
+        }
+        val audience = composer.audience.normalized()
+        momentDrafts.save(
+            MomentDraftMemory(
+                content = composer.content,
+                mediaIds = composer.mediaIds,
+                audienceScope = audience.scope,
+                targetAccountIds = audience.targetAccountIds,
+            ),
+        )
+    }
+
+    private fun upsertFeed(
+        state: UiState<List<MomentView>>?,
+        moment: MomentView,
+    ): UiState<List<MomentView>>? = when (state) {
+        is UiState.Content -> UiState.Content(MomentFeed.upsert(state.value, moment))
+        UiState.Empty -> UiState.Content(listOf(moment))
+        else -> state
+    }
+
+    private fun removeFromFeed(
+        state: UiState<List<MomentView>>?,
+        momentId: String,
+    ): UiState<List<MomentView>>? {
+        if (state !is UiState.Content) return state
+        val remaining = MomentFeed.remove(state.value, momentId)
+        return if (remaining.isEmpty()) UiState.Empty else UiState.Content(remaining)
     }
 
     // ---------------------------------------------------------------- helpers

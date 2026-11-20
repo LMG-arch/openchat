@@ -7494,3 +7494,60 @@ AAC/MPEG_4 私有缓存文件字节；MediaPlayer 播放字节，单实例），
 `:client:android:testDebugUnitTest --rerun-tasks` **82 项 / 0 失败**，
 `:client:android:assembleDebug` **BUILD SUCCESSFUL**（日志 `p303-verify.log`，局部 SDK
 环境变量子 shell）。**下一任务编号 = T-P4-06**（Android 任务第 5 项，按授权补做序列）。
+
+## 续会话 120（2026-11-20）：T-P4-06 Android 发布动态 / 动态流 / 详情 / 个人空间
+
+**开工定位**：T-P3-03 已合入 develop（merge `1ac0dad`），下一任务 = **T-P4-06**（Android 任务第 5 项）。
+分支 `feature/T-P4-06-android-moments`。任务判据（计划书 line 361）：发布动态页、动态流、详情、个人空间、
+六态与草稿恢复；DoD：**重启后动态仍存在；受众选择可回显**。
+
+**已确认契约（只读核对）**：
+- `POST /api/app/v1/moments`（`MomentPublishRequest{content?, media_ids[], audience?}`，幂等）；
+  `GET /api/app/v1/moments`（动态流，keyset `cursor`/`limit`，倒序）；`GET /api/app/v1/moments/{id}`（详情）；
+  `GET /api/app/v1/accounts/{account_id}/moments`（个人空间）；`PATCH /api/app/v1/moments/{id}/audience`
+  （`MomentAudienceSpec`）；`DELETE /api/app/v1/moments/{id}`；
+  `GET|POST|DELETE /api/app/v1/moment_drafts`（每账号单行，`MomentDraftView{content, media_ids, updated_at}`）。
+- 模型：`MomentView{momentId, authorAccountId, content, audienceScope, audienceVersion, media[], source?, createdAt, updatedAt}`、
+  `MomentListPage{items}`、`MomentAudienceScope{ALL_CONTACTS, SPECIFIED, SELF_ONLY}`、`MomentMediaRefView`。
+- 服务端**不下发受众目标清单**（只回 `audienceScope` + `audienceVersion`），故「受众选择可回显」按
+  scope 回显；`specified` 的目标账号清单仅由本地按账号持久化记忆（不臆造服务端字段）。
+
+**设计决定**：
+1. `moments/MomentComposition.kt` 纯 Kotlin：正文上限 2000 字、图片上限 9、空动态拒绝（OCH-1007 同口径）、
+   `specified` 必须至少一个目标且去重、`all_contacts`/`self_only` 丢弃目标；`toPublishRequest()`；
+   图片保序增删移；草稿还原。
+2. `moments/MomentFeed.kt` 纯 Kotlin：分页合并去重（按 `momentId`，同 id 取新版）、`createdAt` 倒序 +
+   `momentId` 稳定序、本地新发布插入、删除移除；受众回显文案。
+3. `data/MomentDraftStore.kt`：账号隔离本地存储（正文/图片/受众选择），配合服务端草稿；
+   发布成功后清本地草稿；重启后从服务端 `GET /moment_drafts` 恢复正文与图片，受众从本地记忆恢复。
+4. `ApiClient` 增 8 个方法；`AppViewModel` 增 `Moments`（动态流）/ `MomentDetail` / `MomentComposer` /
+   `PersonalSpace` 屏幕与六态字段、草稿保存/恢复、发布、改受众、删除。
+5. Compose：动态流（作者、正文、图片数、来源、受众标签、时间）、发布页（正文计数、图片列表、受众选择、
+   保存草稿、发布）、详情（含修改受众 / 删除）、个人空间（某账号动态）。
+6. 图片复用 T-P3-02 的 `ImageUploadPipeline`：先上传得 `mediaId` 再进入动态草稿的 `media_ids`。
+
+**下一步**：落 notes commit → ApiClient → 纯 Kotlin 层 + 单测 → Store → ViewModel → Compose → 编译 / 单测
+（局部 SDK 环境变量子 shell）→ 决策 / 进度 → 合回 develop。
+
+**本轮续接（2026-11-20，T-P4-06 第 2 轮）已完成**：`moments/MomentComposition.kt`（164 行）、
+`moments/MomentFeed.kt`（64 行）、`data/MomentDraftStore.kt`（45 行）及三份单测
+（`MomentCompositionTest` 131 行 / `MomentFeedTest` 85 行 / `MomentDraftStoreTest` 85 行）已落盘；
+`ApiClient` 已增 8 个动态接口（发布 / 动态流 / 详情 / 个人空间 / 改受众 / 删除 / 草稿 GET-POST-DELETE），
+`AppContainer` 已加 `MomentDraftStore` import。**剩余**：① AppContainer 实际构造 Store；
+② `AppViewModel` 增 Moments / MomentDetail / MomentComposer / PersonalSpace 屏幕与六态、草稿保存恢复、
+发布 / 改受众 / 删除；③ Compose 动态流 / 发布页 / 详情 / 个人空间；④ 跑
+`:client:android:testDebugUnitTest --rerun-tasks` 与 `assembleDebug`（局部 SDK 环境变量子 shell）；
+⑤ 决策 / 进度 / 合回 develop。
+
+**本轮续接（2026-11-20，T-P4-06 第 3 轮）已完成**：AppContainer 已构造 `MomentDraftStore`、
+`AppViewModel` 四屏（Moments / MomentDetail / MomentComposer / PersonalSpace）与六态、
+Compose 动态流 / 发布页 / 详情 / 个人空间均已落盘。编译修复两处：`updateMomentAudience`
+参数 `scope` 遮蔽 `CoroutineScope` → 改名 `audienceScope`；无活动账号时
+`MomentDraftStore.load()` 返回 null。**验证**：`:client:android:testDebugUnitTest`
+**105 项 / 0 失败**，`:client:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 子 shell）。
+实现提交 `788254c`，决策 D-A-333，进度已更新。**T-P4-06 完成**。
+
+**下一任务：T-P5-07**（Android 授权补做序列第 6 项，P5 阶段首项）。开工先读计划书
+T-P5-07 完成判据与 `contracts/` 中对应已登记路由 / DTO，在
+`feature/T-P5-07-...` 分支从零实现；仍用局部 SDK 环境变量子 shell 跑
+`:client:android:testDebugUnitTest` + `assembleDebug`。B-004 真机缺失，T-P8-02 维持缺席。

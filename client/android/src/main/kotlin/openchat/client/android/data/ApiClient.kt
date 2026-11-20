@@ -21,6 +21,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
 import openchat.contracts.model.AccountProfileView
@@ -35,6 +37,12 @@ import openchat.contracts.model.MediaAssetView
 import openchat.contracts.model.MediaUploadRequest
 import openchat.contracts.model.MessageHistoryPage
 import openchat.contracts.model.MessageView
+import openchat.contracts.model.MomentAudienceSpec
+import openchat.contracts.model.MomentDraftSaveRequest
+import openchat.contracts.model.MomentDraftView
+import openchat.contracts.model.MomentListPage
+import openchat.contracts.model.MomentPublishRequest
+import openchat.contracts.model.MomentView
 import openchat.contracts.model.ReadPosition
 import openchat.contracts.model.ReadPositionRequest
 import openchat.contracts.model.RelationList
@@ -294,6 +302,153 @@ class OpenchatApiClient(
         }
         return ApiResult.Failure(errorFrom(response))
     }
+
+    // ---------------------------------------------------------------- moments (T-P4-06)
+
+    suspend fun publishMoment(
+        baseUrl: String,
+        accessToken: String,
+        request: MomentPublishRequest,
+        idempotencyKey: String,
+    ): ApiResult<MomentView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/moments",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(MomentPublishRequest.serializer(), request),
+        )
+
+    /** FR-MOM-004 feed: newest first, keyset cursor carried in the envelope meta. */
+    suspend fun momentsFeed(
+        baseUrl: String,
+        accessToken: String,
+        cursor: String? = null,
+        limit: Int = DEFAULT_PAGE_SIZE,
+    ): ApiResult<Paged<MomentListPage>> =
+        callEnvelope(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/moments",
+            token = accessToken,
+            query = mapOf("cursor" to cursor, "limit" to limit.toString()),
+        )
+
+    suspend fun momentDetail(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+    ): ApiResult<MomentView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/moments/$momentId",
+            token = accessToken,
+        )
+
+    /** FR-MOM-005 personal space of any account, authorized row by row. */
+    suspend fun personalSpace(
+        baseUrl: String,
+        accessToken: String,
+        accountId: String,
+        cursor: String? = null,
+        limit: Int = DEFAULT_PAGE_SIZE,
+    ): ApiResult<Paged<MomentListPage>> =
+        callEnvelope(
+            baseUrl = baseUrl,
+            method = HttpMethod.Get,
+            path = "/api/app/v1/accounts/$accountId/moments",
+            token = accessToken,
+            query = mapOf("cursor" to cursor, "limit" to limit.toString()),
+        )
+
+    suspend fun updateMomentAudience(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+        spec: MomentAudienceSpec,
+        idempotencyKey: String,
+    ): ApiResult<MomentView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Patch,
+            path = "/api/app/v1/moments/$momentId/audience",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(MomentAudienceSpec.serializer(), spec),
+        )
+
+    suspend fun deleteMoment(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/moments/$momentId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    /** Draft presence is carried by `data`: null means "no saved draft". */
+    suspend fun momentDraft(
+        baseUrl: String,
+        accessToken: String,
+    ): ApiResult<MomentDraftView?> =
+        when (
+            val paged = callEnvelope<JsonElement>(
+                baseUrl = baseUrl,
+                method = HttpMethod.Get,
+                path = "/api/app/v1/moment_drafts",
+                token = accessToken,
+            )
+        ) {
+            is ApiResult.Success -> {
+                val data = paged.value.value
+                if (data is JsonNull) {
+                    ApiResult.Success(null, paged.status)
+                } else {
+                    runCatching {
+                        json.decodeFromJsonElement(MomentDraftView.serializer(), data)
+                    }.fold(
+                        onSuccess = { ApiResult.Success(it, paged.status) },
+                        onFailure = { ApiResult.Failure(ApiFailure.Decode(it.message ?: "unexpected draft shape")) },
+                    )
+                }
+            }
+            is ApiResult.Failure -> paged
+        }
+
+    suspend fun saveMomentDraft(
+        baseUrl: String,
+        accessToken: String,
+        request: MomentDraftSaveRequest,
+        idempotencyKey: String,
+    ): ApiResult<MomentDraftView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/moment_drafts",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(MomentDraftSaveRequest.serializer(), request),
+        )
+
+    suspend fun deleteMomentDraft(
+        baseUrl: String,
+        accessToken: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/moment_drafts",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
 
     private suspend inline fun <reified T> call(
         baseUrl: String,

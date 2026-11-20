@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -53,7 +54,10 @@ import openchat.client.android.media.UploadState
 import openchat.client.android.media.VoicePlaybackState
 import openchat.client.android.media.VoiceRecordingState
 import openchat.client.android.media.formatVoiceDuration
+import openchat.client.android.moments.MomentFeed
 import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.MomentAudienceScope
+import openchat.contracts.model.MomentView
 import openchat.contracts.model.RelationView
 
 @Composable
@@ -68,6 +72,7 @@ fun OpenchatRoot(container: AppContainer) {
             credentials = container.agentCredentials,
             network = container.network,
             store = container.store,
+            momentDrafts = container.momentDrafts,
             scope = container.scope,
             voiceRecorder = AndroidVoiceRecorder(appContext),
             voicePlayer = AndroidVoicePlayer(appContext),
@@ -88,6 +93,10 @@ fun OpenchatRoot(container: AppContainer) {
         AppScreen.AccountSwitch -> AccountSwitchScreen(vm, state)
         AppScreen.Conversations -> ConversationsScreen(vm, state)
         AppScreen.Chat -> ChatScreen(vm, state)
+        AppScreen.Moments -> MomentsScreen(vm, state)
+        AppScreen.MomentDetail -> MomentDetailScreen(vm, state)
+        AppScreen.MomentComposer -> MomentComposerScreen(vm, state)
+        AppScreen.PersonalSpace -> PersonalSpaceScreen(vm, state)
     }
 }
 
@@ -234,6 +243,8 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         MenuButton("资料编辑") { vm.go(AppScreen.ProfileEdit) }
         MenuButton("Agent 凭证") { vm.go(AppScreen.AgentCredential) }
         MenuButton("好友申请") { vm.go(AppScreen.RelationRequests) }
+        MenuButton("动态流") { vm.openMoments() }
+        MenuButton("发布动态") { vm.openMomentComposer() }
         MenuButton("切换服务器 / 账号") { vm.go(AppScreen.AccountSwitch) }
         OutlinedButton(onClick = { vm.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("退出当前账号") }
     }
@@ -882,6 +893,343 @@ private fun voiceUploadLabel(state: UploadState?): String = when (state) {
     is UploadState.Uploaded -> "语音已上传"
     is UploadState.Failed -> "语音上传失败：${state.message}，可重试"
 }
+
+// ------------------------------------------------------------------ moments (T-P4-06)
+
+@Composable
+private fun MomentsScreen(vm: AppViewModel, state: AppState) {
+    val self = state.activeAccount?.key?.accountId
+    PageColumn(title = "星语 · 动态流") {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Button(onClick = { vm.openMomentComposer() }, modifier = Modifier.weight(1f)) {
+                Text("发布动态")
+            }
+            OutlinedButton(onClick = { vm.loadMoments() }, modifier = Modifier.weight(1f)) {
+                Text("刷新")
+            }
+        }
+        OutlinedButton(onClick = { vm.go(AppScreen.Home) }, modifier = Modifier.fillMaxWidth()) {
+            Text("返回主页")
+        }
+        MessageBanner(state.momentAction)
+        PageStateHost(
+            state = state.moments ?: UiState.Loading,
+            modifier = Modifier.fillMaxWidth(),
+            emptyText = "还没有可见的动态",
+            onRetry = { vm.loadMoments() },
+        ) { items ->
+            items.forEach { moment ->
+                MomentCard(
+                    moment = moment,
+                    selfAccountId = self,
+                    onOpen = { vm.openMomentDetail(moment) },
+                    onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
+                )
+            }
+            if (state.momentHasMore) {
+                OutlinedButton(
+                    onClick = { vm.loadMoments(loadMore = true) },
+                    enabled = !state.momentsLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (state.momentsLoadingMore) "加载中…" else "加载更多") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentDetailScreen(vm: AppViewModel, state: AppState) {
+    val self = state.activeAccount?.key?.accountId
+    PageColumn(title = "动态详情") {
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+        MessageBanner(state.momentAction)
+        PageStateHost(
+            state = state.openedMoment ?: UiState.Loading,
+            modifier = Modifier.fillMaxWidth(),
+            emptyText = "动态不存在或不可见",
+            onRetry = { vm.loadMomentDetail() },
+        ) { moment ->
+            MomentBody(moment)
+            OutlinedButton(
+                onClick = { vm.openPersonalSpace(moment.authorAccountId) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("查看作者个人空间") }
+
+            if (MomentFeed.isAuthor(moment, self)) {
+                HorizontalDivider()
+                MomentAudienceEditor(
+                    initialScope = moment.audienceScope,
+                    busy = state.momentAction is UiState.Loading,
+                    submitLabel = "保存受众",
+                    onSubmit = { scope, targets -> vm.updateMomentAudience(scope, targets) },
+                )
+                HorizontalDivider()
+                MomentDeleteControl(
+                    busy = state.momentAction is UiState.Loading,
+                    onDelete = { vm.deleteMoment(moment.momentId) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentComposerScreen(vm: AppViewModel, state: AppState) {
+    val composer = state.composer
+    PageColumn(title = "发布动态") {
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+        OutlinedTextField(
+            value = composer.content,
+            onValueChange = vm::editMomentContent,
+            label = { Text("动态正文") },
+            minLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "还可输入 ${composer.remainingChars} 字",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        if (composer.mediaIds.isNotEmpty()) {
+            Text("图片（顺序即展示顺序）", style = MaterialTheme.typography.titleMedium)
+            composer.mediaIds.forEachIndexed { index, mediaId ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("${index + 1}. $mediaId", modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { vm.moveMomentImageUp(mediaId) }, enabled = index > 0) { Text("↑") }
+                    OutlinedButton(
+                        onClick = { vm.moveMomentImageDown(mediaId) },
+                        enabled = index < composer.mediaIds.lastIndex,
+                    ) { Text("↓") }
+                    OutlinedButton(onClick = { vm.removeMomentImage(mediaId) }) { Text("移除") }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("受众", style = MaterialTheme.typography.titleMedium)
+        Text("当前选择：${MomentFeed.audienceLabel(composer.audience)}", style = MaterialTheme.typography.bodyMedium)
+        MomentAudienceEditor(
+            initialScope = composer.audience.scope,
+            initialTargets = composer.audience.targetAccountIds,
+            busy = state.composerBusy,
+            submitLabel = null,
+            onSubmit = { scope, targets ->
+                vm.chooseMomentAudience(scope)
+                if (scope == MomentAudienceScope.SPECIFIED) vm.setMomentAudienceTargets(targets)
+            },
+        )
+
+        state.composerError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error)
+        }
+        MessageBanner(state.composerNotice)
+
+        Button(
+            onClick = { vm.publishMoment() },
+            enabled = !state.composerBusy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (state.composerBusy) "处理中…" else "发布") }
+        OutlinedButton(
+            onClick = { vm.saveMomentDraft() },
+            enabled = !state.composerBusy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("保存草稿") }
+        OutlinedButton(
+            onClick = { vm.discardMomentDraft() },
+            enabled = !state.composerBusy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("放弃草稿") }
+    }
+}
+
+@Composable
+private fun PersonalSpaceScreen(vm: AppViewModel, state: AppState) {
+    val self = state.activeAccount?.key?.accountId
+    PageColumn(title = "个人空间") {
+        OutlinedButton(onClick = { vm.back() }, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+        state.personalSpaceAccountId?.let {
+            Text("账号：$it", style = MaterialTheme.typography.bodyMedium)
+        }
+        MessageBanner(state.momentAction)
+        PageStateHost(
+            state = state.personalSpace ?: UiState.Loading,
+            modifier = Modifier.fillMaxWidth(),
+            emptyText = "该账号暂无可查看的动态",
+            onRetry = { vm.loadPersonalSpace() },
+        ) { items ->
+            items.forEach { moment ->
+                MomentCard(
+                    moment = moment,
+                    selfAccountId = self,
+                    onOpen = { vm.openMomentDetail(moment) },
+                )
+            }
+            if (state.personalSpaceHasMore) {
+                OutlinedButton(
+                    onClick = { vm.loadPersonalSpace(loadMore = true) },
+                    enabled = !state.personalSpaceLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (state.personalSpaceLoadingMore) "加载中…" else "加载更多") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentCard(
+    moment: MomentView,
+    selfAccountId: String?,
+    onOpen: () -> Unit,
+    onOpenSpace: (() -> Unit)? = null,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                if (MomentFeed.isAuthor(moment, selfAccountId)) "我" else moment.authorAccountId,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                moment.content.ifBlank { "（无正文）" },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            val media = MomentFeed.mediaSummary(moment)
+            Text(
+                listOfNotNull(
+                    media.takeIf { it.isNotEmpty() },
+                    MomentFeed.audienceLabel(moment),
+                    sourceLabel(moment.source),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(moment.createdAt, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpen) { Text("详情") }
+                if (onOpenSpace != null) {
+                    OutlinedButton(onClick = onOpenSpace) { Text("个人空间") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentBody(moment: MomentView) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(moment.content.ifBlank { "（无正文）" }, style = MaterialTheme.typography.bodyLarge)
+            Text("作者：${moment.authorAccountId}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "受众：${MomentFeed.audienceLabel(moment)}（版本 ${moment.audienceVersion}）",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            MomentFeed.mediaSummary(moment).takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(sourceLabel(moment.source), style = MaterialTheme.typography.bodySmall)
+            Text("发布于 ${moment.createdAt}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Audience picker shared by the composer and the detail page (FR-MOM-012 / 014). */
+@Composable
+private fun MomentAudienceEditor(
+    initialScope: MomentAudienceScope,
+    initialTargets: List<String> = emptyList(),
+    busy: Boolean,
+    submitLabel: String?,
+    onSubmit: (MomentAudienceScope, List<String>) -> Unit,
+) {
+    var scope by remember(initialScope) { mutableStateOf(initialScope) }
+    var targets by remember(initialTargets) {
+        mutableStateOf(initialTargets.joinToString(", "))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        AudienceChoice("全部联系人", scope == MomentAudienceScope.ALL_CONTACTS, busy) {
+            scope = MomentAudienceScope.ALL_CONTACTS
+            if (submitLabel == null) onSubmit(scope, emptyList())
+        }
+        AudienceChoice("指定联系人", scope == MomentAudienceScope.SPECIFIED, busy) {
+            scope = MomentAudienceScope.SPECIFIED
+            if (submitLabel == null) onSubmit(scope, parseAccountIds(targets))
+        }
+        AudienceChoice("仅自己", scope == MomentAudienceScope.SELF_ONLY, busy) {
+            scope = MomentAudienceScope.SELF_ONLY
+            if (submitLabel == null) onSubmit(scope, emptyList())
+        }
+    }
+    if (scope == MomentAudienceScope.SPECIFIED) {
+        OutlinedTextField(
+            value = targets,
+            onValueChange = {
+                targets = it
+                if (submitLabel == null) onSubmit(MomentAudienceScope.SPECIFIED, parseAccountIds(it))
+            },
+            label = { Text("目标账号 ID（逗号分隔）") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (submitLabel != null) {
+        Button(
+            onClick = { onSubmit(scope, parseAccountIds(targets)) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(submitLabel) }
+    }
+}
+
+@Composable
+private fun RowScope.AudienceChoice(label: String, selected: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val modifier = Modifier.weight(1f)
+    if (selected) {
+        Button(onClick = onClick, enabled = !busy, modifier = modifier) { Text(label) }
+    } else {
+        OutlinedButton(onClick = onClick, enabled = !busy, modifier = modifier) { Text(label) }
+    }
+}
+
+@Composable
+private fun MomentDeleteControl(busy: Boolean, onDelete: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    if (!confirming) {
+        OutlinedButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("删除动态")
+        }
+    } else {
+        Text("删除后不可恢复，确认删除？")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = { confirming = false; onDelete() },
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+            ) { Text("确认删除") }
+            OutlinedButton(
+                onClick = { confirming = false },
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+            ) { Text("取消") }
+        }
+    }
+}
+
+private fun parseAccountIds(raw: String): List<String> =
+    raw.split(',', '，', ' ', '\n', '\t')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
 
 // ------------------------------------------------------------------ shared bits
 
