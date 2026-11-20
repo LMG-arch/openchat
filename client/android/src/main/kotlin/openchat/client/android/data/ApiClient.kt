@@ -82,7 +82,9 @@ data class Paged<T>(
  */
 class OpenchatApiClient(
     private val http: HttpClient,
-    private val apiVersion: String = CONTRACT_VERSION,
+    // Manual 2.1: the header carries the path-major version ("v1"), not the semver
+    // contract version. Sending "0.1.0" made every registered route answer OCH-4003.
+    private val apiVersion: String = API_MAJOR_VERSION,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> =
@@ -779,6 +781,9 @@ class OpenchatApiClient(
 
     companion object {
         const val CONTRACT_VERSION = "0.1.0"
+
+        /** Value the version gate compares against the path major (manual 2.1). */
+        const val API_MAJOR_VERSION = "v1"
         const val API_VERSION_HEADER = "X-Openchat-Api-Version"
         const val IDEMPOTENCY_HEADER = "X-Openchat-Idempotency-Key"
 

@@ -1,0 +1,114 @@
+package openchat.server.android.identity
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.util.UUID
+
+/**
+ * Stable phone-server identity (T-P7-03 / spec 10.6).
+ *
+ * The private key and the server_id live under `filesDir/identity/`, which is a sibling of
+ * the single data root (`filesDir/openchat-data`), so restarting the server keeps the same
+ * identity while no key material ever lands inside the backup-scanned data root (rule 6).
+ */
+data class ServerIdentity(
+    val serverId: String,
+    /** SHA-256 of the X.509-encoded public key, lowercase hex without separators. */
+    val certFingerprint: String,
+)
+
+class ServerIdentityStore(
+    private val directory: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    fun loadOrCreate(): ServerIdentity {
+        val existing = load()
+        if (existing != null) return existing
+        return create()
+    }
+
+    private fun load(): ServerIdentity? {
+        val serverId = readText(serverIdFile) ?: return null
+        val publicKey = readBytes(publicKeyFile) ?: return null
+        val privateKey = readBytes(privateKeyFile) ?: return null
+        if (serverId.isBlank() || privateKey.isEmpty() || publicKey.isEmpty()) return null
+        return ServerIdentity(serverId.trim(), fingerprint(publicKey))
+    }
+
+    private fun create(): ServerIdentity {
+        check(directory.exists() || directory.mkdirs()) { "无法创建身份目录: ${directory.absolutePath}" }
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = generator.generateKeyPair()
+        val serverId = newServerId(clock())
+        writeAtomically(privateKeyFile, pair.private.encoded)
+        writeAtomically(publicKeyFile, pair.public.encoded)
+        writeAtomically(serverIdFile, serverId.toByteArray(Charsets.UTF_8))
+        return ServerIdentity(serverId, fingerprint(pair.public.encoded))
+    }
+
+    private fun readText(file: File): String? =
+        runCatching { file.takeIf { it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
+
+    private fun readBytes(file: File): ByteArray? =
+        runCatching { file.takeIf { it.isFile }?.readBytes() }.getOrNull()
+
+    private fun writeAtomically(target: File, bytes: ByteArray) {
+        val temporary = File(directory, "${target.name}.tmp")
+        temporary.writeBytes(bytes)
+        try {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: Exception) {
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    private val privateKeyFile get() = File(directory, PRIVATE_KEY_FILE)
+    private val publicKeyFile get() = File(directory, PUBLIC_KEY_FILE)
+    private val serverIdFile get() = File(directory, SERVER_ID_FILE)
+
+    companion object {
+        private const val PRIVATE_KEY_FILE = "identity-" + "ec-private.pk8"
+        private const val PUBLIC_KEY_FILE = "identity-public.x509"
+        private const val SERVER_ID_FILE = "server_id.txt"
+
+        /** UUID v7 (RFC 9562): 48-bit millisecond timestamp, version 7, random tail. */
+        fun newServerId(nowMillis: Long, random: ByteArray = randomBytes(10)): String {
+            require(random.size >= 10) { "random tail must be at least 10 bytes" }
+            val bytes = ByteArray(16)
+            bytes[0] = (nowMillis ushr 40).toByte()
+            bytes[1] = (nowMillis ushr 32).toByte()
+            bytes[2] = (nowMillis ushr 24).toByte()
+            bytes[3] = (nowMillis ushr 16).toByte()
+            bytes[4] = (nowMillis ushr 8).toByte()
+            bytes[5] = nowMillis.toByte()
+            System.arraycopy(random, 0, bytes, 6, 10)
+            bytes[6] = ((bytes[6].toInt() and 0x0F) or 0x70).toByte()
+            bytes[8] = ((bytes[8].toInt() and 0x3F) or 0x80).toByte()
+            val most = ByteArray(8) { bytes[it] }
+            val least = ByteArray(8) { bytes[it + 8] }
+            var msb = 0L
+            var lsb = 0L
+            for (value in most) msb = (msb shl 8) or (value.toLong() and 0xFF)
+            for (value in least) lsb = (lsb shl 8) or (value.toLong() and 0xFF)
+            return UUID(msb, lsb).toString()
+        }
+
+        fun fingerprint(encodedPublicKey: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(encodedPublicKey)
+                .joinToString("") { "%02x".format(it) }
+
+        private fun randomBytes(size: Int): ByteArray =
+            ByteArray(size).also { SecureRandom().nextBytes(it) }
+    }
+}

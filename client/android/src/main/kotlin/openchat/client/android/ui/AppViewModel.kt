@@ -86,10 +86,23 @@ import openchat.client.android.account.AccountStatusConsole
 import openchat.client.android.account.DeletionFlow
 import openchat.client.android.account.DeletionFlowState
 import openchat.client.android.account.PresenceChoice
+import openchat.client.android.data.ModePreferences
 import openchat.client.android.groups.GroupConsole
+import openchat.client.android.mode.AppRunMode
+import openchat.client.android.mode.LoopbackEndpoint
+import openchat.client.android.mode.ModeInitStatus
+import openchat.client.android.mode.ModeRuntime
+import openchat.client.android.mode.RunModePlan
+import openchat.client.android.mode.plan
 
 /** Top-level destinations. The back stack is deliberately flat for this task. */
 sealed interface AppScreen {
+    /** Startup page: choose client / server / combined mode (spec 9.2). */
+    data object ModeSelection : AppScreen
+
+    /** Phone-server management page: state, address, port, scope, last status. */
+    data object ServerHost : AppScreen
+
     data object ServerSelection : AppScreen
     data object Auth : AppScreen
     data object Home : AppScreen
@@ -123,7 +136,14 @@ sealed interface AppScreen {
  * blank screens.
  */
 data class AppState(
-    val screen: AppScreen = AppScreen.ServerSelection,
+    val screen: AppScreen = AppScreen.ModeSelection,
+    /** Run-mode plan for this process (T-P7-03 / spec C31, C34). */
+    val runModePlan: RunModePlan = AppRunMode.CLIENT_ONLY.plan(),
+    val modeInit: ModeInitStatus = ModeInitStatus.IDLE,
+    val modeMetadata: ServerMetadata? = null,
+    val modeMessage: UiState<String>? = null,
+    /** Last status persisted by the previous run ("查看上次状态", spec 9.2). */
+    val lastModeStatus: String? = null,
     val servers: UiState<List<ServerProfile>> = UiState.Empty,
     /** Server picked on the selection page; auth always acts against this one. */
     val selectedServer: ServerProfile? = null,
@@ -237,6 +257,10 @@ class AppViewModel(
     private val voiceRecorder: VoiceRecorderPort? = null,
     /** Platform player; null means playback reports a clear failure. */
     private val voicePlayer: VoicePlayerPort? = null,
+    /** Device-level mode choice; null in tests that do not exercise the mode pages. */
+    private val modePreferences: ModePreferences? = null,
+    /** Foreground-service seam; null means the mode page cannot start a local server. */
+    private val modeRuntime: ModeRuntime? = null,
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -269,6 +293,12 @@ class AppViewModel(
 
     init {
         refreshServers()
+        _state.update {
+            it.copy(
+                runModePlan = (modePreferences?.mode?.value ?: AppRunMode.CLIENT_ONLY).plan(),
+                lastModeStatus = modePreferences?.lastStatus(),
+            )
+        }
     }
 
     // ---------------------------------------------------------------- navigation
@@ -278,7 +308,16 @@ class AppViewModel(
             openProfileEditor()
             return
         }
-        _state.update { it.copy(screen = screen) }
+        _state.update {
+            it.copy(
+                screen = screen,
+                lastModeStatus = if (screen == AppScreen.ModeSelection) {
+                    modePreferences?.lastStatus()
+                } else {
+                    it.lastModeStatus
+                },
+            )
+        }
         when (screen) {
             AppScreen.Profile -> loadProfile()
             AppScreen.AgentCredential -> loadCredential()
@@ -295,7 +334,9 @@ class AppViewModel(
 
     fun back(): AppScreen {
         val target = when (_state.value.screen) {
-            AppScreen.ServerSelection -> AppScreen.ServerSelection
+            AppScreen.ModeSelection -> AppScreen.ModeSelection
+            AppScreen.ServerSelection -> AppScreen.ModeSelection
+            AppScreen.ServerHost -> AppScreen.ModeSelection
             AppScreen.Auth, AppScreen.Home -> AppScreen.ServerSelection
             AppScreen.Chat -> AppScreen.Conversations
             AppScreen.Conversations -> AppScreen.Home
@@ -384,6 +425,126 @@ class AppViewModel(
      */
     fun currentServer(): ServerProfile? =
         _state.value.selectedServer ?: registry.servers().lastOrNull()
+
+    // ---------------------------------------------------------------- run mode
+
+    /**
+     * Applies one of the three single-APK modes (spec C31 / C34).
+     *
+     * Client-only leaves the device untouched. Server-only and combined request a
+     * user-initiated foreground-service start; combined then proves the loopback path by
+     * reading the registered metadata route and remembering the returned server id.
+     */
+    fun selectMode(mode: AppRunMode, port: Int = LoopbackEndpoint.DEFAULT_PORT) {
+        modePreferences?.choose(mode)
+        val plan = mode.plan(port)
+        _state.update {
+            it.copy(
+                runModePlan = plan,
+                modeInit = if (plan.startsLocalServer) ModeInitStatus.STARTING else ModeInitStatus.IDLE,
+                modeMetadata = null,
+                modeMessage = null,
+                screen = if (plan.startsLocalServer) AppScreen.ServerHost else AppScreen.ServerSelection,
+            )
+        }
+        if (!plan.startsLocalServer) {
+            recordModeStatus("${mode.label}：未启动本地服务器")
+            return
+        }
+        val runtime = modeRuntime ?: run {
+            failMode("当前环境没有可用的前台服务运行时，无法启动手机服务器")
+            return
+        }
+        val bindHost = plan.bindHost ?: LoopbackEndpoint.HOST
+        val error = runtime.startLocalServer(bindHost, port)
+        if (error != null) {
+            failMode("启动前台服务失败：$error")
+            return
+        }
+        recordModeStatus("${mode.label}：已请求启动手机服务器（$bindHost:$port）")
+        val loopback = plan.loopbackBaseUrl
+        if (plan.clientEnabled && loopback != null) {
+            probeLoopback(loopback)
+        } else {
+            _state.update {
+                it.copy(
+                    modeInit = ModeInitStatus.STARTING,
+                    modeMessage = UiState.Content("已请求启动，请在常驻通知中确认运行状态"),
+                )
+            }
+        }
+    }
+
+    /** Stops the local foreground service from the phone-server page. */
+    fun stopLocalServer() {
+        val error = modeRuntime?.stopLocalServer()
+        if (error != null) {
+            failMode("停止前台服务失败：$error")
+            return
+        }
+        recordModeStatus("已请求停止手机服务器")
+        _state.update {
+            it.copy(
+                modeInit = ModeInitStatus.IDLE,
+                modeMetadata = null,
+                modeMessage = UiState.Content("已请求停止手机服务器"),
+            )
+        }
+    }
+
+    fun dismissModeMessage() {
+        _state.update { it.copy(modeMessage = null) }
+    }
+
+    /**
+     * The foreground service needs a moment to bind the socket, so the probe retries a
+     * few times. Success is only reported after the registered metadata route answers —
+     * never from the fact that a start intent was sent.
+     */
+    private fun probeLoopback(baseUrl: String) {
+        scope.launch {
+            var lastFailure: String? = null
+            repeat(PROBE_ATTEMPTS) { attempt ->
+                when (val result = api.checkServer(baseUrl)) {
+                    is ApiResult.Success -> {
+                        val meta = result.value
+                        val profile = ServerProfile(
+                            serverId = meta.serverId,
+                            displayName = meta.displayName.ifBlank { "本机手机服务器" },
+                            baseUrl = baseUrl,
+                        )
+                        registry.addServer(profile)
+                        refreshServers()
+                        recordModeStatus("组合模式：回环服务器 ${meta.serverId} 就绪")
+                        _state.update {
+                            it.copy(
+                                modeInit = ModeInitStatus.READY,
+                                modeMetadata = meta,
+                                modeMessage = UiState.Content("回环连接成功：${meta.displayName}"),
+                                selectedServer = profile,
+                            )
+                        }
+                        return@launch
+                    }
+                    is ApiResult.Failure -> lastFailure = result.error.message
+                }
+                if (attempt < PROBE_ATTEMPTS - 1) delay(PROBE_DELAY_MS)
+            }
+            failMode("回环探测失败：${lastFailure ?: "服务器未响应"}")
+        }
+    }
+
+    private fun failMode(message: String) {
+        recordModeStatus(message)
+        _state.update {
+            it.copy(modeInit = ModeInitStatus.FAILED, modeMessage = UiState.Failure(message))
+        }
+    }
+
+    private fun recordModeStatus(status: String) {
+        modePreferences?.recordStatus(status)
+        _state.update { it.copy(lastModeStatus = status) }
+    }
 
     // ---------------------------------------------------------------- auth
 
@@ -2593,5 +2754,9 @@ class AppViewModel(
 
     private companion object {
         const val DEVICE_ID_KEY = "openchat.device.id"
+
+        /** Loopback probe: 10 attempts x 300 ms covers engine startup without a long UI stall. */
+        const val PROBE_ATTEMPTS = 10
+        const val PROBE_DELAY_MS = 300L
     }
 }

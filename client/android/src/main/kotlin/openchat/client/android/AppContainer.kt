@@ -8,6 +8,7 @@ import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.AndroidNetworkMonitor
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.ModePreferences
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
@@ -16,6 +17,8 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.data.SharedPreferencesKeyValueStore
 import openchat.client.android.data.SyncPollingConnection
 import openchat.client.android.data.ThemePreferences
+import openchat.client.android.mode.AndroidModeRuntime
+import openchat.client.android.mode.ModeRuntime
 
 /**
  * Manual dependency container (kept explicit instead of a DI framework).
@@ -34,6 +37,10 @@ class AppContainer(context: Context) {
     val themePreferences = ThemePreferences(store)
     val agentCredentials = AgentCredentialStore(scoped)
     val network: NetworkMonitor = AndroidNetworkMonitor(appContext)
+
+    /** Single-APK run mode (T-P7-03): device-level choice and foreground-service seam. */
+    val modePreferences = ModePreferences(store)
+    val modeRuntime: ModeRuntime = AndroidModeRuntime(appContext)
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

@@ -63,6 +63,9 @@ import openchat.client.android.media.UploadState
 import openchat.client.android.media.VoicePlaybackState
 import openchat.client.android.media.VoiceRecordingState
 import openchat.client.android.media.formatVoiceDuration
+import openchat.client.android.mode.AppRunMode
+import openchat.client.android.mode.LoopbackEndpoint
+import openchat.client.android.mode.ModeInitStatus
 import openchat.client.android.moments.MomentFeed
 import openchat.client.android.ui.theme.LocalThemeDefinition
 import openchat.client.android.ui.theme.ThemeAppearance
@@ -88,13 +91,19 @@ fun OpenchatRoot(container: AppContainer) {
             scope = container.scope,
             voiceRecorder = AndroidVoiceRecorder(appContext),
             voicePlayer = AndroidVoicePlayer(appContext),
+            modePreferences = container.modePreferences,
+            modeRuntime = container.modeRuntime,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.screen != AppScreen.ServerSelection) { vm.back() }
+    BackHandler(
+        enabled = state.screen != AppScreen.ModeSelection && state.screen != AppScreen.ServerSelection,
+    ) { vm.back() }
 
     when (state.screen) {
+        AppScreen.ModeSelection -> ModeSelectionScreen(vm, state)
+        AppScreen.ServerHost -> ServerHostScreen(vm, state)
         AppScreen.ServerSelection -> ServerSelectionScreen(vm, state)
         AppScreen.Auth -> AuthScreen(vm, state)
         AppScreen.Home -> HomeScreen(vm, state)
@@ -267,6 +276,7 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         MenuButton("账号状态") { vm.go(AppScreen.AccountStatus) }
         MenuButton("注销账号") { vm.go(AppScreen.AccountDeletion) }
         MenuButton("切换服务器 / 账号") { vm.go(AppScreen.AccountSwitch) }
+        MenuButton("运行模式 / 手机服务器") { vm.go(AppScreen.ModeSelection) }
         OutlinedButton(onClick = { vm.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("退出当前账号") }
     }
 }
@@ -1306,6 +1316,106 @@ private fun parseAccountIds(raw: String): List<String> =
         .distinct()
 
 // ------------------------------------------------------------------ shared bits
+
+// ------------------------------------------------------------------ run mode
+
+/**
+ * Startup and mode-selection page (T-P7-03 / spec 9.2): three entries, the current
+ * initialization state and the last status persisted by the previous run.
+ */
+@Composable
+private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
+    PageColumn(title = "星语 · 运行模式") {
+        LabeledValue("当前模式", state.runModePlan.mode.label)
+        LabeledValue("初始化状态", state.modeInit.label)
+        LabeledValue("上次状态", state.lastModeStatus ?: "暂无记录")
+        MessageBanner(state.modeMessage)
+        AppRunMode.entries.forEach { mode ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                    Text(mode.description, style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = { vm.selectMode(mode) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (mode == state.runModePlan.mode) "重新应用此模式" else "选择此模式")
+                    }
+                }
+            }
+        }
+        if (state.runModePlan.clientEnabled) {
+            OutlinedButton(
+                onClick = { vm.go(AppScreen.ServerSelection) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("进入客户端") }
+        } else {
+            Text(
+                "仅手机服务器模式下客户端界面停用；其他设备通过本机地址连接。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        OutlinedButton(
+            onClick = { vm.go(AppScreen.ServerHost) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("手机服务器管理") }
+    }
+}
+
+/**
+ * Phone-server management page (spec 10.x): state, address, port, reach, storage and the
+ * ongoing notification. Failure states never claim messages were delivered (AC-24).
+ */
+@Composable
+private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
+    val plan = state.runModePlan
+    val bindHost = plan.bindHost ?: LoopbackEndpoint.HOST
+    val port = LoopbackEndpoint.DEFAULT_PORT
+    PageColumn(title = "手机服务器") {
+        LabeledValue("运行状态", state.modeInit.label)
+        LabeledValue("运行模式", plan.mode.label)
+        LabeledValue("监听地址", "$bindHost:$port")
+        LabeledValue(
+            "访问范围",
+            if (bindHost == "0.0.0.0") "局域网可达（需同一网络）" else "仅本机回环 127.0.0.1",
+        )
+        LabeledValue("存储", "数据统一收拢在手机服务器数据根目录内，备份输出目录在根目录之外")
+        LabeledValue("常驻通知", "运行期间显示不可隐藏的通知；异常停止不会误报消息已送达")
+        LabeledValue("服务器 ID", state.modeMetadata?.serverId ?: "启动后由服务器公布")
+        LabeledValue("证书指纹", state.modeMetadata?.certFingerprint ?: "启动后由服务器公布")
+        LabeledValue("日志", "通过常驻通知与系统日志查看运行状态")
+        MessageBanner(state.modeMessage)
+        if (plan.startsLocalServer) {
+            Button(
+                onClick = { vm.selectMode(plan.mode) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("启动 / 重启手机服务器") }
+            OutlinedButton(
+                onClick = { vm.stopLocalServer() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("停止手机服务器") }
+        }
+        if (plan.clientEnabled) {
+            OutlinedButton(
+                onClick = { vm.go(AppScreen.ServerSelection) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("进入客户端") }
+        }
+        OutlinedButton(
+            onClick = { vm.go(AppScreen.ModeSelection) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("返回运行模式") }
+        if (state.modeInit == ModeInitStatus.FAILED) {
+            Text(
+                "启动失败时不会虚报运行状态；请检查常驻通知或重新启动。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
 
 @Composable
 private fun PageColumn(title: String, content: @Composable () -> Unit) {
