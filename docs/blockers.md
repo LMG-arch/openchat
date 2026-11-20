@@ -22,3 +22,9 @@
 - **依据**：`client/android` 与 `server/android` 此前只有 `.gitkeep` + `build.gradle.kts`（Kotlin 源码 0 行、无 Manifest/Activity/Service）；此前因 B-002 整体跳过，实现从未落盘。
 - **约束**：按计划书对应 DoD / AC / CT 逐项实现，禁止放宽判据、禁止改冻结基线；Android 编译环境变量只在任务子 shell 内局部设置，不写入 `env.ps1` 或系统环境；`settings.gradle.kts` 条件包含现状不变。
 - **仍未解除**：B-004 真机缺失 → T-P8-02 维持缺席、不伪造真机报告。
+
+## 2026-11-20 B-002 补做进度更新（T-P3-02 完成）
+
+- T-P3-02 已从零实现并验证：`client/android` 媒体层 4 个源文件 + 3 个判据文件，`testDebugUnitTest` 63 项 / 0 失败、`assembleDebug` BUILD SUCCESSFUL（局部 SDK 环境变量子 shell，未写全局环境）。
+- 9 项补做剩余：T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03（T-P1-09 / T-P2-11 / T-P3-02 已完成）。
+- B-004 真机缺失仍未解除，T-P8-02 维持缺席、不伪造真机报告。

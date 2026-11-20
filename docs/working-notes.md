@@ -7450,3 +7450,13 @@ DoD：无相册权限时其他核心功能可用（AC-14）。
 
 **下一步**：落 notes commit → 契约 DTO 名核对 → 纯 Kotlin 三件 + 单测 → ApiClient 媒体接口 →
 ViewModel / Compose → Manifest / 适配 → 编译与单测（局部 SDK 环境变量子 shell）→ 决策 / 进度 → 合回 develop。
+
+**T-P3-02 收口（2026-11-20）**：实现提交 `a070727`（纯 Kotlin 媒体层）+
+`8c0be0e`（ApiClient 媒体接口 + ViewModel + Compose 预览 / 上传 / 发送）、决策
+`D-A-331`、Manifest 声明 `READ_MEDIA_IMAGES` 与 `READ_EXTERNAL_STORAGE(maxSdk=32)`
+（Photo Picker 路径无需权限）。判据：`ImageSelectionTest` 10 项 +
+`ImageCompressionTest` 9 项 + `ImageUploadPipelineTest` 6 项，
+`:client:android:testDebugUnitTest --rerun-tasks` **63 项 / 0 失败**（日志
+`D:/work/toolchain/tmp/p302-test.log`），`:client:android:assembleDebug`
+**BUILD SUCCESSFUL**（`p302-verify.log`；局部 SDK 环境变量子 shell）。
+**下一任务编号 = T-P3-03**（Android 任务第 4 项）。
