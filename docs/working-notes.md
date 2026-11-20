@@ -7804,6 +7804,7 @@ Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:t
 因此**不再新增判据**（重复判定会造双源），本轮改为：复核该判据真实通过 → 收口本分支为「重复开工、
 零新增代码」并合回 develop / 或直接删除重复分支。
 
-**下一步**：跑 `test_contract_version_consistency_guard.py` 验证 → 在 `docs/decisions-auto.md` 登记
-「重复开工复核」→ 更新 `docs/01-progress.md` 断点卡 → 合回 `develop` 并删除 `feature/T-P8-08-compat-baseline-guard`
-（分支无独有代码，仅笔记）。
+**收口（2026-11-21，D-A-338）**：`test_contract_version_consistency_guard.py` 3 项实测 **OK / 0 失败**
+（Python 3.13 + `PYTHONPATH=D:/work/toolchain/pylib`；系统 Python 3.15 无 PyYAML，需用项目工具链库）。
+已在 `docs/decisions-auto.md` 登记 D-A-338、更新 `docs/01-progress.md` 断点卡，合回 `develop`。
+**零新增判据 / 零代码 / 零契约 / 零生成物改动**；下一任务编号仍为「无」，仅 T-P8-02 因 B-004 维持缺席。

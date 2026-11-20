@@ -4895,3 +4895,10 @@
   - **依据**：规格 C31 / C34（同一 APK 三模式）、9.2（启动与模式选择页：三入口、初始化状态、上次状态）、10.7（组合模式同机运行、内部接口或回环、模块边界不变、同机默认监听回环）；计划书 T-P7-03（line 400，DoD AC-26 第一句「三模式均可运行」）；手册 2.1（版本头与路径主版本一致）；硬约束 2 / 6 / 8。
   - **验证**：新增 `AppRunModeTest` / `LoopbackMetadataTest` / `ModePreferencesTest`（client）与 `ServerIdentityStoreTest`（server）；`LoopbackMetadataTest` 用真实 Ktor Netty 在 127.0.0.1 随机端口启动元信息模块，经生产 `OpenchatApiClient.checkServer` 解出同一 `server_id`。`:client:android:testDebugUnitTest --rerun-tasks` **168 项 / 0 失败**，`:server:android:testDebugUnitTest --rerun-tasks` **65 项 / 0 失败**，`:client:android:assembleDebug` **BUILD SUCCESSFUL**（约 20 MB APK，含内嵌服务器；局部 SDK 环境变量子 shell，未写全局环境）。
   - **取舍**：AC-26 后半（隧道 / 中继不可读明文）属 T-P7-04 既有范围，本任务不实现、不宣称；真机三模式切换与前台服务动态行为未做真机验证（B-004 无设备，T-P8-02 维持缺席，不伪造报告），以模式计划、回环真实 HTTP 通路、身份持久化与前端状态机判据覆盖 DoD。
+
+- **2026-11-21 兼容基线版本一致性守卫「重复开工」复核（D-A-338）**：
+  - **问题**：本分支开工笔记（`cc62837`）拟新增「`compat.baseline.json` 版本号 ↔ `version.yaml` 同步」判据，但该判据已于更早提交 `c51c0fd`（D-A-294）实现并随 `develop` 合入；若按笔记继续施工会写出第二套同义判据，形成双源并增加误报维护面。
+  - **实测事实**：`git merge-base --is-ancestor c51c0fd HEAD` 成立（该提交是当前分支祖先）；`tests/unit/test_contract_version_consistency_guard.py`（215 行 / 3 项）已存在，逐项覆盖 `version.yaml.contract_version == 基线 contract_version`、`== 基线 generated_from_contract_version`、`event_contract_version == 基线 event_contract_version`，并含扫描面非平凡与纯函数负向自证；当前基线实测 `contract_version=0.1.0`、`generated_from_contract_version=0.1.0`、`event_contract_version=1`，与 `version.yaml` 一致。以项目 Python 3.13 + `D:/work/toolchain/pylib` 运行该 3 项，**OK / 0 失败**。
+  - **决定**：**不新增任何判据、不改契约源 / 生成物 / 代码**；本分支仅保留「重复开工识别」笔记并合回 `develop`，避免留下未合并的重复分支。断点卡下一任务编号维持「无」。
+  - **依据**：硬约束 5（禁止冗余死代码 / 无意义重复）；D-A-294 的判据语义已完整覆盖本候选来源；重复判定会造双源，后续任一实现改动需同步两处，违背「唯一真相源」原则。
+  - **取舍**：本轮未重跑 `dev check`（零代码 / 零契约 / 零生成物变更，仅文档），以目标判据 3 项实测通过为 DoD 证据；不把「已由 D-A-294 完成」虚报为本轮新增成果。
