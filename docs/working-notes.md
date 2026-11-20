@@ -7695,3 +7695,15 @@ B-004 真机仍缺，T-P8-02 维持缺席。
 
 **下一步**：落 notes commit → 纯 Kotlin 五件 + 单测 → Manifest / Service / Runtime → build.gradle 测试依赖 →
 局部 SDK 子 shell 跑 `:server:android:testDebugUnitTest --rerun-tasks` + `assembleDebug` → 决策 / 进度 → 合回 develop。
+
+### T-P7-02 收口（2026-11-20）
+
+实现提交见本轮 `feature/T-P7-02-android-foreground-service`。新增 `runtime/ServerRuntime.kt`
+（`ServerModule` / `ServerModuleRegistry` / `KtorAndroidServerRuntime` / Ktor Netty 引擎）、
+`service/OpenchatServerService.kt`（前台服务、常驻通知、停止 / 重启动作、`START_NOT_STICKY`、
+网络回调地址提示、用户主动启动门禁、outbox 启动恢复）与 `src/main/AndroidManifest.xml`；
+`build.gradle.kts` 增 JUnit 5 测试配置与 `jvmTarget=17`。判据 7 个测试类共 **60 项 / 0 失败**，
+`:server:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 子 shell）。决策 D-A-336。
+
+**下一任务编号 = T-P7-03**（Android 补做第 9 项，也是最后一项：单 APK 三模式与模式切换、
+组合模式回环通信，依赖 T-P7-02）；B-004 真机仍缺，T-P8-02 维持缺席。

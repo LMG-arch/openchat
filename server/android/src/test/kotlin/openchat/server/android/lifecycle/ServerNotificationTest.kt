@@ -1,0 +1,95 @@
+package openchat.server.android.lifecycle
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ServerNotificationTest {
+    private val address = ServerAddress("192.168.1.20", 8080)
+
+    private fun state(phase: ServerPhase, bound: ServerAddress? = null) = ServerLifecycleState(
+        phase = phase,
+        requested = address,
+        bound = bound,
+    )
+
+    @Test
+    fun `stopped server has no notification`() {
+        val model = ServerNotifications.forState(state(ServerPhase.STOPPED))
+        assertFalse(model.visible)
+    }
+
+    @Test
+    fun `running server shows access address and stays ongoing`() {
+        val model = ServerNotifications.forState(state(ServerPhase.RUNNING, bound = address))
+
+        assertTrue(model.visible)
+        assertTrue(model.ongoing)
+        assertEquals(ServerNotifications.CHANNEL_ID, model.channelId)
+        assertEquals(ServerNotifications.NOTIFICATION_ID, model.notificationId)
+        assertEquals(ServerNotificationAction.STOP, model.action)
+        assertTrue(model.text.contains("192.168.1.20:8080"))
+    }
+
+    @Test
+    fun `starting shows requested address`() {
+        val model = ServerNotifications.forState(state(ServerPhase.STARTING))
+        assertTrue(model.visible)
+        assertTrue(model.text.contains("正在启动"))
+        assertTrue(model.text.contains("192.168.1.20:8080"))
+    }
+
+    @Test
+    fun `stopping offers no action`() {
+        val model = ServerNotifications.forState(state(ServerPhase.STOPPING))
+        assertEquals(ServerNotificationAction.NONE, model.action)
+    }
+
+    @Test
+    fun `failed server offers restart and states data is retained`() {
+        val model = ServerNotifications.forState(state(ServerPhase.FAILED))
+
+        assertEquals(ServerNotificationAction.RESTART, model.action)
+        assertTrue(model.visible)
+        assertTrue(model.text.contains("数据与未确认队列已保留"))
+        assertTrue(model.text.contains("服务端确认前不视为已送达"))
+    }
+
+    @Test
+    fun `no visible state claims a message was delivered`() {
+        val models = listOf(ServerPhase.STARTING, ServerPhase.RUNNING, ServerPhase.STOPPING, ServerPhase.FAILED)
+            .map { ServerNotifications.forState(state(it, bound = address)) }
+
+        models.forEach { model ->
+            assertFalse(model.title.contains("消息已送达"), "title must not claim delivery: ${model.title}")
+            assertFalse(model.text.contains("消息已送达"), "text must not claim delivery: ${model.text}")
+        }
+        // The failed state may mention the phrase only to deny it.
+        assertFalse(models[1].text.contains("已送达"))
+        assertFalse(models[2].text.contains("已送达"))
+    }
+
+    @Test
+    fun `address notice is carried into the model`() {
+        val notice = "网络地址 192.168.1.20:8080 已不可用"
+        val model = ServerNotifications.forState(state(ServerPhase.RUNNING, bound = address), notice)
+        assertEquals(notice, model.addressNotice)
+    }
+
+    @Test
+    fun `hidden model is not ongoing`() {
+        val hidden = ServerNotificationModel.HIDDEN
+        assertFalse(hidden.visible)
+        assertFalse(hidden.ongoing)
+        assertEquals(ServerNotificationAction.NONE, hidden.action)
+    }
+
+    @Test
+    fun `notification channel name is stable and distinct from other ids`() {
+        assertTrue(ServerNotifications.CHANNEL_NAME.isNotBlank())
+        assertNotEquals("", ServerNotifications.CHANNEL_ID)
+        assertTrue(ServerNotifications.NOTIFICATION_ID > 0)
+    }
+}
