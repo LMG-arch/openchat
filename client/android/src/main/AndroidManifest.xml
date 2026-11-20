@@ -27,8 +27,9 @@
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Application class is declared by :app:android (it is the module that may
+         depend on both the client and the phone server). -->
     <application
-        android:name=".OpenchatApplication"
         android:allowBackup="false"
         android:label="openchat"
         android:supportsRtl="true"

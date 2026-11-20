@@ -7808,3 +7808,96 @@ Compose 两屏 → 单测 + `:client:android:assembleDebug` + `:server:android:t
 （Python 3.13 + `PYTHONPATH=D:/work/toolchain/pylib`；系统 Python 3.15 无 PyYAML，需用项目工具链库）。
 已在 `docs/decisions-auto.md` 登记 D-A-338、更新 `docs/01-progress.md` 断点卡，合回 `develop`。
 **零新增判据 / 零代码 / 零契约 / 零生成物改动**；下一任务编号仍为「无」，仅 T-P8-02 因 B-004 维持缺席。
+
+---
+
+## 终态维护：OpenAPI `operationId` 唯一性与命名形态守卫（2026-11-21 开工笔记）
+
+**任务编号**：无 T 编号（80 项 T 任务已全部完成；按 `docs/01-progress.md` 第 89 行「后续可查」施工）。
+
+**候选来源**：`docs/01-progress.md` 第 89 行——CK-01 只校验 OpenAPI 结构，**没有判据检查
+`operationId` 在单份 OpenAPI 内是否唯一**。`operationId` 重复会让 SDK 生成器后写覆盖先写，
+**方法静默丢失**；也不判命名形态（lowerCamelCase / 非空 / 无空白）。
+
+**实测（先测后施工）**：五份 OpenAPI 共 **135 个 operation**（app 60 / agent 65 / admin 5 /
+relay 4 / server 1），逐份 `operationId` 唯一；跨文件因 agent 前缀区分而全局也唯一。当前无实测缺陷。
+
+**设计决定（写死执行）**：
+1. 新增 `tests/unit/test_openapi_operation_id_unique_guard.py`，纯 Python 解析 YAML（PyYAML 经
+   `D:/work/toolchain/pylib`），断言：
+   ① 每个 operation 必须有非空 `operationId`，且形态为 `^[a-z][A-Za-z0-9]*$`（lowerCamelCase、无空白 / 连字符 / 下划线）；
+   ② **同一份 OpenAPI 文件内** `operationId` 唯一（跨文件不强制：各文件独立生成 SDK）；
+   ③ 扫描面非平凡：五份文件齐全、operation 总数 = 135、每份都至少 1 个；
+   ④ 负向纯函数自证：虚构同文件重复 / 非法形态必须被判红、跨文件同名不得误报。
+2. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `OCH_*` 变更；不改 `contracts/` 源与生成物。
+3. 若实测发现缺陷：最保守修复为改重复的 `operationId`（契约 additive 语义不变）并重生成，不放宽判据。
+
+**下一步**：读 `tests/unit/test_route_doc_op_id_guard.py` 取解析 / 自证写法 → 写守卫 → 变异实测
+（复制一个 operationId）→ 单测 → `dev check` → 决策 / 进度 / 合回 develop。
+
+### 2026-11-21 dev check 实测：阶段 1 依赖方向红（T-P7-03 遗留）
+
+`dev check` 首次在新守卫下重跑，阶段 1 `check-deps` **exit 4**：`client:android` 声明
+`implementation(project(":server:android"))`，而计划书 3.3 矩阵只允许 `client:android -> contracts`。
+这不是本轮引入的，是 T-P7-03「单 APK」实现的遗留——当时只跑了模块级 Gradle 任务，未跑全量 `dev check`。
+
+**修复方案（不放宽矩阵、不改冻结基线）**：新增薄打包模块 `:app:android`（`com.android.application`），
+只承载三处真正依赖 server 的代码：`OpenchatApplication`、`AndroidModeRuntime`、`LoopbackMetadataTest`，
+依赖 `:client:android` + `:server:android`；`client:android` 降为 `com.android.library`，仅依赖 `:contracts`。
+单 APK 仍只有 `chat.openchat.app` 一个 applicationId，`assembleDebug` 改由 `:app:android` 产出。
+- 同步登记 `modules.py`（`MODULE_PACKAGES` / `ALLOWED_DEPS`）与 `settings.gradle.kts` 条件 include；
+- `versionName` 随 application 模块移到 `app/android/build.gradle.kts`，同步 `docs/release.md` 与
+  `test_release_metadata.py` 的读取路径（判据不删不减）；
+- `client:android` 的 build 保留资源 / Compose / 打包排除配置，Manifest 保留权限与 Activity，
+  仅移除 `android:name`（由 app 模块声明 `openchat.app.android.OpenchatApplication`）。
+
+### 2026-11-21 实施记录（:app:android 已落盘，构建验证中）
+
+1. 新增 `app/android`：`com.android.application`，namespace `openchat.app.android`，
+   applicationId 仍为 `chat.openchat.app`，versionName 0.1.0（版本一致性判据读取路径同步改为
+   `app/android/build.gradle.kts`）；打包排除 Netty 三处重复资源由 client 移到 app。
+2. `client:android` 改为 `com.android.library`：移除 applicationId / versionCode / versionName
+   与 `implementation(project(":server:android"))`，只保留 `:contracts`；Manifest 去掉
+   `android:name`，Activity / 权限 / 主题仍由库模块声明并合并进 APK。
+3. 代码切分：`OpenchatApplication` 包名改 `openchat.app.android`，实现 client 新增的
+   `OpenchatHost`（暴露 `AppContainer`）；`ModeRuntime` 接口留在 client，生产实现
+   `AndroidModeRuntime` 移到 `openchat.app.android.mode`；`AppContainer` 构造改为
+   `(context, modeRuntime)` 由 app 注入；`MainActivity` 改 `(application as OpenchatHost)`。
+4. `LoopbackMetadataTest` 移到 `app/android/src/test/kotlin/openchat/app/android/mode/`（包名同步，
+   补 `LoopbackEndpoint` import），仍用真实 Ktor Netty 回环。
+5. 登记 `modules.py`：`:app:android` -> `openchat.app.android`，允许依赖
+   `{":client:android", ":server:android"}`；`settings.gradle.kts` 的 Android 条件分支加入 `:app:android`。
+6. 验证命令（局部环境子 shell）：`:client:android:testDebugUnitTest` +
+   `:server:android:testDebugUnitTest` + `:app:android:testDebugUnitTest` +
+   `:app:android:assembleDebug --rerun-tasks`。
+
+**下一步**：构建绿后跑 `openchatctl dev check`，然后决策 D-A-339 / 进度 / 合回 develop。
+
+### 2026-11-21 构建与判据实测
+
+1. `operationId` 守卫 `tests/unit/test_openapi_operation_id_unique_guard.py` **4 项 OK / 0 失败**
+   （Python 3.13.7 + `D:/work/toolchain/pylib`；系统 `C:\Python315` 无 pytest / PyYAML，不能用）。
+2. 模块级 Gradle（局部 SDK 环境子 shell，未写全局环境；`D:/tools/gradle-8.14.2/bin/gradle.bat`，
+   仓库无 wrapper）：
+   - `:client:android:testDebugUnitTest` **166 / 0**
+   - `:server:android:testDebugUnitTest` **65 / 0**
+   - `:app:android:testDebugUnitTest` **2 / 0**（`LoopbackMetadataTest` 迁移后仍走真实 Ktor Netty 回环）
+   - `:app:android:assembleDebug` **BUILD SUCCESSFUL**（102 tasks，1m03s，产出唯一 20 MB APK）
+   - 合计 233 项 = 拆分前 168 + 65，数量守恒、无判据丢失。
+3. `dev check` 首跑：阶段 1–6 全绿（含 `check-deps`，证明 `:app:android` 拆分解决依赖方向红），
+   阶段 7 因未设置 `OPENCHATCTL_GRADLE_HOME` 而 `FileNotFoundError`（工具从该变量找 `gradle.bat`，
+   不读 PATH）。补 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2` 重跑。
+4. 决策编号更正：模块拆分登记为 **D-A-340**（D-A-339 已是 operationId 守卫），
+   `modules.py` 注释同步修正。
+
+### 2026-11-21 dev check 复跑：823 项 1 失败（进度表计数漂移，已修）
+
+`dev check`（`D:/work/toolchain/tmp/dc-da340.log`）阶段 1–6 全绿，阶段 7
+`test_status_totals_match_final_state` 报 `(79, 1) != (71, 9)`：9 项 Android 补做完成后
+任务表实际为 **79 已完成 + 1 缺席（T-P8-02）**，但「合计」汇总行仍是补做前的 71 / 9，
+P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更新**，不是实现回归。
+
+- 修复：`docs/01-progress.md` 汇总表 P2 12/0、P3 6/0、P4 7/0、P5 9/0、P6 11/0、P7 8/0，
+  合计 **80 / 79 / 1（1 项真机 B-004）**；判据本身不改。
+- 单测复跑 `tests.unit.test_final_release_docs` **14 项 OK / 0 失败**。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席登记）。

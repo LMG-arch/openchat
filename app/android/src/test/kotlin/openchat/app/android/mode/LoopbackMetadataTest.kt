@@ -1,4 +1,4 @@
-package openchat.client.android.mode
+package openchat.app.android.mode
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -6,6 +6,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import openchat.client.android.core.ApiResult
 import openchat.client.android.data.OpenchatApiClient
+import openchat.client.android.mode.LoopbackEndpoint
 import openchat.server.android.identity.ServerIdentity
 import openchat.server.android.lifecycle.ServerAddress
 import openchat.server.android.runtime.KtorAndroidServerRuntime

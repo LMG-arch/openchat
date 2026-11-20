@@ -14,7 +14,7 @@ plugins {
 }
 
 // Android modules use the Android plugins instead of the JVM convention.
-val androidModules = setOf(":server:android", ":client:android")
+val androidModules = setOf(":server:android", ":client:android", ":app:android")
 
 subprojects {
     if (path in androidModules) {

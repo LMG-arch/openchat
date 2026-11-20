@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Packaging manifest for the single APK. The launcher Activity and the app theme
+  come from :client:android, the foreground service from :server:android; only the
+  Application class (which is allowed to see both modules) is declared here.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name="openchat.app.android.OpenchatApplication"
+        android:allowBackup="false"
+        android:label="openchat"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Openchat" />
+
+</manifest>

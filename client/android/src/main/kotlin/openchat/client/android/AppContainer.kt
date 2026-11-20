@@ -17,14 +17,17 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.data.SharedPreferencesKeyValueStore
 import openchat.client.android.data.SyncPollingConnection
 import openchat.client.android.data.ThemePreferences
-import openchat.client.android.mode.AndroidModeRuntime
 import openchat.client.android.mode.ModeRuntime
 
 /**
  * Manual dependency container (kept explicit instead of a DI framework).
  * One instance per process, owned by [OpenchatApplication].
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    /** Supplied by the packaging module (:app:android); the client library cannot see it. */
+    val modeRuntime: ModeRuntime,
+) {
     private val appContext = context.applicationContext
 
     val store = SharedPreferencesKeyValueStore(
@@ -38,9 +41,8 @@ class AppContainer(context: Context) {
     val agentCredentials = AgentCredentialStore(scoped)
     val network: NetworkMonitor = AndroidNetworkMonitor(appContext)
 
-    /** Single-APK run mode (T-P7-03): device-level choice and foreground-service seam. */
+    /** Single-APK run mode (T-P7-03): device-level choice; service seam injected above. */
     val modePreferences = ModePreferences(store)
-    val modeRuntime: ModeRuntime = AndroidModeRuntime(appContext)
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
