@@ -7528,3 +7528,13 @@ AAC/MPEG_4 私有缓存文件字节；MediaPlayer 播放字节，单实例），
 
 **下一步**：落 notes commit → ApiClient → 纯 Kotlin 层 + 单测 → Store → ViewModel → Compose → 编译 / 单测
 （局部 SDK 环境变量子 shell）→ 决策 / 进度 → 合回 develop。
+
+**本轮续接（2026-11-20，T-P4-06 第 2 轮）已完成**：`moments/MomentComposition.kt`（164 行）、
+`moments/MomentFeed.kt`（64 行）、`data/MomentDraftStore.kt`（45 行）及三份单测
+（`MomentCompositionTest` 131 行 / `MomentFeedTest` 85 行 / `MomentDraftStoreTest` 85 行）已落盘；
+`ApiClient` 已增 8 个动态接口（发布 / 动态流 / 详情 / 个人空间 / 改受众 / 删除 / 草稿 GET-POST-DELETE），
+`AppContainer` 已加 `MomentDraftStore` import。**剩余**：① AppContainer 实际构造 Store；
+② `AppViewModel` 增 Moments / MomentDetail / MomentComposer / PersonalSpace 屏幕与六态、草稿保存恢复、
+发布 / 改受众 / 删除；③ Compose 动态流 / 发布页 / 详情 / 个人空间；④ 跑
+`:client:android:testDebugUnitTest --rerun-tasks` 与 `assembleDebug`（局部 SDK 环境变量子 shell）；
+⑤ 决策 / 进度 / 合回 develop。
