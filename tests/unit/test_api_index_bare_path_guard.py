@@ -60,9 +60,9 @@ DOC_SECTIONS = {
 }
 
 MIN_REGISTERED_ROUTES = 100  # 当前 101（allowlist_routes）
-MIN_PATH_TOKENS = 20         # 当前 26
-MIN_EXACT_ROUTE_HITS = 10    # 当前 20+
-MIN_PREFIX_HITS = 5          # 当前 9
+MIN_PATH_TOKENS = 20         # 当前 23（唯一路径 token）
+MIN_EXACT_ROUTE_HITS = 10    # 当前 16
+MIN_PREFIX_HITS = 5          # 当前 7
 
 
 def registered_paths() -> set[str]:
