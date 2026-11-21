@@ -8092,3 +8092,40 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 **下一步**：落盘 `tests/unit/test_route_doc_response_field_guard.py` 3 项 → venv 跑 →
 真实注入验证（把某页 §7 的 `account_id` 改成 `account_identifier`，先证明既有判据全绿、再证明新判据红）→
 `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+---
+
+## 审查交接 2026-11-21 11:09（定时增量审查，非 agent 轮次）：1 BLOCKER + 2 SUGGESTION
+
+**来源**：火眼眼（code-review-expert）定时增量审查。基线 `778d9ad` → HEAD `7d6e6a7`（D-A-343~346 修复与守卫提交）。本轮聚焦 D-A-343 改动的 4 个 Android Kotlin 源码（其余新提交均为新增守卫测试，无业务源码改动）。报告 `openchat-review-20261121.html`（会话 artifact 目录）。
+
+**边界（务必遵守）**：本交接**不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/对外契约**。修复仅涉及客户端内部实现与单测；若发现必须改动 `contracts/`（OpenAPI / 路由 / 字段 / 错误码 / 事件 / 迁移）或放宽判据，**停下并登记待裁决**，不要自行放宽。每项先补**行为判据单测**（负向验证先红后绿）再改实现。
+
+### BLOCKER-1：`SharedPreferences.Editor.commit()` 返回值被静默忽略 → 凭证落盘/擦除失败被吞，假退出/假登录仍在；负向测试模拟了错误的失败模型
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/data/AndroidAdapters.kt:19`（`putString`）、`:23`（`remove`）、`:26-33`（`removeAll` 的 `editor.commit()`）。关联 `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1721-1745`（`signOut` 用 `runCatching{}.exceptionOrNull()` 判失败）、`:1683-1719`（`switchAccount` 同理）；对照负向测试 `client/android/src/test/kotlin/openchat/client/android/ui/TransientStateResetTest.kt` 的 `FailingRemoveAllStore`（`removeAll` 直接 `throw IllegalStateException("disk full")`）。
+- **现象**：`commit()` 返回 `Boolean`（`true`=已落盘，`false`=磁盘满 / IO 失败等未落盘），三处调用全部丢弃返回值。
+- **为何是真 bug**：① D-A-343 把 `.apply()` 改 `.commit()` 的理由是"同步落盘、杀进程不丢失"，但忽略返回值意味着落盘失败无人知晓——登录时 token 未写入却被当成成功（杀进程后仍被登出），退出时 token 未擦除却被当成成功（残留跨账号隐私面）。② 上层 `runCatching { sessions.signOut() }.exceptionOrNull()` 只能捕获异常，而真实 `commit()` 失败是**返回 false 而非抛异常**，故 `failure == null`、UI 报"已退出当前账号"——SUGGESTION-4 声称修好的"假退出"在真实失败路径上依然存在。③ 负向测试用 `throw` 模拟磁盘满，但生产 `removeAll` 永不抛、只返回 false，测试覆盖了不存在的路径而给出虚假保证（测试绿、真缺陷在）。这是"测试与实现行为模型不一致"，不是设计权衡。
+- **具体修复**：让写操作能上报落盘结果——推荐 `SharedPreferencesKeyValueStore` 检查 `commit()` 返回值，`false` 时抛受控异常（如 `PersistenceException`），使既有 `runCatching` 能感知；或在 `AppViewModel` 显式判定写入结果后再报成功。同步维护 `InMemoryKeyValueStore` 语义。改内部实现 / 抛异常不触碰对外契约。
+- **负向验证单测**：用可控 `SharedPreferences.Editor` 桩令 `commit()` **返回 false**（而非抛异常），断言 `signOut()` 后 `actionMessage` 为 `UiState.Failure`（不是"已退出"）且失败被上报；再断言 `putString` 在 false 时向上抛受控异常。去掉返回值检查 → 新用例立刻 FAILED，还原后全绿。
+
+### SUGGESTION-2：`switchAccount()` 在 server 校验前就清空瞬态状态 → 切换失败时当前账号录音/草稿被无故清空
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1684`（`resetTransientState()`）先于 `:1685-1688` 的 `registry.servers().firstOrNull {...} ?: run { ...; return }`。
+- **现象**：目标账号的 server 记录缺失（`serverId` 不在 registry）时，函数在校验前已执行 `resetTransientState()`（取消录音、清 `voiceClips`、清动态草稿 `composer`、清 `voiceTake*` 等），随后直接 return，账号并未切换。
+- **为何是真 bug**：用户在账号 A 录音 / 编辑未发布动态时，误切到 server 已删除的账号 B → 收到"服务器记录缺失"错误，但账号仍在 A，而 A 的录音被取消、未发布草稿被清空，且无"草稿已丢失"提示。这是可避免的状态丢失：把清理移到校验通过之后即可，无需放宽判据。失败路径不应产生副作用，非权衡。
+- **具体修复**：把 `resetTransientState()` 移到 server 校验之后、`sessions.switchTo(...)` 之前（`:1689` 之后）；或让失败分支不清理。保留 `sessions.switchTo` 部分成功（activate 成功但 openLive 失败）时仍需清理的路径。
+- **负向验证单测**：构造 `AccountSummary` 其 `serverId` 不在 `registry.servers()`；先 `startVoiceRecording()` + `editMomentContent(...)`，再 `switchAccount(badAccount)`；断言返回后 `voice` 仍为 `Recording`、`composer.content` 未清空、`actionMessage` 为 Failure。把 reset 移回校验前 → 用例立刻 FAILED。
+
+### SUGGESTION-3：`voiceClips` access-order `LinkedHashMap` 跨线程无同步 → 切号清缓存与 IO 协程写入竞态（本次改动扩大既有竞态面）
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:284-287`（access-order `LinkedHashMap`）、`:319`（`resetTransientState()` 主线程 `voiceClips.clear()`）、`:1473` 与 `:1609`（`scope.launch` = `Dispatchers.IO` 协程写 `voiceClips[...] = bytes`）、`:1586`（主线程 `voiceClips[mediaId]` 读）；`scope` 见 `client/android/src/main/kotlin/openchat/client/android/AppContainer.kt:47`（`Dispatchers.IO`）。
+- **现象**：access-order 模式下 `get()` 会重排链表（写操作），加上主线程 `clear()`，与 IO 协程 `put` 并发访问同一非线程安全 map，无任何同步。
+- **为何是真 bug**：IO 协程下载语音字节写 `voiceClips`（:1609）与用户切号主线程 `clear()`（:319）可同时发生；`LinkedHashMap` 并发结构修改可导致 `ConcurrentModificationException`、条目丢失或结构损坏。D-A-343 本次把它从 `HashMap` 改为 access-order `LinkedHashMap` 并新增主线程 `clear()`，使"读也变写"并扩大竞态窗口——属本次改动引入 / 扩大的真实缺陷面。
+- **具体修复**：将所有 `voiceClips` 访问收敛到单一线程 / 锁（如统一的 `@Synchronized` 包装方法，或带显式 LRU 顺序的 `ConcurrentHashMap`），保证 `clear/get/put` 三处互斥。
+- **负向验证单测**：多线程（主线程 + IO）交替 `put/clear/get` 数百次，断言无异常抛出且 `voiceClips` 结构与容量约束（≤20）不被破坏；移除同步后用例在压力循环下失败。
+
+### 顺序与交付
+- 先 BLOCKER-1（含 `commit()==false` 负向单测），再 SUGGESTION-2、SUGGESTION-3。
+- 每项按 `feature/T-P8-08-*` 分支、D-A 编号登记，提交信息首行 `T-P8-08: ...`，dev check 13 阶段全绿后合回 develop。
+- 本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；需改契约的停下登记待裁决。
