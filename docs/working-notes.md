@@ -8343,3 +8343,94 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
   `dev test unit: OK (845 test(s), 0 failed)`，契约 23 / 0，CK-13 933 文件零命中，CK-14 OK）。
 - 进度表补记 D-A-349 / D-A-350 / D-A-351 三条与合并门禁证据。
 - 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为 T-P8-02（B-004 缺席）。
+
+---
+
+## 2026-11-21 终态维护：index.md §3 OpenAPI 表文件名与入口前缀守卫（D-A-352 候选）
+
+**开工断点**：`develop` `8b35da4`（D-A-351 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（T-P8-02 受 B-004 真机阻塞）。本轮为无 T 编号的终态质量加固。
+分支 `feature/T-P8-08-api-index-openapi-table-guard`。
+
+**问题（实测）**：`docs/api/index.md` §3 表格逐行写出五份 OpenAPI 文件名与各自入口前缀，是读者定位
+契约源的直接依据。现有守卫覆盖：计数（D-A-348 只核「五份」）、`routes/*.md` 链接完整性（D-A-273）、
+裸路径 / 前缀 / 方法路径（D-A-275 / 344 / 286），**没有任何判据核 §3 表格里的文件名是否真实存在**
+（链接守卫只认 `routes/*.md`），也没有核「文件 ↔ 入口前缀」是否与各 yaml 的 `servers[].url` 一致。
+实测当前：五份文件全部存在、五行前缀与 yaml 的 servers 逐字一致 → 零现存违约，本轮只补判据。
+
+**设计（宁窄不宽）**：
+- 只解析 §3 表格行：`` `contracts/openapi/<file>.yaml` `` + 第二列 `` `<prefix>` ``；
+- 断言：文件名集合与实际 `contracts/openapi/*.yaml` **完全相等**（幽灵文件名 / 漏列均判红）；
+  每行前缀必须等于该文件 `servers[0].url`，且属于附录 C 七类前缀；文件与前缀均不得重复；
+- 活体断言：表格行 = 5、实际文件 = 5、五个 yaml 均可解析出 servers；纯函数负向自证
+  （幽灵文件 / 前缀写错 / 漏行 / 重复行均点名判红）。
+
+**下一步**：写 `tests/unit/test_api_index_openapi_table_guard.py` → 跑 → 真实注入幽灵文件名验证判据红 →
+逐字节还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+---
+
+## 审查交接 2026-11-21 17:34（火眼眼 / 定时增量审查 基线 81b1a81 → HEAD f026343）
+
+**边界**：本段为只读审查交接，不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约 / 路由 / 字段 / 错误码 / 事件 / 迁移。下列发现可在现有代码内修复；若任一条被判断需改契约，停下登记待裁决，不要自行改契约。请先补负向判据（先红）再修实现（转绿）。
+
+**本轮审查范围**：基线 `81b1a81` 至 HEAD `f026343` 共 15 个新提交；唯一含业务源码改动的是 D-A-350（`c2d56ff`，即上轮交接 SUGGESTION-1 的修复），D-A-349/351/352 仅 Python 守卫 / 文档 / 合并。D-A-350 对 `ThemePreferences` / `ModePreferences` / `Registry` 的三处修复本身正确、`DevicePrefsFailureTest` 负向测试真实（`ToggleCommitPreferences.commit()` 返回 false 精确模拟磁盘满，非 throw），上轮 SUGGESTION-1 登记的三类写入确认已闭合。但同类设备级写入仍有遗漏，详见下。本条为新增 file:line，与前两轮 3+1 条无重复。
+
+### SUGGESTION-1（D-A-350 遗漏点）：`deviceId()` 仍用严格 `putString` 写设备级元数据，磁盘写失败时未捕获异常杀进程
+
+- **file:line**
+  - 根因：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:2827-2831`（`deviceId()` 内 `store.putString(DEVICE_ID_KEY, created)`，仍走严格写）
+  - 调用点（均在 `scope.launch` 协程内、无 `runCatching` 包裹）：`.../ui/AppViewModel.kt:617`（login）、`:662`（register）
+  - 严格写入实现：`client/android/src/main/kotlin/openchat/client/android/data/AndroidAdapters.kt:23-25,40-44`（`commit()==false` → `PersistenceException`）
+  - 新引入的 best-effort 工具（未覆盖此处）：`client/android/src/main/kotlin/openchat/client/android/data/KeyValueStore.kt:41-47`（`putStringBestEffort` / `removeBestEffort`）
+  - scope 定义：`client/android/src/main/kotlin/openchat/client/android/AppContainer.kt:47`（`CoroutineScope(SupervisorJob() + Dispatchers.IO)`，无 handler）
+
+- **现象**：设备 ID 键 `openchat.device.id` 是**设备级元数据**（非账号凭证、不放在账号命名空间、跨账号复用），与主题 / 运行模式 / 服务器索引同属 D-A-350 明文定义为 best effort 的一类。但 D-A-350 只把 `ThemePreferences` / `ModePreferences` / `Registry` 的写入切到 `putStringBestEffort`，漏掉了 `AppViewModel.deviceId()`，它仍在协程里直接调严格 `putString`。Android `commit()` 在磁盘满 / 存储只读时返回 false → `PersistenceException` 从 `login` / `register` 的 `scope.launch` 体抛出；全仓已核实无 `CoroutineExceptionHandler`、无 `setDefaultUncaughtExceptionHandler`（`app/android` packaging 模块亦无），异常走默认 handler rethrow → 应用崩溃。用户只是在首次登录 / 注册时磁盘写失败，即触发整进程退出。
+
+- **为何是真 bug（非设计权衡）**：① D-A-350 的设计决定原文即「设备级元数据写入失败不向 UI 抛异常」，设备 ID 完全符合该口径（同一 `KeyValueStore` 实例、非凭证、best effort 语义），此处未接入属实现遗漏而非有意例外；② 凭证路径（token / 会话）在上层均有 `runCatching`，设备 ID 却没有，注释 `KeyValueStore.kt:9-10`「Callers already wrap storage work in runCatching」对 `deviceId()` 为假；③ 触发条件（磁盘满 / 只读存储）是真实生产场景，后果是登录 / 注册崩溃，与上一轮 SUGGESTION-1 同级；④ 数据影响可控——写失败时内存里已生成 `created` 可直接返回用于本次请求，只是该 ID 不落盘（下次启动重新生成），正是 best-effort 的既定降级语义，无需改契约。
+
+- **具体修复**（不改契约）：把 `AppViewModel.deviceId()` 的 `store.putString(DEVICE_ID_KEY, created)` 改为 `store.putStringBestEffort(DEVICE_ID_KEY, created)`（该扩展为 `internal`、同 module 可见），保留 `return created` 不动；不要削弱凭证路径的严格写。
+
+- **建议负向验证单测**：在 `DevicePrefsFailureTest`（或新增 `DeviceIdFailureTest`）复用 `ToggleCommitPreferences(failCommits=true)`：构造使用失败 store 的 `AppViewModel`，先用正常 store 断言 `deviceId()` 首次生成并二次调用返回同一值；再切 `failCommits=true`、清空已存键后断言 `deviceId()` 不抛且返回合法 UUID v7 字符串（当前实现会抛 `PersistenceException`，先红）。并保留活体证明——同一失败配置下 `SharedPreferencesKeyValueStore.putString` 仍抛 `PersistenceException`（不回退 BLOCKER-1）。若 `deviceId()` 因 private 不便直测，可经 login/register 暴露的最小 seam 验证，不新增公共 API 面。
+
+### 已确认闭合 / 非缺陷（本轮，不再交接）
+
+- D-A-350 SUGGESTION-1 三处：`ThemePreferences.choose` / `ModePreferences.choose,recordStatus` / `Registry.setLastActive,clearLastActive,write` 已切 `putStringBestEffort`/`removeBestEffort`，`DevicePrefsFailureTest` 4 项（含凭证活体）闭合，无回归。
+- D-A-347 BLOCKER-1 / SUGGESTION-2 / SUGGESTION-3：仍未回退（严格凭证写、`switchAccount` 校验前置、`VoiceClipCache` 同步）。
+- 设计权衡，非缺陷：`deleteMomentDraft(..., UuidV7.newId())` 用随机键（DELETE 幂等、best-effort）；D-A-350 让设备级写失败静默降级而非上报 UI（既有决定，本段不改）。
+- D-A-351 / D-A-352 两个 Python 守卫为纯判据新增，含活体规模与纯函数负向自证，无业务源码改动，本轮未发现缺陷。
+
+### 2026-11-21 D-A-352 收口
+
+- 判据 `tests/unit/test_api_index_openapi_table_guard.py` 3 项 OK（实测五行文件名与前缀零违约，只补判据）。
+- 负向验证：真实把 §3 的 `openchat.relay.v1.yaml` 改成 `openchat.ghost.v1.yaml` → **2 FAILED**（幽灵 / 漏列 / 活体锚点）；`git checkout` 逐字节还原后全绿。
+- 决策 D-A-352 已写入 `docs/decisions-auto.md`。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da352.log`；`dev test unit: OK (848 test(s), 0 failed)`，845 → 848；契约 23 / 0；CK-13 934 文件零命中；CK-14 OK）。
+- 下一步：进度表已补记 → 提交 → 合回 `develop` → 工作树归零。下一任务编号仍为 T-P8-02（B-004 缺席）。
+
+---
+
+## 2026-11-21 终态维护：deviceId() 设备元数据 best effort（D-A-353，审查 SUGGESTION-1 遗漏点）
+
+**开工断点**：`feature/quality-deviceid-best-effort`（自 `develop` `66c5252`），工作树已有本轮未提交改动；
+80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。**下一任务编号**：无（终态质量加固，不新增 T 编号）。
+
+**问题**：审查交接（基线 81b1a81 → f026343）SUGGESTION-1：D-A-350 把设备级元数据写入切到
+`putStringBestEffort`，但 `AppViewModel.deviceId()` 仍用严格 `store.putString`；磁盘满 / 只读时
+`PersistenceException` 从 login/register 的 `scope.launch` 逃逸并杀进程。
+
+**已落盘**：
+- `AppViewModel.deviceId()` 改 `store.putStringBestEffort(...)`，保留 `return created`。
+- `docs/decisions-auto.md` D-A-353（问题 / 决定 / 依据 / 验证 / 取舍）。
+- `client/android/src/test/kotlin/openchat/client/android/ui/DeviceIdFailureTest.kt` 2 项（反射调 private，不扩公共 API）：
+  正常 store 首生成/二次复用；`ToggleCommitPreferences(failCommits=true)` 下不抛、返回合法 UUID v7、读回为空。
+
+**下一步**：Android 单测（日志 `D:/work/toolchain/tmp/da353-client-test.log`）→ `dev check` 13 阶段 →
+进度表补 D-A-353 门禁证据 → 提交 → 合回 `develop` → 工作树归零。
+
+### 2026-11-21 D-A-353 收口
+
+- `AppViewModel.deviceId()` 已切 `putStringBestEffort`，`DeviceIdFailureTest` 2 项（先红后绿）。
+- `:client:android:testDebugUnitTest --rerun-tasks` **186 项 / 0 失败**（`D:/work/toolchain/tmp/da353-client-test.log`）。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da353.log`；Python 单元 848 / 0，契约 23 / 0，CK-13 935 文件零命中，CK-14 OK）。
+- 进度表与决策表已补记。下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。

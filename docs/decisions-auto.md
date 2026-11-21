@@ -4997,3 +4997,17 @@
   - **依据**：规格 v1.1.3 契约唯一真相源（硬约束 2）与文档与契约逐字一致要求；硬约束 5；D-A-272…348 的「先实测、只认显式形态、宁窄不宽」文档判据口径。
   - **验证**：3 项 **OK / 0 失败**；文件级负向验证——真实把 `index.md` 的 `api_version` 改为 `api_ver` 后新判据 **2 FAILED**，逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。`dev check` 13 阶段见本轮收口记录。
   - **取舍**：只认这一行的一个显式段，不扫描全文 `meta` 字样（正文多处叙述会假阳性）；不核 `error` 段字段（其五字段属错误信封语义，另有错误码文档守卫面）——本轮窄面记录于此；不判字段类型 / 可空性，只守「写出来的名字有登记且不漏」。
+
+- **2026-11-21 `docs/api/index.md` §3 OpenAPI 表文件名与入口前缀守卫（D-A-352）**：无新增 T 编号，属终态质量加固；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：`docs/api/index.md` §3 表格逐行写出五份 OpenAPI 文件名与各自入口前缀，是第三方定位契约源的直接依据。既有守卫覆盖规模计数（D-A-348 只核「五份」）、`routes/*.md` 链接完整性（D-A-273）、裸路径 / 前缀 / 方法路径（D-A-275 / 344 / 286），**没有任何判据**核 §3 表里的文件名是否真实存在（链接守卫只认 `routes/*.md`），也没有核「文件 ↔ 入口前缀」是否与各 yaml 的 `servers[].url` 一致。页面可写出不存在的文件名或错配前缀，门禁仍绿。实测当前五份文件全部存在、五行前缀与各自 `servers[0].url` 逐字一致——本轮只补判据、零文档 / 契约改动。
+  - **决定**：新增 `tests/unit/test_api_index_openapi_table_guard.py`（3 项）——① 只解析 §3 表格行 `` `contracts/openapi/<file>.yaml` `` + 第二列 `` `<prefix>` ``；文件名集合必须与实际 `contracts/openapi/*.yaml` **完全相等**（幽灵文件 / 漏列均判红），每行前缀必须等于该文件 `servers[0].url` 且属于附录 C 七类前缀，文件与前缀均不得重复，逐条点名；② 活体断言（表格行 = 5、实际文件 = 5、五份 yaml 均可解析出非空 `servers[0].url`、五个文件名与五种前缀锚点两侧均存在），防解析出空集合后恒真；③ 纯函数负向自证（幽灵文件、前缀写错、漏行、重复行均点名判红，完全一致零违约）。
+  - **依据**：规格 v1.1.3 契约唯一真相源（硬约束 2）；硬约束 5；D-A-272…351 的「先实测、只认显式形态、宁窄不宽」文档判据口径。
+  - **验证**：3 项 **OK / 0 失败**（实测五行零违约）；文件级负向验证——真实把 §3 表格中的 `openchat.relay.v1.yaml` 改成 `openchat.ghost.v1.yaml` 后新判据 **2 FAILED**（幽灵文件 + 漏列 + 活体锚点缺失），逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。`dev check` 13 阶段见本轮收口记录。
+  - **取舍**：只认 §3 表格的显式两列，不做全文文件名扫描（正文叙述、生成物清单会假阳性）；只核 `servers[0].url`（各 yaml 均以首个 server 为唯一规范入口，多 server 场景当前不存在，出现第二项不纳判据以免误判）；不核第三列「当前承载」的自由文本（含 FG 编号与域描述，语义面无法机械比对）。
+
+- **2026-11-21 `AppViewModel.deviceId()` 设备元数据写入改为 best effort（D-A-353，审查 SUGGESTION-1 遗漏点）**：无新增 T 编号，属终态质量加固；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：D-A-350 已把主题 / 运行模式 / 服务器索引等设备级元数据写入切到 `putStringBestEffort`，但 `AppViewModel.deviceId()` 仍用严格 `store.putString(DEVICE_ID_KEY, created)`；该键 `openchat.device.id` 是设备级元数据（非凭证、跨账号复用），首次登录 / 注册在磁盘满或只读存储时会抛 `PersistenceException`，从 `scope.launch` 逃逸且工程无全局未捕获处理器，直接杀进程。注释「Callers already wrap storage work in runCatching」对该调用点不成立。
+  - **决定**：`deviceId()` 改用同模块 `internal` 的 `store.putStringBestEffort(...)`，保留 `return created`——写入失败时本次请求仍使用新生成的 UUID v7，下次启动重新生成。**不放宽凭证路径**：`SharedPreferencesKeyValueStore.putString/remove/removeAll` 与账号 / 会话写入保持严格抛错。
+  - **依据**：规格 v1.1.3 AC-12 与设备级元数据 best-effort 口径；D-A-350 既有设计原文「设备级元数据写入失败不向 UI 抛异常」；硬约束 5；审查交接明确的最小修复与「先红后绿、不放宽账号路径」。
+  - **验证**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/DeviceIdFailureTest.kt` 2 项（经反射调用 private `deviceId()`，不新增公共 API 面）——① 正常 store 下首次生成、二次复用且匹配 UUID v7 形态；② `ToggleCommitPreferences(failCommits=true)` + 清空键后调用不抛、返回合法 UUID v7、读回为空。**先红后绿**：修复前第 2 项 **FAILED**（`PersistenceException` at `DeviceIdFailureTest.kt:78`），修复后 `:client:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL**（全量 Android 单测）。
+  - **取舍**：不把 `deviceId()` 改为 public / 新增 seam（测试用反射，保持生产 API 面不变）；不弱化凭证写入；不新增全局异常处理器（单点修复即可，避免扩大影响面）。
