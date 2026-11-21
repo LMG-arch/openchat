@@ -8434,3 +8434,39 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - `:client:android:testDebugUnitTest --rerun-tasks` **186 项 / 0 失败**（`D:/work/toolchain/tmp/da353-client-test.log`）。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da353.log`；Python 单元 848 / 0，契约 23 / 0，CK-13 935 文件零命中，CK-14 OK）。
 - 进度表与决策表已补记。下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
+---
+
+## 2026-11-21 终态维护：index.md 统一封装 error 字段名守卫（D-A-354 候选）
+
+**开工断点**：`develop` `cf4cba7`（D-A-353 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（终态质量加固，不新增 T 编号）。分支 `feature/T-P8-08-api-index-error-fields-guard`。
+
+**问题（实测）**：`docs/api/index.md` §2「统一封装」行同时列出成功与失败信封；D-A-351 只对
+`` `meta`（…） `` 段加了判据，**`error`（…）段无任何判据**。页面可把 `retryable` 写成
+`retry_able`（第三方据此判断重试必然落空），既有门禁仍绿。schema 事实：
+`contracts/schemas/error.schema.json` `$defs.ErrorBody.properties` = code / message / details /
+retryable / retry_after_seconds / doc_url，`required` = code / message / retryable / doc_url。
+
+**设计（宁窄不宽）**：
+- 只认以 `统一封装` 开头的表格行，只取 `` `error`（…） `` 段（「，」前按「、」切分）；
+- 文档列出的每个字段必须是 schema `ErrorBody.properties` 的键（幽灵字段判红）；
+  schema `required` 的每个字段必须出现在文档（漏掉必填字段判红）；
+  文档字段不得重复；
+- **不强制**文档列出可选字段（`details` / `retry_after_seconds`）——该行是速览，可选字段
+  可由契约与逐接口页承载；这样既不放过幽灵 / 漏必填，也不误伤既有的速览写法；
+- 活体断言：schema 属性 ≥5、文档字段 ≥5、code / message / retryable / doc_url 两侧均命中；
+- 纯函数负向自证：`retryable → retry_able`（幽灵 + 漏必填）、删 `doc_url`、重复 `code` 均判红点名。
+
+**下一步**：写 `tests/unit/test_api_index_error_fields_guard.py` 3 项 → 真实注入 `retryable → retry_able`
+验证判据红 → `git checkout` 逐字节还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-354 收口
+
+- 判据 `tests/unit/test_api_index_error_fields_guard.py` 3 项 OK（实测零违约，只补判据）。
+- 负向验证：真实注入 `retryable → retry_able` → **2 FAILED**（幽灵 + 漏必填），逐字节还原后全绿。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da354.log`；
+  `dev test unit: OK (851 test(s), 0 failed)`，848 → 851；契约 144 / CK-02 OK；CK-13 936 文件零命中；CK-14 OK）。
+- 运行方式备忘：需 `venv-contract` Python + PYTHONPATH 含 `D:\work\toolchain\pylib;tools\openchatctl`，
+  并设 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `GRADLE_USER_HOME` / TEMP 到 toolchain（否则 stage 7 FileNotFound）。
+- 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
