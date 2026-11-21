@@ -8295,3 +8295,11 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 
 **下一步**：写 `DevicePrefsFailureTest`（先红）→ 改四个源码文件 → Android 单测 → `dev check` 13 阶段 →
 进度表补 D-A-349 / D-A-350 门禁证据 → 合回 develop。
+
+### D-A-350 收口（2026-11-21）
+
+- 实现：`KeyValueStore.kt` 新增 `internal putStringBestEffort/removeBestEffort`；`ThemePreferences`、`ModePreferences`、`Registry` 写路径改用 best-effort；凭证 `SharedPreferencesKeyValueStore` 行为不变。
+- 判据：`DevicePrefsFailureTest` 4 项（先红后绿，含凭证活体证明），`:client:android:testDebugUnitTest` **184 项 / 0 失败**。
+- 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da350.log`）。
+- 分支：`feature/T-P8-08-device-prefs-persistence-guard`（`c2d56ff` + 本文档收口提交）→ 合回 `develop`。
+- 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席登记）；无新增阻塞。
