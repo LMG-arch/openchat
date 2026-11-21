@@ -8206,3 +8206,23 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
   用 venv-contract Python + Gradle/JAVA 局部变量）。
 - 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
 - **D-A-348 收口结果**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da348.log`；单元 839 / 0，契约 23 / 0）。进度表已补门禁证据（`b694340`）。下一步：合回 develop，工作树归零。
+
+---
+
+## 2026-11-21 终态维护：README 任务账目自述数字守卫（D-A-349 候选）
+
+**开工断点**：`develop` `987ceb5`（D-A-348 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（T-P8-02 受 B-004 真机缺失阻塞）。本轮为无 T 编号的终态质量加固。
+分支 `feature/T-P8-08-readme-task-accounting-guard`。
+
+**发现的真实缺陷**：`README.md:13` 仍写「80 个 T 任务中 **70 项完成，10 项因环境缺失缺席**（9 项 Android 客户端任务受 B-002，T-P8-02 真机兼容受 B-004）」，
+与 `docs/01-progress.md` 断点卡「79 完成 / T-P8-02 缺席（B-004）」矛盾——9 项 Android 授权补做已完成，README 未同步。README 是仓库门面，读者会据此误判完成度。
+
+**设计（宁窄不宽）**：
+- 修复 README 该句为「80 个 T 任务中 79 项完成，1 项因环境缺失缺席（T-P8-02 真机兼容受 B-004）」。
+- 新增 `tests/unit/test_readme_task_accounting_guard.py`：只认 README 该条显式句式，解析「80 个 T 任务中 N 项完成，M 项因环境缺失缺席」；
+  断言 N+M=80、N=79、M=1；再断言缺席任务编号集合（README 句中点名的 `T-P8-xx`）与 `docs/01-progress.md` 断点卡声明的缺席任务一致（当前仅 T-P8-02）；
+  负向自证：纯函数对 `70/10`、`79/2`、缺句式判红。
+- 不改 AC / CT / 契约 / 冻结基线；不新增 T 编号。
+
+**下一步**：写测试 → 修 README → 跑单测 → 真实回注 70/10 验证判据红 → 还原 → `dev check` 13 阶段 → 决策 / 进度 → 合回 develop。
