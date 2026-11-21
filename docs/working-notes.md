@@ -8235,3 +8235,36 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 决策 D-A-349 已写入 `docs/decisions-auto.md`（`b5532bb`）。
 - 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da349.log`，包装器 `run-devcheck-da349.bat`）。
 - 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
+
+---
+
+## 审查交接 2026-11-21 14:26（火眼眼 / 增量审查 基线 62f7cb2 → HEAD d044610）
+
+**边界**：本段为只读审查交接，不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约 / 路由 / 字段 / 错误码 / 事件 / 迁移。下列发现全部可在现有代码内修复；若任一条被判断需改契约，停下登记待裁决，不要自行改契约。逐条先补负向判据（先红）再修实现（转绿）。
+
+**本轮审查范围**：基线 `62f7cb2` 至 HEAD `d044610` 共 16 个新提交；唯一含业务源码改动的是 D-A-347（`935b0f1`，即上一轮交接 3 项的修复），D-A-348/349 仅 Python 守卫与文档。D-A-347 三项修复本身正确、负向测试真实（`ToggleCommitPreferences.commit()` 返回 false 精确模拟磁盘满，非 throw），上一轮 3 项确认已闭合。以下为本轮新引入的下游回归。
+
+### SUGGESTION-1（回归）：设备级 Preferences / Registry 未适配 D-A-347 的 PersistenceException，存储写失败时从「静默降级」恶化为「未捕获异常崩溃」
+
+- **file:line**
+  - 根因：`client/android/src/main/kotlin/openchat/client/android/data/AndroidAdapters.kt:23-29,40-44`（D-A-347 将 `putString`/`remove`/`removeAll` 的 `commit()` 返回值交给 `requirePersisted`，false 即抛 `PersistenceException`）
+  - 未适配的写入：`.../data/ThemePreferences.kt:28`（choose）、`.../data/ModePreferences.kt:21,28`（choose / recordStatus）、`.../data/Registry.kt:53,57,70`（setLastActive / clearLastActive / write）
+  - 可达 UI 调用点：`.../ui/OpenchatRoot.kt:300,304`（ThemeScreen 点击 chooseMode）、`:1342,1393`（selectMode 按钮）；`.../ui/AppViewModel.kt:494,600`（selectMode / recordModeStatus）、`:445,473,571`（addServer / removeServer）
+  - 共用实例：`client/android/src/main/kotlin/openchat/client/android/AppContainer.kt:33-45`（ThemePreferences / ModePreferences / Registry 与账号凭证共用同一 `SharedPreferencesKeyValueStore`）
+
+- **现象**：D-A-347 把底层写入从「忽略 commit 返回值」改为「commit 返回 false 抛异常」，并适配了账号路径（`AppViewModel.signOut` / `switchTo`、`AppContainer.restoreSession` 均 `runCatching`），但设备级路径未适配。Android `commit()` 在磁盘满 / 存储只读时返回 false（不是抛异常），此时主题切换、运行模式选择、服务器列表 addServer/removeServer 会抛出未捕获的 `PersistenceException`。工程无全局 `CoroutineExceptionHandler` / `setDefaultUncaughtExceptionHandler`（已核实为空），Compose `onClick` 同步抛出直接杀主线程；`scope.launch` 内的 addServer 由默认 handler rethrow。
+
+- **为何是真 bug（非设计权衡）**：① 在 D-A-343（改 commit）到 D-A-347 之间，这些路径对 commit=false 是「静默降级」（设置没落盘但不崩溃）；D-A-347 把同一失败变成崩溃，是本次修复引入的回归，而非有意设计——作者在 `KeyValueStore.kt:9-10` 注释明写「Callers already wrap storage work in runCatching」，该前提对账号路径为真、对 Theme/Mode/Registry 为假，注释与事实不符。② 触发条件（磁盘满 / 存储只读）是真实生产场景，后果是用户对普通设置操作触发 App 崩溃，比原本的静默失败更糟。③ `ThemeScreen` 直接持有 `ThemePreferences`（OpenchatRoot.kt:125,291），不经 ViewModel，异常没有任何中间层拦截。
+
+- **具体修复**（不改契约）：在 `ThemePreferences.choose`、`ModePreferences.choose/recordStatus`、`Registry` 各写方法内部对 `store.putString/remove` 包 `runCatching`，失败时保留已先更新的内存态（`_selection.value` / `_mode.value`）以保证 UI 一致，并走既有日志/状态通道上报，不向 Compose 回调抛异常。`Registry.setLastActive/clearLastActive` 虽多位于账号路径的 `runCatching` 下，但 `addServer/removeServer` 在协程/UI 直接调用，需在 Registry 层或这两个调用点补同等保护。不要削弱账号路径的 PersistenceException（BLOCKER-1 成果）。
+
+- **建议负向验证单测**：新增 `DevicePrefsFailureTest`——复用 `ToggleCommitPreferences`（failCommits=true）构造 `ThemePreferences` / `ModePreferences` / `Registry`：`choose()`/`chooseMode()`/`recordStatus()`/`addServer()`/`setLastActive()` 当前会抛 PersistenceException（先红），修复后断言不抛且内存态仍更新；并断言 addServer 写失败不破坏注册表内存视图；再加活体证明——同一 failCommits=true 下 `SharedPreferencesKeyValueStore.putString` 仍抛 PersistenceException（确保不回退 BLOCKER-1）。
+
+**若产品对任何用户可触发的未捕获崩溃零容忍，本条可按 BLOCKER 优先处理**；此处按触发前提较苛刻（磁盘写失败）定为 SUGGESTION。
+
+### 已确认闭合（不再交接）
+
+- D-A-347 BLOCKER-1：`commit()` 返回 false → PersistenceException（`StoreFailureTest` 3 项，真实返回 false 模拟，闭合格）。
+- D-A-347 SUGGESTION-2：`switchAccount` 目标 server 校验前移到 `resetTransientState` 之前，失败零副作用（`TransientStateResetTest`「rejected account switch」用例闭合）。
+- D-A-347 SUGGESTION-3：`VoiceClipCache` 全方法 `@Synchronized`，access-order LRU 同锁淘汰（`VoiceClipCacheTest` 闭合）。
+- 设计权衡，非缺陷（明确标注不报）：`publishMoment` / `discardMomentDraft` 的 `deleteMomentDraft(..., UuidV7.newId())` 用随机键——DELETE 本身幂等、best-effort、无「重复副作用」风险，属正当取舍。
