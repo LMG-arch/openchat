@@ -8196,3 +8196,12 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 纯函数 + 活体规模断言（实际页数 ≥100、错误码 ≥40、入口文件 =5）+ 负向自证（虚构 999 / 三份判红并点名）。
 
 **下一步**：落盘 `tests/unit/test_api_index_counts_guard.py` 3 项 → venv 跑 → 真实注入 `135→136` / `41→42` / `五份→三份` 验证既有判据仍绿、新判据红 → 还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-348 收口进展
+
+- 判据 `tests/unit/test_api_index_counts_guard.py` 3 项 OK；真实注入 `135→136` / `41→42` / `五份→三份` →
+  **1 FAILED 并逐条点名三处偏差**，逐字节还原后全绿、`git status` 零残留。
+- D-A-348 决策已写入 `docs/decisions-auto.md`（`d03fa58`）。
+- 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da348.log`，包装器 `run-devcheck-da348.bat`，
+  用 venv-contract Python + Gradle/JAVA 局部变量）。
+- 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
