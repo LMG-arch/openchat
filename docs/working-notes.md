@@ -8007,3 +8007,16 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 每项先补行为单测（负向先红后绿），不改 AC/CT/契约。
 
 **下一步**：先写 working-notes 提交 → 实现 BLOCKER-1 → 测试 → 再 BLOCKER-2。
+
+---
+
+## 2026-11-21 代码审查交接修复完成（D-A-343）
+
+- **分支**：`feature/T-P8-08-android-transient-state`（从 develop 起）。五项全部落盘：
+  BLOCKER-1 `resetTransientState()` / BLOCKER-2 `removeAll` + `.commit()` /
+  SUGGESTION-3 语音失败清 take 走后 `retryMessage` / SUGGESTION-4 异常上报 / NIT-5 LRU 20。
+- **判据**：新增 `CredentialDurabilityTest`（3）+ `TransientStateResetTest`（3）；
+  `:client:android:testDebugUnitTest --rerun-tasks` **172 项 / 0 失败**；
+  负向验证临时还原实现 → **5 项 FAILED**，还原后全绿；`:app:android:assembleDebug` 成功。
+- **下一步**：提交 → 跑 `dev check` 13 阶段 → 更新 `docs/01-progress.md` → 合回 develop。
+  下一任务编号维持「无」（80 项中 79 完成 / T-P8-02 缺席 B-004）。

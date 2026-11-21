@@ -4927,3 +4927,10 @@
   - **依据**：规格 v1.1.3 R63（不按目录豁免、按内容判定）与 R65（未脱密内容禁止进入提交）；硬约束 3（CK-13 失败退出码 4 禁止合并）；D-A-308 / D-A-313 的扫描面口径（扫描面 = 可提交内容）。
   - **验证**：4 项 OK / 0 失败；**负向验证**——`git stash` 还原 `privacy.py` 后 3 项 FAILED（含外部链接命中与目录链接），`git stash pop` 逐字节还原后全绿；全量 `dev check` 见同轮收口记录。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
   - **取舍**：不把符号链接当作需要阻断的违规（合法链接不影响提交内容），也不跟随链接并把命中归因到链接路径（会造成越界读取与不可解释的豁免面）；staged 闸读 index blob（链接对象内容本身），不涉及外部目标，保持原样。
+
+- **2026-11-21 代码审查交接 BLOCKER-1/2 + SUGGESTION-3/4 + NIT-5 修复（D-A-343）**：无新增 T 编号，属终态质量加固。
+  - **问题**：人工双轮代码审查在 Android 客户端发现 2 个 BLOCKER、2 个 SUGGESTION、1 个 NIT：① `switchAccount` / `signOut` 只重置 profile/chat/messages，录音中切号会残留 `voiceTickJob` 与麦克风占用，未发布动态草稿跨账号可见；② 凭证/会话用 `SharedPreferences.apply()` 异步落盘、`clearActive()` 逐 key 独立 commit，杀进程会丢登录态或残留部分凭证（违反 AC-12）；③ 语音发送失败后 `voiceTake*` 未清，用户重发会生成新幂等键，服务端可能重复入库；④ 两处 `runCatching` 吞异常，失败仍提示「已退出/已切换」；⑤ `voiceClips` 无上限且切号不清。
+  - **决定**：① 抽 `resetTransientState()` 统一清理（取消 tick、cancel recorder、machine.reset、stop player/playback、清 take/图片选择/moment 三键/composer/瞬态 UI），`switchAccount` 与 `signOut` 首行调用；② `KeyValueStore` 增 `removeAll(prefix)`，SharedPreferences 实现用单次 `edit{}.commit()` 原子前缀清理，`putString`/`remove` 改 `.commit()`，`AccountScopedStore.clearActive()` 走 `removeAll`，`InMemoryKeyValueStore` 同步实现；③ 语音发送失败清 take + machine.reset + 回 Idle，失败行保留 FAILED 只允许 `retryMessage()` 复用原幂等键；④ 两处异常经 `actionMessage` 上报，不伪报成功；⑤ `voiceClips` 改 access-order `LinkedHashMap`、上限 20（`VOICE_CLIP_CACHE_LIMIT`），随账号重置。
+  - **依据**：规格 v1.1.3 AC-12（凭证落盘可靠性）与账号隔离要求；计划书 T-P8-08 终态质量加固；硬约束 5（禁止桩实现/死代码，实现必须可运行可验证）；审查交接明确「不新增 T 编号、不改 AC/CT/契约、先补单测负向先红后绿」。
+  - **验证**：新增 `CredentialDurabilityTest`（3 项：`removeAll` 前缀边界、`clearActive` 单次原子清理、`signOut` 全命名空间清除）与 `TransientStateResetTest`（3 项：切号释放麦克风并清草稿、登出清理、清理失败不伪报成功）；`:client:android:testDebugUnitTest --rerun-tasks` **172 项 / 0 失败**；**负向验证**——临时还原 `clearActive` 逐 key 循环并移除两处 `resetTransientState()` → 5 项 FAILED，逐字节还原后全绿；`:app:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 环境子 shell，未写全局环境）。
+  - **取舍**：`signOut` 中 registry 的 last-active 指针不属账号命名空间，仍走单 key `remove`，判据只约束账号命名空间内不得逐 key 删除；语音失败不自动重发（避免无网络时循环），交由用户经 `retryMessage()` 显式重试以复用幂等键。

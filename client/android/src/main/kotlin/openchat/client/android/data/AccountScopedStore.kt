@@ -62,11 +62,16 @@ class AccountScopedStore(
         backing.remove(storageKey(scoped, key))
     }
 
-    /** Wipe every cached value of the active account (sign-out / account removal). */
+    /**
+     * Wipe every cached value of the active account (sign-out / account removal).
+     * The backing store removes the whole prefix in one operation, so the wipe
+     * is atomic: a kill mid-sign-out cannot leave some credential keys behind
+     * and revive the account on the next launch (D-A-343, BLOCKER-2).
+     */
     @Synchronized
     fun clearActive() {
         val scoped = requireActive()
-        backing.keysWithPrefix(storageKey(scoped, "")).forEach(backing::remove)
+        backing.removeAll(storageKey(scoped, ""))
     }
 
     private fun requireActive(): ServerAccountKey =
