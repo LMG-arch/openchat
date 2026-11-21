@@ -7983,3 +7983,27 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 先做 BLOCKER-1、BLOCKER-2（各含负向验证单测），再 SUGGESTION-3/4，最后 NIT-5。
 - 每项按 `feature/T-P8-08-*` 分支、D-A 决策号登记、提交信息首行 `T-P8-08: ...`；dev check 13 阶段全绿后合回 develop。
 - **本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约**。若修复中发现需改契约或判据，停下登记待裁决，不要自行放宽。
+
+---
+
+## 2026-11-21 代码审查交接修复（D-A-343，无 T 编号，终态质量加固）
+
+**开工断点**：80 项 T 任务 79 完成 / T-P8-02 缺席 B-004；交接提交 `778d9ad` 已合回 develop（`f771f11`）。
+分支 `feature/T-P8-08-android-transient-state` 从 develop 起。
+
+**顺序**：BLOCKER-1（切号/登出瞬态清理）→ BLOCKER-2（凭证落盘 .commit + 原子清空）
+→ SUGGESTION-3（语音失败后重发复用幂等键）→ SUGGESTION-4（异常上报）→ NIT-5（voiceClips 有界）。
+
+**设计决定**：
+- AppViewModel 抽 `resetTransientState()`：取消 voiceTickJob、cancel recorder、voiceMachine.reset、
+  stop player/playback、清 voiceTake*/imageSelection/voiceClips、清 moment 三键与 composer、清瞬态 UI 字段。
+  `switchAccount` / `signOut` 首行调用。
+- KeyValueStore 增 `removeAll(prefix)`；SharedPreferences 实现单次 `edit { ... }.commit()`；
+  `putString`/`remove` 改 `.commit()`（凭证必须同步落盘，AC-12）。AccountScopedStore.clearActive 用 removeAll。
+- 语音消息发送失败：清 voiceTake* + machine.reset + voice=Idle，失败行保留 FAILED 走 `retryMessage`
+  （复用 pending.idempotencyKey），不再允许用新键重发。
+- `switchAccount` / `signOut` 的 runCatching 异常上报到 actionMessage，不伪报成功。
+- voiceClips 改 access-order LinkedHashMap，上限 20，淘汰最旧。
+- 每项先补行为单测（负向先红后绿），不改 AC/CT/契约。
+
+**下一步**：先写 working-notes 提交 → 实现 BLOCKER-1 → 测试 → 再 BLOCKER-2。
