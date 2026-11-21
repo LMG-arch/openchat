@@ -8062,3 +8062,10 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 
 **下一步**：落盘测试 `tests/unit/test_allowlist_notes_reference_guard.py` → venv 跑 3 项 →
 `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-345 进展
+
+- 测试 `tests/unit/test_allowlist_notes_reference_guard.py` 3 项 OK（`5884630` 计划 / `57af4e9` 测试 / `713a1da` 决策）。
+- 负向验证：真实 `AC-27` → `AC-99` 后 1 FAILED 并点名，逐字节还原后全绿。
+- 扫描面：135 路由 / 135 带 notes / 35 引用 / 15 唯一（AC 40 个）。
+- 已启动 `dev check`（日志 `/d/work/toolchain/tmp/dc13.log`），绿后补进度表门禁证据 → 合回 develop。
