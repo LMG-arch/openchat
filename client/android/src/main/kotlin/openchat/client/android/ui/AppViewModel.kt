@@ -30,6 +30,7 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
+import openchat.client.android.data.putStringBestEffort
 import openchat.client.android.media.GalleryAccess
 import openchat.client.android.media.GalleryAccessPolicy
 import openchat.client.android.media.ImagePickOutcome
@@ -2827,7 +2828,10 @@ class AppViewModel(
     private fun deviceId(): String {
         store.getString(DEVICE_ID_KEY)?.let { return it }
         val created = UuidV7.newId()
-        store.putString(DEVICE_ID_KEY, created)
+        // Device id is device-level metadata (D-A-350): a failed commit must
+        // not crash login / registration. The id still serves this request;
+        // it is simply regenerated next launch if it never reached disk.
+        store.putStringBestEffort(DEVICE_ID_KEY, created)
         return created
     }
 
