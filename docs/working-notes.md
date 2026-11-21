@@ -8609,3 +8609,32 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   CK-13 扫描面 938 文件零命中；CK-14 OK）。
 - 进度表已补 D-A-356 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
+---
+
+## 2026-11-21 D-A-357 开工（进度表台账 / 汇总 / 断点卡自洽守卫）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；分支 `feature/T-P8-08-progress-ledger-guard`。
+- 设计：新增 `tests/unit/test_progress_ledger_guard.py`，解析七列任务行 / 阶段汇总表 / 断点卡，
+  以 `ledger_problems()` 统一返回缺口；6 项判据含纯函数六类漂移负向自证。
+- 实测两处真实缺口：`T-P0-08` 提交列 `P0-GATE`（非哈希）、`T-P2-11` 只写分支名 + `D-A-330`（无哈希）。
+- 下一步：补哈希 → 跑 6 项 → 真实注入负向验证 → 决策 / 进度 → `dev check` → 合回 develop。
+
+### 2026-11-21 D-A-357 实施进展
+
+- 修复：`T-P0-08 → 3220d1f（合并 develop）`；`T-P2-11 → ea1f461 / bdab9dd（分支 feature/T-P2-11-android-chat，D-A-330）`
+  （均经 `git log --all --grep` 实测存在）。
+- `python tests/unit/test_progress_ledger_guard.py -v` **6 项 OK / 0 失败**。
+- 负向验证：真实把断点卡改为 `**下一任务编号**：**无**` → **2 FAILED**，
+  `断点卡下一任务 无 ≠ 台账唯一未开始任务 ['T-P8-02']`；备份还原后 `git diff` 仅两处证据补正。
+- 下一步：`dev check` 13 阶段 → 门禁证据补记 → 进度表 → 合回 develop → 工作树归零。
+
+### 2026-11-21 D-A-357 收口
+
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da357b.log`，
+  `dev test unit: OK (860 test(s), 0 failed)`，854 → 860；契约 23 项 OK；CK-13 939 文件零命中；CK-14 OK）。
+- `python -I tests/unit/test_progress_ledger_guard.py` **6 项 OK**。
+- 进度表门禁证据与 D-A-357 记录已补写；决策 `docs/decisions-auto.md:5036`（D-A-357）。
+- 下一步：提交进度表与笔记 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）——唯一未开始项，无其它阻塞。
+  后续无 T 编号时继续做终态质量加固（审查交接 / 守卫判据），不重复已闭合项。
