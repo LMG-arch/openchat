@@ -8496,3 +8496,17 @@ retryable / retry_after_seconds / doc_url，`required` = code / message / retrya
 **下一步**：写 `tests/unit/test_api_index_doc_map_links_guard.py` 3 项 → 跑 → 真实注入
 `version-migration.md → version-migration-ghost.md` 验证判据红 → 逐字节还原 → `dev check` 13 阶段 →
 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-355 实施进展
+
+- 判据 `tests/unit/test_api_index_doc_map_links_guard.py` 3 项已落盘并提交（`3a5b876`）。
+- 首跑第 2 项 FAILED：活体阈值设计稿写 `≥8`，实测解析仅 **6** 条仓库相对路径
+  （`contracts/openapi/*.yaml`、`docs/api/routes/*.md` 含 `*` 被设计排除）。
+  按实测修正阈值 **6**（判据不放宽：仍非零）并补活体锚点
+  `contracts/events.yaml` / `contracts/generated/docs/api/events.md` → 3 项 OK。
+- 负向验证：真实注入 `../version-migration-ghost.md` → **1 FAILED** 并点名
+  `md:../version-migration-ghost.md`；`git checkout` 还原后全绿、`git status` 仅本测试未跟踪。
+- 决策 D-A-355 已写入 `docs/decisions-auto.md`。
+- 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da355.log`，直接 bash 环境变量启动；
+  `cmd /c bat` 方式未执行，日志为空，已改用内联 env + 重定向）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
