@@ -8644,3 +8644,19 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；分支 `feature/T-P8-08-blockers-registry-guard`。
 - 判据 `tests/unit/test_blockers_registry_guard.py` 7 项；真实注入 B-004 改「已解除」→ 3 FAILED，已还原。
 - 下一步：commit → `dev check` 13 阶段 → 门禁证据补记 → 合回 develop。
+
+## 审查交接 2026-11-21 23:43（增量审查：基线 3d0c287 → 审查 HEAD d9437d7）
+
+**边界**：本交接不新增 T 任务、不改三件套版本、不放宽任何 AC/CT/契约；无需改契约，不设待裁决项。以下均为真实、可复现缺陷，按序补负向单测 + 修复 + 合回 develop。已核对 working-notes 历史与 known-issues，无重复交接；D-A-356（草稿写盘 best-effort）及其负向测试已验证闭合，无回归。
+
+### SUGGESTION-1（可按需升 BLOCKER）：图片上传进行中切会话/切号/登出时，`imageSelection` 无同步，主线程 clear 与 IO 协程 remove/iterate 并发
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:273`（`private val imageSelection = OrderedImageSelection()`）、`:321`（`resetTransientState()` 中 `imageSelection.clear()`）、`:933`（`openChat()` 中 `imageSelection.clear()`）、`:1293`（`sendPickedImages()` 的 `scope.launch` 内 `imageSelection.remove(it.id)`）、`:1299/:1301`（同一协程内 `imageSelection.images` 快照读取）。容器实现 `client/android/src/main/kotlin/openchat/client/android/media/ImageSelection.kt:104-105`（`OrderedImageSelection` 内部 `private val items = mutableListOf<PickedImage>()`，`images`/`size`/`add`/`remove`/`clear` 全部无同步）。
+- **现象**：`scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)`（`app/AndroidContainer.kt` 中定义），`sendPickedImages()` 在 IO 协程里于 :1293 对 `items` 做 `removeAll{}`、于 :1299/:1301 做 `toList()` 遍历；与此同时，用户在上传未完成时点开另一会话（`openChat()` :933）或切号/登出（`resetTransientState()` :321，由 `switchAccount` :1694 / `signOut` :1728 触发，二者 UI 按钮不受 `uploadingImages` 约束——见 `OpenchatRoot.kt:280` signOut 无条件、`:541` switchAccount 仅受 `!active && !submitting` 约束）会在主线程 `items.clear()`。两条执行流同时结构修改同一个 `MutableList`，无锁。
+- **为何是真 bug**：与 D-A-347 / SUGGESTION-3 已确认并修复的 `voiceClips` 缺陷完全同构——当时 `LinkedHashMap` 并发 clear/put 会导致 `ConcurrentModificationException`、条目丢失或结构损坏，故引入 `@Synchronized` 的 `VoiceClipCache`。`OrderedImageSelection` 是同型非线程安全容器：`removeAll{}` 在 `removeIf` 迭代中若被并发 clear 会抛 CME；`images = items.toList()` 与 clear 并发会读到撕裂快照或抛 CME。历史上 :321/:933 的 `imageSelection.clear()` 是 D-A-343 新增的跨账号隔离清理，与 IO 上传写路径的并发面由此扩大，属修复引入/扩大的真实缺陷面。UI 的 `enabled = !uploadingImages` 只挡住 ImageOutbox 内的 remove/clear 按钮，挡不住导航层 `openChat`/切号/登出，故竞态可达。注意 signOut/切号后上传协程仍在跑（无 job 取消逻辑），窗口进一步放大。
+- **具体修复**：新增 `media/ImageSelection.kt` 的线程安全封装（对齐 `VoiceClipCache` 模式）：把 `OrderedImageSelection` 的全部访问方法（`images`/`size`/`isEmpty`/`totalBytes`/`orderOf`/`add`/`apply`/`remove`/`moveUp`/`moveDown`/`clear`）改为 `@Synchronized`，或新建 `SynchronizedImageSelection` 委托并用同一把锁收敛 `remove`/`clear`/`images`；`AppViewModel` 仅替换实例化点（:273），不改公共 API 形态与选择器语义。另建议在 `resetTransientState()` 中取消上传 job（若已有 job 句柄则复用；本轮未观察到 image 上传 job 被跟踪，可在修复时补齐——属独立加固，非本条阻塞项）。
+- **建议的负向验证单测**：新增 `client/android/src/test/kotlin/openchat/client/android/media/ImageSelectionConcurrencyTest.kt`（确定性，不用概率压测）——① 用两个 CountDownLatch 让 `clear()` 与 `remove()`/`images.toToList()` 在同一屏障同时进入，断言无 CME、无结构损坏，且修复后全绿、摘除 `@Synchronized` 后判红；② 并发 add/remove/clear 混合下 `size == images.size` 恒等；③ 保持 `apply`/`moveUp`/`moveDown` 顺序语义的回归断言。参照 `VoiceClipCacheTest` 的确定性互斥判据写法。
+
+### 交接清单（供 agent 顺序执行）
+1. SUGGESTION-1：先写 `ImageSelectionConcurrencyTest` 判据（先红）→ 加同步封装（转绿）→ `client/android:testDebugUnitTest` 全绿 → `dev check` 13 阶段。
+2. 不触碰 D-A-356 已闭合项、不重复交接 :7959/:8123 等历史已修条目。
