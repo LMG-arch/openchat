@@ -8427,3 +8427,10 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 
 **下一步**：Android 单测（日志 `D:/work/toolchain/tmp/da353-client-test.log`）→ `dev check` 13 阶段 →
 进度表补 D-A-353 门禁证据 → 提交 → 合回 `develop` → 工作树归零。
+
+### 2026-11-21 D-A-353 收口
+
+- `AppViewModel.deviceId()` 已切 `putStringBestEffort`，`DeviceIdFailureTest` 2 项（先红后绿）。
+- `:client:android:testDebugUnitTest --rerun-tasks` **186 项 / 0 失败**（`D:/work/toolchain/tmp/da353-client-test.log`）。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da353.log`；Python 单元 848 / 0，契约 23 / 0，CK-13 935 文件零命中，CK-14 OK）。
+- 进度表与决策表已补记。下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
