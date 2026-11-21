@@ -4920,3 +4920,10 @@
   - **取舍**：不把 `server:android` 拆小或复制到 client 侧来绕过矩阵（会造双源）；不修改冻结的计划书矩阵；`app:android` 只做装配与模式接线，不含业务逻辑，避免形成第二个 client 实现。
 
 - **2026-11-21 T-P8-08 验收报告 Android 补做证据回填（D-A-341）**：无新增 T 编号。B-002 解除、9 项 Android 授权补做任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）完成后，`docs/acceptance-report.md` 仍有 10 处把客户端判据归因于 B-002（AC-04 / 05 / 06 / 08 / 12 / 22 / 23 / 28），并把 AC-14 / 24 / 25 整体标为缺席，与已完成的实现和单测不符。**决定**：① 仅回填证据与结论，不改 AC 条文、不改任何判据；② AC-14 / 24 / 25 由「缺席」转「部分通过」，证据为对应 Android 单测类（权限降级：`ImageSelectionTest` / `VoiceRecordingTest`；前台服务与数据根：`ServerLifecycleTest` / `OutboxRecoveryTest` / `ServerNotificationTest` / `DataRootTest`；主题：`ThemeModelTest` / `ThemePreferencesTest`）；③ 所有剩余部分通过仍点名 **B-004**（真机 / 实机执行缺席），不把未执行写成通过；④ 汇总改为 27 通过 / 14 部分通过 / 0 缺席，缺口表把「Android 客户端整体缺席（B-002）」替换为「真机 / 实机执行缺失（B-004）」。**依据**：规格 v1.1.3 验收证据须真实可复跑；计划书 T-P8-03 DoD「41 项逐条有结果与证据」。**验证**：`tests/unit/test_acceptance_report.py` 7 项 OK / 0 失败。
+
+- **2026-11-21 CK-13 扫描面排除符号链接条目（D-A-342）**：
+  - **问题**：`iter_scannable_files()` 依据 `git ls-files --cached --others --exclude-standard` 列路径，再用 `Path.is_file()` 判定；`is_file()` 跟随符号链接，工作树里指向仓库外普通文件的链接会被当成仓库内容读取——CK-13 越界读取外部内容（超大外部文件可拖垮门禁），并把外部内容命中记在仓库路径上（可用该路径豁免压制，或产生与提交内容无关的假阳性）。提交进 git 的是链接对象本身，外部目标内容不会进入仓库。
+  - **决定**：在 `iter_scannable_files()` 的唯一漏斗处，对 `path.is_symlink()` 的条目直接跳过；不新增失败判据（合法符号链接不阻断开发），只把「扫描面 = 可提交内容」口径落地。新增 `tests/unit/test_privacy_scan_symlink_guard.py`（4 项）：① 仓库外目标含手机号的链接不进入扫描面、零命中、`run_scan` 退出码 0；② 同样内容的真实文件必须被抓（活体证明，排除「全都不扫」假绿）；③ 目录链接与仓库内链接同样排除，真实文件命中照旧暴露；④ 静态自证 `path.is_symlink()` 位于 `path.is_file()` 之前并 `continue`。
+  - **依据**：规格 v1.1.3 R63（不按目录豁免、按内容判定）与 R65（未脱密内容禁止进入提交）；硬约束 3（CK-13 失败退出码 4 禁止合并）；D-A-308 / D-A-313 的扫描面口径（扫描面 = 可提交内容）。
+  - **验证**：4 项 OK / 0 失败；**负向验证**——`git stash` 还原 `privacy.py` 后 3 项 FAILED（含外部链接命中与目录链接），`git stash pop` 逐字节还原后全绿；全量 `dev check` 见同轮收口记录。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+  - **取舍**：不把符号链接当作需要阻断的违规（合法链接不影响提交内容），也不跟随链接并把命中归因到链接路径（会造成越界读取与不可解释的豁免面）；staged 闸读 index blob（链接对象内容本身），不涉及外部目标，保持原样。
