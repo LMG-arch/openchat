@@ -8336,3 +8336,10 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 决策 D-A-351 已写入 `docs/decisions-auto.md`。
 - 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da351.log`）。
 - 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
+
+### 2026-11-21 D-A-351 收口
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（重跑补全被中断的日志 `/d/work/toolchain/tmp/devcheck-da351.log`；
+  `dev test unit: OK (845 test(s), 0 failed)`，契约 23 / 0，CK-13 933 文件零命中，CK-14 OK）。
+- 进度表补记 D-A-349 / D-A-350 / D-A-351 三条与合并门禁证据。
+- 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为 T-P8-02（B-004 缺席）。
