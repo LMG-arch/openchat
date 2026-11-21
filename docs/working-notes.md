@@ -8129,3 +8129,26 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 先 BLOCKER-1（含 `commit()==false` 负向单测），再 SUGGESTION-2、SUGGESTION-3。
 - 每项按 `feature/T-P8-08-*` 分支、D-A 编号登记，提交信息首行 `T-P8-08: ...`，dev check 13 阶段全绿后合回 develop。
 - 本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；需改契约的停下登记待裁决。
+
+---
+
+## 2026-11-21 审查交接第二轮：BLOCKER-1 + SUGGESTION-2 + SUGGESTION-3（D-A-347 候选）
+
+**开工断点**：分支 `feature/T-P8-08-route-doc-response-field-guard`，HEAD `62f7cb2`
+（D-A-346 实现+决策已提交，尚未跑 dev check / 未合回 develop）。80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+
+**本轮范围**：`docs/working-notes.md` 末尾 2026-11-21 11:09 审查交接的 3 项，先 BLOCKER-1，再 SUGGESTION-2、SUGGESTION-3。
+不新增 T 编号、不改 AC/CT/契约/冻结基线；每项先补行为判据（负向先红后绿）。
+
+**设计决定（先落盘，避免反复推演）**：
+1. BLOCKER-1：`SharedPreferencesKeyValueStore` 三处 `commit()` 返回值改为检查，`false` 时抛
+   `PersistenceException`（受控异常，继承 `IllegalStateException`，不新增公共 API 面）。
+   `putString` / `remove` / `removeAll` 全部覆盖；`removeAll` 无命中时不写盘、不抛。
+   测试用实现 `SharedPreferences` / `Editor` 接口的 JVM 桩（`commit()` 恒 false）驱动，
+   断言 `putString` / `remove` / `removeAll` 抛异常；`AppViewModel.signOut` 走 `runCatching` → Failure。
+2. SUGGESTION-2：`switchAccount` 把 `resetTransientState()` 从首行移到 server 校验之后、
+   `sessions.switchTo` 之前；失败分支零副作用。测试断言失败后 voice 仍 Recording、composer 保留、actionMessage=Failure。
+3. SUGGESTION-3：`voiceClips` 访问全部收敛到 `@Synchronized` 包装方法（`cacheVoiceClip` / `voiceClip` / `clearVoiceClips`），
+   容量淘汰在同一把锁内；不再直接触碰 map。测试：多线程 put/clear/get 数百次 + 容量 ≤20。
+
+**下一步**：写三项单测 → 实现 → Android 单测全绿 → `dev check` 13 阶段（连同 D-A-346）→ 决策 / 进度 → 合回 develop。
