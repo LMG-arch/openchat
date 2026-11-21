@@ -8399,3 +8399,11 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - D-A-347 BLOCKER-1 / SUGGESTION-2 / SUGGESTION-3：仍未回退（严格凭证写、`switchAccount` 校验前置、`VoiceClipCache` 同步）。
 - 设计权衡，非缺陷：`deleteMomentDraft(..., UuidV7.newId())` 用随机键（DELETE 幂等、best-effort）；D-A-350 让设备级写失败静默降级而非上报 UI（既有决定，本段不改）。
 - D-A-351 / D-A-352 两个 Python 守卫为纯判据新增，含活体规模与纯函数负向自证，无业务源码改动，本轮未发现缺陷。
+
+### 2026-11-21 D-A-352 收口
+
+- 判据 `tests/unit/test_api_index_openapi_table_guard.py` 3 项 OK（实测五行文件名与前缀零违约，只补判据）。
+- 负向验证：真实把 §3 的 `openchat.relay.v1.yaml` 改成 `openchat.ghost.v1.yaml` → **2 FAILED**（幽灵 / 漏列 / 活体锚点）；`git checkout` 逐字节还原后全绿。
+- 决策 D-A-352 已写入 `docs/decisions-auto.md`。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da352.log`；`dev test unit: OK (848 test(s), 0 failed)`，845 → 848；契约 23 / 0；CK-13 934 文件零命中；CK-14 OK）。
+- 下一步：进度表已补记 → 提交 → 合回 `develop` → 工作树归零。下一任务编号仍为 T-P8-02（B-004 缺席）。
