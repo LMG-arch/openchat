@@ -4955,3 +4955,10 @@
   - **依据**：规格 v1.1.3 契约唯一真相源与可追溯要求；硬约束 2（未登记对象不得出现）；硬约束 5；D-A-272 / 274 / 275 / 288 / 344 的「宁窄不宽」文档判据口径。
   - **验证**：3 项 **OK / 0 失败**；文件级负向验证——把真实路由 notes 里的 `AC-27` 改为 `AC-99` 后守卫 **1 FAILED 并点名 `POST /api/relay/v1/registrations ... AC-99`**，逐字节还原后全绿。
   - **取舍**：只判编号是否存在，不判引用语义是否贴切（notes 是人工说明，机械比对语义会产生大量假阳性，留给人工审查）；不扫 `Hnn` 假设编号（notes 中 `H` 前缀 token 含英文与缩写等自然出现，无法可靠切词）；只认两位数字形态（`AC-01`），把 `AC-1` 视为不同写法以暴露登记漂移。
+
+- **2026-11-21 单接口页第 7 项响应字段名登记性守卫（D-A-346）**：
+  - **问题**：D-A-280 只守第 7 项点名的**类型名**是否存在于契约 `$defs`，D-A-279 只守第 6 项请求字段名；第 7 项里**逐个列出的响应字段名本身**没有任何判据。实测：把 `delete-api-admin-v1-moderation-accounts-account_id-ban.md` 第 7 项的 `account_id` 改成 `account_identifier` 后，`test_docs_api` + `test_route_doc_response_guard` + `test_route_doc_response_type_guard` + `test_route_doc_pair_guard` 共 **25 项全部 OK**。页面因此可以承诺一个契约里不存在的响应字段，第三方解析器静默落空。
+  - **决定**：新增 `tests/unit/test_route_doc_response_field_guard.py`（3 项，纯 Python + PyYAML）：① 页面第 7 项中的 snake_case token（必须含下划线）须命中「该页 §4 声明的 operation 的全部 2xx 响应沿 `$ref` 递归可达的 `properties` 键 / 统一封装字段（data、meta、request_id、api_version、server_seq、server_id、cursor、has_more、next_cursor、rate_limit）/ 该页 §4 路径字符串里出现的字面 token」之一，否则逐页逐字段点名；operation 不在契约中同样判红。② 扫描面非平凡且活体：≥100 页（实测 135）、≥400 次字段判定（481）、≥100 个 operation，且 `account_id` / `conversation_id` / `message_id` 必须真实出现在可达属性中。③ 纯函数负向自证：幽灵字段判红并点名、契约属性与封装字段放行、路径字面量放行、单字 token 跳过、契约缺失 operation 判红。
+  - **依据**：规格 v1.1.3 契约唯一真相源；硬约束 2（未登记字段不得出现）；硬约束 5；D-A-279 / D-A-280 的「类型名 + 请求字段」对称补齐，以及 D-A-272 / 274 / 275 / 344 / 345 的「先实测变异、宁窄不宽」口径。
+  - **验证**：3 项 **OK / 0 失败**（135 页 / 481 token 零违约）；文件级负向验证——真实把第 7 项 `account_id` 改为 `account_identifier` 后：既有 25 项仍全绿（证明缺口真实存在）、新判据 **1 FAILED 并点名该页该字段**，逐字节还原后全绿。`dev check` 13 阶段见本轮收口记录。
+  - **取舍**：**只判含下划线的 token**。单字 token 在 §7 中绝大多数是枚举值 / MIME / 字面量（`status`、`none`、`null`、`jpeg`、`sha256`、`v7`、`true`、`false`），纳入会产生大量假阳性，属降级判据；代价是单字字段名（如 `reason`）本轮不覆盖，作为已知窄面记录于此。不判字段语义 / 类型 / 可空性；不要求页面穷举契约字段——页面是给人读的摘要，只守「写出来的名字有登记」。
