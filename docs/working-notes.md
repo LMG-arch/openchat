@@ -8577,3 +8577,16 @@ D-A-353（`c63edcf`，上轮交接的 `deviceId()` best-effort 修复），其�
 **去重提醒**：SUGGESTION-1（草稿 Store 写路径）为本轮新报；D-A-343 三项、D-A-347 三项、
 D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；`deleteMomentDraft` 用随机键属设计
 权衡（删除是幂等的无副作用清理），已标注不报，勿再报。
+
+---
+
+## 2026-11-21 D-A-356 开工（审查交接 SUGGESTION-1：草稿 Store 写盘失败 best-effort）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；承接 20:41 审查交接 SUGGESTION-1。
+- 分支 `feature/T-P8-08-draft-store-best-effort`。
+- 设计：`DraftStore.save/clear`、`MomentDraftStore.save/clear` 仅捕获 `PersistenceException`
+  （`CrossAccountAccessException` 继续 loud fail）；凭证 `AgentCredentialStore.save/clear` 严格写不变。
+- 判据：新增 `DraftFailureTest.kt`：① 失败 store 下两 Store save/clear 不抛、load 返回 null；
+  ② `CrossAccountAccessException` 穿透不吞；③ 同失败 store 下凭证 save 仍抛 `PersistenceException`。
+- 下一步：写判据（先红）→ 改实现 → `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段 →
+  决策 / 进度补记 → 合回 develop。
