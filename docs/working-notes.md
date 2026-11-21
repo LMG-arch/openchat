@@ -8407,3 +8407,23 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 决策 D-A-352 已写入 `docs/decisions-auto.md`。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da352.log`；`dev test unit: OK (848 test(s), 0 failed)`，845 → 848；契约 23 / 0；CK-13 934 文件零命中；CK-14 OK）。
 - 下一步：进度表已补记 → 提交 → 合回 `develop` → 工作树归零。下一任务编号仍为 T-P8-02（B-004 缺席）。
+
+---
+
+## 2026-11-21 终态维护：deviceId() 设备元数据 best effort（D-A-353，审查 SUGGESTION-1 遗漏点）
+
+**开工断点**：`feature/quality-deviceid-best-effort`（自 `develop` `66c5252`），工作树已有本轮未提交改动；
+80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。**下一任务编号**：无（终态质量加固，不新增 T 编号）。
+
+**问题**：审查交接（基线 81b1a81 → f026343）SUGGESTION-1：D-A-350 把设备级元数据写入切到
+`putStringBestEffort`，但 `AppViewModel.deviceId()` 仍用严格 `store.putString`；磁盘满 / 只读时
+`PersistenceException` 从 login/register 的 `scope.launch` 逃逸并杀进程。
+
+**已落盘**：
+- `AppViewModel.deviceId()` 改 `store.putStringBestEffort(...)`，保留 `return created`。
+- `docs/decisions-auto.md` D-A-353（问题 / 决定 / 依据 / 验证 / 取舍）。
+- `client/android/src/test/kotlin/openchat/client/android/ui/DeviceIdFailureTest.kt` 2 项（反射调 private，不扩公共 API）：
+  正常 store 首生成/二次复用；`ToggleCommitPreferences(failCommits=true)` 下不抛、返回合法 UUID v7、读回为空。
+
+**下一步**：Android 单测（日志 `D:/work/toolchain/tmp/da353-client-test.log`）→ `dev check` 13 阶段 →
+进度表补 D-A-353 门禁证据 → 提交 → 合回 `develop` → 工作树归零。
