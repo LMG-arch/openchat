@@ -8035,3 +8035,11 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da343.log`；Python 单元 827 / 0，契约 23 / 0，CK-13 923 文件零命中）。
 - 进度表与决策表已补记；**下一任务编号仍为「无」**（79 完成 / T-P8-02 缺席 B-004）。
 - 收尾动作：提交 → 合回 develop → 工作树归零。
+
+### 2026-11-21 D-A-344 文档索引裸路径幽灵路由守卫
+
+- 承接 D-A-342 进展条目留下的「后续可查」：`docs/api/index.md` 的裸路径字符串。
+- 设计：沿用 D-A-275 的 allowlist 口径，新增纯函数 `ghost_paths()`；放行集合 = 已登记路由 + 附录 C 七前缀 + 文档站四栏目路径；口径宁窄不宽。
+- 已完成：新增 `tests/unit/test_api_index_bare_path_guard.py` 3 项并 commit `6cad28c`；用 `venv-contract` Python 实测 3 OK / 0；文件级注入幽灵路径 → 1 FAILED 且点名，还原后全绿。
+- 环境要点：系统 `python` 无 PyYAML；跑单测用 `/d/work/toolchain/venv-contract/Scripts/python.exe`，或 `.dc8.sh` 内的 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib`。
+- 下一步：`dev check` 已启动（日志 `/d/work/toolchain/tmp/devcheck-da344.log`），绿后补决策 / 进度门禁证据 → 合回 develop。
