@@ -25,7 +25,9 @@ class ThemePreferences(
     fun choose(selection: ThemeSelection) {
         val normalized = normalize(selection)
         _selection.value = normalized
-        store.putString(KEY, json.encodeToString(ThemeSelection.serializer(), normalized))
+        // Best effort: a display preference must not crash the UI on a failed
+        // commit; it stays effective for this session (D-A-350).
+        store.putStringBestEffort(KEY, json.encodeToString(ThemeSelection.serializer(), normalized))
     }
 
     fun chooseMode(mode: ThemeMode) = choose(ThemeSelection(mode = mode))
