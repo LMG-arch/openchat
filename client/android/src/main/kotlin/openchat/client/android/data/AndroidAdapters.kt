@@ -15,12 +15,17 @@ class SharedPreferencesKeyValueStore(
     // schedules an async flush and a process kill right after login/sign-out
     // loses the write (AC-12). `.commit()` writes before returning
     // (D-A-343, BLOCKER-2).
+    //
+    // `commit()` reports failure by returning false, not by throwing
+    // (D-A-347, BLOCKER-1). Ignoring the boolean let a failed login look
+    // successful and a failed sign-out leave credentials behind, so every
+    // write path surfaces it as a controlled exception.
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).commit()
+        requirePersisted(prefs.edit().putString(key, value).commit())
     }
 
     override fun remove(key: String) {
-        prefs.edit().remove(key).commit()
+        requirePersisted(prefs.edit().remove(key).commit())
     }
 
     override fun removeAll(prefix: String) {
@@ -29,7 +34,13 @@ class SharedPreferencesKeyValueStore(
         val editor = prefs.edit()
         doomed.forEach(editor::remove)
         // One commit = one atomic wipe; a crash cannot leave a partial namespace.
-        editor.commit()
+        requirePersisted(editor.commit())
+    }
+
+    private fun requirePersisted(committed: Boolean) {
+        if (!committed) {
+            throw PersistenceException("本地存储写入失败：数据未落盘或未擦除，请重试")
+        }
     }
 
     override fun keysWithPrefix(prefix: String): List<String> =

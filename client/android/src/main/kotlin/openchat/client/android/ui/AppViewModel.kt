@@ -44,6 +44,7 @@ import openchat.client.android.media.PreparedImage
 import openchat.client.android.media.RecordedVoice
 import openchat.client.android.media.UploadOutcome
 import openchat.client.android.media.UploadState
+import openchat.client.android.media.VoiceClipCache
 import openchat.client.android.media.VoiceFailure
 import openchat.client.android.media.VoicePlaybackController
 import openchat.client.android.media.VoicePlaybackState
@@ -280,11 +281,10 @@ class AppViewModel(
      * Bytes of clips recorded or downloaded on this device, keyed by media_id.
      * Bounded (D-A-343, NIT-5): at most [VOICE_CLIP_CACHE_LIMIT] clips, least
      * recently used evicted first, so a long session cannot grow without limit.
+     * All access goes through [VoiceClipCache]'s lock because IO coroutines and
+     * the main thread touch it concurrently (D-A-347, SUGGESTION-3).
      */
-    private val voiceClips = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
-            size > VOICE_CLIP_CACHE_LIMIT
-    }
+    private val voiceClips = VoiceClipCache(VOICE_CLIP_CACHE_LIMIT)
 
     /**
      * Stable idempotency keys for the composer: a retry after a network error
@@ -303,8 +303,10 @@ class AppViewModel(
      * BLOCKER-1). Recording keeps the microphone open, the tick job keeps firing
      * after the switch, image outboxes and unpublished moment drafts are private
      * to one account, and the clip cache would otherwise stay visible to the next
-     * account. Called at the very start of [switchAccount] and [signOut], before
-     * any network/storage work, so a slow sign-out cannot leave the mic recording.
+     * account. Called by [signOut] before any network/storage work (so a slow
+     * sign-out cannot leave the mic recording) and by [switchAccount] once the
+     * target server is known to exist — a rejected switch must not destroy the
+     * still-active account's recording or draft (D-A-347, SUGGESTION-2).
      */
     private fun resetTransientState() {
         voiceTickJob?.cancel()
@@ -1470,7 +1472,7 @@ class AppViewModel(
                     )
                 }
                 is VoiceUploadOutcome.Success -> {
-                    voiceClips[outcome.mediaId] = bytes
+                    voiceClips.put(outcome.mediaId, bytes)
                     val pending = OutgoingMessage(
                         localId = UuidV7.newId(),
                         conversationId = conversation.conversationId,
@@ -1606,7 +1608,7 @@ class AppViewModel(
                 is ApiResult.Failure -> failPlayback(mediaId, content.error.message)
                 is ApiResult.Success -> {
                     val bytes = content.value
-                    voiceClips[mediaId] = bytes
+                    voiceClips.put(mediaId, bytes)
                     asset.durationMs?.let { duration ->
                         _state.update { it.copy(voiceDurations = it.voiceDurations + (mediaId to duration)) }
                     }
@@ -1681,11 +1683,14 @@ class AppViewModel(
 
     /** Switch server + account; only the new account keeps a live connection. */
     fun switchAccount(account: AccountSummary) {
-        resetTransientState()
+        // Validate before touching transient state: a switch that cannot happen
+        // must not cancel an in-progress recording or drop an unpublished draft
+        // for the account that stays active (D-A-347, SUGGESTION-2).
         val server = registry.servers().firstOrNull { it.serverId == account.key.serverId } ?: run {
             _state.update { it.copy(actionMessage = UiState.Failure("服务器记录缺失，请重新添加")) }
             return
         }
+        resetTransientState()
         _state.update { it.copy(submitting = true, actionMessage = null) }
         val switched = runCatching { sessions.switchTo(account.key, server.baseUrl) }
         val restored = switched.getOrDefault(false)

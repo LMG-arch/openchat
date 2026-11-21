@@ -145,6 +145,60 @@ class TransientStateResetTest {
         message.message.contains("清理失败") shouldBe true
     }
 
+    @Test
+    fun `a rejected account switch leaves the current recording and draft untouched`() {
+        val store = InMemoryKeyValueStore()
+        val registry = Registry(store)
+        registry.addServer(server)
+        registry.addAccount(alice)
+        val scoped = AccountScopedStore(store)
+        val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> InertConnection(key) })
+        sessions.activate(alice.key)
+        sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
+
+        val vm = viewModel(store, registry, scoped, sessions)
+        vm.openChat(conversation)
+        vm.startVoiceRecording()
+        vm.editMomentContent("Alice 的未发布动态")
+
+        // The target account's server record is missing, so nothing is switched.
+        val ghost = AccountSummary(
+            ServerAccountKey("ghost-server-id", "ghost-account-id"),
+            "Ghost",
+            "ghost",
+        )
+        val cancelsBeforeSwitch = recorder.cancels
+        vm.switchAccount(ghost)
+
+        vm.state.value.actionMessage.shouldBeInstanceOf<UiState.Failure>()
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Recording>()
+        vm.state.value.composer.content shouldBe "Alice 的未发布动态"
+        recorder.cancels shouldBe cancelsBeforeSwitch
+    }
+
+    @Test
+    fun `sign-out reports a commit failure that only returns false`() {
+        val prefs = openchat.client.android.data.ToggleCommitPreferences()
+        val store = openchat.client.android.data.SharedPreferencesKeyValueStore(prefs)
+        val registry = Registry(store)
+        registry.addServer(server)
+        registry.addAccount(alice)
+        val scoped = AccountScopedStore(store)
+        val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> InertConnection(key) })
+        sessions.activate(alice.key)
+        sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
+
+        val vm = viewModel(store, registry, scoped, sessions)
+        // Disk goes read-only after the session was stored: commit() returns
+        // false, it does not throw. The UI must still report the failed wipe.
+        prefs.failCommits = true
+
+        vm.signOut()
+
+        val message = vm.state.value.actionMessage.shouldBeInstanceOf<UiState.Failure>()
+        message.message.contains("清理失败") shouldBe true
+    }
+
     private fun viewModel(
         store: KeyValueStore,
         registry: Registry,

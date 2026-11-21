@@ -8069,3 +8069,105 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 负向验证：真实 `AC-27` → `AC-99` 后 1 FAILED 并点名，逐字节还原后全绿。
 - 扫描面：135 路由 / 135 带 notes / 35 引用 / 15 唯一（AC 40 个）。
 - 已启动 `dev check`（日志 `/d/work/toolchain/tmp/dc13.log`），绿后补进度表门禁证据 → 合回 develop。
+
+---
+
+## 2026-11-21 终态维护：单接口页第 7 项响应字段名登记性守卫（D-A-346 候选）
+
+**开工断点**：develop `158bebb`，工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无；本轮为无 T 编号的终态质量加固。分支 `feature/T-P8-08-route-doc-response-field-guard`。
+
+**承接**：`docs/decisions-auto.md` D-A-256 遗留「后续可查：第 7 项响应字段名是否也在契约 responses schema 里」。
+D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段名，第 7 项的**字段名本身**仍无判据。
+
+**先测后施工（实测口径）**：
+- 解析 `contracts/openapi/*.yaml` 每个 operation 的全部 2xx 响应，递归收集 `$ref` 可达的 `properties` 键；
+- 页面 §7 的 snake_case token（含下划线）必须命中「可达属性 ∪ 统一封装字段（data/meta/request_id/
+  api_version/server_seq/server_id/cursor/has_more/next_cursor/rate_limit）∪ 该页 §4 路径里出现的字面 token」；
+- 135 页 / 481 个 snake token，按此口径**零违约** → 口径无假阳性；
+- 只判含下划线的 token（单字 token 多为枚举值 / MIME / 字面量：status、none、jpeg、sha256 等，
+  纳入会大量假阳性，属降级，不做）；不含下划线的单字字段名（如 reason）本轮不覆盖，记入决策表。
+- 纯函数 + 活体规模断言 + 负向自证三项同批，沿用 D-A-280 结构。
+
+**下一步**：落盘 `tests/unit/test_route_doc_response_field_guard.py` 3 项 → venv 跑 →
+真实注入验证（把某页 §7 的 `account_id` 改成 `account_identifier`，先证明既有判据全绿、再证明新判据红）→
+`dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+---
+
+## 审查交接 2026-11-21 11:09（定时增量审查，非 agent 轮次）：1 BLOCKER + 2 SUGGESTION
+
+**来源**：火眼眼（code-review-expert）定时增量审查。基线 `778d9ad` → HEAD `7d6e6a7`（D-A-343~346 修复与守卫提交）。本轮聚焦 D-A-343 改动的 4 个 Android Kotlin 源码（其余新提交均为新增守卫测试，无业务源码改动）。报告 `openchat-review-20261121.html`（会话 artifact 目录）。
+
+**边界（务必遵守）**：本交接**不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/对外契约**。修复仅涉及客户端内部实现与单测；若发现必须改动 `contracts/`（OpenAPI / 路由 / 字段 / 错误码 / 事件 / 迁移）或放宽判据，**停下并登记待裁决**，不要自行放宽。每项先补**行为判据单测**（负向验证先红后绿）再改实现。
+
+### BLOCKER-1：`SharedPreferences.Editor.commit()` 返回值被静默忽略 → 凭证落盘/擦除失败被吞，假退出/假登录仍在；负向测试模拟了错误的失败模型
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/data/AndroidAdapters.kt:19`（`putString`）、`:23`（`remove`）、`:26-33`（`removeAll` 的 `editor.commit()`）。关联 `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1721-1745`（`signOut` 用 `runCatching{}.exceptionOrNull()` 判失败）、`:1683-1719`（`switchAccount` 同理）；对照负向测试 `client/android/src/test/kotlin/openchat/client/android/ui/TransientStateResetTest.kt` 的 `FailingRemoveAllStore`（`removeAll` 直接 `throw IllegalStateException("disk full")`）。
+- **现象**：`commit()` 返回 `Boolean`（`true`=已落盘，`false`=磁盘满 / IO 失败等未落盘），三处调用全部丢弃返回值。
+- **为何是真 bug**：① D-A-343 把 `.apply()` 改 `.commit()` 的理由是"同步落盘、杀进程不丢失"，但忽略返回值意味着落盘失败无人知晓——登录时 token 未写入却被当成成功（杀进程后仍被登出），退出时 token 未擦除却被当成成功（残留跨账号隐私面）。② 上层 `runCatching { sessions.signOut() }.exceptionOrNull()` 只能捕获异常，而真实 `commit()` 失败是**返回 false 而非抛异常**，故 `failure == null`、UI 报"已退出当前账号"——SUGGESTION-4 声称修好的"假退出"在真实失败路径上依然存在。③ 负向测试用 `throw` 模拟磁盘满，但生产 `removeAll` 永不抛、只返回 false，测试覆盖了不存在的路径而给出虚假保证（测试绿、真缺陷在）。这是"测试与实现行为模型不一致"，不是设计权衡。
+- **具体修复**：让写操作能上报落盘结果——推荐 `SharedPreferencesKeyValueStore` 检查 `commit()` 返回值，`false` 时抛受控异常（如 `PersistenceException`），使既有 `runCatching` 能感知；或在 `AppViewModel` 显式判定写入结果后再报成功。同步维护 `InMemoryKeyValueStore` 语义。改内部实现 / 抛异常不触碰对外契约。
+- **负向验证单测**：用可控 `SharedPreferences.Editor` 桩令 `commit()` **返回 false**（而非抛异常），断言 `signOut()` 后 `actionMessage` 为 `UiState.Failure`（不是"已退出"）且失败被上报；再断言 `putString` 在 false 时向上抛受控异常。去掉返回值检查 → 新用例立刻 FAILED，还原后全绿。
+
+### SUGGESTION-2：`switchAccount()` 在 server 校验前就清空瞬态状态 → 切换失败时当前账号录音/草稿被无故清空
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1684`（`resetTransientState()`）先于 `:1685-1688` 的 `registry.servers().firstOrNull {...} ?: run { ...; return }`。
+- **现象**：目标账号的 server 记录缺失（`serverId` 不在 registry）时，函数在校验前已执行 `resetTransientState()`（取消录音、清 `voiceClips`、清动态草稿 `composer`、清 `voiceTake*` 等），随后直接 return，账号并未切换。
+- **为何是真 bug**：用户在账号 A 录音 / 编辑未发布动态时，误切到 server 已删除的账号 B → 收到"服务器记录缺失"错误，但账号仍在 A，而 A 的录音被取消、未发布草稿被清空，且无"草稿已丢失"提示。这是可避免的状态丢失：把清理移到校验通过之后即可，无需放宽判据。失败路径不应产生副作用，非权衡。
+- **具体修复**：把 `resetTransientState()` 移到 server 校验之后、`sessions.switchTo(...)` 之前（`:1689` 之后）；或让失败分支不清理。保留 `sessions.switchTo` 部分成功（activate 成功但 openLive 失败）时仍需清理的路径。
+- **负向验证单测**：构造 `AccountSummary` 其 `serverId` 不在 `registry.servers()`；先 `startVoiceRecording()` + `editMomentContent(...)`，再 `switchAccount(badAccount)`；断言返回后 `voice` 仍为 `Recording`、`composer.content` 未清空、`actionMessage` 为 Failure。把 reset 移回校验前 → 用例立刻 FAILED。
+
+### SUGGESTION-3：`voiceClips` access-order `LinkedHashMap` 跨线程无同步 → 切号清缓存与 IO 协程写入竞态（本次改动扩大既有竞态面）
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:284-287`（access-order `LinkedHashMap`）、`:319`（`resetTransientState()` 主线程 `voiceClips.clear()`）、`:1473` 与 `:1609`（`scope.launch` = `Dispatchers.IO` 协程写 `voiceClips[...] = bytes`）、`:1586`（主线程 `voiceClips[mediaId]` 读）；`scope` 见 `client/android/src/main/kotlin/openchat/client/android/AppContainer.kt:47`（`Dispatchers.IO`）。
+- **现象**：access-order 模式下 `get()` 会重排链表（写操作），加上主线程 `clear()`，与 IO 协程 `put` 并发访问同一非线程安全 map，无任何同步。
+- **为何是真 bug**：IO 协程下载语音字节写 `voiceClips`（:1609）与用户切号主线程 `clear()`（:319）可同时发生；`LinkedHashMap` 并发结构修改可导致 `ConcurrentModificationException`、条目丢失或结构损坏。D-A-343 本次把它从 `HashMap` 改为 access-order `LinkedHashMap` 并新增主线程 `clear()`，使"读也变写"并扩大竞态窗口——属本次改动引入 / 扩大的真实缺陷面。
+- **具体修复**：将所有 `voiceClips` 访问收敛到单一线程 / 锁（如统一的 `@Synchronized` 包装方法，或带显式 LRU 顺序的 `ConcurrentHashMap`），保证 `clear/get/put` 三处互斥。
+- **负向验证单测**：多线程（主线程 + IO）交替 `put/clear/get` 数百次，断言无异常抛出且 `voiceClips` 结构与容量约束（≤20）不被破坏；移除同步后用例在压力循环下失败。
+
+### 顺序与交付
+- 先 BLOCKER-1（含 `commit()==false` 负向单测），再 SUGGESTION-2、SUGGESTION-3。
+- 每项按 `feature/T-P8-08-*` 分支、D-A 编号登记，提交信息首行 `T-P8-08: ...`，dev check 13 阶段全绿后合回 develop。
+- 本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；需改契约的停下登记待裁决。
+
+---
+
+## 2026-11-21 审查交接第二轮：BLOCKER-1 + SUGGESTION-2 + SUGGESTION-3（D-A-347 候选）
+
+**开工断点**：分支 `feature/T-P8-08-route-doc-response-field-guard`，HEAD `62f7cb2`
+（D-A-346 实现+决策已提交，尚未跑 dev check / 未合回 develop）。80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+
+**本轮范围**：`docs/working-notes.md` 末尾 2026-11-21 11:09 审查交接的 3 项，先 BLOCKER-1，再 SUGGESTION-2、SUGGESTION-3。
+不新增 T 编号、不改 AC/CT/契约/冻结基线；每项先补行为判据（负向先红后绿）。
+
+**设计决定（先落盘，避免反复推演）**：
+1. BLOCKER-1：`SharedPreferencesKeyValueStore` 三处 `commit()` 返回值改为检查，`false` 时抛
+   `PersistenceException`（受控异常，继承 `IllegalStateException`，不新增公共 API 面）。
+   `putString` / `remove` / `removeAll` 全部覆盖；`removeAll` 无命中时不写盘、不抛。
+   测试用实现 `SharedPreferences` / `Editor` 接口的 JVM 桩（`commit()` 恒 false）驱动，
+   断言 `putString` / `remove` / `removeAll` 抛异常；`AppViewModel.signOut` 走 `runCatching` → Failure。
+2. SUGGESTION-2：`switchAccount` 把 `resetTransientState()` 从首行移到 server 校验之后、
+   `sessions.switchTo` 之前；失败分支零副作用。测试断言失败后 voice 仍 Recording、composer 保留、actionMessage=Failure。
+3. SUGGESTION-3：`voiceClips` 访问全部收敛到 `@Synchronized` 包装方法（`cacheVoiceClip` / `voiceClip` / `clearVoiceClips`），
+   容量淘汰在同一把锁内；不再直接触碰 map。测试：多线程 put/clear/get 数百次 + 容量 ≤20。
+
+**下一步**：写三项单测 → 实现 → Android 单测全绿 → `dev check` 13 阶段（连同 D-A-346）→ 决策 / 进度 → 合回 develop。
+
+### 2026-11-21 D-A-347 实施进展
+
+- 三项全部落盘：BLOCKER-1 `PersistenceException` + 三处 `commit()` 返回值检查；SUGGESTION-2 `resetTransientState()` 移到 server 校验之后；SUGGESTION-3 `VoiceClipCache`（`@Synchronized` + LRU 20）。
+- 判据：`StoreFailureTest` 3 + `TransientStateResetTest` 新增 2 + `VoiceClipCacheTest` 3；
+  `:client:android:testDebugUnitTest --rerun-tasks` **180 项 / 0 失败**。
+- 首次失败修正：新用例把 `recorder.cancels` 期望写成 0，但 `openChat()` 本身会 cancel 一次；改为记录切号前的计数并断言不变（实现未放宽）。
+- 负向验证：临时去掉 `commit` 返回值检查 / 把 reset 移回校验前 / 移除 `@Synchronized` → **5 FAILED**；还原后全绿。补确定性监视器互斥判据，避免并发压测概率性。
+- 下一步：`dev check` 13 阶段（连同 D-A-346）→ 补 D-A-346 / D-A-347 进度门禁证据 → 合回 develop。
+
+### 2026-11-21 D-A-346 / D-A-347 收口结果
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（日志 `D:/work/toolchain/tmp/devcheck-da347.log`；
+  13 段逐段 `[PASS]`；`dev test unit: OK (836 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；
+  CK-13 扫描面 **929 文件**零命中；CK-14 OK）。环境用 `D:/work/toolchain/venv-contract/Scripts/python.exe`
+  （系统 Python 3.15 与 `pylib` 的 `rpds` 二进制不兼容，报 `No module named 'rpds.rpds'`）。
+- 进度表与决策表已补记 D-A-346 / D-A-347 门禁证据；**下一任务编号仍为「无」**
+  （80 项中 79 完成 / T-P8-02 缺席 B-004）。
+- 收尾动作：提交 → 合回 `develop` → 工作树归零。
