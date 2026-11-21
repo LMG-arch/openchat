@@ -8460,3 +8460,13 @@ retryable / retry_after_seconds / doc_url，`required` = code / message / retrya
 
 **下一步**：写 `tests/unit/test_api_index_error_fields_guard.py` 3 项 → 真实注入 `retryable → retry_able`
 验证判据红 → `git checkout` 逐字节还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-354 收口
+
+- 判据 `tests/unit/test_api_index_error_fields_guard.py` 3 项 OK（实测零违约，只补判据）。
+- 负向验证：真实注入 `retryable → retry_able` → **2 FAILED**（幽灵 + 漏必填），逐字节还原后全绿。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da354.log`；
+  `dev test unit: OK (851 test(s), 0 failed)`，848 → 851；契约 144 / CK-02 OK；CK-13 936 文件零命中；CK-14 OK）。
+- 运行方式备忘：需 `venv-contract` Python + PYTHONPATH 含 `D:\work\toolchain\pylib;tools\openchatctl`，
+  并设 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `GRADLE_USER_HOME` / TEMP 到 toolchain（否则 stage 7 FileNotFound）。
+- 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
