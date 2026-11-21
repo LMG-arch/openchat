@@ -8043,3 +8043,29 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 已完成：新增 `tests/unit/test_api_index_bare_path_guard.py` 3 项并 commit `6cad28c`；用 `venv-contract` Python 实测 3 OK / 0；文件级注入幽灵路径 → 1 FAILED 且点名，还原后全绿。
 - 环境要点：系统 `python` 无 PyYAML；跑单测用 `/d/work/toolchain/venv-contract/Scripts/python.exe`，或 `.dc8.sh` 内的 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib`。
 - 下一步：`dev check` 已启动（日志 `/d/work/toolchain/tmp/devcheck-da344.log`），绿后补决策 / 进度门禁证据 → 合回 develop。
+
+---
+
+## 2026-11-21 终态维护：allowlist `notes` 列引用登记性守卫（D-A-345 候选）
+
+**开工断点**：D-A-344 已合回 develop（`5f70dcf`）；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无；本轮为无 T 编号的终态质量加固。
+
+**承接**：`docs/decisions-auto.md` 中「后续可查：allowlist 的 `notes` 列…」。
+`fg` / `ct` / `cli` / `surface` 列均已有守卫，`notes` 是唯一仍可写入未登记对象名的自由文本列。
+
+**设计取舍（宁窄不宽）**：
+- 只判 notes 中出现的 `CT-xx` / `FG-xx` / `AC-xx` 编号是否属于既有登记集合；
+- CT / FG 用固定范围 + 现存目录双重确认；AC 用 `docs/acceptance-report.md` 中实际出现的编号集合；
+- 不判语义一致性（那是人工审查职责，机械比对会产生大量假阳性）；
+- 纯函数 + 活体规模断言 + 负向自证三项同批。
+
+**下一步**：落盘测试 `tests/unit/test_allowlist_notes_reference_guard.py` → venv 跑 3 项 →
+`dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-345 进展
+
+- 测试 `tests/unit/test_allowlist_notes_reference_guard.py` 3 项 OK（`5884630` 计划 / `bca981b` 测试 / `713a1da` 决策）。
+- 负向验证：真实 `AC-27` → `AC-99` 后 1 FAILED 并点名，逐字节还原后全绿。
+- 扫描面：135 路由 / 135 带 notes / 35 引用 / 15 唯一（AC 40 个）。
+- 已启动 `dev check`（日志 `/d/work/toolchain/tmp/dc13.log`），绿后补进度表门禁证据 → 合回 develop。
