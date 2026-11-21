@@ -8205,3 +8205,4 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da348.log`，包装器 `run-devcheck-da348.bat`，
   用 venv-contract Python + Gradle/JAVA 局部变量）。
 - 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
+- **D-A-348 收口结果**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da348.log`；单元 839 / 0，契约 23 / 0）。进度表已补门禁证据（`b694340`）。下一步：合回 develop，工作树归零。
