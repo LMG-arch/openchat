@@ -8268,3 +8268,30 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - D-A-347 SUGGESTION-2：`switchAccount` 目标 server 校验前移到 `resetTransientState` 之前，失败零副作用（`TransientStateResetTest`「rejected account switch」用例闭合）。
 - D-A-347 SUGGESTION-3：`VoiceClipCache` 全方法 `@Synchronized`，access-order LRU 同锁淘汰（`VoiceClipCacheTest` 闭合）。
 - 设计权衡，非缺陷（明确标注不报）：`publishMoment` / `discardMomentDraft` 的 `deleteMomentDraft(..., UuidV7.newId())` 用随机键——DELETE 本身幂等、best-effort、无「重复副作用」风险，属正当取舍。
+
+---
+
+## 2026-11-21 终态维护：设备级 Preferences / Registry 适配 PersistenceException（D-A-350）
+
+**开工断点**：`feature/T-P8-08-readme-task-accounting-guard` HEAD `81b1a81`；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（T-P8-02 受 B-004 真机缺失阻塞）。本轮为审查交接 SUGGESTION-1 的修复，不新增 T 编号。
+
+**问题（交接原文 SUGGESTION-1）**：D-A-347 把 `SharedPreferencesKeyValueStore` 的 `commit()==false` 改为抛
+`PersistenceException`，账号路径已 `runCatching` 适配，但设备级写入未适配：
+`ThemePreferences.choose`、`ModePreferences.choose/recordStatus`、`Registry.addServer/removeServer/setLastActive/clearLastActive`
+在磁盘满 / 存储只读时会把未捕获异常抛到 Compose `onClick` 或 `scope.launch`，从「静默降级」恶化为崩溃。
+
+**设计决定（先落盘，不再反复推演）**：
+1. 设备级偏好（主题 / 运行模式 / 服务器索引 / last-active）是**显示与索引元数据**，不是凭证；
+   写入失败时按「本次会话内存态生效、不落盘」降级，**不向 UI 抛异常**。
+2. 在各自类内部 `runCatching { store.putString/remove(...) }`，先更新内存态（`StateFlow`）再写盘；
+   `Registry` 无内存缓存，写失败时保留磁盘旧视图、不改变既有条目。
+3. **不放宽凭证路径**：`SharedPreferencesKeyValueStore` 的 `PersistenceException` 保持原样，
+   账号 / 会话凭证仍由上层 `runCatching` 上报失败。
+4. 不新增公共 API（不加回调 / 全局 handler）；失败上报走各自类既有调用点的最保守降级。
+5. 测试：新增 `DevicePrefsFailureTest`，复用 `ToggleCommitPreferences(failCommits=true)`：
+   `choose` / `chooseMode` / `recordStatus` / `addServer` / `setLastActive` 均不得抛，内存态仍更新；
+   同时活体断言同一失败配置下 `SharedPreferencesKeyValueStore.putString` 仍抛 `PersistenceException`。
+
+**下一步**：写 `DevicePrefsFailureTest`（先红）→ 改四个源码文件 → Android 单测 → `dev check` 13 阶段 →
+进度表补 D-A-349 / D-A-350 门禁证据 → 合回 develop。
