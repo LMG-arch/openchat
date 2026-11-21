@@ -8628,3 +8628,13 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 负向验证：真实把断点卡改为 `**下一任务编号**：**无**` → **2 FAILED**，
   `断点卡下一任务 无 ≠ 台账唯一未开始任务 ['T-P8-02']`；备份还原后 `git diff` 仅两处证据补正。
 - 下一步：`dev check` 13 阶段 → 门禁证据补记 → 进度表 → 合回 develop → 工作树归零。
+
+### 2026-11-21 D-A-357 收口
+
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da357b.log`，
+  `dev test unit: OK (860 test(s), 0 failed)`，854 → 860；契约 23 项 OK；CK-13 939 文件零命中；CK-14 OK）。
+- `python -I tests/unit/test_progress_ledger_guard.py` **6 项 OK**。
+- 进度表门禁证据与 D-A-357 记录已补写；决策 `docs/decisions-auto.md:5036`（D-A-357）。
+- 下一步：提交进度表与笔记 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）——唯一未开始项，无其它阻塞。
+  后续无 T 编号时继续做终态质量加固（审查交接 / 守卫判据），不重复已闭合项。
