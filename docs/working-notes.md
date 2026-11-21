@@ -8303,3 +8303,27 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`/d/work/toolchain/tmp/devcheck-da350.log`）。
 - 分支：`feature/T-P8-08-device-prefs-persistence-guard`（`c2d56ff` + 本文档收口提交）→ 合回 `develop`。
 - 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席登记）；无新增阻塞。
+
+---
+
+## 2026-11-21 终态维护：index.md 统一封装 meta 字段名守卫（D-A-351 候选）
+
+**开工断点**：`develop` `463385a`（D-A-350 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（T-P8-02 受 B-004 真机缺失阻塞）。本轮为无 T 编号的终态质量加固。
+分支 `feature/T-P8-08-api-index-meta-fields-guard`。
+
+**问题（实测）**：`docs/api/index.md` §2「统一封装」行向第三方列出成功响应的 `meta` 字段清单
+（request_id、api_version、server_seq、server_id、cursor、has_more、next_cursor、rate_limit）。
+该清单是读者实现信封的直接依据，但此前无任何判据核它与 `contracts/schemas/envelope.schema.json`
+`$defs.Meta.properties` 是否逐字一致；页面可以写出契约里不存在的字段，或漏掉契约字段，既有门禁仍绿。
+实测当前 8 项与 schema **逐字一致**（零现存违约），本轮只补判据。
+
+**设计（宁窄不宽）**：
+- 只认 index.md 中以 `统一封装` 开头的表格行，只取其中 `` `meta`（…） `` 段，按 `、` 切分字段；
+- 字段集合必须与 `envelope.schema.json` 的 `$defs.Meta.properties` **完全相等**（多写 = 幽灵字段判红，少写 = 漏登判红），
+  并断言无重复；
+- 活体断言：schema 属性 ≥8、文档字段 ≥8、行/段必须命中（防句式改名后守卫恒真）；
+- 纯函数负向自证：`api_version → api_ver`、删 `has_more`、重复字段均判红并点名。
+
+**下一步**：写 `tests/unit/test_api_index_meta_fields_guard.py` 3 项 → 跑 → 真实注入 `api_version → api_ver`
+验证判据红 → 逐字节还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
