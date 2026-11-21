@@ -50,11 +50,16 @@ class Registry(
     }
 
     fun setLastActive(key: ServerAccountKey) {
-        backing.putString(appPrefix + LAST_ACTIVE_KEY, json.encodeToString(ServerAccountKey.serializer(), key))
+        // Index metadata is best effort (D-A-350): a failed commit must not
+        // crash the session path; the previous marker simply stays in place.
+        backing.putStringBestEffort(
+            appPrefix + LAST_ACTIVE_KEY,
+            json.encodeToString(ServerAccountKey.serializer(), key),
+        )
     }
 
     fun clearLastActive() {
-        backing.remove(appPrefix + LAST_ACTIVE_KEY)
+        backing.removeBestEffort(appPrefix + LAST_ACTIVE_KEY)
     }
 
     private fun <T> read(key: String, serializer: kotlinx.serialization.KSerializer<List<T>>): List<T> {
@@ -67,7 +72,10 @@ class Registry(
         serializer: kotlinx.serialization.KSerializer<List<T>>,
         value: List<T>,
     ) {
-        backing.putString(appPrefix + key, json.encodeToString(serializer, value))
+        // The registry is metadata only, so a failed write degrades to the
+        // previously persisted view instead of throwing into Compose
+        // (D-A-350); credentials never go through this path.
+        backing.putStringBestEffort(appPrefix + key, json.encodeToString(serializer, value))
     }
 
     private companion object {

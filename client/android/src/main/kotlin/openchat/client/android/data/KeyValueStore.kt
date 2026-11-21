@@ -30,6 +30,22 @@ interface KeyValueStore {
     fun keysWithPrefix(prefix: String): List<String>
 }
 
+/**
+ * Device-level metadata (theme, run mode, server index) is best effort
+ * (D-A-350 / review SUGGESTION-1). A failed commit must not crash a Compose
+ * click or a coroutine: the in-memory choice stays effective for this session
+ * and the persisted view keeps the previous value. Credentials keep using the
+ * strict [KeyValueStore.putString] / [KeyValueStore.remove] so their callers
+ * still observe [PersistenceException].
+ */
+internal fun KeyValueStore.putStringBestEffort(key: String, value: String) {
+    runCatching { putString(key, value) }
+}
+
+internal fun KeyValueStore.removeBestEffort(key: String) {
+    runCatching { remove(key) }
+}
+
 class InMemoryKeyValueStore : KeyValueStore {
     private val values = linkedMapOf<String, String>()
 
