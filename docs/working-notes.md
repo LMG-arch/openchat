@@ -8697,3 +8697,11 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 决策 D-A-359 已写 `docs/decisions-auto.md`。
 - 已启动 `dev check` 13 阶段（`/d/work/toolchain/tmp/dc13.log`，`.dc8.sh` 注入 OPENCHATCTL_* / GRADLE_USER_HOME / TEMP）。
 - 下一步：读 `EXIT=` 与 `ALL 13 STAGES GREEN` → 进度表补门禁证据 → 提交 → 合回 develop → 工作树归零。
+
+### 2026-11-22 D-A-359 收口
+
+- 首跑 `dev check` 在 CK-13 因本机临时进程错误崩溃（`git ls-files` 退出 `0xC0000142`），非仓库缺陷；
+  原样重跑 `bash .dc8.sh` → **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；
+  `dev test unit: OK (867 test(s), 0 failed)`（860 → 867）；契约 23 项 OK；CK-13 **941 文件**零命中；CK-14 OK）。
+- 进度表已补 D-A-359 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
