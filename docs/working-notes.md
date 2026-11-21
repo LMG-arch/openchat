@@ -8161,3 +8161,13 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 首次失败修正：新用例把 `recorder.cancels` 期望写成 0，但 `openChat()` 本身会 cancel 一次；改为记录切号前的计数并断言不变（实现未放宽）。
 - 负向验证：临时去掉 `commit` 返回值检查 / 把 reset 移回校验前 / 移除 `@Synchronized` → **5 FAILED**；还原后全绿。补确定性监视器互斥判据，避免并发压测概率性。
 - 下一步：`dev check` 13 阶段（连同 D-A-346）→ 补 D-A-346 / D-A-347 进度门禁证据 → 合回 develop。
+
+### 2026-11-21 D-A-346 / D-A-347 收口结果
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（日志 `D:/work/toolchain/tmp/devcheck-da347.log`；
+  13 段逐段 `[PASS]`；`dev test unit: OK (836 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；
+  CK-13 扫描面 **929 文件**零命中；CK-14 OK）。环境用 `D:/work/toolchain/venv-contract/Scripts/python.exe`
+  （系统 Python 3.15 与 `pylib` 的 `rpds` 二进制不兼容，报 `No module named 'rpds.rpds'`）。
+- 进度表与决策表已补记 D-A-346 / D-A-347 门禁证据；**下一任务编号仍为「无」**
+  （80 项中 79 完成 / T-P8-02 缺席 B-004）。
+- 收尾动作：提交 → 合回 `develop` → 工作树归零。
