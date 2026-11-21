@@ -7947,3 +7947,39 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - **提交**：`dd13d47`（决策）、`ed84cdc`（实现 + 判据）。
 - **下一步**：等 `dev check`（日志 `D:/work/toolchain/tmp/devcheck-da342.log`）全绿后，
   更新 `docs/01-progress.md` 终态维护条目 → 合回 develop → 推进下一条「后续可查」候选。
+
+---
+
+## 2026-11-21 07:58 代码审查交接（人工审查写入，非 agent 轮次）：Android 模块 2 BLOCKER + 2 SUGGESTION + 1 NIT
+
+**来源**：火眼眼（code-review-expert）双轮独立审查，报告名为 `openchat-code-review-20261121.html`（存于会话 artifact 目录，含完整 file:line 证据）。这些是**新发现的真实缺陷**，不属于任何既有 T 任务，按「终态质量加固」以 D-A 编号登记修复，不新增 T 编号、不改 AC/CT、不放宽判据。修复需先补**行为判据单测**（负向验证先红后绿）再改实现，保持既有纪律。
+
+### BLOCKER-1（优先）：切换账号 / 退出登录未清理瞬态状态 → 跨账号录音泄漏 + 麦克风未释放
+- **位置**：`AppViewModel.kt` 的 `switchAccount`（约 1619-1650）、`signOut`（约 1652-1672）。对照 `openChat`（约 877-885）已做全套清理。
+- **缺陷**：切号/登出只重置 profile/chat/messages，遗漏：`voiceTickJob?.cancel()` + 置 null、`voiceRecorder?.cancel()`、`voiceMachine.reset()`、`voicePlayer?.stop()`、`voicePlayback.stop()`、`voiceTakeId/voiceTakeBytes=null`、`imageSelection.clear()`、`voiceClips.clear()`、动态编辑态 `momentPublishKey/momentDraftKey/momentAudienceKey=null` 与 `composer=MomentComposerState()`、`composerLocalEdited=false`。
+- **复现**：账号 A 录音中切到 B → `voiceTickJob`（:1298-1310）仍每 100ms tick，60s 到点 `finalizeVoiceTake()` 继续 stop A 的 recorder、占着麦克风；B 因 `voice is Recording` 守卫（:1272）+ `voiceMachine.start()` 返回 false 无法开新录音；A 的未发布动态草稿内存态残留在 B 界面。
+- **修复**：抽 `private fun resetTransientState()` 统一清理上述字段/协程/平台端口，在 `switchAccount` 与 `signOut` 首行调用。判据：新增单测——录音中切号后，旧 tick job 被 cancel、voice 回 Idle、可立即开启新录音（可用 fake recorder/port 注入）。
+
+### BLOCKER-2：凭证 / 会话落盘不可靠 → 杀进程丢失或残留（违反 AC-12）
+- **位置**：`data/AndroidAdapters.kt:14-20`（SharedPreferences 全 `.apply()`）；`data/AccountScopedStore.kt:67-70`（`clearActive()` 逐条 remove）。
+- **缺陷**：`.apply()` 异步刷盘，杀进程时未落盘；`clearActive()` 每个 key 独立 `edit().apply()`，非原子。
+- **影响**：登录写 `session.device` 丢失→被登出；登出部分凭证 key 残留→重启"复活"。
+- **修复**：凭证/会话类写入改 `.commit()`；`KeyValueStore` 增 `removeAll(prefix)`，用单次 `edit{}.commit()` 原子清空；`InMemoryKeyValueStore` 同步实现。判据：新单测验证 clearActive 后 namespace 全清、commit 被调用。
+
+### SUGGESTION-3：语音发送失败后重发用新幂等键 → 重复消息
+- **位置**：`AppViewModel.kt:1410-1483`。成功构造 pending 用新 `UuidV7`（:1422/1425）；失败分支（:1470-1483）未清 `voiceTakeId/voiceTakeBytes`、`voice` 仍 Ready。
+- **缺陷**：用户再点发送走新键 → 服务端可能插第二条；文本消息有 `retryMessage`（:1000-1015）复用键，语音没有。
+- **修复**：发送失败时清 `voiceTake*`，把待发送行保留为 FAILED 引导走 `retryMessage`；或把语音消息幂等键绑定 `voiceTakeId` 持久化复用。判据：新单测模拟失败后重试只用同一键。
+
+### SUGGESTION-4：runCatching 吞异常导致假退出 / 假切换
+- **位置**：`AppViewModel.kt:1653`（`runCatching{sessions.signOut()}`）、`:1625`（`.getOrDefault(false)`）。
+- **修复**：异常经 `actionMessage` 上报，或保证清理在 finally 完成。判据：注入抛异常的 fake，验证 UI 不报"已成功"。
+
+### NIT-5：voiceClips 内存缓存无上限、切号不清
+- **位置**：`AppViewModel.kt:280`、写入 :1420/:1545。
+- **修复**：改 bounded LRU（约 20 条）或随账号重置。
+
+### 边界与顺序
+- 先做 BLOCKER-1、BLOCKER-2（各含负向验证单测），再 SUGGESTION-3/4，最后 NIT-5。
+- 每项按 `feature/T-P8-08-*` 分支、D-A 决策号登记、提交信息首行 `T-P8-08: ...`；dev check 13 阶段全绿后合回 develop。
+- **本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约**。若修复中发现需改契约或判据，停下登记待裁决，不要自行放宽。
