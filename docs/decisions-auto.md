@@ -4934,3 +4934,10 @@
   - **依据**：规格 v1.1.3 AC-12（凭证落盘可靠性）与账号隔离要求；计划书 T-P8-08 终态质量加固；硬约束 5（禁止桩实现/死代码，实现必须可运行可验证）；审查交接明确「不新增 T 编号、不改 AC/CT/契约、先补单测负向先红后绿」。
   - **验证**：新增 `CredentialDurabilityTest`（3 项：`removeAll` 前缀边界、`clearActive` 单次原子清理、`signOut` 全命名空间清除）与 `TransientStateResetTest`（3 项：切号释放麦克风并清草稿、登出清理、清理失败不伪报成功）；`:client:android:testDebugUnitTest --rerun-tasks` **172 项 / 0 失败**；**负向验证**——临时还原 `clearActive` 逐 key 循环并移除两处 `resetTransientState()` → 5 项 FAILED，逐字节还原后全绿；`:app:android:assembleDebug` **BUILD SUCCESSFUL**（局部 SDK 环境子 shell，未写全局环境）。
   - **取舍**：`signOut` 中 registry 的 last-active 指针不属账号命名空间，仍走单 key `remove`，判据只约束账号命名空间内不得逐 key 删除；语音失败不自动重发（避免无网络时循环），交由用户经 `retryMessage()` 显式重试以复用幂等键。
+
+## 2026-11-21 D-A-343 收口（Android 代码审查五项缺陷修复，无 T 编号）
+
+- **问题**：人工代码审查发现 Android 模块 2 BLOCKER（切号/登出不清理瞬态状态致跨账号录音泄漏与麦克风占用；凭证 `.apply()` 异步落盘致杀进程丢失/残留，违反 AC-12）+ 2 SUGGESTION（语音发送失败用新幂等键重发可产生重复消息；`runCatching` 吞异常致假成功）+ 1 NIT（`voiceClips` 无上限且切号不清）。
+- **决定**：作为终态质量加固修复，不新增 T 编号、不改 AC / CT / 契约 / 冻结基线。统一 `resetTransientState()`；`removeAll(prefix)` + 单次 `edit{}.commit()`；语音失败清 take 并保留 FAILED 行走 `retryMessage` 复用键；异常上报 `actionMessage`；`voiceClips` LRU 20。
+- **依据**：规格 v1.1.3 的账号隔离、卫生与 AC-12 可靠性要求；「先补行为判据、负向验证先红后绿」既有纪律。
+- **验证**：新增 6 项判据；`:client:android:testDebugUnitTest --rerun-tasks` 172 / 0；负向还原 5 FAILED；`dev check` ALL 13 STAGES GREEN / EXIT=0（Python 单元 827 / 0，契约 23 / 0，CK-13 923 文件零命中）。

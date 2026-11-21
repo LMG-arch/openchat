@@ -8029,3 +8029,9 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
   `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`、`TEMP/TMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`；
   **未设 ANDROID_HOME**（保持 settings.gradle.kts 条件包含现状，与历次全绿口径一致）。
 - **下一步**：读日志末尾 `EXIT=` 与 `ALL 13 STAGES GREEN` → 更新进度表 → 合回 develop。
+
+### 2026-11-21 D-A-343 收口结果
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da343.log`；Python 单元 827 / 0，契约 23 / 0，CK-13 923 文件零命中）。
+- 进度表与决策表已补记；**下一任务编号仍为「无」**（79 完成 / T-P8-02 缺席 B-004）。
+- 收尾动作：提交 → 合回 develop → 工作树归零。
