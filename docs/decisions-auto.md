@@ -4990,3 +4990,10 @@
   - **依据**：规格 v1.1.3 AC-12（凭证可靠性）与账号隔离；硬约束 5；审查交接明确「先补行为判据、负向先红后绿、不放宽账号路径」。设备级设置属于展示与索引元数据，丢失持久化不影响数据正确性，崩溃才是更严重的可用性缺陷。
   - **验证**：新增 `DevicePrefsFailureTest` 4 项，复用 `ToggleCommitPreferences(failCommits=true)`（`commit()` 返回 false，与真实磁盘满一致，非 throw）：主题选择、运行模式与状态行、Registry 三写均不抛且内存态 / 已持久化视图保持；第 4 项活体断言同一失败配置下凭证 `putString` 仍抛 `PersistenceException` 且读回为空（证明未回退 D-A-347）。**先红后绿**：实现前跑 4 项 → 前 3 项 FAILED（`PersistenceException` at 调用行），凭证项通过；实现后 `:client:android:testDebugUnitTest` **184 项 / 0 失败**（180 → +4）。
   - **取舍**：不让设备级写入抛异常到 UI，也不为其引入全局异常处理器（影响面过大）；不把失败伪装成成功提示——这些路径本就没有成功提示，UI 仅按内存态生效；`Registry` 的 `write` 统一 best effort，覆盖账号索引写入（原先登录 / 注册路径同样会崩溃），凭证本身不经过 Registry。
+
+- **2026-11-21 `docs/api/index.md`「统一封装」meta 字段名守卫（D-A-351）**：无新增 T 编号，属终态质量加固；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：`docs/api/index.md` §2「统一封装」行向第三方列出成功响应 `meta` 的 8 个字段（request_id、api_version、server_seq、server_id、cursor、has_more、next_cursor、rate_limit），是读者实现信封的直接依据；既有守卫只核路径 / 方法 / 头名 / CFG 名 / 错误码 / 规模数字等（D-A-272…348），没有任何判据核该清单与 `contracts/schemas/envelope.schema.json` 的 `$defs.Meta.properties` 是否一致。页面可写出契约未登记的字段（第三方实现必然落空）或漏掉契约字段（实现缺字段），门禁仍绿。实测当前 8 项逐字一致，本轮只补判据、零文档 / 契约改动。
+  - **决定**：新增 `tests/unit/test_api_index_meta_fields_guard.py`（3 项）——① 只认以 `统一封装` 开头的表格行，取其 `` `meta`（…） `` 段（字段以 `、` 分隔，其后 `，` 起为说明文字），解析出的字段集合必须与 `$defs.Meta.properties` **完全相等**，多写判「幽灵字段」、少写判「漏登字段」、重复判「重复字段」，逐条点名；② 活体断言（schema 属性 ≥8、文档字段 ≥8、关键锚点 request_id / api_version / rate_limit 两侧均存在、行与段必须各命中一次），防句式改名后守卫恒真；③ 纯函数负向自证（`api_version → api_ver` 双向判红、删 `has_more` 判红、重复 `cursor` 判红、完全一致零违约）。
+  - **依据**：规格 v1.1.3 契约唯一真相源（硬约束 2）与文档与契约逐字一致要求；硬约束 5；D-A-272…348 的「先实测、只认显式形态、宁窄不宽」文档判据口径。
+  - **验证**：3 项 **OK / 0 失败**；文件级负向验证——真实把 `index.md` 的 `api_version` 改为 `api_ver` 后新判据 **2 FAILED**，逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。`dev check` 13 阶段见本轮收口记录。
+  - **取舍**：只认这一行的一个显式段，不扫描全文 `meta` 字样（正文多处叙述会假阳性）；不核 `error` 段字段（其五字段属错误信封语义，另有错误码文档守卫面）——本轮窄面记录于此；不判字段类型 / 可空性，只守「写出来的名字有登记且不漏」。
