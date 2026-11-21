@@ -8069,3 +8069,26 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 负向验证：真实 `AC-27` → `AC-99` 后 1 FAILED 并点名，逐字节还原后全绿。
 - 扫描面：135 路由 / 135 带 notes / 35 引用 / 15 唯一（AC 40 个）。
 - 已启动 `dev check`（日志 `/d/work/toolchain/tmp/dc13.log`），绿后补进度表门禁证据 → 合回 develop。
+
+---
+
+## 2026-11-21 终态维护：单接口页第 7 项响应字段名登记性守卫（D-A-346 候选）
+
+**开工断点**：develop `158bebb`，工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无；本轮为无 T 编号的终态质量加固。分支 `feature/T-P8-08-route-doc-response-field-guard`。
+
+**承接**：`docs/decisions-auto.md` D-A-256 遗留「后续可查：第 7 项响应字段名是否也在契约 responses schema 里」。
+D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段名，第 7 项的**字段名本身**仍无判据。
+
+**先测后施工（实测口径）**：
+- 解析 `contracts/openapi/*.yaml` 每个 operation 的全部 2xx 响应，递归收集 `$ref` 可达的 `properties` 键；
+- 页面 §7 的 snake_case token（含下划线）必须命中「可达属性 ∪ 统一封装字段（data/meta/request_id/
+  api_version/server_seq/server_id/cursor/has_more/next_cursor/rate_limit）∪ 该页 §4 路径里出现的字面 token」；
+- 135 页 / 481 个 snake token，按此口径**零违约** → 口径无假阳性；
+- 只判含下划线的 token（单字 token 多为枚举值 / MIME / 字面量：status、none、jpeg、sha256 等，
+  纳入会大量假阳性，属降级，不做）；不含下划线的单字字段名（如 reason）本轮不覆盖，记入决策表。
+- 纯函数 + 活体规模断言 + 负向自证三项同批，沿用 D-A-280 结构。
+
+**下一步**：落盘 `tests/unit/test_route_doc_response_field_guard.py` 3 项 → venv 跑 →
+真实注入验证（把某页 §7 的 `account_id` 改成 `account_identifier`，先证明既有判据全绿、再证明新判据红）→
+`dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
