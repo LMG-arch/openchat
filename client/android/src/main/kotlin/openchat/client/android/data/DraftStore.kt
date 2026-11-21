@@ -21,7 +21,14 @@ class DraftStore(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     fun save(draft: ProfileDraft) {
-        scoped.put(KEY, json.encodeToString(ProfileDraft.serializer(), draft))
+        // D-A-356: a draft is a local UI cache, not a credential. A full disk
+        // must only lose persistence for this draft, never crash the editor on
+        // every keystroke. Cross-account violations still fail loudly.
+        try {
+            scoped.put(KEY, json.encodeToString(ProfileDraft.serializer(), draft))
+        } catch (_: PersistenceException) {
+            // In-memory editor state remains authoritative for this session.
+        }
     }
 
     fun load(): ProfileDraft? {
@@ -30,7 +37,11 @@ class DraftStore(
     }
 
     fun clear() {
-        scoped.remove(KEY)
+        try {
+            scoped.remove(KEY)
+        } catch (_: PersistenceException) {
+            // D-A-356: discarding a local draft is not worth crashing over.
+        }
     }
 
     private companion object {
