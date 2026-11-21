@@ -8590,3 +8590,14 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   ② `CrossAccountAccessException` 穿透不吞；③ 同失败 store 下凭证 save 仍抛 `PersistenceException`。
 - 下一步：写判据（先红）→ 改实现 → `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段 →
   决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-356 实施进展
+
+- 判据 `DraftFailureTest.kt` 4 项落盘 → 先跑：①② FAILED（`PersistenceException`），③④ 绿（预期）。
+  `:client:android:testDebugUnitTest --tests DraftFailureTest --rerun-tasks` EXIT=1。
+- 实现：两 Store 的 save/clear 只捕 `PersistenceException`（提交 `3dc5f9a`）。
+  全量 `:client:android:testDebugUnitTest --rerun-tasks` **190 项 / 0 失败**（186 → +4）。
+- 负向验证：摘除修复 → ①② FAILED、③④ 绿；`git apply` 还原后全绿。
+- 决策 D-A-356 已写 `docs/decisions-auto.md`（`edfbd50`）。
+- 已启动 `dev check`（`D:/work/toolchain/tmp/devcheck-da356.log`），等待 `EXIT=`。
+- 下一步：门禁证据补记 → 进度表 → 合回 develop → 工作树归零。
