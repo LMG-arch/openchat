@@ -8226,3 +8226,12 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 - 不改 AC / CT / 契约 / 冻结基线；不新增 T 编号。
 
 **下一步**：写测试 → 修 README → 跑单测 → 真实回注 70/10 验证判据红 → 还原 → `dev check` 13 阶段 → 决策 / 进度 → 合回 develop。
+
+### 2026-11-21 D-A-349 实施进展
+
+- README 真实缺陷已修：`70 完成 / 10 缺席` → `79 完成 / 1 缺席（T-P8-02，B-004）`，并注明含 9 项授权 Android 补做。
+- 新判据 `tests/unit/test_readme_task_accounting_guard.py` 3 项：实跑（修复前）**1 FAILED** 点名「写了完成 70，进度表求和为 79」「写了缺席 10，进度表求和为 1」；
+  修复后全绿；真实回注 70/10 → 1 FAILED，逐字节还原后全绿、`git status` 无残留。
+- 决策 D-A-349 已写入 `docs/decisions-auto.md`（`b5532bb`）。
+- 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da349.log`，包装器 `run-devcheck-da349.bat`）。
+- 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
