@@ -8152,3 +8152,12 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
    容量淘汰在同一把锁内；不再直接触碰 map。测试：多线程 put/clear/get 数百次 + 容量 ≤20。
 
 **下一步**：写三项单测 → 实现 → Android 单测全绿 → `dev check` 13 阶段（连同 D-A-346）→ 决策 / 进度 → 合回 develop。
+
+### 2026-11-21 D-A-347 实施进展
+
+- 三项全部落盘：BLOCKER-1 `PersistenceException` + 三处 `commit()` 返回值检查；SUGGESTION-2 `resetTransientState()` 移到 server 校验之后；SUGGESTION-3 `VoiceClipCache`（`@Synchronized` + LRU 20）。
+- 判据：`StoreFailureTest` 3 + `TransientStateResetTest` 新增 2 + `VoiceClipCacheTest` 3；
+  `:client:android:testDebugUnitTest --rerun-tasks` **180 项 / 0 失败**。
+- 首次失败修正：新用例把 `recorder.cancels` 期望写成 0，但 `openChat()` 本身会 cancel 一次；改为记录切号前的计数并断言不变（实现未放宽）。
+- 负向验证：临时去掉 `commit` 返回值检查 / 把 reset 移回校验前 / 移除 `@Synchronized` → **5 FAILED**；还原后全绿。补确定性监视器互斥判据，避免并发压测概率性。
+- 下一步：`dev check` 13 阶段（连同 D-A-346）→ 补 D-A-346 / D-A-347 进度门禁证据 → 合回 develop。
