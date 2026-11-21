@@ -27,7 +27,14 @@ class MomentDraftStore(
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
     fun save(memory: MomentDraftMemory) {
-        scoped.put(KEY, json.encodeToString(MomentDraftMemory.serializer(), memory))
+        // D-A-356: keep the composer usable when the disk is full; only the
+        // restart-time recovery of this draft is lost. Account isolation
+        // violations are not PersistenceException and still propagate.
+        try {
+            scoped.put(KEY, json.encodeToString(MomentDraftMemory.serializer(), memory))
+        } catch (_: PersistenceException) {
+            // In-memory composer state remains authoritative for this session.
+        }
     }
 
     fun load(): MomentDraftMemory? {
@@ -39,7 +46,11 @@ class MomentDraftStore(
     }
 
     fun clear() {
-        scoped.remove(KEY)
+        try {
+            scoped.remove(KEY)
+        } catch (_: PersistenceException) {
+            // D-A-356: discarding a local draft is not worth crashing over.
+        }
     }
 
     private companion object {
