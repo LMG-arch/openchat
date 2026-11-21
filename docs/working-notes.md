@@ -8659,4 +8659,26 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 
 ### 交接清单（供 agent 顺序执行）
 1. SUGGESTION-1：先写 `ImageSelectionConcurrencyTest` 判据（先红）→ 加同步封装（转绿）→ `client/android:testDebugUnitTest` 全绿 → `dev check` 13 阶段。
+
+## 2026-11-22 D-A-359 开工（SUGGESTION-1：imageSelection 并发容器同步化）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；分支沿用 `feature/T-P8-08-blockers-registry-guard`。
+- 设计：单一 `lock` 收敛 `OrderedImageSelection` 全部访问（images/size/isEmpty/totalBytes/
+  orderOf/add/apply/remove/move/clear），`apply -> add` 依赖 JVM 可重入锁；不改公共 API 形态与选择器语义。
+
+### 已完成步骤
+
+1. 已落盘判据 `client/android/src/test/kotlin/openchat/client/android/media/ImageSelectionConcurrencyTest.kt`（3 项）：
+   ① 并发 `clear`/读快照无 CME、快照无重复条目；② 并发 add/remove/clear 后 `size == images.size`；
+   ③ `apply`/`moveUp`/`moveDown` 发送顺序语义回归。
+2. 已给 `OrderedImageSelection` 加 `private val lock` 并包裹全部访问方法（同文件 `ImageSelection.kt`）。
+3. 本轮未跑测试（强制最小落盘轮，禁止跑全量）；判据与实现的编译/运行验证留到下一轮。
+
+### 下一步
+
+- 下一轮：先临时摘除 `lock` 跑 `ImageSelectionConcurrencyTest`（取红证据）→ 还原后
+  `:client:android:testDebugUnitTest --tests ImageSelectionConcurrencyTest --rerun-tasks` 转绿 →
+  全量 `:client:android:testDebugUnitTest` → `dev check` 13 阶段 → 决策 D-A-359 写 `docs/decisions-auto.md`
+  → 进度表补门禁证据 → 合回 `develop` → 工作树归零。
+- 任务编号仍为「无」（唯一未开始项 T-P8-02 受 B-004 真机缺失，缺席不伪造）。
 2. 不触碰 D-A-356 已闭合项、不重复交接 :7959/:8123 等历史已修条目。
