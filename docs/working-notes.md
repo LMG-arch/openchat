@@ -8682,3 +8682,18 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   → 进度表补门禁证据 → 合回 `develop` → 工作树归零。
 - 任务编号仍为「无」（唯一未开始项 T-P8-02 受 B-004 真机缺失，缺席不伪造）。
 2. 不触碰 D-A-356 已闭合项、不重复交接 :7959/:8123 等历史已修条目。
+
+### 2026-11-22 D-A-359 实施进展（判据编译修正 + 先红后绿）
+
+- 首跑 `ImageSelectionConcurrencyTest` 编译失败：测试文件误用 `kotlin.test`（该模块只挂 JUnit 5 / kotest），
+  已改为 `org.junit.jupiter.api.Test` / `Assertions.assertEquals` / `Assertions.assertTrue`。
+- 带锁定向跑：`:client:android:testDebugUnitTest --tests ...ImageSelectionConcurrencyTest --rerun-tasks`
+  **BUILD SUCCESSFUL**（3 项）。
+- 负向验证（真实回退）：把 `private val lock = Any()` 临时改为 `private val lock: Any get() = Any()`
+  （等价无共享锁）→ ① ② **FAILED**（`ConcurrentModificationException` at ImageSelectionConcurrencyTest.kt:112），
+  `cp` 逐字节还原后 `cmp` IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL（193 项 / 0 失败，190 → +3）**
+  （`D:/work/toolchain/tmp/da359-full.log`）。
+- 决策 D-A-359 已写 `docs/decisions-auto.md`。
+- 已启动 `dev check` 13 阶段（`/d/work/toolchain/tmp/dc13.log`，`.dc8.sh` 注入 OPENCHATCTL_* / GRADLE_USER_HOME / TEMP）。
+- 下一步：读 `EXIT=` 与 `ALL 13 STAGES GREEN` → 进度表补门禁证据 → 提交 → 合回 develop → 工作树归零。
