@@ -5018,3 +5018,10 @@
   - **依据**：契约源唯一真相为 `contracts/schemas/error.schema.json`；D-A-351 对 `meta` 段的同族判据；白名单硬门禁要求文档不得宣称契约未登记字段。
   - **取舍**：**不**强制文档列出可选字段 `details` / `retry_after_seconds`——该行是速览，可选字段由契约与逐接口页承载；因此采用「子集 + 必填全覆盖」而非与 `meta` 相同的完全相等口径，避免误伤既有速览写法，同时仍能抓住幽灵字段与漏必填两类真实风险。
   - **验证**：3 项 **OK / 0 失败**（实测文档五个字段全部在契约内且四个必填齐全，零现存违约）；真实注入 `retryable → retry_able` → **2 FAILED** 并逐条点名，逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+
+- **2026-11-21 `docs/api/index.md` §1 文档地图目标路径存在性守卫（D-A-355，终态质量加固）**：无新增 T 编号；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：`docs/api/index.md` §1「文档地图」逐行向第三方给出要读的页面与机器可读文件（`docs/events-guide.md`、`docs/error-codes.md`、`docs/version-migration.md`、`docs/self-registration-guide.md`、`contracts/generated/docs/api/*.md`、`contracts/CHANGELOG.md` 等）。既有 `tests/unit/test_api_index_link_guard.py` **只解析 `routes/*.md`**，其余手写 markdown 链接（`](../events-guide.md)` 等）与反引号里的仓库相对路径没有任何存在性判据；页面改名 / 删除后全部门禁仍绿，第三方点进去即 404——入口页坏链是最易被外部发现的缺陷。
+  - **决定**：新增 `tests/unit/test_api_index_doc_map_links_guard.py` **3 项**——① 只解析 `## 1.` 至 `## 2.` 之间内容；相对 markdown 链接 `](...)`（排除 `http` / `#` / `mailto:`）按 `docs/api/` 解析必须存在；反引号路径形如 `contracts/…` / `docs/…` 且以 `.md` / `.yaml` / `.yml` / `.json` 结尾、不含 `*` 通配符者按仓库根解析必须存在，缺失逐条点名；② 活体断言（手写链接 ≥3、仓库相对路径 ≥6、`docs/events-guide.md` / `docs/error-codes.md` / `contracts/CHANGELOG.md` / `contracts/events.yaml` / `contracts/generated/docs/api/events.md` 五个锚点两侧均在场、仓库路径无重复），防句式改名后守卫恒真；③ 纯函数负向自证（幽灵 markdown / 幽灵契约路径均判红、合法路径放行）。
+  - **依据**：规格 v1.1.3 文档与契约可追溯要求；硬约束 5；D-A-272…354 的「先实测、只认显式形态、宁窄不宽」文档判据口径；入口导览的链接可直接触达第三方，坏链等同于文档失真。
+  - **验证**：首跑第 2 项 FAILED——活体阈值按设计稿写的 `≥8` 与实际解析 **6** 条（§1 中 `contracts/openapi/*.yaml` 与 `docs/api/routes/*.md` 含 `*` 被排除）不符；按实测把阈值修正为 **6** 并补三个活体锚点后 3 项 **OK / 0 失败**（判据不放宽：阈值仍高于零、锚点更严）。文件级负向验证——真实把 `../version-migration.md` 改为 `../version-migration-ghost.md` → **1 FAILED** 并点名 `md:../version-migration-ghost.md`，`git checkout` 逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+  - **取舍**：只解析 §1 段落，不扫 §2—§4（同页其它链接另有守卫面，且 §2 有正文说明性路径会假阳性）；不解析 `*` 通配路径（无法逐文件核存在，改以实际规模守卫 D-A-348 覆盖）；不校验链接锚点（`#section`）与外部 URL。

@@ -8470,3 +8470,110 @@ retryable / retry_after_seconds / doc_url，`required` = code / message / retrya
 - 运行方式备忘：需 `venv-contract` Python + PYTHONPATH 含 `D:\work\toolchain\pylib;tools\openchatctl`，
   并设 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `GRADLE_USER_HOME` / TEMP 到 toolchain（否则 stage 7 FileNotFound）。
 - 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
+---
+
+## 2026-11-21 终态维护：index.md §1 文档地图目标路径守卫（D-A-355 候选）
+
+**开工断点**：`develop` `bdc30b5`（D-A-354 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（终态质量加固，不新增 T 编号）。分支 `feature/T-P8-08-api-index-doc-map-links-guard`。
+
+**问题（实测）**：`docs/api/index.md` §1「文档地图」逐行给出第三方要读的页面与机器可读文件
+（`docs/events-guide.md`、`docs/error-codes.md`、`docs/version-migration.md`、
+`docs/self-registration-guide.md`、`contracts/generated/docs/api/*.md`、`contracts/CHANGELOG.md` 等）。
+既有 `test_api_index_link_guard.py` **只解析 `routes/*.md`**，其余手写链接（`../events-guide.md` 等）
+与反引号路径无任何存在性判据；页面改名 / 删除后既有门禁全绿，第三方点进去 404。
+实测当前 5 条手写链接 + 8 条仓库相对路径全部存在 → 零现存违约，本轮只补判据。
+
+**设计（宁窄不宽）**：
+- 只解析 `## 1.` 至 `## 2.` 之间的内容；
+- ① 相对 markdown 链接 `](...)`（排除 http / 锚点）按 `docs/api/` 解析，必须存在；
+- ② 反引号路径匹配 `^(contracts|docs)/…\.(md|yaml|yml|json)$` 且不含 `*`，按仓库根解析，必须存在；
+- 活体断言：手写链接 ≥3、仓库相对路径 ≥8，且锚点 `docs/events-guide.md` / `docs/error-codes.md` /
+  `contracts/CHANGELOG.md` 两侧均在场；
+- 纯函数负向自证：幽灵路径必判红、合法路径放行。
+
+**下一步**：写 `tests/unit/test_api_index_doc_map_links_guard.py` 3 项 → 跑 → 真实注入
+`version-migration.md → version-migration-ghost.md` 验证判据红 → 逐字节还原 → `dev check` 13 阶段 →
+决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-355 实施进展
+
+- 判据 `tests/unit/test_api_index_doc_map_links_guard.py` 3 项已落盘并提交（`3a5b876`）。
+- 首跑第 2 项 FAILED：活体阈值设计稿写 `≥8`，实测解析仅 **6** 条仓库相对路径
+  （`contracts/openapi/*.yaml`、`docs/api/routes/*.md` 含 `*` 被设计排除）。
+  按实测修正阈值 **6**（判据不放宽：仍非零）并补活体锚点
+  `contracts/events.yaml` / `contracts/generated/docs/api/events.md` → 3 项 OK。
+- 负向验证：真实注入 `../version-migration-ghost.md` → **1 FAILED** 并点名
+  `md:../version-migration-ghost.md`；`git checkout` 还原后全绿、`git status` 仅本测试未跟踪。
+- 决策 D-A-355 已写入 `docs/decisions-auto.md`。
+- 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da355.log`，直接 bash 环境变量启动；
+  `cmd /c bat` 方式未执行，日志为空，已改用内联 env + 重定向）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+
+### 2026-11-21 D-A-355 收口
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da355.log`；
+  `dev test unit: OK (854 test(s), 0 failed)`，851 → 854；契约 23 / 0；CK-13 937 文件零命中；CK-14 OK）。
+- 进度表已补 D-A-355 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
+---
+
+## 审查交接 2026-11-21 20:41（火眼眼 / 定时增量审查 基线 f026343 → 审查 HEAD 3d0c287）
+
+**边界（先读）**：本段只交接代码审查发现，不新增 T 任务、不改三件套文档版本、不放宽任何 AC / CT /
+契约 / 错误码 / 事件 / 迁移。以下发现均属未捕获异常导致的崩溃修复，不涉及契约变更；无需裁决项。
+若实施中发现必须改契约，请停下登记待裁决，不要自行放宽。
+
+**本轮范围与已闭合项**：基线 `f026343` → 审查 HEAD `3d0c287` 共 13 个新提交，唯一业务源码改动是
+D-A-353（`c63edcf`，上轮交接的 `deviceId()` best-effort 修复），其余为 Python 守卫测试与决策 / 进度文档。
+已交叉验证 D-A-353 闭合无误：`AppViewModel.deviceId()`（:2834）已改 `putStringBestEffort`，
+`DeviceIdFailureTest` 用真实 `commit()==false` 模拟且不抛；无回归。审查期间 HEAD 又推进到 `3d0c287`
+（D-A-355 决策补记，纯文档），业务源码无新增，结论仍适用。
+
+---
+
+### SUGGESTION-1（账号级草稿写入未做 best-effort，磁盘满时每次按键主线程崩溃）
+
+- **file:line**
+  - `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:728-731`（`editDraft`
+    同步 `drafts.save(draft)`）、`:2120-2135`（`persistComposerDraft` 同步 `momentDrafts.save/clear`）；
+  - 调用面：`client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt:377,384,391,397`
+    （资料编辑页 4 个 `onValueChange = { vm.editDraft(...) }`）、`:1070`（`onValueChange = vm::editMomentContent`）；
+  - 落库链：`DraftStore.kt:24,33` 与 `MomentDraftStore.kt:30,42` 的 `scoped.put/remove` →
+    `AccountScopedStore.kt:36,62` 的 `backing.putString/remove` →
+    `AndroidAdapters.kt:24,28` 的 `requirePersisted(commit())`，`commit()==false` 抛 `PersistenceException`。
+
+- **现象**：磁盘满 / 存储只读时，用户在资料编辑页或动态编辑器**每敲一个字符**，
+  Compose `onValueChange` 在主线程同步触发 `editDraft` / `editMomentContent` → `save` → `commit()` 返回
+  false → 抛 `PersistenceException`。全仓无 `CoroutineExceptionHandler` / `setDefaultUncaughtExceptionHandler`
+  （已全仓检索确认零命中），且这是主线程同步调用而非协程，异常无人捕获 → **应用直接闪退**。
+
+- **为何是真 bug（非设计权衡）**：D-A-350 / D-A-353 已为同类**非凭证元数据**确立明确口径——
+  「写盘失败只丢持久化，内存态本会话仍有效，不得崩 Compose 点击 / 协程」（证据：
+  `DevicePrefsFailureTest` 头部注释、ThemePreferences / ModePreferences / Registry / `deviceId()` 均已切
+  best-effort）。草稿（资料草稿 / 动态草稿）是纯本地 UI 编辑缓存，凭证严格性（token / session 写失败必须
+  让登录失败）与它无关，没有任何理由让它写盘失败就杀进程。本缺陷是同族口径在账号级草稿上的**遗漏点**，
+  且触发面比 deviceId（仅登录 / 注册）更广、更高频——是「打字即崩溃」。凭证路径保持严格不受影响。
+
+- **具体修复**：把 best-effort 下沉到草稿 Store 层（一处覆盖所有调用点，避免逐个调用点补漏）：
+  `DraftStore.save/clear` 与 `MomentDraftStore.save/clear` 内部对 `scoped.put/remove` 包
+  `runCatching`（建议**只捕获 `PersistenceException`**，不要裸 `runCatching { }` 吞掉
+  `CrossAccountAccessException`——跨账号隔离违规必须继续 loud fail；调用路径已有 active 保护）。
+  保持 `AgentCredentialStore.save/clear` 与 `SessionController.saveSession` 的严格写入不变。
+  修复后内存态（ViewModel `_state.composer` / `profileDraft`）照常更新，只是不跨重启保留草稿。
+
+- **建议的负向验证单测**：新增 `client/android/src/test/kotlin/openchat/client/android/data/DraftFailureTest.kt`
+  （复用 `StoreFailureTest.kt:63` 的 `ToggleCommitPreferences(failCommits=true)` +
+  `SharedPreferencesKeyValueStore` + `AccountScopedStore`）：
+  ① `failCommits=true` 下 `DraftStore.save/clear`、`MomentDraftStore.save/clear` 不抛且内存态可读回；
+  ② 经 ViewModel 的 `editDraft` / `editMomentContent`（反射或公开入口）在失败 store 下调用不抛、state 更新；
+  ③ **活体凭证断言**：同一 failing store 下 `AgentCredentialStore.save` 仍 `shouldThrow<PersistenceException>`，
+    证明未借 best-effort 放宽凭证严格性。
+  负向验证：临时摘除 Store 层 `runCatching` → ①② 以 `PersistenceException` FAILED、③ 仍绿；逐字节还原后全绿。
+  `:client:android:testDebugUnitTest --rerun-tasks` + `dev check` 13 阶段收口。
+
+**去重提醒**：SUGGESTION-1（草稿 Store 写路径）为本轮新报；D-A-343 三项、D-A-347 三项、
+D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；`deleteMomentDraft` 用随机键属设计
+权衡（删除是幂等的无副作用清理），已标注不报，勿再报。
