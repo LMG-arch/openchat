@@ -7983,3 +7983,55 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
 - 先做 BLOCKER-1、BLOCKER-2（各含负向验证单测），再 SUGGESTION-3/4，最后 NIT-5。
 - 每项按 `feature/T-P8-08-*` 分支、D-A 决策号登记、提交信息首行 `T-P8-08: ...`；dev check 13 阶段全绿后合回 develop。
 - **本交接不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约**。若修复中发现需改契约或判据，停下登记待裁决，不要自行放宽。
+
+---
+
+## 2026-11-21 代码审查交接修复（D-A-343，无 T 编号，终态质量加固）
+
+**开工断点**：80 项 T 任务 79 完成 / T-P8-02 缺席 B-004；交接提交 `778d9ad` 已合回 develop（`f771f11`）。
+分支 `feature/T-P8-08-android-transient-state` 从 develop 起。
+
+**顺序**：BLOCKER-1（切号/登出瞬态清理）→ BLOCKER-2（凭证落盘 .commit + 原子清空）
+→ SUGGESTION-3（语音失败后重发复用幂等键）→ SUGGESTION-4（异常上报）→ NIT-5（voiceClips 有界）。
+
+**设计决定**：
+- AppViewModel 抽 `resetTransientState()`：取消 voiceTickJob、cancel recorder、voiceMachine.reset、
+  stop player/playback、清 voiceTake*/imageSelection/voiceClips、清 moment 三键与 composer、清瞬态 UI 字段。
+  `switchAccount` / `signOut` 首行调用。
+- KeyValueStore 增 `removeAll(prefix)`；SharedPreferences 实现单次 `edit { ... }.commit()`；
+  `putString`/`remove` 改 `.commit()`（凭证必须同步落盘，AC-12）。AccountScopedStore.clearActive 用 removeAll。
+- 语音消息发送失败：清 voiceTake* + machine.reset + voice=Idle，失败行保留 FAILED 走 `retryMessage`
+  （复用 pending.idempotencyKey），不再允许用新键重发。
+- `switchAccount` / `signOut` 的 runCatching 异常上报到 actionMessage，不伪报成功。
+- voiceClips 改 access-order LinkedHashMap，上限 20，淘汰最旧。
+- 每项先补行为单测（负向先红后绿），不改 AC/CT/契约。
+
+**下一步**：先写 working-notes 提交 → 实现 BLOCKER-1 → 测试 → 再 BLOCKER-2。
+
+---
+
+## 2026-11-21 代码审查交接修复完成（D-A-343）
+
+- **分支**：`feature/T-P8-08-android-transient-state`（从 develop 起）。五项全部落盘：
+  BLOCKER-1 `resetTransientState()` / BLOCKER-2 `removeAll` + `.commit()` /
+  SUGGESTION-3 语音失败清 take 走后 `retryMessage` / SUGGESTION-4 异常上报 / NIT-5 LRU 20。
+- **判据**：新增 `CredentialDurabilityTest`（3）+ `TransientStateResetTest`（3）；
+  `:client:android:testDebugUnitTest --rerun-tasks` **172 项 / 0 失败**；
+  负向验证临时还原实现 → **5 项 FAILED**，还原后全绿；`:app:android:assembleDebug` 成功。
+- **下一步**：提交 → 跑 `dev check` 13 阶段 → 更新 `docs/01-progress.md` → 合回 develop。
+  下一任务编号维持「无」（80 项中 79 完成 / T-P8-02 缺席 B-004）。
+
+### 2026-11-21 收口轮（D-A-343 门禁）
+
+- 断点确认：工作树干净，`7d8543d` 已含五项修复；本分支 `feature/T-P8-08-android-transient-state`。
+- 已启动 `dev check`（13 阶段），日志 `/d/work/toolchain/tmp/devcheck-da343.log`；
+  环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`、
+  `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`、`TEMP/TMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`；
+  **未设 ANDROID_HOME**（保持 settings.gradle.kts 条件包含现状，与历次全绿口径一致）。
+- **下一步**：读日志末尾 `EXIT=` 与 `ALL 13 STAGES GREEN` → 更新进度表 → 合回 develop。
+
+### 2026-11-21 D-A-343 收口结果
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da343.log`；Python 单元 827 / 0，契约 23 / 0，CK-13 923 文件零命中）。
+- 进度表与决策表已补记；**下一任务编号仍为「无」**（79 完成 / T-P8-02 缺席 B-004）。
+- 收尾动作：提交 → 合回 develop → 工作树归零。

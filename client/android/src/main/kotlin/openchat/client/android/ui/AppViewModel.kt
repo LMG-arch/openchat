@@ -276,8 +276,15 @@ class AppViewModel(
     private var voiceTickJob: Job? = null
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
-    /** Bytes of clips recorded or downloaded on this device, keyed by media_id. */
-    private val voiceClips = HashMap<String, ByteArray>()
+    /**
+     * Bytes of clips recorded or downloaded on this device, keyed by media_id.
+     * Bounded (D-A-343, NIT-5): at most [VOICE_CLIP_CACHE_LIMIT] clips, least
+     * recently used evicted first, so a long session cannot grow without limit.
+     */
+    private val voiceClips = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+            size > VOICE_CLIP_CACHE_LIMIT
+    }
 
     /**
      * Stable idempotency keys for the composer: a retry after a network error
@@ -290,6 +297,52 @@ class AppViewModel(
 
     /** True once the user typed in the composer; an in-flight draft fetch must not clobber it. */
     private var composerLocalEdited = false
+
+    /**
+     * Drop everything tied to the account currently in use (D-A-343, code review
+     * BLOCKER-1). Recording keeps the microphone open, the tick job keeps firing
+     * after the switch, image outboxes and unpublished moment drafts are private
+     * to one account, and the clip cache would otherwise stay visible to the next
+     * account. Called at the very start of [switchAccount] and [signOut], before
+     * any network/storage work, so a slow sign-out cannot leave the mic recording.
+     */
+    private fun resetTransientState() {
+        voiceTickJob?.cancel()
+        voiceTickJob = null
+        voiceRecorder?.cancel()
+        voiceMachine.reset()
+        voicePlayer?.stop()
+        voicePlayback.stop()
+        voiceTakeId = null
+        voiceTakeBytes = null
+        imageSelection.clear()
+        voiceClips.clear()
+        momentPublishKey = null
+        momentDraftKey = null
+        momentAudienceKey = null
+        composerLocalEdited = false
+        _state.update {
+            it.copy(
+                pickedImages = emptyList(),
+                imageUploads = emptyMap(),
+                uploadingImages = false,
+                pickerNotice = null,
+                imageAction = null,
+                voice = VoiceRecordingState.Idle,
+                voiceUpload = null,
+                voiceSending = false,
+                microphoneNotice = null,
+                voiceAction = null,
+                voicePlayback = VoicePlaybackState.Idle,
+                voiceDurations = emptyMap(),
+                composer = MomentComposerState(),
+                composerBusy = false,
+                composerError = null,
+                composerNotice = null,
+                momentAction = null,
+            )
+        }
+    }
 
     init {
         refreshServers()
@@ -1467,19 +1520,30 @@ class AppViewModel(
                             }
                             loadMessages()
                         }
-                        is ApiResult.Failure -> _state.update {
-                            it.copy(
-                                sending = false,
-                                voiceSending = false,
-                                voiceAction = sent.error.toUiState(),
-                                outgoing = it.outgoing.map { row ->
-                                    if (row.localId == pending.localId) {
-                                        row.copy(delivery = OutgoingDelivery.FAILED)
-                                    } else {
-                                        row
-                                    }
-                                },
-                            )
+                        is ApiResult.Failure -> {
+                            // The asset is uploaded and the accepted row is kept as FAILED:
+                            // the only retry path is retryMessage(), which reuses the same
+                            // idempotency key. Clearing the take stops "send" from creating
+                            // a second pending row under a fresh key (D-A-343, SUGGESTION-3).
+                            voiceTakeId = null
+                            voiceTakeBytes = null
+                            voiceMachine.reset()
+                            _state.update {
+                                it.copy(
+                                    sending = false,
+                                    voiceSending = false,
+                                    voice = VoiceRecordingState.Idle,
+                                    voiceUpload = null,
+                                    voiceAction = sent.error.toUiState(),
+                                    outgoing = it.outgoing.map { row ->
+                                        if (row.localId == pending.localId) {
+                                            row.copy(delivery = OutgoingDelivery.FAILED)
+                                        } else {
+                                            row
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1617,12 +1681,15 @@ class AppViewModel(
 
     /** Switch server + account; only the new account keeps a live connection. */
     fun switchAccount(account: AccountSummary) {
+        resetTransientState()
         val server = registry.servers().firstOrNull { it.serverId == account.key.serverId } ?: run {
             _state.update { it.copy(actionMessage = UiState.Failure("服务器记录缺失，请重新添加")) }
             return
         }
         _state.update { it.copy(submitting = true, actionMessage = null) }
-        val restored = runCatching { sessions.switchTo(account.key, server.baseUrl) }.getOrDefault(false)
+        val switched = runCatching { sessions.switchTo(account.key, server.baseUrl) }
+        val restored = switched.getOrDefault(false)
+        val failure = switched.exceptionOrNull()
         _state.update {
             it.copy(
                 submitting = false,
@@ -1639,10 +1706,12 @@ class AppViewModel(
                 chatDraft = "",
                 chatAction = null,
                 chatReadSeq = null,
-                actionMessage = if (restored) {
-                    UiState.Content("已切换到 ${account.displayName}")
-                } else {
-                    UiState.Failure("该账号需要重新登录")
+                actionMessage = when {
+                    failure != null -> UiState.Failure(
+                        "切换账号失败：${failure.message ?: "本地会话不可用"}",
+                    )
+                    restored -> UiState.Content("已切换到 ${account.displayName}")
+                    else -> UiState.Failure("该账号需要重新登录")
                 },
             )
         }
@@ -1650,7 +1719,8 @@ class AppViewModel(
     }
 
     fun signOut() {
-        runCatching { sessions.signOut() }
+        resetTransientState()
+        val failure = runCatching { sessions.signOut() }.exceptionOrNull()
         _state.update {
             it.copy(
                 activeAccount = null,
@@ -1666,7 +1736,11 @@ class AppViewModel(
                 chatAction = null,
                 chatReadSeq = null,
                 screen = AppScreen.Auth,
-                actionMessage = UiState.Content("已退出当前账号"),
+                actionMessage = if (failure == null) {
+                    UiState.Content("已退出当前账号")
+                } else {
+                    UiState.Failure("本地会话清理失败：${failure.message ?: "请重试"}")
+                },
             )
         }
     }
@@ -2758,5 +2832,8 @@ class AppViewModel(
         /** Loopback probe: 10 attempts x 300 ms covers engine startup without a long UI stall. */
         const val PROBE_ATTEMPTS = 10
         const val PROBE_DELAY_MS = 300L
+
+        /** In-memory voice clip cache bound (D-A-343, NIT-5). */
+        const val VOICE_CLIP_CACHE_LIMIT = 20
     }
 }

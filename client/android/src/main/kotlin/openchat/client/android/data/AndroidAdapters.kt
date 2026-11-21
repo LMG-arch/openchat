@@ -11,12 +11,25 @@ class SharedPreferencesKeyValueStore(
 ) : KeyValueStore {
     override fun getString(key: String): String? = prefs.getString(key, null)
 
+    // Credentials and the device session live in this store; `.apply()` only
+    // schedules an async flush and a process kill right after login/sign-out
+    // loses the write (AC-12). `.commit()` writes before returning
+    // (D-A-343, BLOCKER-2).
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
+        prefs.edit().putString(key, value).commit()
     }
 
     override fun remove(key: String) {
-        prefs.edit().remove(key).apply()
+        prefs.edit().remove(key).commit()
+    }
+
+    override fun removeAll(prefix: String) {
+        val doomed = prefs.all.keys.filter { it.startsWith(prefix) }
+        if (doomed.isEmpty()) return
+        val editor = prefs.edit()
+        doomed.forEach(editor::remove)
+        // One commit = one atomic wipe; a crash cannot leave a partial namespace.
+        editor.commit()
     }
 
     override fun keysWithPrefix(prefix: String): List<String> =
