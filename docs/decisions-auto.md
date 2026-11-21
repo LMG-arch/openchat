@@ -5040,3 +5040,17 @@
   - **修复**：`T-P0-08` 提交列补为 `3220d1f（合并 develop）`，`T-P2-11` 补为 `ea1f461 / bdab9dd（分支 feature/T-P2-11-android-chat，D-A-330）`（均为 `git log --all --grep` 实测存在的提交，未改任务状态与判据）。
   - **验证**：6 项 **OK / 0 失败**；真实注入断点卡 `T-P8-02 → 无` → **2 FAILED**（`断点卡下一任务 无 ≠ 台账唯一未开始任务 ['T-P8-02']` 等），备份逐字节还原后全绿、`git diff` 仅剩两处证据补正。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
   - **取舍**：只认七列任务行（`T-P8-02 缺席说明` 等说明行不命中）与阶段汇总表；不解析历史日志段（含过程性旧数字，纳入会假阳性）；不要求进行中的任务（当前为 0，若出现则判红以维持终态口径）；「见提交（分支 …）」这一既有合法形态保留（T-P1-09），但新增行须给哈希或显式该措辞。
+
+- **2026-11-21 `docs/blockers.md` 阻塞登记册自洽 + 与进度台账互证守卫（D-A-358，终态质量加固，无 T 编号）**：不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：D-A-349 守 `README` 数字 ↔ 汇总表，D-A-357 守台账 / 汇总 / 断点卡；但**阻塞登记册本体**与「台账缺席行 ↔ 阻塞状态」的互证仍无任何判据：① `B-00x` 可重复 / 跳号 / 日期非法，编号不再是稳定引用空间；② 文档可引用从未登记的幽灵编号；③ 台账「未开始（缺席）」任务所引阻塞可被改标「已解除 / 已裁决」而任务仍缺席（或反之），阻塞状态可被静默放宽；④ 可出现「待用户裁决 / 等用户确认」悬置措辞，违背用户 2026-11-14 全局裁决第 5 条（须按三件套优先级自行裁决）。
+  - **决定**：新增 `tests/unit/test_blockers_registry_guard.py` **7 项**——① 编号自 `B-001` 起连续且无重复；② 每行日期 `YYYY-MM-DD`、类别非空、状态以 `已解除 / 已裁决 / 观察 / 阻塞 / 未解除` 开头；③ `README.md` 与 `docs/*.md`（`working-notes.md` 为历史工作记录，豁免）中出现的每个 `B-0xx` 都在登记册内有定义；④ 台账唯一未开始任务 `T-P8-02` 所引 `B-004` 必须未标解除 / 已裁决；⑤ 登记册全文零悬置措辞；⑥ 活体 `registry_problems()` 为空；⑦ 纯函数负向自证（重复 / 跳号 / 非法日期 / 幽灵引用 / 伪造解除 / 悬置措辞六类全部判红点名）。
+  - **依据**：用户 2026-11-14 全局裁决第 5 条（禁止悬置状态）、第 8 条（T-P8-02 维持缺席不伪造）；计划书第 13 节进度与阻塞登记纪律；CLAUDE.md「未解决阻塞写入 `docs/blockers.md`」；D-A-272…357「先实测、只认显式形态」文档判据口径。
+  - **验证**：7 项 **OK / 0 失败**；真实注入把 `B-004` 状态改为 `**已解除**（伪造）` → **3 FAILED**（含 `T-P8-02 所引 B-004 已标解除`），备份逐字节还原后全绿、`git status` 对该文件零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+  - **取舍**：只解析七列登记行，`## 2026-…` 复评段落与 `- **决定**` 说明不参与；状态前缀白名单含 `观察`（B-002 / B-004 现行口径），避免把「观察中」误判为缺失；`working-notes.md` 排除在引用扫描外，因其保留审查交接原文（含被禁措辞的规则引用），纳入会假阳性且它非终态真相源。
+
+- **2026-11-22 `OrderedImageSelection` 并发容器同步化（D-A-359，审查交接 2026-11-21 23:43 SUGGESTION-1）**：无新增 T 编号；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：图片上传在 `Dispatchers.IO` 协程中调用 `imageSelection.remove(...)` 并读取 `images` 快照（`AppViewModel.sendPickedImages()`），而 `openChat()` / 切换账号 / 登出会在主线程调用 `imageSelection.clear()`（D-A-343 引入的跨账号瞬态清理）。`OrderedImageSelection` 内部 `mutableListOf` 与其全部访问方法均无同步；两条执行流并发结构修改同一 list → `ConcurrentModificationException` / 撕裂快照 / 条目丢失。UI 的 `enabled = !uploadingImages` 只挡住 outbox 内按钮，挡不住导航与账号切换，竞态可达。该缺陷与 D-A-347 已修复的 `voiceClips` 并发面同构。
+  - **决定**：在 `OrderedImageSelection` 内新增单一 `private val lock = Any()`，把 `items` 的**全部**访问（`images` / `size` / `isEmpty` / `totalBytes` / `orderOf` / `add` / `apply` / `remove` / `moveUp` / `moveDown` / `move` / `clear`）包进 `synchronized(lock)`；`apply -> add` 依赖 JVM 内置可重入锁，语义不变。公共 API 形态、选择 / 去重 / 上限 / 发送顺序语义一字未改；调用点仅零改动（实例化点不变）。
+  - **依据**：D-A-347 SUGGESTION-3 以 `@Synchronized` 收敛 `VoiceClipCache` 的既有口径；规格 v1.1.3 会话隔离与上传可靠性要求；审查交接 SUGGESTION-1 最小修复建议；硬约束 5「实现必须可运行、可验证」。
+  - **验证**：新增 `client/android/src/test/kotlin/openchat/client/android/media/ImageSelectionConcurrencyTest.kt` **3 项**（确定性屏障，非概率压测）——① `clear()` 与读快照 / `orderOf` / `size` / `totalBytes` 并发无 CME 且快照无重复条目；② `add` / `remove` / `clear` 三线程并发后 `images.size == size`；③ `apply` / `moveUp` / `moveDown` / `remove` 的发送顺序语义回归。**先红后绿**：临时把 `lock` 改为每次访问新建对象（等价于无共享锁）→ ① ② **FAILED**（`ConcurrentModificationException`），逐字节还原后 3 项全绿；`:client:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL（193 项 / 0 失败，190 → +3）**。
+  - **取舍**：选择在容器内部收敛而非在 `AppViewModel` 调用点逐处加锁（调用点分散、易漏）；不改成 `CopyOnWriteArrayList`（`apply` 需要「判重 + 追加 + 返回下标」的原子块，逐操作复制无法保证块内一致）；不在本轮追加「取消上传 job」的独立加固（审查交接已注明属独立项，避免扩大修复面）。

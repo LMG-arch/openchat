@@ -102,48 +102,65 @@ sealed interface ImagePickOutcome {
  * most one media reference per message, so each image is its own message.
  */
 class OrderedImageSelection(private val limit: Int = MAX_IMAGES) {
+    /**
+     * Guards [items] against concurrent structural mutation (D-A-359). The
+     * upload coroutine mutates on Dispatchers.IO while navigation / account
+     * switches clear on the main thread, so every access goes through this
+     * single lock. Reentrant calls (apply -> add) are safe.
+     */
+    private val lock = Any()
     private val items = mutableListOf<PickedImage>()
 
-    val images: List<PickedImage> get() = items.toList()
-    val size: Int get() = items.size
-    val isEmpty: Boolean get() = items.isEmpty()
-    val totalBytes: Long get() = items.sumOf { it.bytes.size.toLong() }
+    val images: List<PickedImage> get() = synchronized(lock) { items.toList() }
+    val size: Int get() = synchronized(lock) { items.size }
+    val isEmpty: Boolean get() = synchronized(lock) { items.isEmpty() }
+    val totalBytes: Long get() = synchronized(lock) { items.sumOf { it.bytes.size.toLong() } }
 
-    fun orderOf(id: String): Int? = items.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+    fun orderOf(id: String): Int? = synchronized(lock) {
+        items.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+    }
 
-    fun add(image: PickedImage): SelectionAddResult {
-        if (image.format == null) return SelectionAddResult.Rejected(SelectionRejection.UNSUPPORTED_TYPE)
+    fun add(image: PickedImage): SelectionAddResult = synchronized(lock) {
+        if (image.format == null) {
+            return@synchronized SelectionAddResult.Rejected(SelectionRejection.UNSUPPORTED_TYPE)
+        }
         if (image.bytes.isEmpty() || image.width <= 0 || image.height <= 0) {
-            return SelectionAddResult.Rejected(SelectionRejection.INVALID_IMAGE)
+            return@synchronized SelectionAddResult.Rejected(SelectionRejection.INVALID_IMAGE)
         }
         if (image.bytes.size.toLong() > ImageCompression.SERVER_MAX_BYTES) {
-            return SelectionAddResult.Rejected(SelectionRejection.TOO_LARGE)
+            return@synchronized SelectionAddResult.Rejected(SelectionRejection.TOO_LARGE)
         }
-        if (items.any { it.sameContent(image) }) return SelectionAddResult.Duplicate
-        if (items.size >= limit) return SelectionAddResult.Rejected(SelectionRejection.LIMIT_REACHED)
+        if (items.any { it.sameContent(image) }) {
+            return@synchronized SelectionAddResult.Duplicate
+        }
+        if (items.size >= limit) {
+            return@synchronized SelectionAddResult.Rejected(SelectionRejection.LIMIT_REACHED)
+        }
         items += image
-        return SelectionAddResult.Added(items.lastIndex)
+        SelectionAddResult.Added(items.lastIndex)
     }
 
-    fun apply(outcome: ImagePickOutcome): PickApplication = when (outcome) {
-        ImagePickOutcome.Cancelled -> PickApplication()
-        ImagePickOutcome.PermissionDenied -> PickApplication(permissionDenied = true)
-        is ImagePickOutcome.Picked -> {
-            var duplicates = 0
-            val rejections = mutableListOf<SelectionRejection>()
-            val added = mutableListOf<Int>()
-            outcome.images.forEach { image ->
-                when (val result = add(image)) {
-                    is SelectionAddResult.Added -> added += result.index
-                    SelectionAddResult.Duplicate -> duplicates += 1
-                    is SelectionAddResult.Rejected -> rejections += result.rejection
+    fun apply(outcome: ImagePickOutcome): PickApplication = synchronized(lock) {
+        when (outcome) {
+            ImagePickOutcome.Cancelled -> PickApplication()
+            ImagePickOutcome.PermissionDenied -> PickApplication(permissionDenied = true)
+            is ImagePickOutcome.Picked -> {
+                var duplicates = 0
+                val rejections = mutableListOf<SelectionRejection>()
+                val added = mutableListOf<Int>()
+                outcome.images.forEach { image ->
+                    when (val result = add(image)) {
+                        is SelectionAddResult.Added -> added += result.index
+                        SelectionAddResult.Duplicate -> duplicates += 1
+                        is SelectionAddResult.Rejected -> rejections += result.rejection
+                    }
                 }
+                PickApplication(added, duplicates, rejections)
             }
-            PickApplication(added, duplicates, rejections)
         }
     }
 
-    fun remove(id: String): Boolean = items.removeAll { it.id == id }
+    fun remove(id: String): Boolean = synchronized(lock) { items.removeAll { it.id == id } }
 
     /** Moves one step earlier in send order. No-op at the head. */
     fun moveUp(id: String): Boolean = move(id, -1)
@@ -151,17 +168,17 @@ class OrderedImageSelection(private val limit: Int = MAX_IMAGES) {
     /** Moves one step later in send order. No-op at the tail. */
     fun moveDown(id: String): Boolean = move(id, 1)
 
-    private fun move(id: String, delta: Int): Boolean {
+    private fun move(id: String, delta: Int): Boolean = synchronized(lock) {
         val index = items.indexOfFirst { it.id == id }
-        if (index < 0) return false
+        if (index < 0) return@synchronized false
         val target = index + delta
-        if (target !in items.indices) return false
+        if (target !in items.indices) return@synchronized false
         val item = items.removeAt(index)
         items.add(target, item)
-        return true
+        true
     }
 
-    fun clear() = items.clear()
+    fun clear() = synchronized(lock) { items.clear() }
 
     companion object {
         const val MAX_IMAGES = 9
