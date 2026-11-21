@@ -8511,6 +8511,13 @@ retryable / retry_after_seconds / doc_url，`required` = code / message / retrya
   `cmd /c bat` 方式未执行，日志为空，已改用内联 env + 重定向）。
 - 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
 
+### 2026-11-21 D-A-355 收口
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da355.log`；
+  `dev test unit: OK (854 test(s), 0 failed)`，851 → 854；契约 23 / 0；CK-13 937 文件零命中；CK-14 OK）。
+- 进度表已补 D-A-355 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
 ---
 
 ## 审查交接 2026-11-21 20:41（火眼眼 / 定时增量审查 基线 f026343 → 审查 HEAD 3d0c287）
