@@ -8020,3 +8020,12 @@ P2–P7 分阶段行同样停留在旧值。这是**文档计数未随补做更�
   负向验证临时还原实现 → **5 项 FAILED**，还原后全绿；`:app:android:assembleDebug` 成功。
 - **下一步**：提交 → 跑 `dev check` 13 阶段 → 更新 `docs/01-progress.md` → 合回 develop。
   下一任务编号维持「无」（80 项中 79 完成 / T-P8-02 缺席 B-004）。
+
+### 2026-11-21 收口轮（D-A-343 门禁）
+
+- 断点确认：工作树干净，`7d8543d` 已含五项修复；本分支 `feature/T-P8-08-android-transient-state`。
+- 已启动 `dev check`（13 阶段），日志 `/d/work/toolchain/tmp/devcheck-da343.log`；
+  环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`、
+  `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`、`TEMP/TMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`；
+  **未设 ANDROID_HOME**（保持 settings.gradle.kts 条件包含现状，与历次全绿口径一致）。
+- **下一步**：读日志末尾 `EXIT=` 与 `ALL 13 STAGES GREEN` → 更新进度表 → 合回 develop。
