@@ -5011,3 +5011,10 @@
   - **依据**：规格 v1.1.3 AC-12 与设备级元数据 best-effort 口径；D-A-350 既有设计原文「设备级元数据写入失败不向 UI 抛异常」；硬约束 5；审查交接明确的最小修复与「先红后绿、不放宽账号路径」。
   - **验证**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/DeviceIdFailureTest.kt` 2 项（经反射调用 private `deviceId()`，不新增公共 API 面）——① 正常 store 下首次生成、二次复用且匹配 UUID v7 形态；② `ToggleCommitPreferences(failCommits=true)` + 清空键后调用不抛、返回合法 UUID v7、读回为空。**先红后绿**：修复前第 2 项 **FAILED**（`PersistenceException` at `DeviceIdFailureTest.kt:78`），修复后 `:client:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL**（全量 Android 单测）。
   - **取舍**：不把 `deviceId()` 改为 public / 新增 seam（测试用反射，保持生产 API 面不变）；不弱化凭证写入；不新增全局异常处理器（单点修复即可，避免扩大影响面）。
+
+- **2026-11-21 `docs/api/index.md` 统一封装 error 字段名守卫（D-A-354，终态质量加固）**：无新增 T 编号；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：`docs/api/index.md` §2「统一封装」行是第三方实现响应信封的直接依据。D-A-351 只对同一行的 `` `meta`（…） `` 段加了与 `envelope.schema.json` 的逐字判据，`` `error`（…） `` 段仍无任何判据：页面可把 `retryable` 写成 `retry_able`（第三方据此判断重试必然落空），既有路径 / 头名 / CFG / 错误码 / 规模数字等全部门禁仍绿。
+  - **决定**：新增 `tests/unit/test_api_index_error_fields_guard.py` **3 项**——① 文档 `error` 段字段必须是 `contracts/schemas/error.schema.json` `$defs.ErrorBody.properties` 的键（幽灵字段判红），`required` 的四个字段必须全部出现（漏必填判红），且不得重复；② 活体规模断言（schema 属性 ≥5、文档字段 ≥5、`code`/`message`/`retryable`/`doc_url` 两侧均命中），防止句式改名后守卫恒真；③ 纯函数负向自证（`retry_able` 同时触发幽灵 + 漏必填、删 `doc_url`、重复 `code` 均点名判红）。
+  - **依据**：契约源唯一真相为 `contracts/schemas/error.schema.json`；D-A-351 对 `meta` 段的同族判据；白名单硬门禁要求文档不得宣称契约未登记字段。
+  - **取舍**：**不**强制文档列出可选字段 `details` / `retry_after_seconds`——该行是速览，可选字段由契约与逐接口页承载；因此采用「子集 + 必填全覆盖」而非与 `meta` 相同的完全相等口径，避免误伤既有速览写法，同时仍能抓住幽灵字段与漏必填两类真实风险。
+  - **验证**：3 项 **OK / 0 失败**（实测文档五个字段全部在契约内且四个必填齐全，零现存违约）；真实注入 `retryable → retry_able` → **2 FAILED** 并逐条点名，逐字节还原后全绿、`git status` 零残留。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
