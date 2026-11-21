@@ -8327,3 +8327,12 @@ D-A-280 只守第 7 项的**类型名**存在，D-A-279 守第 6 项请求字段
 
 **下一步**：写 `tests/unit/test_api_index_meta_fields_guard.py` 3 项 → 跑 → 真实注入 `api_version → api_ver`
 验证判据红 → 逐字节还原 → `dev check` 13 阶段 → 决策 / 进度补记 → 合回 develop。
+
+### 2026-11-21 D-A-351 实施进展
+
+- 判据 `tests/unit/test_api_index_meta_fields_guard.py` 3 项 OK（live 8 字段 == schema `$defs.Meta.properties`，
+  实测零违约，只补判据）。
+- 真实注入 `api_version → api_ver` → **2 FAILED**（幽灵字段 + 漏登字段）；逐字节还原后全绿、`git status` 零残留。
+- 决策 D-A-351 已写入 `docs/decisions-auto.md`。
+- 已启动 `dev check` 13 阶段（`D:/work/toolchain/tmp/devcheck-da351.log`）。
+- 下一步：读日志 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表门禁证据 → 合回 develop。
