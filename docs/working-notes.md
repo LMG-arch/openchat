@@ -8470,3 +8470,29 @@ retryable / retry_after_seconds / doc_url，`required` = code / message / retrya
 - 运行方式备忘：需 `venv-contract` Python + PYTHONPATH 含 `D:\work\toolchain\pylib;tools\openchatctl`，
   并设 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `GRADLE_USER_HOME` / TEMP 到 toolchain（否则 stage 7 FileNotFound）。
 - 下一步：提交 → 合回 `develop` → 工作树归零。下一任务编号仍为「无」（79 完成 / T-P8-02 缺席 B-004）。
+
+---
+
+## 2026-11-21 终态维护：index.md §1 文档地图目标路径守卫（D-A-355 候选）
+
+**开工断点**：`develop` `bdc30b5`（D-A-354 已合回）；工作树干净；80 项 T 任务 79 完成 / T-P8-02 缺席 B-004。
+**下一任务编号**：无（终态质量加固，不新增 T 编号）。分支 `feature/T-P8-08-api-index-doc-map-links-guard`。
+
+**问题（实测）**：`docs/api/index.md` §1「文档地图」逐行给出第三方要读的页面与机器可读文件
+（`docs/events-guide.md`、`docs/error-codes.md`、`docs/version-migration.md`、
+`docs/self-registration-guide.md`、`contracts/generated/docs/api/*.md`、`contracts/CHANGELOG.md` 等）。
+既有 `test_api_index_link_guard.py` **只解析 `routes/*.md`**，其余手写链接（`../events-guide.md` 等）
+与反引号路径无任何存在性判据；页面改名 / 删除后既有门禁全绿，第三方点进去 404。
+实测当前 5 条手写链接 + 8 条仓库相对路径全部存在 → 零现存违约，本轮只补判据。
+
+**设计（宁窄不宽）**：
+- 只解析 `## 1.` 至 `## 2.` 之间的内容；
+- ① 相对 markdown 链接 `](...)`（排除 http / 锚点）按 `docs/api/` 解析，必须存在；
+- ② 反引号路径匹配 `^(contracts|docs)/…\.(md|yaml|yml|json)$` 且不含 `*`，按仓库根解析，必须存在；
+- 活体断言：手写链接 ≥3、仓库相对路径 ≥8，且锚点 `docs/events-guide.md` / `docs/error-codes.md` /
+  `contracts/CHANGELOG.md` 两侧均在场；
+- 纯函数负向自证：幽灵路径必判红、合法路径放行。
+
+**下一步**：写 `tests/unit/test_api_index_doc_map_links_guard.py` 3 项 → 跑 → 真实注入
+`version-migration.md → version-migration-ghost.md` 验证判据红 → 逐字节还原 → `dev check` 13 阶段 →
+决策 / 进度补记 → 合回 develop。
