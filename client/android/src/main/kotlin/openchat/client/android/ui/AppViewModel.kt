@@ -21,12 +21,16 @@ import openchat.client.android.core.UuidV7
 import openchat.client.android.core.toUiState
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
+import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
+import openchat.client.android.data.HttpMomentFeedGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MomentDraftMemory
 import openchat.client.android.data.MomentDraftStore
+import openchat.client.android.data.MomentFeedGateway
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.ProfileDraft
@@ -282,6 +286,13 @@ class AppViewModel(
      * never applied to the conversation the user has since opened.
      */
     private val messageHistory: MessageHistoryGateway = HttpMessageHistoryGateway(api),
+    /**
+     * Paged list routes (D-A-362). Defaults to the production HTTP binding; tests
+     * inject a gateway they can hold open to prove a late page from the previous
+     * account, or from an older refresh, is never applied to the current list.
+     */
+    private val conversationFeed: ConversationFeedGateway = HttpConversationFeedGateway(api),
+    private val momentFeed: MomentFeedGateway = HttpMomentFeedGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -311,6 +322,15 @@ class AppViewModel(
      * position.
      */
     private var messageLoadToken = 0
+    /**
+     * Monotonic ids of the newest conversation-list / moments-feed request
+     * (D-A-362). A response is applied only if it is still the newest request
+     * *and* the active account is the one it was fetched for; otherwise a slow
+     * page from the previous account would fill the new account's list, and an
+     * older refresh could overwrite a newer one together with its cursor.
+     */
+    private var conversationLoadToken = 0
+    private var momentLoadToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -353,6 +373,10 @@ class AppViewModel(
      * still-active account's recording or draft (D-A-347, SUGGESTION-2).
      */
     private fun resetTransientState() {
+        // Invalidate paged-list requests started for the account being left, so
+        // their late responses cannot refill the next account's lists (D-A-362).
+        conversationLoadToken++
+        momentLoadToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -912,6 +936,8 @@ class AppViewModel(
         if (loadMore && (!_state.value.conversationHasMore || _state.value.conversationsLoadingMore)) return
         val existing = (_state.value.conversations as? UiState.Content)?.value.orEmpty()
         val cursor = if (loadMore) _state.value.conversationCursor else null
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++conversationLoadToken
         _state.update {
             it.copy(
                 conversations = if (loadMore) it.conversations else UiState.Loading,
@@ -919,8 +945,9 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.conversations(server.baseUrl, token, cursor)) {
+            when (val result = conversationFeed.conversations(server.baseUrl, token, cursor)) {
                 is ApiResult.Success -> {
+                    if (!ownsConversationList(loadToken, accountKey)) return@launch
                     val merged = if (loadMore) {
                         mergeConversations(existing, result.value.value.items)
                     } else {
@@ -939,15 +966,24 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(
-                        conversations = if (loadMore) it.conversations else result.error.toUiState(),
-                        conversationsLoadingMore = false,
-                    )
+                is ApiResult.Failure -> {
+                    if (!ownsConversationList(loadToken, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            conversations = if (loadMore) it.conversations else result.error.toUiState(),
+                            conversationsLoadingMore = false,
+                        )
+                    }
                 }
             }
         }
     }
+
+    /** True only for the newest conversation-list request of the still-active account (D-A-362). */
+    private fun ownsConversationList(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == conversationLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
 
     /** Open a conversation, load its newest page and advance the read cursor. */
     fun openChat(conversation: ConversationSummary) {
@@ -1848,6 +1884,8 @@ class AppViewModel(
         if (loadMore && (!_state.value.momentHasMore || _state.value.momentsLoadingMore)) return
         val existing = (_state.value.moments as? UiState.Content)?.value.orEmpty()
         val cursor = if (loadMore) _state.value.momentCursor else null
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++momentLoadToken
         _state.update {
             it.copy(
                 moments = if (loadMore) it.moments else UiState.Loading,
@@ -1855,8 +1893,9 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.momentsFeed(server.baseUrl, token, cursor)) {
+            when (val result = momentFeed.moments(server.baseUrl, token, cursor)) {
                 is ApiResult.Success -> {
+                    if (!ownsMomentFeed(loadToken, accountKey)) return@launch
                     val merged = if (loadMore) {
                         MomentFeed.merge(existing, result.value.value.items)
                     } else {
@@ -1871,15 +1910,24 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(
-                        moments = if (loadMore) it.moments else result.error.toUiState(),
-                        momentsLoadingMore = false,
-                    )
+                is ApiResult.Failure -> {
+                    if (!ownsMomentFeed(loadToken, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            moments = if (loadMore) it.moments else result.error.toUiState(),
+                            momentsLoadingMore = false,
+                        )
+                    }
                 }
             }
         }
     }
+
+    /** True only for the newest moments-feed request of the still-active account (D-A-362). */
+    private fun ownsMomentFeed(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == momentLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
 
     fun openMomentDetail(moment: MomentView) {
         val parent = _state.value.screen
