@@ -25,6 +25,7 @@ import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
+import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.HttpMomentFeedGateway
 import openchat.client.android.data.HttpMomentGateway
 import openchat.client.android.data.HttpPersonalSpaceGateway
@@ -32,6 +33,7 @@ import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MessageHistoryGateway
+import openchat.client.android.data.MessageSendGateway
 import openchat.client.android.data.MomentDraftMemory
 import openchat.client.android.data.ProfileGateway
 import openchat.client.android.data.MomentDraftStore
@@ -329,6 +331,14 @@ class AppViewModel(
      * current account's feed or detail page.
      */
     private val momentActions: MomentGateway = HttpMomentGateway(api),
+    /**
+     * Send-message route (D-A-368). Defaults to the production HTTP binding;
+     * tests inject a gateway they can hold open to prove a late send result for
+     * a conversation the user has since left (or an account they have since
+     * switched away from) never flaps the new chat's `sending` flag or shows a
+     * delivery banner in it.
+     */
+    private val messageSender: MessageSendGateway = HttpMessageSendGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -1312,6 +1322,7 @@ class AppViewModel(
     }
 
     private fun deliver(server: ServerProfile, token: String, pending: OutgoingMessage) {
+        val accountKey = _state.value.activeAccount?.key
         scope.launch {
             val request = if (pending.mediaId != null) {
                 // A media message carries the asset id and no body text (FR-MED-004).
@@ -1320,7 +1331,7 @@ class AppViewModel(
                 ConversationSendMessageRequest(content = pending.content)
             }
             when (
-                val result = api.sendMessage(
+                val result = messageSender.sendMessage(
                     server.baseUrl,
                     token,
                     pending.conversationId,
@@ -1328,38 +1339,59 @@ class AppViewModel(
                     pending.idempotencyKey,
                 )
             ) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        sending = false,
-                        outgoing = it.outgoing.map { row ->
-                            if (row.localId == pending.localId) {
-                                row.copy(
-                                    delivery = OutgoingDelivery.ACCEPTED,
-                                    serverMessageId = result.value.messageId,
-                                )
-                            } else {
-                                row
-                            }
-                        },
-                        chatAction = UiState.Content(deliveryLabel(OutgoingDelivery.ACCEPTED)),
-                    )
+                is ApiResult.Success -> {
+                    if (!ownsMessageDelivery(pending, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            sending = false,
+                            outgoing = it.outgoing.map { row ->
+                                if (row.localId == pending.localId) {
+                                    row.copy(
+                                        delivery = OutgoingDelivery.ACCEPTED,
+                                        serverMessageId = result.value.messageId,
+                                    )
+                                } else {
+                                    row
+                                }
+                            },
+                            chatAction = UiState.Content(deliveryLabel(OutgoingDelivery.ACCEPTED)),
+                        )
+                    }
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(
-                        sending = false,
-                        outgoing = it.outgoing.map { row ->
-                            if (row.localId == pending.localId) {
-                                row.copy(delivery = OutgoingDelivery.FAILED)
-                            } else {
-                                row
-                            }
-                        },
-                        chatAction = result.error.toUiState(),
-                    )
+                is ApiResult.Failure -> {
+                    if (!ownsMessageDelivery(pending, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            sending = false,
+                            outgoing = it.outgoing.map { row ->
+                                if (row.localId == pending.localId) {
+                                    row.copy(delivery = OutgoingDelivery.FAILED)
+                                } else {
+                                    row
+                                }
+                            },
+                            chatAction = result.error.toUiState(),
+                        )
+                    }
                 }
             }
         }
     }
+
+    /**
+     * True only while the send result still belongs to the open chat and active
+     * account it was started for (D-A-368). Leaving the conversation drops its
+     * pending rows; switching account drops every row and invalidates the
+     * account key. Without this check a late success from conversation A could
+     * clear the `sending` flag of a newer send in B, or show a delivery banner
+     * in a chat the user never sent to — and after an account switch it would
+     * write the previous account's outcome into the next account's UI.
+     */
+    private fun ownsMessageDelivery(pending: OutgoingMessage, accountKey: ServerAccountKey?): Boolean =
+        accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.chat?.conversationId == pending.conversationId &&
+            _state.value.outgoing.any { it.localId == pending.localId }
 
     // ---------------------------------------------------------------- images (T-P3-02)
 

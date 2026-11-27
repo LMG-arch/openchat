@@ -9110,3 +9110,44 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   `dev test unit: OK (867 test(s), 0 failed)`；契约 23 / 0；CK-13 956 文件零命中；CK-14 OK）。
 - 全量 Android **227 / 0**；进度表已补 D-A-366 / D-A-367 门禁证据。
 - 下一步：合回 `develop` → 工作树归零 → 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 终态加固 D-A-368：消息 / 会话异步回写身份守卫（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席不伪造。
+- 承接依据：上一轮审查交接（基线 da70f9f → 5e39941）的 SUGGESTION-1 已由 D-A-367 闭合，
+  其「勿再报」清单未覆盖消息与会话历史面。本轮审查 `AppViewModel` 中消息相关异步回写是否
+  同样缺少「最新请求 + 当前账号」守卫。
+
+### 已定设计（先核实现状，再按需最小修复）
+- 候选面：`sendMessage` / `retryMessage` / 会话消息历史加载（若存在 `loadMessages` 一类函数）。
+- 若已有 token + 账号守卫：零代码改动，只补一条活体判据或记录「已覆盖」证据，避免重复施工。
+- 若有缺口：沿用既有一族模式——可控 gateway（生产默认值）+ 单调 token + `accountKey` 校验，
+  失败 / 成功回写前不通过即 `return@launch`；`resetTransientState()` / `switchAccount()` / `signOut()`
+  递增 token 并清空对应状态；新增负向单测，先红后绿，逐字节还原负向验证。
+
+### 下一步
+- Grep `AppViewModel.kt` 中消息相关 `scope.launch` 与 token 字段，确认现状后直接落盘。
+- 收口顺序：定向测试 → 全量 `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段
+  → 决策 D-A-368 + 进度表证据 → 合回 `develop`。
+
+### 2026-11-28 D-A-368 实施进展（判据 + 全量 Android 绿）
+
+- 新增 `data/MessageSendGateway.kt`（`MessageSendGateway` + `HttpMessageSendGateway` 仅转发）。
+- `AppViewModel.deliver()` 捕获 `accountKey`，成功 / 失败回写前经 `ownsMessageDelivery`
+  （当前账号一致 && `chat.conversationId` 一致 && `outgoing` 仍含 `localId`）校验，否则 `return@launch`。
+- 判据 `MessageSendStaleResponseTest` **4 项**全绿；全量 `:client:android:testDebugUnitTest --rerun-tasks`
+  **231 项 / 0 失败**（`D:/work/toolchain/tmp/da368-full.log`）。
+- 决策 D-A-368 已写 `docs/decisions-auto.md`（提交 `893db1d`）。
+- 下一步：负向验证（`ownsMessageDelivery` 恒真 → ①②③ 应 FAILED、④绿）→ `dev check` 13 阶段
+  （`devcheck-da368.log` 运行中）→ 进度表门禁证据 → 合回 `develop`。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-28 D-A-368 收口（门禁绿 / 负向已红）
+
+- 负向验证：`ownsMessageDelivery` 恒真 → ①②③ **FAILED**、④正常路径仍绿（`da368-neg.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL，`git status` 零残留。
+- 全量 Android **231 / 0**（`da368-full.log`）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**
+  （`devcheck-da368.log`；Python 单元 867 / 0；契约 23 / 0；CK-13 958 文件零命中；CK-14 OK）。
+- 决策 D-A-368（`893db1d`）、进展（`b9c247e`）、进度表门禁证据已落盘。
+- 下一步：合回 `develop` → 工作树归零 → 下一任务编号 T-P8-02（B-004 真机缺失，缺席不伪造）。
