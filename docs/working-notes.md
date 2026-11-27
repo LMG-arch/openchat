@@ -8831,3 +8831,14 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 已完成：网关、AppViewModel 守卫、判据文件已落盘。
 - 下一步：跑定向测试（先绿）→ 负向验证（守卫恒真 → ①②③ 红）→ 全量 Android 单测 → `dev check` 13 阶段
   → 决策 D-A-362 → 进度补记 → 合回 develop。
+
+### 2026-11-27 D-A-362 实施进展（本轮）
+
+- 定向判据 `ListFeedStaleResponseTest` **4 项全绿**（`D:/work/toolchain/tmp/da362-target.log`）。
+- 负向验证：`ownsConversationList` / `ownsMomentFeed` 临时恒真 → ①②③ **FAILED**、④仍绿（`da362-neg.log`），
+  `cp` 还原后 `cmp` IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **206 项 / 0 失败**（202 → +4，`da362-full.log`）。
+- 决策 D-A-362 已写入 `docs/decisions-auto.md`（提交 `c43dcf9`）。
+- `dev check` 13 阶段运行中（`D:/work/toolchain/tmp/da362-dc13.log`）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
