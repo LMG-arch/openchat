@@ -9050,3 +9050,20 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   不污染 B 的 `moments` / `personalSpace`；③ A 的 `publishMoment` / `deleteMoment` 晚到不改 B 的 `moments`；
   ④ 正常同账号路径回归全绿。负向自证：把新守卫改恒真且不清空 → ①②③ FAILED、④ 仍绿，
   逐字节还原后全绿。
+
+### 2026-11-28 D-A-366 实施进展（AppViewModel + 判据 + 负向验证）
+
+- `PersonalSpaceGateway.kt` 修正误引用 `openchat.contracts.model.Paged`（实际类型在
+  `openchat.client.android.data.Paged`，同包无需 import）；上轮最小落盘轮未编译，本轮修正。
+- `AppViewModel`：构造参数 `personalSpaceFeed: PersonalSpaceGateway = HttpPersonalSpaceGateway(api)`；
+  `personalSpaceLoadToken` 单调计数 + `ownsPersonalSpace(loadToken, accountKey, targetAccountId)`
+  校验「最新请求 + 当前账号未变 + 目标空间未变」；`loadPersonalSpace()` 成功 / 失败回写前统一校验并
+  `return@launch`（失败分支也受保护，不再无条件写 Loading 之外的状态）；`resetTransientState()` 递增
+  token 并清空 personalSpace / personalSpaceAccountId / personalSpaceCursor / personalSpaceHasMore /
+  personalSpaceLoadingMore；`switchAccount()` / `signOut()` 状态块同步显式清空这组字段。
+- 新增 `PersonalSpaceStaleResponseTest` 4 项：① 旧账号晚到成功页不填新账号；② 旧账号晚到失败不污染
+  新账号；③ 切号后目标上下文清空且 loadMore 不再发请求、晚到页不复活；④ 正常首页 + loadMore 合并回归。
+- 定向测试 4/0 全绿（`D:/work/toolchain/tmp/da366-target.log`）；负向验证 `ownsPersonalSpace` 恒真 →
+  ①②③ FAILED、④仍绿（`da366-neg.log`），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 下一步：全量 `:client:android:testDebugUnitTest --rerun-tasks`（预期 218 项）→ `dev check` 13 阶段
+  → 进度表补门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 决策 D-A-366 → 合回 develop。

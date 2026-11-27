@@ -2,7 +2,6 @@ package openchat.client.android.data
 
 import openchat.client.android.core.ApiResult
 import openchat.contracts.model.MomentListPage
-import openchat.contracts.model.Paged
 
 /**
  * The personal-space read route (D-A-366, review handoff SUGGESTION-2).

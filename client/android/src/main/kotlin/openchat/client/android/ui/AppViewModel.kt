@@ -26,6 +26,7 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMomentFeedGateway
+import openchat.client.android.data.HttpPersonalSpaceGateway
 import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
@@ -36,6 +37,7 @@ import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.MomentFeedGateway
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
+import openchat.client.android.data.PersonalSpaceGateway
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.Registry
 import openchat.client.android.data.RelationGateway
@@ -310,6 +312,13 @@ class AppViewModel(
      * previous account, or from an older refresh, is never applied.
      */
     private val profileFeed: ProfileGateway = HttpProfileGateway(api),
+    /**
+     * Personal-space read route (D-A-366, review handoff SUGGESTION-2). Defaults
+     * to the production HTTP binding; tests inject a gateway they can hold open
+     * to prove a late page from the previous account or target is never applied,
+     * and that switching accounts drops the previous target context.
+     */
+    private val personalSpaceFeed: PersonalSpaceGateway = HttpPersonalSpaceGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -371,6 +380,13 @@ class AppViewModel(
      * signature), and an older refresh must not overwrite a newer one.
      */
     private var profileLoadToken = 0
+    /**
+     * Monotonic id of the newest personal-space page request (D-A-366). A page
+     * belongs to one account *and* one target account; a late response from the
+     * previous account, or from a target the user has already left, must not be
+     * applied to the current personal space (nor revive its cursor).
+     */
+    private var personalSpaceLoadToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -420,6 +436,7 @@ class AppViewModel(
         relationLoadToken++
         relationActionToken++
         profileLoadToken++
+        personalSpaceLoadToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -456,6 +473,14 @@ class AppViewModel(
                 composerNotice = null,
                 momentAction = null,
                 relationAction = null,
+                // D-A-366: a stale target context must not survive the
+                // account switch — otherwise "load more" would combine the
+                // next account's token with the previous target's accountId.
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
             )
         }
     }
@@ -1918,6 +1943,11 @@ class AppViewModel(
                 chatDraft = "",
                 chatAction = null,
                 chatReadSeq = null,
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
                 actionMessage = when {
                     failure != null -> UiState.Failure(
                         "切换账号失败：${failure.message ?: "本地会话不可用"}",
@@ -1947,6 +1977,11 @@ class AppViewModel(
                 chatDraft = "",
                 chatAction = null,
                 chatReadSeq = null,
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
                 screen = AppScreen.Auth,
                 actionMessage = if (failure == null) {
                     UiState.Content("已退出当前账号")
@@ -2298,6 +2333,8 @@ class AppViewModel(
         if (loadMore && (!_state.value.personalSpaceHasMore || _state.value.personalSpaceLoadingMore)) return
         val existing = (_state.value.personalSpace as? UiState.Content)?.value.orEmpty()
         val cursor = if (loadMore) _state.value.personalSpaceCursor else null
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++personalSpaceLoadToken
         _state.update {
             it.copy(
                 personalSpace = if (loadMore) it.personalSpace else UiState.Loading,
@@ -2305,7 +2342,18 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.personalSpace(server.baseUrl, token, accountId, cursor)) {
+            val result = personalSpaceFeed.personalSpace(
+                server.baseUrl,
+                token,
+                accountId,
+                cursor,
+                OpenchatApiClient.DEFAULT_PAGE_SIZE,
+            )
+            // D-A-366: only the newest request for the target still open under
+            // the same account may write back. Late pages from the previous
+            // account/target are dropped rather than merged into the next one.
+            if (!ownsPersonalSpace(loadToken, accountKey, accountId)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     val merged = if (loadMore) {
                         MomentFeed.merge(existing, result.value.value.items)
@@ -2330,6 +2378,20 @@ class AppViewModel(
             }
         }
     }
+
+    /**
+     * A personal-space page may be written only if it belongs to the newest
+     * request, the active account is the one it was requested for, and the
+     * target account is still the one the user has open (D-A-366).
+     */
+    private fun ownsPersonalSpace(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+        targetAccountId: String,
+    ): Boolean =
+        loadToken == personalSpaceLoadToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.personalSpaceAccountId == targetAccountId
 
     fun dismissMomentAction() {
         _state.update { it.copy(momentAction = null) }
