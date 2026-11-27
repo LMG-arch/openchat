@@ -31,6 +31,8 @@ import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.contracts.model.RelationList
+import openchat.contracts.model.RelationRequestCreateRequest
+import openchat.contracts.model.RelationRequestView
 import openchat.contracts.model.RelationStatus
 import openchat.contracts.model.RelationView
 import org.junit.jupiter.api.AfterEach
@@ -212,6 +214,22 @@ class RelationStaleResponseTest {
                 returned(index).complete(Unit)
             }
         }
+
+        // This test only exercises the relation list (D-A-364 added the action
+        // methods to the shared gateway); an action call here is a test bug.
+        override suspend fun sendRequest(
+            baseUrl: String,
+            token: String,
+            request: RelationRequestCreateRequest,
+            idempotencyKey: String,
+        ): ApiResult<RelationRequestView> = error("not used by this test")
+
+        override suspend fun acceptRequest(
+            baseUrl: String,
+            token: String,
+            requestId: String,
+            idempotencyKey: String,
+        ): ApiResult<RelationRequestView> = error("not used by this test")
     }
 }
 

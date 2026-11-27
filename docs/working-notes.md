@@ -8954,3 +8954,19 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - D-A-347 / 350 / 353 / 356（持久化 best-effort）、D-A-360（上传 job 取消）、D-A-361（消息历史）、
   D-A-362（会话/动态列表）、D-A-363（关系列表）、D-A-364（关系动作，agent 在办）均已交接或闭合。
 - `deleteMomentDraft` 随机键此前已标注为设计权衡，不报。
+
+### 2026-11-27 D-A-364 实施进展（判据 / 负向验证 / 全量）
+
+- 判据 `RelationActionStaleResponseTest` 4 项；定向测试全绿（`D:/work/toolchain/tmp/da364-target.log`，4/0）。
+- 负向验证：`ownsRelationAction` 临时恒真 → ①②③ **FAILED**、④仍绿（`da364-neg.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **214 项 / 0 失败**（210 → +4，`da364-full.log`）。
+- 决策 D-A-364 已写 `docs/decisions-auto.md`。
+- 下一步：提交 → `dev check` 13 阶段 → 进度表补门禁证据 → 合回 develop → 工作树归零。
+
+### 下一轮候选（按审查交接 2026-11-27 23:38 排序）
+
+1. `loadProfile()` 的请求 / 账号身份守卫（SUGGESTION-1，跨账号资料串号）。
+2. `loadPersonalSpace()` 的守卫 + 切号 / 登出清空 personalSpace 组（SUGGESTION-2，残留 accountId 最严重）。
+- 均为纯客户端状态隔离，零契约改动；复用 D-A-361/362/363/364 的可控网关模式。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

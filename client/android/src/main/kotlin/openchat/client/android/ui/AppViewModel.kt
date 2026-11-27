@@ -348,6 +348,14 @@ class AppViewModel(
      * could overwrite a newer one.
      */
     private var relationLoadToken = 0
+    /**
+     * Monotonic id of the newest relation *action* (D-A-364). A send/accept result
+     * is written to [AppState.relationAction] only if it is still the newest action
+     * *and* the active account is the one it was started for; otherwise a late
+     * banner from the previous account would appear in the next account's UI and
+     * an accept could trigger a relation refresh the user never asked for.
+     */
+    private var relationActionToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -395,6 +403,7 @@ class AppViewModel(
         conversationLoadToken++
         momentLoadToken++
         relationLoadToken++
+        relationActionToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -430,6 +439,7 @@ class AppViewModel(
                 composerError = null,
                 composerNotice = null,
                 momentAction = null,
+                relationAction = null,
             )
         }
     }
@@ -920,17 +930,23 @@ class AppViewModel(
             _state.update { it.copy(relationAction = UiState.Failure("请输入对方账号 ID")) }
             return
         }
+        val actionToken = ++relationActionToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relationAction = UiState.Loading) }
         scope.launch {
             val request = RelationRequestCreateRequest(
                 recipientAccountId = recipientAccountId,
                 message = message.ifBlank { null },
             )
-            when (val result = api.createRelationRequest(server.baseUrl, token, request, UuidV7.newId())) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(relationAction = UiState.Content("申请已发送"))
+            when (val result = relationFeed.sendRequest(server.baseUrl, token, request, UuidV7.newId())) {
+                is ApiResult.Success -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = UiState.Content("申请已发送")) }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relationAction = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = result.error.toUiState()) }
+                }
             }
         }
     }
@@ -941,17 +957,26 @@ class AppViewModel(
             _state.update { it.copy(relationAction = UiState.Failure("请输入申请 ID")) }
             return
         }
+        val actionToken = ++relationActionToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relationAction = UiState.Loading) }
         scope.launch {
-            when (val result = api.acceptRelationRequest(server.baseUrl, token, requestId, UuidV7.newId())) {
+            when (val result = relationFeed.acceptRequest(server.baseUrl, token, requestId, UuidV7.newId())) {
                 is ApiResult.Success -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
                     _state.update { it.copy(relationAction = UiState.Content("已接受申请")) }
                     loadRelations()
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relationAction = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    private fun ownsRelationAction(actionToken: Int, accountKey: ServerAccountKey?): Boolean =
+        actionToken == relationActionToken && _state.value.activeAccount?.key == accountKey
 
     // ---------------------------------------------------------------- conversations / chat
 
