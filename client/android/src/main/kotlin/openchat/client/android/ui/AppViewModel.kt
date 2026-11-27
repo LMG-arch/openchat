@@ -23,7 +23,9 @@ import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.GroupGateway
 import openchat.client.android.data.HttpConversationFeedGateway
+import openchat.client.android.data.HttpGroupGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.HttpMomentFeedGateway
@@ -339,6 +341,13 @@ class AppViewModel(
      * delivery banner in it.
      */
     private val messageSender: MessageSendGateway = HttpMessageSendGateway(api),
+    /**
+     * Group list, detail and mutation routes (D-A-369). Defaults to the
+     * production HTTP binding; tests inject a gateway they can hold open to
+     * prove a late group read or mutation from the previous account, or from a
+     * group the user has since left, never writes into the current group UI.
+     */
+    private val groupActions: GroupGateway = HttpGroupGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -420,6 +429,17 @@ class AppViewModel(
     private var momentDetailLoadToken = 0
     private var momentMutationToken = 0
     private var momentDetailTargetId: String? = null
+    /**
+     * Monotonic ids of the newest group-list read, group-detail read and group
+     * mutation (D-A-369). Group state is account-level and the detail page is
+     * also group-level: a late response from the previous account must not fill
+     * the next account's list or detail page, an older detail read must not
+     * overwrite a newer one, and a mutation for a group the user has since left
+     * must not close or banner the group they are now looking at.
+     */
+    private var groupListLoadToken = 0
+    private var groupDetailLoadToken = 0
+    private var groupMutationToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -475,6 +495,11 @@ class AppViewModel(
         momentDetailLoadToken++
         momentMutationToken++
         momentDetailTargetId = null
+        // D-A-369: invalidate in-flight group reads and mutations; group state
+        // belongs to the account being left.
+        groupListLoadToken++
+        groupDetailLoadToken++
+        groupMutationToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -523,6 +548,12 @@ class AppViewModel(
                 // left; their late responses are invalidated by the token bump.
                 moments = null,
                 openedMoment = null,
+                // D-A-369: group list / detail belong to the account being left.
+                groups = null,
+                openedGroup = null,
+                groupMembers = null,
+                groupBusy = false,
+                groupAction = null,
             )
         }
     }
@@ -2014,6 +2045,11 @@ class AppViewModel(
                 personalSpaceLoadingMore = false,
                 moments = null,
                 openedMoment = null,
+                groups = null,
+                openedGroup = null,
+                groupMembers = null,
+                groupBusy = false,
+                groupAction = null,
                 actionMessage = when {
                     failure != null -> UiState.Failure(
                         "切换账号失败：${failure.message ?: "本地会话不可用"}",
@@ -2050,6 +2086,11 @@ class AppViewModel(
                 personalSpaceLoadingMore = false,
                 moments = null,
                 openedMoment = null,
+                groups = null,
+                openedGroup = null,
+                groupMembers = null,
+                groupBusy = false,
+                groupAction = null,
                 screen = AppScreen.Auth,
                 actionMessage = if (failure == null) {
                     UiState.Content("已退出当前账号")
@@ -2555,19 +2596,27 @@ class AppViewModel(
 
     fun loadGroups() {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++groupListLoadToken
         _state.update { it.copy(groups = UiState.Loading) }
         scope.launch {
-            when (val result = api.groups(server.baseUrl, token)) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        groups = if (result.value.items.isEmpty()) {
-                            UiState.Empty
-                        } else {
-                            UiState.Content(result.value.items)
-                        },
-                    )
+            when (val result = groupActions.groups(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    if (!ownsGroupList(loadToken, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            groups = if (result.value.items.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Content(result.value.items)
+                            },
+                        )
+                    }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(groups = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsGroupList(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(groups = result.error.toUiState()) }
+                }
             }
         }
     }
@@ -2594,14 +2643,17 @@ class AppViewModel(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.createGroup(
+            val result = groupActions.createGroup(
                 server.baseUrl,
                 token,
                 GroupCreateRequest(name, members),
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2638,15 +2690,18 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("请输入群会话 ID")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.acceptGroupInvite(
+            val result = groupActions.acceptGroupInvite(
                 server.baseUrl,
                 token,
                 conversationId,
                 GroupInviteAcceptRequest(accountId),
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2684,13 +2739,19 @@ class AppViewModel(
         val id = conversationId
             ?: (_state.value.openedGroup as? UiState.Content)?.value?.conversationId
             ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++groupDetailLoadToken
         _state.update { it.copy(openedGroup = UiState.Loading, groupMembers = UiState.Loading) }
         scope.launch {
-            when (val groupResult = api.group(server.baseUrl, token, id)) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(openedGroup = UiState.Content(groupResult.value))
+            when (val groupResult = groupActions.group(server.baseUrl, token, id)) {
+                is ApiResult.Success -> {
+                    if (!ownsGroupDetail(loadToken, accountKey, id)) return@launch
+                    _state.update {
+                        it.copy(openedGroup = UiState.Content(groupResult.value))
+                    }
                 }
                 is ApiResult.Failure -> {
+                    if (!ownsGroupDetail(loadToken, accountKey, id)) return@launch
                     _state.update {
                         it.copy(
                             openedGroup = groupResult.error.toUiState(),
@@ -2701,28 +2762,72 @@ class AppViewModel(
                 }
             }
             when (
-                val membersResult = api.groupMembers(
+                val membersResult = groupActions.groupMembers(
                     server.baseUrl,
                     token,
                     id,
                     includeInactive = _state.value.groupIncludeInactive,
                 )
             ) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        groupMembers = if (membersResult.value.items.isEmpty()) {
-                            UiState.Empty
-                        } else {
-                            UiState.Content(membersResult.value.items)
-                        },
-                    )
+                is ApiResult.Success -> {
+                    if (!ownsGroupDetail(loadToken, accountKey, id)) return@launch
+                    _state.update {
+                        it.copy(
+                            groupMembers = if (membersResult.value.items.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Content(membersResult.value.items)
+                            },
+                        )
+                    }
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(groupMembers = membersResult.error.toUiState())
+                is ApiResult.Failure -> {
+                    if (!ownsGroupDetail(loadToken, accountKey, id)) return@launch
+                    _state.update {
+                        it.copy(groupMembers = membersResult.error.toUiState())
+                    }
                 }
             }
         }
     }
+
+    /** A group list may be written only for the newest read of the same account (D-A-369). */
+    private fun ownsGroupList(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        accountKey != null &&
+            loadToken == groupListLoadToken &&
+            _state.value.activeAccount?.key == accountKey
+
+    /**
+     * A group detail / member list may be written only for the newest read,
+     * the same account, and the group still open on screen (D-A-369).
+     */
+    private fun ownsGroupDetail(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+        conversationId: String,
+    ): Boolean =
+        accountKey != null &&
+            loadToken == groupDetailLoadToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            (_state.value.openedGroup as? UiState.Content)?.value?.conversationId == conversationId
+
+    /**
+     * A group mutation result may be written only for the newest mutation, the
+     * same account, and — for mutations scoped to one group — the group still
+     * open on screen (D-A-369).
+     */
+    private fun ownsGroupMutation(
+        mutationToken: Int,
+        accountKey: ServerAccountKey?,
+        conversationId: String? = null,
+    ): Boolean =
+        accountKey != null &&
+            mutationToken == groupMutationToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            (
+                conversationId == null ||
+                    (_state.value.openedGroup as? UiState.Content)?.value?.conversationId == conversationId
+                )
 
     fun toggleGroupInactive() {
         _state.update { it.copy(groupIncludeInactive = !it.groupIncludeInactive) }
@@ -2757,15 +2862,18 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure(message)) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.renameGroup(
+            val result = groupActions.renameGroup(
                 server.baseUrl,
                 token,
                 group.conversationId,
                 GroupRenameRequest(name),
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2796,15 +2904,18 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("请输入要邀请的账号 ID")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.inviteGroupMember(
+            val result = groupActions.inviteGroupMember(
                 server.baseUrl,
                 token,
                 group.conversationId,
                 GroupInviteRequest(accountId),
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2832,9 +2943,11 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("当前角色不能修改该成员的角色")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.changeGroupMemberRole(
+            val result = groupActions.changeGroupMemberRole(
                 server.baseUrl,
                 token,
                 group.conversationId,
@@ -2842,6 +2955,7 @@ class AppViewModel(
                 GroupRoleChangeRequest(role),
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2868,15 +2982,18 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("当前角色不能移除该成员")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
-            val result = api.removeGroupMember(
+            val result = groupActions.removeGroupMember(
                 server.baseUrl,
                 token,
                 group.conversationId,
                 accountId,
                 UuidV7.newId(),
             )
+            if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) return@launch
             _state.update { current ->
                 when (result) {
                     is ApiResult.Success -> current.copy(
@@ -2901,12 +3018,22 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("群主不能直接退群，请解散群")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
             when (
-                val result = api.leaveGroup(server.baseUrl, token, group.conversationId, UuidV7.newId())
+                val result = groupActions.leaveGroup(
+                    server.baseUrl,
+                    token,
+                    group.conversationId,
+                    UuidV7.newId(),
+                )
             ) {
                 is ApiResult.Success -> {
+                    if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) {
+                        return@launch
+                    }
                     _state.update {
                         it.copy(
                             groupBusy = false,
@@ -2918,8 +3045,13 @@ class AppViewModel(
                     }
                     loadGroups()
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                is ApiResult.Failure -> {
+                    if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) {
+                        return@launch
+                    }
+                    _state.update {
+                        it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                    }
                 }
             }
         }
@@ -2933,10 +3065,12 @@ class AppViewModel(
             _state.update { it.copy(groupAction = UiState.Failure("只有群主可以解散群")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++groupMutationToken
         _state.update { it.copy(groupBusy = true, groupAction = null) }
         scope.launch {
             when (
-                val result = api.dissolveGroup(
+                val result = groupActions.dissolveGroup(
                     server.baseUrl,
                     token,
                     group.conversationId,
@@ -2944,6 +3078,9 @@ class AppViewModel(
                 )
             ) {
                 is ApiResult.Success -> {
+                    if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) {
+                        return@launch
+                    }
                     _state.update {
                         it.copy(
                             groupBusy = false,
@@ -2955,8 +3092,13 @@ class AppViewModel(
                     }
                     loadGroups()
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                is ApiResult.Failure -> {
+                    if (!ownsGroupMutation(mutationToken, accountKey, group.conversationId)) {
+                        return@launch
+                    }
+                    _state.update {
+                        it.copy(groupBusy = false, groupAction = result.error.toUiState())
+                    }
                 }
             }
         }
