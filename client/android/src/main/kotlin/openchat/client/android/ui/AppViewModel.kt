@@ -1,8 +1,11 @@
 package openchat.client.android.ui
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,15 +36,16 @@ import openchat.client.android.data.StoredDeviceSession
 import openchat.client.android.data.putStringBestEffort
 import openchat.client.android.media.GalleryAccess
 import openchat.client.android.media.GalleryAccessPolicy
+import openchat.client.android.media.HttpMediaGateway
 import openchat.client.android.media.ImagePickOutcome
 import openchat.client.android.media.ImageUploadQueue
 import openchat.client.android.media.MediaGateway
 import openchat.client.android.media.MediaSendPlanner
 import openchat.client.android.media.OrderedImageSelection
+import openchat.client.android.media.PreparedImage
 import openchat.client.android.media.PickedImage
 import openchat.client.android.media.MicrophoneAccess
 import openchat.client.android.media.MicrophoneAccessPolicy
-import openchat.client.android.media.PreparedImage
 import openchat.client.android.media.RecordedVoice
 import openchat.client.android.media.UploadOutcome
 import openchat.client.android.media.UploadState
@@ -263,6 +267,13 @@ class AppViewModel(
     private val modePreferences: ModePreferences? = null,
     /** Foreground-service seam; null means the mode page cannot start a local server. */
     private val modeRuntime: ModeRuntime? = null,
+    /**
+     * Binds the registered media routes to a server + session (D-A-360). The
+     * default is the production HTTP binding; tests inject a gateway they can
+     * block, so upload cancellation is observable without a network.
+     */
+    private val mediaGatewayFactory: (ServerProfile, String) -> MediaGateway =
+        { server, token -> HttpMediaGateway(api, server.baseUrl, token) },
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -276,6 +287,14 @@ class AppViewModel(
     private val voiceMachine = VoiceRecorderMachine()
     private val voicePlayback = VoicePlaybackController()
     private var voiceTickJob: Job? = null
+    /**
+     * In-flight media send batches. A batch uploads on an IO coroutine, while a
+     * conversation or account switch happens on the main thread; without a
+     * handle the old batch keeps uploading and sends to the old conversation
+     * (or, after a switch, writes into the new account's state) — D-A-360.
+     */
+    private var imageUploadJob: Job? = null
+    private var voiceUploadJob: Job? = null
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -299,6 +318,14 @@ class AppViewModel(
     /** True once the user typed in the composer; an in-flight draft fetch must not clobber it. */
     private var composerLocalEdited = false
 
+    /** Cancels in-flight media batches when leaving a conversation or account (D-A-360). */
+    private fun cancelMediaSendJobs() {
+        imageUploadJob?.cancel()
+        imageUploadJob = null
+        voiceUploadJob?.cancel()
+        voiceUploadJob = null
+    }
+
     /**
      * Drop everything tied to the account currently in use (D-A-343, code review
      * BLOCKER-1). Recording keeps the microphone open, the tick job keeps firing
@@ -310,6 +337,7 @@ class AppViewModel(
      * still-active account's recording or draft (D-A-347, SUGGESTION-2).
      */
     private fun resetTransientState() {
+        cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
         voiceRecorder?.cancel()
@@ -329,6 +357,7 @@ class AppViewModel(
                 pickedImages = emptyList(),
                 imageUploads = emptyMap(),
                 uploadingImages = false,
+                sending = false,
                 pickerNotice = null,
                 imageAction = null,
                 voice = VoiceRecordingState.Idle,
@@ -906,6 +935,9 @@ class AppViewModel(
 
     /** Open a conversation, load its newest page and advance the read cursor. */
     fun openChat(conversation: ConversationSummary) {
+        // A batch started in the previous conversation must not keep uploading
+        // and sending into it after the user moved on (D-A-360).
+        cancelMediaSendJobs()
         _state.update {
             it.copy(
                 screen = AppScreen.Chat,
@@ -920,6 +952,7 @@ class AppViewModel(
                 pickedImages = emptyList(),
                 imageUploads = emptyMap(),
                 uploadingImages = false,
+                sending = false,
                 pickerNotice = null,
                 imageAction = null,
                 voice = VoiceRecordingState.Idle,
@@ -1190,6 +1223,7 @@ class AppViewModel(
         val (server, token) = context() ?: return
         val conversation = _state.value.chat ?: return
         if (_state.value.uploadingImages || _state.value.sending) return
+        if (imageUploadJob?.isActive == true) return
         val prepared = imageSelection.images.mapNotNull { image ->
             val format = image.format ?: return@mapNotNull null
             PreparedImage(
@@ -1211,20 +1245,30 @@ class AppViewModel(
                 imageUploads = prepared.associate { image -> image.id to UploadState.Queued },
             )
         }
-        scope.launch {
-            val queue = ImageUploadQueue(
-                gateway = object : MediaGateway {
-                    override suspend fun requestUpload(
-                        request: openchat.contracts.model.MediaUploadRequest,
-                        idempotencyKey: String,
-                    ) = api.requestMediaUpload(server.baseUrl, token, request, idempotencyKey)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                runImageUploadBatch(prepared, conversation, server, token)
+            } finally {
+                if (imageUploadJob === coroutineContext[Job]) imageUploadJob = null
+            }
+        }
+        imageUploadJob = job
+        job.start()
+    }
 
-                    override suspend fun uploadContent(
-                        mediaId: String,
-                        bytes: ByteArray,
-                        idempotencyKey: String,
-                    ) = api.uploadMediaContent(server.baseUrl, token, mediaId, bytes, idempotencyKey)
-                },
+    /**
+     * One upload batch, strictly in selection order. Runs as [imageUploadJob];
+     * cancellation is cooperative, so nothing is sent after a conversation or
+     * account switch (D-A-360).
+     */
+    private suspend fun runImageUploadBatch(
+        prepared: List<PreparedImage>,
+        conversation: ConversationSummary,
+        server: ServerProfile,
+        token: String,
+    ) {
+            val queue = ImageUploadQueue(
+                gateway = mediaGatewayFactory(server, token),
                 keyFactory = { id, phase -> "img-$id-$phase" },
                 onState = { id, upload ->
                     _state.update { current ->
@@ -1233,9 +1277,11 @@ class AppViewModel(
                 },
             )
             val outcomes = queue.uploadAll(prepared)
+            currentCoroutineContext().ensureActive()
             val steps = MediaSendPlanner.from(outcomes)
             var sendFailures = 0
             steps.forEach { step ->
+                currentCoroutineContext().ensureActive()
                 val pending = OutgoingMessage(
                     localId = UuidV7.newId(),
                     conversationId = conversation.conversationId,
@@ -1308,7 +1354,6 @@ class AppViewModel(
                 )
             }
             if (steps.isNotEmpty()) loadMessages()
-        }
     }
 
     // ---------------------------------------------------------------- voice (T-P3-03)
@@ -1440,26 +1485,35 @@ class AppViewModel(
         val conversation = _state.value.chat ?: return
         val ready = _state.value.voice as? VoiceRecordingState.Ready ?: return
         if (_state.value.voiceSending || _state.value.sending) return
+        if (voiceUploadJob?.isActive == true) return
         val id = voiceTakeId ?: return
         val bytes = voiceTakeBytes ?: return
         val voice = RecordedVoice(id = id, bytes = bytes, durationMs = ready.durationMs)
         _state.update {
             it.copy(voiceSending = true, voiceUpload = UploadState.Queued, voiceAction = null)
         }
-        scope.launch {
-            val uploader = VoiceUploader(
-                gateway = object : MediaGateway {
-                    override suspend fun requestUpload(
-                        request: openchat.contracts.model.MediaUploadRequest,
-                        idempotencyKey: String,
-                    ) = api.requestMediaUpload(server.baseUrl, token, request, idempotencyKey)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
+            try {
+                runVoiceSendBatch(voice, conversation, server, token, bytes)
+            } finally {
+                if (voiceUploadJob === self) voiceUploadJob = null
+            }
+        }
+        voiceUploadJob = job
+        job.start()
+    }
 
-                    override suspend fun uploadContent(
-                        mediaId: String,
-                        bytes: ByteArray,
-                        idempotencyKey: String,
-                    ) = api.uploadMediaContent(server.baseUrl, token, mediaId, bytes, idempotencyKey)
-                },
+    /** One voice send batch; cancelled with [voiceUploadJob] (D-A-360). */
+    private suspend fun runVoiceSendBatch(
+        voice: RecordedVoice,
+        conversation: ConversationSummary,
+        server: ServerProfile,
+        token: String,
+        bytes: ByteArray,
+    ) {
+            val uploader = VoiceUploader(
+                gateway = mediaGatewayFactory(server, token),
                 keyFactory = { takeId, phase -> "voice-$takeId-$phase" },
                 onState = { upload -> _state.update { it.copy(voiceUpload = upload) } },
             )
@@ -1473,6 +1527,7 @@ class AppViewModel(
                     )
                 }
                 is VoiceUploadOutcome.Success -> {
+                    currentCoroutineContext().ensureActive()
                     voiceClips.put(outcome.mediaId, bytes)
                     val pending = OutgoingMessage(
                         localId = UuidV7.newId(),
@@ -1551,7 +1606,6 @@ class AppViewModel(
                     }
                 }
             }
-        }
     }
 
     // ------------------------------------------------------------ voice playback
