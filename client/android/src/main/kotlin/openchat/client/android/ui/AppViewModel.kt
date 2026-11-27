@@ -26,6 +26,7 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMomentFeedGateway
+import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MomentDraftMemory
@@ -35,6 +36,7 @@ import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.Registry
+import openchat.client.android.data.RelationGateway
 import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
@@ -293,6 +295,13 @@ class AppViewModel(
      */
     private val conversationFeed: ConversationFeedGateway = HttpConversationFeedGateway(api),
     private val momentFeed: MomentFeedGateway = HttpMomentFeedGateway(api),
+    /**
+     * Relation-list route (D-A-363). Defaults to the production HTTP binding;
+     * tests inject a gateway they can hold open to prove a late relation list
+     * from the previous account, or from an older refresh, is never applied to
+     * the current account.
+     */
+    private val relationFeed: RelationGateway = HttpRelationGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -331,6 +340,14 @@ class AppViewModel(
      */
     private var conversationLoadToken = 0
     private var momentLoadToken = 0
+    /**
+     * Monotonic id of the newest relation-list request (D-A-363). A response is
+     * applied only if it is still the newest request *and* the active account is
+     * the one it was fetched for; otherwise a slow relation list from the
+     * previous account would fill the next account's list, and an older refresh
+     * could overwrite a newer one.
+     */
+    private var relationLoadToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -377,6 +394,7 @@ class AppViewModel(
         // their late responses cannot refill the next account's lists (D-A-362).
         conversationLoadToken++
         momentLoadToken++
+        relationLoadToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -864,22 +882,33 @@ class AppViewModel(
 
     fun loadRelations() {
         val (server, token) = context() ?: return
+        val loadToken = ++relationLoadToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relations = UiState.Loading) }
         scope.launch {
-            when (val result = api.relations(server.baseUrl, token)) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        relations = if (result.value.items.isEmpty()) {
-                            UiState.Empty
-                        } else {
-                            UiState.Content(result.value.items)
-                        },
-                    )
+            when (val result = relationFeed.relations(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    if (!ownsRelations(loadToken, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            relations = if (result.value.items.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Content(result.value.items)
+                            },
+                        )
+                    }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relations = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelations(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(relations = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    private fun ownsRelations(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == relationLoadToken && _state.value.activeAccount?.key == accountKey
 
     fun sendRelationRequest(recipientAccountId: String, message: String) {
         val (server, token) = context() ?: return

@@ -8849,3 +8849,17 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；CK-13 扫描面 **947 文件**零命中；CK-14 OK）。
 - 进度表已补 D-A-362 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+
+## 2026-11-27 D-A-363 开工（关系列表的晚到响应隔离）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。接 D-A-361 / D-A-362 同族：
+  `loadRelations()` 的异步结果无请求身份与账号身份校验，切号后旧账号的关系列表（成功或失败）会填进新账号的
+  relations 状态（跨账号「显示谁的好友」泄漏），同账号内旧刷新也会覆盖新刷新。
+- 设计：新增 `data/RelationGateway`（生产实现 `HttpRelationGateway` 仅转发 `OpenchatApiClient.relations`）；
+  `AppViewModel` 追加带生产默认值的构造参数 `relationFeed`；`relationLoadToken` 单调计数，
+  成功 / 失败回写前经 `ownsRelations` 校验「仍是最新请求」且「当前账号仍是发起时的账号」；
+  `resetTransientState()` 递增 token（切号 / 登出即失效）。
+- 判据 `RelationStaleResponseTest` 4 项：① 旧账号成功列表晚到不填新账号；② 旧账号失败晚到不把新账号打成 Failure；
+  ③ 旧刷新晚到不覆盖新列表；④ 正常路径（含空列表 Empty）回归。
+- 定向测试已绿（`D:/work/toolchain/tmp/da363-target.log`）。下一步：负向验证 → 全量 Android 单测 → dev check 13 阶段
+  → 决策 D-A-363 → 进度补记 → 合回 develop。
