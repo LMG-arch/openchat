@@ -8725,3 +8725,14 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 下一步：读 `AppViewModel.sendPickedImages / resetTransientState / openChat` 与 `ImageUploadPipelineTest` /
   `TransientStateResetTest` 夹具 → 先写判据（先红）→ 实现 → `:client:android:testDebugUnitTest --rerun-tasks` →
   `dev check` 13 阶段 → 决策 D-A-360 → 进度补记 → 合回 develop。
+
+### 2026-11-27 D-A-360 设计细化（可测性接缝）
+
+- 现有 `OpenchatApiClient` 为具体类、测试无 HTTP 替身（无 ktor-client-mock）；上传批次内联匿名 `MediaGateway`。
+- 决定：把匿名网关提取为 `HttpMediaGateway(api, baseUrl, token)`，`AppViewModel` 构造参数追加
+  `mediaGatewayFactory: (ServerProfile, String) -> MediaGateway = { s, t -> HttpMediaGateway(api, s.baseUrl, t) }`
+  （默认即现行为，生产零变化）；上传批次体提取为 `private suspend fun runImageUploadBatch(...)`。
+- job 句柄用 `CoroutineStart.LAZY` 创建 → 先赋 `imageUploadJob` 再 `start()`，避免「协程先结束、句柄后赋」竞态；
+  `finally` 仅在句柄仍为自身时清空。
+- 判据用「阻塞网关」：`requestUpload` 进入后 `CompletableDeferred.await()`，测试可稳定观察到运行中状态；
+  取消后断言网关收到取消、零后续调用；正常路径用「立即失败网关」（steps 为空）验证句柄清空与状态回落。
