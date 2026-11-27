@@ -8873,3 +8873,11 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **210 项 / 0 失败**（206 → +4，`da363-full.log`）。
 - 决策 D-A-363 已写 `docs/decisions-auto.md`。
 - 下一步：提交 → `dev check` 13 阶段 → 进度表补门禁证据 → 合回 develop → 工作树归零。
+
+### 后续候选（下一轮，未开工）
+
+- D-A-363 收口后的同族下一项：关系**动作**（`sendRelationRequest` / `acceptRelationRequest` 以及同文件其余
+  `relationAction` 写入点）的 `scope.launch` 仍无账号身份校验——上传中切号 / 登出后，
+  A 的「申请已发送」/ 失败横幅会写进 B 的 `relationAction`。严重度低于列表数据泄漏（仅瞬时动作横幅），
+  但仍属旧上下文回写。若下一轮无 T 任务可做，按 D-A-361/362/363 同口径加 `relationActionToken` + 账号校验，
+  判据复用 `RelationStaleResponseTest` 的可控网关模式。
