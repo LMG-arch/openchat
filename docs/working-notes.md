@@ -8990,3 +8990,23 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   → 进度表补门禁证据（覆盖 D-A-364 + D-A-365）→ 合回 `develop` → 工作树归零。
 - 下一候选：审查交接 SUGGESTION-2（`loadPersonalSpace()` 守卫 + 切号 / 登出清空 personalSpace 组）。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 D-A-366 个人空间晚到响应隔离（最小落盘轮）
+
+### 已完成步骤
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/PersonalSpaceGateway.kt`：
+  `PersonalSpaceGateway` 接口 + `HttpPersonalSpaceGateway` 生产实现，签名与
+  `OpenchatApiClient.personalSpace(baseUrl, accessToken, accountId, cursor, limit)` 一一对应，
+  仅做转发，生产行为不变（可注入测试网关的前置条件）。
+- 本轮按「强制最小落盘轮」执行，未跑全量测试 / dev check；D-A-365 的收口门禁仍待补。
+
+### 下一步
+- `AppViewModel`：新增带生产默认值的 `personalSpaceFeed` 构造参数；`personalSpaceLoadToken` 单调计数与
+  `ownsPersonalSpace(loadToken, accountKey, targetAccountId)`；成功 / 失败回写前校验并 `return@launch`。
+- `resetTransientState()` / `switchAccount()` / `signOut()`：递增 token 并清空 `personalSpace` /
+  `personalSpaceAccountId` / `personalSpaceCursor` / `personalSpaceHasMore` / `personalSpaceLoadingMore`。
+- 新增 `PersonalSpaceStaleResponseTest` 4 项（旧账号成功 / 失败晚到、切号后 accountId 为空、正常路径），
+  负向验证（守卫恒真且不清空 → ①②③ 红、④ 绿）。
+- 之后统一补：全量 `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段
+  → 进度表门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 合回 `develop`。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
