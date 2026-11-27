@@ -319,6 +319,14 @@ class AppViewModel(
      * and that switching accounts drops the previous target context.
      */
     private val personalSpaceFeed: PersonalSpaceGateway = HttpPersonalSpaceGateway(api),
+    /**
+     * Moment detail and mutation routes (D-A-367, review handoff SUGGESTION-1).
+     * Defaults to the production HTTP binding; tests inject a gateway they can
+     * hold open to prove a late detail, audience, publish or delete result from
+     * the previous account (or an older detail read) is never applied to the
+     * current account's feed or detail page.
+     */
+    private val momentActions: MomentGateway = HttpMomentGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -387,6 +395,19 @@ class AppViewModel(
      * applied to the current personal space (nor revive its cursor).
      */
     private var personalSpaceLoadToken = 0
+    /**
+     * Monotonic ids of the newest moment-detail read and the newest moment
+     * mutation (D-A-367, review handoff SUGGESTION-1). `moments` and
+     * `openedMoment` are account-level state: a late detail, audience, publish
+     * or delete result from the previous account must not write into the next
+     * account's feed or detail page, and an older detail read must not overwrite
+     * a newer one. [momentDetailTargetId] records which moment the newest detail
+     * read was for, so a late read cannot replace a detail the user has since
+     * opened on the same account.
+     */
+    private var momentDetailLoadToken = 0
+    private var momentMutationToken = 0
+    private var momentDetailTargetId: String? = null
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -437,6 +458,11 @@ class AppViewModel(
         relationActionToken++
         profileLoadToken++
         personalSpaceLoadToken++
+        // D-A-367: invalidate in-flight moment detail reads and mutations, and
+        // forget which detail the newest read targeted.
+        momentDetailLoadToken++
+        momentMutationToken++
+        momentDetailTargetId = null
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -481,6 +507,10 @@ class AppViewModel(
                 personalSpaceCursor = null,
                 personalSpaceHasMore = false,
                 personalSpaceLoadingMore = false,
+                // D-A-367: moments / opened moment belong to the account being
+                // left; their late responses are invalidated by the token bump.
+                moments = null,
+                openedMoment = null,
             )
         }
     }
@@ -1948,6 +1978,8 @@ class AppViewModel(
                 personalSpaceCursor = null,
                 personalSpaceHasMore = false,
                 personalSpaceLoadingMore = false,
+                moments = null,
+                openedMoment = null,
                 actionMessage = when {
                     failure != null -> UiState.Failure(
                         "切换账号失败：${failure.message ?: "本地会话不可用"}",
@@ -1982,6 +2014,8 @@ class AppViewModel(
                 personalSpaceCursor = null,
                 personalSpaceHasMore = false,
                 personalSpaceLoadingMore = false,
+                moments = null,
+                openedMoment = null,
                 screen = AppScreen.Auth,
                 actionMessage = if (failure == null) {
                     UiState.Content("已退出当前账号")
@@ -2066,9 +2100,18 @@ class AppViewModel(
     fun loadMomentDetail(momentId: String? = null) {
         val (server, token) = context() ?: return
         val id = momentId ?: (_state.value.openedMoment as? UiState.Content)?.value?.momentId ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++momentDetailLoadToken
+        momentDetailTargetId = id
         _state.update { it.copy(openedMoment = UiState.Loading) }
         scope.launch {
-            when (val result = api.momentDetail(server.baseUrl, token, id)) {
+            val result = momentActions.momentDetail(server.baseUrl, token, id)
+            // D-A-367: only the newest detail read for the moment still open
+            // under the same account may write back. A late read from the
+            // previous account, or from a detail the user has since replaced,
+            // is dropped instead of overwriting the current page and feed.
+            if (!ownsMomentDetail(loadToken, accountKey, id)) return@launch
+            when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
                         openedMoment = UiState.Content(result.value),
@@ -2080,6 +2123,17 @@ class AppViewModel(
             }
         }
     }
+
+    /** True only for the newest detail read of the still-active account (D-A-367). */
+    private fun ownsMomentDetail(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+        momentId: String,
+    ): Boolean =
+        loadToken == momentDetailLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            momentDetailTargetId == momentId
 
     /** Opens the composer and restores the server draft plus the locally kept audience. */
     fun openMomentComposer() {
@@ -2211,11 +2265,17 @@ class AppViewModel(
         }
         val (server, token) = context() ?: return
         if (_state.value.composerBusy) return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         val key = momentPublishKey ?: UuidV7.newId().also { momentPublishKey = it }
         persistComposerDraft()
         _state.update { it.copy(composerBusy = true, composerError = null, composerNotice = UiState.Loading) }
         scope.launch {
-            when (val result = api.publishMoment(server.baseUrl, token, composer.toPublishRequest(), key)) {
+            val result = momentActions.publishMoment(server.baseUrl, token, composer.toPublishRequest(), key)
+            // D-A-367: a publish that completes after the user switched accounts
+            // must not touch the next account's composer, draft keys or feed.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     momentPublishKey = null
                     momentDraftKey = null
@@ -2266,18 +2326,22 @@ class AppViewModel(
             }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         val key = momentAudienceKey ?: UuidV7.newId().also { momentAudienceKey = it }
         _state.update { it.copy(momentAction = UiState.Loading) }
         scope.launch {
-            when (
-                val result = api.updateMomentAudience(
-                    server.baseUrl,
-                    token,
-                    moment.momentId,
-                    choice.toSpec(),
-                    key,
-                )
-            ) {
+            val result = momentActions.updateMomentAudience(
+                server.baseUrl,
+                token,
+                moment.momentId,
+                choice.toSpec(),
+                key,
+            )
+            // D-A-367: a late audience result from the previous account must not
+            // rewrite the next account's detail page or banner.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     momentAudienceKey = null
                     _state.update {
@@ -2296,9 +2360,15 @@ class AppViewModel(
 
     fun deleteMoment(momentId: String) {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         _state.update { it.copy(momentAction = UiState.Loading) }
         scope.launch {
-            when (val result = api.deleteMoment(server.baseUrl, token, momentId, UuidV7.newId())) {
+            val result = momentActions.deleteMoment(server.baseUrl, token, momentId, UuidV7.newId())
+            // D-A-367: a late delete result from the previous account must not
+            // remove an identically keyed moment from the next account's feed.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
                         screen = it.momentDetailParent,
@@ -2312,6 +2382,12 @@ class AppViewModel(
             }
         }
     }
+
+    /** True only for the newest moment mutation of the still-active account (D-A-367). */
+    private fun ownsMomentMutation(actionToken: Int, accountKey: ServerAccountKey?): Boolean =
+        actionToken == momentMutationToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
 
     fun openPersonalSpace(accountId: String) {
         _state.update {
