@@ -8815,3 +8815,37 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 进度表已补 D-A-361 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
   后续无 T 编号时继续做终态质量加固（旧上下文异步回写同族 / 审查交接），不重复已闭合项。
+
+## 2026-11-27 D-A-362 开工（会话列表 / 动态流分页的晚到响应隔离）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。接 D-A-361「旧上下文异步回写」同族：
+  `loadConversations()` / `loadMoments()` 无请求身份与账号身份校验，切号后旧账号分页响应会填进新账号列表，
+  同一账号的旧刷新也会覆盖新刷新与游标。
+- 设计：新增 `data/ListFeedGateway`（`ConversationFeedGateway` / `MomentFeedGateway`，生产实现仅转发
+  `OpenchatApiClient`）；`AppViewModel` 追加带生产默认值的构造参数 `conversationFeed` / `momentFeed`；
+  `conversationLoadToken` / `momentLoadToken` 单调计数，成功与失败回写前经
+  `ownsConversationList` / `ownsMomentFeed` 校验「仍是最新请求」且「当前账号仍是发起时的账号」；
+  `resetTransientState()` 递增两个 token（切号 / 登出即失效）。
+- 判据 `ListFeedStaleResponseTest` 4 项：① 旧账号会话页晚到不填新账号列表、不恢复游标；
+  ② 旧刷新晚到不覆盖新列表 / 游标；③ 旧账号动态流晚到不填新账号；④ 正常路径回归。
+- 已完成：网关、AppViewModel 守卫、判据文件已落盘。
+- 下一步：跑定向测试（先绿）→ 负向验证（守卫恒真 → ①②③ 红）→ 全量 Android 单测 → `dev check` 13 阶段
+  → 决策 D-A-362 → 进度补记 → 合回 develop。
+
+### 2026-11-27 D-A-362 实施进展（本轮）
+
+- 定向判据 `ListFeedStaleResponseTest` **4 项全绿**（`D:/work/toolchain/tmp/da362-target.log`）。
+- 负向验证：`ownsConversationList` / `ownsMomentFeed` 临时恒真 → ①②③ **FAILED**、④仍绿（`da362-neg.log`），
+  `cp` 还原后 `cmp` IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **206 项 / 0 失败**（202 → +4，`da362-full.log`）。
+- 决策 D-A-362 已写入 `docs/decisions-auto.md`（提交 `c43dcf9`）。
+- `dev check` 13 阶段运行中（`D:/work/toolchain/tmp/da362-dc13.log`）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-27 D-A-362 收口
+
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da362-dc13.log`，13 段逐段 `[PASS]`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；CK-13 扫描面 **947 文件**零命中；CK-14 OK）。
+- 进度表已补 D-A-362 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
