@@ -9189,3 +9189,22 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 改 `loadGroups` / `loadGroupDetail` / 8 个写动作 → commit。
 - 新增 `GroupStaleResponseTest` 4—5 项 → 定向测试 → 负向验证（守卫恒真 → 核心用例红、正常路径绿）
   → 全量 Android → `dev check` 13 阶段 → 决策 D-A-369 + 进度证据 → 合回 `develop`。
+
+### 2026-11-28 D-A-369 实施进展（判据 / 负向 / 全量 Android）
+
+- 判据 `GroupStaleResponseTest` **6 项**全绿（`D:/work/toolchain/tmp/da369-target.log`，BUILD SUCCESSFUL；
+  XML tests=6 failures=0）。
+- 负向验证：三个守卫同时改恒真 → ①②③④⑤ 共 **5 项 FAILED**、正常路径回归仍绿
+  （`da369-neg.log`，6 tests / 5 failed），`cp` 还原后 6 项全绿。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **237 项 / 0 失败**
+  （231 → +6，`da369-full.log`）。
+- 决策 D-A-369 已写 `docs/decisions-auto.md`。
+- 下一步：`dev check` 13 阶段 → 进度表门禁证据 → commit → 合回 `develop` → 工作树归零。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-28 D-A-369 收口（门禁绿）
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da369b.log`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 / 0；CK-13 扫描 960 文件零命中；CK-14 OK）。
+- 决策 D-A-369（含门禁证据）与进度表证据已落盘。
+- 下一步：commit → 合回 `develop` → 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
