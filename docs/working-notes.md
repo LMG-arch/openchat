@@ -8805,3 +8805,13 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 决策 D-A-361 已写入 `docs/decisions-auto.md`。
 - `dev check` 13 阶段后台运行中（`D:/work/toolchain/tmp/da361-dc13.log`）。
 - 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+
+### 2026-11-27 D-A-361 收口
+
+- 首轮 `da361-dc13.log` 在测试阶段被中断（无 `EXIT=`），原样重跑 `da361-dc13b.log`：
+  **ALL 13 STAGES GREEN / `EXIT=0`**（`dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；
+  CK-13 扫描面 **945 文件**零命中；CK-14 OK）。
+- 补 `MessageHistoryGateway.kt` 文件末尾换行（仅格式，无行为变化）。
+- 进度表已补 D-A-361 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+  后续无 T 编号时继续做终态质量加固（旧上下文异步回写同族 / 审查交接），不重复已闭合项。
