@@ -8757,3 +8757,17 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   `finally` 仅在句柄仍为自身时清空。
 - 判据用「阻塞网关」：`requestUpload` 进入后 `CompletableDeferred.await()`，测试可稳定观察到运行中状态；
   取消后断言网关收到取消、零后续调用；正常路径用「立即失败网关」（steps 为空）验证句柄清空与状态回落。
+
+### 2026-11-27 D-A-360 实施进展
+
+- 实现提交 `2448276`：`imageUploadJob` / `voiceUploadJob`（LAZY + start、finally 自证清空）、
+  `cancelMediaSendJobs()` 接入 `resetTransientState()` / `openChat()`、批次内 `ensureActive()`、
+  提取 `media/HttpMediaGateway` + 构造参数 `mediaGatewayFactory`（默认即原行为）。
+- 判据 `MediaSendJobCancellationTest` 5 项：首跑因测试方法表达式体返回非 Unit（JUnit 5 不识别）→ 全部补 `: Unit`；
+  其后补 `switchAccount(alice)` 建立 activeAccount、NetworkMonitor 置在线、录音停在 ≥1 s 后 stop、
+  FakeRecorder 返回带 `ftyp` 的最小 MPEG_4 头；最终 5 项全绿。
+- 负向验证：`cancelMediaSendJobs()` 临时清空 → 4 项 FAILED（正常批次回归项仍绿），`cp` 还原后 `cmp` 一致。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **198 项 / 0 失败**（193 → +5，日志 `D:/work/toolchain/tmp/da360-full2.log`）。
+- 决策 D-A-360 已写 `docs/decisions-auto.md` 并提交 `9fbc3c4`。
+- `dev check` 13 阶段后台运行中（`D:/work/toolchain/tmp/da360-dc13.log`）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
