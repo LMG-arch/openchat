@@ -440,6 +440,8 @@ class AppViewModel(
     private var groupListLoadToken = 0
     private var groupDetailLoadToken = 0
     private var groupMutationToken = 0
+    /** Which group the newest detail read targeted (D-A-369). */
+    private var groupDetailTargetId: String? = null
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -500,6 +502,7 @@ class AppViewModel(
         groupListLoadToken++
         groupDetailLoadToken++
         groupMutationToken++
+        groupDetailTargetId = null
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -2590,7 +2593,19 @@ class AppViewModel(
     private val deletionFlow = DeletionFlow()
 
     fun openGroups() {
-        _state.update { it.copy(screen = AppScreen.Groups, groupAction = null) }
+        // Leaving the detail page invalidates any in-flight detail read, so a
+        // late response cannot silently repopulate the page just left (D-A-369).
+        groupDetailLoadToken++
+        groupDetailTargetId = null
+        _state.update {
+            it.copy(
+                screen = AppScreen.Groups,
+                openedGroup = null,
+                groupMembers = null,
+                groupBusy = false,
+                groupAction = null,
+            )
+        }
         loadGroups()
     }
 
@@ -2741,6 +2756,7 @@ class AppViewModel(
             ?: return
         val accountKey = _state.value.activeAccount?.key
         val loadToken = ++groupDetailLoadToken
+        groupDetailTargetId = id
         _state.update { it.copy(openedGroup = UiState.Loading, groupMembers = UiState.Loading) }
         scope.launch {
             when (val groupResult = groupActions.group(server.baseUrl, token, id)) {
@@ -2809,7 +2825,7 @@ class AppViewModel(
         accountKey != null &&
             loadToken == groupDetailLoadToken &&
             _state.value.activeAccount?.key == accountKey &&
-            (_state.value.openedGroup as? UiState.Content)?.value?.conversationId == conversationId
+            groupDetailTargetId == conversationId
 
     /**
      * A group mutation result may be written only for the newest mutation, the
