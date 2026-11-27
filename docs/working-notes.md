@@ -8849,3 +8849,264 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；CK-13 扫描面 **947 文件**零命中；CK-14 OK）。
 - 进度表已补 D-A-362 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+
+## 2026-11-27 D-A-363 开工（关系列表的晚到响应隔离）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。接 D-A-361 / D-A-362 同族：
+  `loadRelations()` 的异步结果无请求身份与账号身份校验，切号后旧账号的关系列表（成功或失败）会填进新账号的
+  relations 状态（跨账号「显示谁的好友」泄漏），同账号内旧刷新也会覆盖新刷新。
+- 设计：新增 `data/RelationGateway`（生产实现 `HttpRelationGateway` 仅转发 `OpenchatApiClient.relations`）；
+  `AppViewModel` 追加带生产默认值的构造参数 `relationFeed`；`relationLoadToken` 单调计数，
+  成功 / 失败回写前经 `ownsRelations` 校验「仍是最新请求」且「当前账号仍是发起时的账号」；
+  `resetTransientState()` 递增 token（切号 / 登出即失效）。
+- 判据 `RelationStaleResponseTest` 4 项：① 旧账号成功列表晚到不填新账号；② 旧账号失败晚到不把新账号打成 Failure；
+  ③ 旧刷新晚到不覆盖新列表；④ 正常路径（含空列表 Empty）回归。
+- 定向测试已绿（`D:/work/toolchain/tmp/da363-target.log`）。下一步：负向验证 → 全量 Android 单测 → dev check 13 阶段
+  → 决策 D-A-363 → 进度补记 → 合回 develop。
+
+### 2026-11-27 D-A-363 实施进展（负向验证与全量）
+
+- 判据收紧：`RelationStaleResponseTest` ② 原断言「不是 `UiState.Failure`」对 `ApiFailure.Network → UiState.Offline`
+  不具区分力，负向验证时未红；改为「切换后 `relations` 保持 `null`」，并改用 `ApiFailure.Server` 覆盖 `Failure` 映射（收紧，不放松）。
+- 负向验证：`ownsRelations` 临时恒真 → ①②③ **FAILED**、④仍绿（`D:/work/toolchain/tmp/da363-neg2.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **210 项 / 0 失败**（206 → +4，`da363-full.log`）。
+- 决策 D-A-363 已写 `docs/decisions-auto.md`。
+- 下一步：提交 → `dev check` 13 阶段 → 进度表补门禁证据 → 合回 develop → 工作树归零。
+
+### 后续候选（下一轮，未开工）
+
+- D-A-363 收口后的同族下一项：关系**动作**（`sendRelationRequest` / `acceptRelationRequest` 以及同文件其余
+  `relationAction` 写入点）的 `scope.launch` 仍无账号身份校验——上传中切号 / 登出后，
+  A 的「申请已发送」/ 失败横幅会写进 B 的 `relationAction`。严重度低于列表数据泄漏（仅瞬时动作横幅），
+  但仍属旧上下文回写。若下一轮无 T 任务可做，按 D-A-361/362/363 同口径加 `relationActionToken` + 账号校验，
+  判据复用 `RelationStaleResponseTest` 的可控网关模式。
+
+## 2026-11-27 D-A-364 开工（关系动作的晚到响应 / 跨账号回写隔离）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。接 D-A-361 / D-A-362 / D-A-363 同族最后一项：
+  `sendRelationRequest` / `acceptRelationRequest` 的 `scope.launch` 无请求身份与账号身份校验，
+  上传 / 网络挂起中切号或登出后，A 的「申请已发送」/ 失败横幅会写进 B 的 `relationAction`；
+  accept 成功后还会无条件 `loadRelations()`（按新账号发起一次与用户操作无关的刷新）。
+- 设计（宁窄不宽）：
+  1. `data/RelationGateway` 扩 `sendRequest` / `acceptRequest` 两方法；`HttpRelationGateway` 转发原
+     `OpenchatApiClient.createRelationRequest / acceptRelationRequest`（生产行为一字不变）。
+     `AppViewModel` 两动作改走 `relationFeed`，测试可注入可控网关。
+  2. `relationActionToken` 单调计数：动作发起时 `++` 并捕获 `accountKey`；成功 / 失败回写前经
+     `ownsRelationAction(token, accountKey)` 校验「仍是最新动作」且「当前账号仍是发起时账号」。
+  3. `resetTransientState()` 递增 `relationActionToken`（切号 / 登出即失效）。
+  4. accept 成功后的 `loadRelations()` 仅在未失效时触发；`Loading` 同步写入保持原样。
+- 判据 `RelationActionStaleResponseTest` 4 项：① 旧账号发送成功晚到不写新账号横幅；
+  ② 旧账号发送失败晚到不污染新账号；③ 旧账号接受成功晚到不写横幅且不触发新账号关系刷新；
+  ④ 正常路径（发送成功 / 接受成功 + 刷新）回归。
+- 下一步：写判据（先红）→ 扩网关 + 守卫 → 定向测试 → 负向验证 → 全量 Android 单测 →
+  `dev check` 13 阶段 → 决策 D-A-364 → 进度补记 → 合回 develop。
+
+## 审查交接 2026-11-27 23:38（基线 81ba4dd → 审查 HEAD da70f9f）
+
+**边界（fire-eye 只读审查，给 Claude Code agent）**：本段两条发现均为纯客户端 UI 状态隔离加固，
+不新增 T 任务、不改动三件套文档版本、不放宽任何 AC / CT / 契约；行号以审查 HEAD `da70f9f` 的已提交版本为准
+（交接写入时工作区有 agent 的 D-A-364 WIP，行号会漂移，勿按工作树行号定位）。无需改契约，无待裁决事项。
+**排序**：这两条排在 agent 当前进行中的 D-A-364（relation-action）**之后**处理，不打断在办工作；
+D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
+
+### 上轮交接闭合核验（简要）
+- D-A-360（上轮 sendPickedImages 上传 job 取消）：`imageUploadJob` / `voiceUploadJob` + LAZY 启动先赋句柄再 start +
+  `cancelMediaSendJobs()` 接入 `resetTransientState()`/`openChat()` + 批次内 `ensureActive()`；`MediaSendJobCancellationTest` 5 项，闭合，无回归。
+- D-A-361（messageHistory）/ D-A-362（ListFeedGateway）/ D-A-363（RelationGateway）：token + owns* 守卫 + 成功/失败双分支 + reset 递增，
+  负向验证均先红后绿；D-A-363 的 71f92a7 把失败判据从「非 Failure」收紧为「relations 保持 null」（覆盖 Offline 误映射），合理，闭合。
+
+### SUGGESTION-1：`loadProfile()` 缺请求身份 / 账号身份守卫（跨账号资料串号）
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:787`（方法），回写 `:792`（Success）/ `:793`（Failure）；
+  `switchAccount()` `:1836`、二次 `loadProfile()` `:1874`；`signOut()` `:1877`；`resetTransientState()` `:392` 未递增任何 profile token。
+- **现象**：`loadProfile()` 在 `scope.launch` 内用发起时的 `server/token` 调 `api.profile()`，成功/失败都直接
+  `_state.update { profile = ... }`，既不校验「是否仍是最新资料请求」，也不校验「当前账号是否仍是发起时账号」。
+- **为何是真 bug**：账号 A 的资料请求在途（`profile = Loading`）时切号到 B，`switchAccount()` 先把 `profile = null` 再为 B 调
+  `loadProfile()`；若 A 的晚到响应晚于 B 到达，`UiState.Content(A 的资料)` 会直接写进 B 的界面 → 跨账号资料串号显示
+  （A 的昵称/头像/签名出现在 B 会话）。失败回写同理会把 B 打成 A 请求的错误态。与已修的 D-A-363 关系列表泄漏同族同根因，仅遗漏 profile 这一处。
+- **具体修复**：按 D-A-363 同口径——① 提取 `data/ProfileGateway`（`profile(server, token)`），生产实现 `HttpProfileGateway` 仅转发
+  `api.profile`，`AppViewModel` 加带生产默认值的构造参数供测试注入；② 增 `profileLoadToken` 单调计数，入口 `++` 并捕获 `accountKey`，
+  成功/失败回写前经 `ownsProfile(token, accountKey)` 校验「仍是最新请求且当前账号未变」否则 `return@launch`；
+  ③ `resetTransientState()` 递增 token（切换/登出即失效，切号已有的 `profile=null` 保持）。零契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / AC / CT 改动。
+- **建议负向验证单测**：新建 `ProfileStaleResponseTest`，复用 `RelationStaleResponseTest` 可控网关模式——
+  ① hold 账号 A 的 profile 响应 → 切号 B → release A：断言 `profile` 不含 A 的数据且不被覆盖为 A 的错误态；
+  ② 旧账号失败晚到不把 B 打成 Failure；③ 同账号旧刷新晚到不覆盖新刷新；④ 正常路径回归。
+  负向验证把 `ownsProfile` 改恒真 → ①②③ FAILED、④仍绿，还原后全绿。
+
+### SUGGESTION-2：`loadPersonalSpace()` 缺守卫，且切号 / 登出不清空个人空间状态
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:2239`（方法），回写 `:2261`（Success）/ `:2270`（Failure）；
+  `resetTransientState()` `:392`、`switchAccount()` `:1836`、`signOut()` `:1877` 均未重置 `personalSpace` / `personalSpaceAccountId` /
+  `personalSpaceCursor` / `personalSpaceHasMore` / `personalSpaceLoadingMore`，且无 personalSpace 专属 token（`:395`-`:397` 只递增 conversation/moment/relation 三个）。
+- **现象**：`loadPersonalSpace()` 异步回写无 token / 账号校验；切号或登出时个人空间整组状态（含目标 accountId）全部残留。
+- **为何是真 bug**：两层叠加——(a) 账号 A 打开某人空间 X、请求在途时切号到 B，A 的晚到分页直接写进 B 的 `personalSpace`；
+  (b) 更严重的是 `personalSpaceAccountId` 残留为 X，B 若触发「加载更多」会用 B 的 token + X 的 accountId 请求，把 A 的查看上下文带进 B；
+  即便晚到响应被屏蔽，残留的 personalSpace 页也会在 B 主动重开个人空间前显示 A 的数据。与已修的 D-A-362 动态流泄漏同族，遗漏个人空间这条读路径。
+- **具体修复**：① 提取 `data/PersonalSpaceGateway`（`personalSpace(server, token, accountId, cursor)`），生产实现仅转发 `api.personalSpace`，
+  加带生产默认值的构造参数；② 增 `personalSpaceLoadToken` + `ownsPersonalSpace(token, accountKey, targetAccountId)`，成功/失败回写前校验；
+  ③ `resetTransientState()` 递增 token 并把 `personalSpace = null` / `personalSpaceAccountId = null` / `personalSpaceCursor = null` /
+  `personalSpaceHasMore = false` / `personalSpaceLoadingMore = false`；`switchAccount()` `:1850`-`:1872` 与 `signOut()` `:1880`-`:1901` 的清理块同步补这组字段。零契约改动。
+- **建议负向验证单测**：新建 `PersonalSpaceStaleResponseTest`（同可控网关模式）——
+  ① hold A 的空间页 → 切号 B → release：断言 `personalSpace` 不含 A 数据且不恢复 A 的游标；
+  ② 切号后 `personalSpaceAccountId == null`，B 的 loadMore 用 B 上下文；③ 失败晚到不污染 B；④ 正常路径回归。
+  负向验证把守卫改恒真且不清空 → ①②③ FAILED、④绿，还原后全绿。
+
+### 去重清单（勿重复交接）
+- D-A-347 / 350 / 353 / 356（持久化 best-effort）、D-A-360（上传 job 取消）、D-A-361（消息历史）、
+  D-A-362（会话/动态列表）、D-A-363（关系列表）、D-A-364（关系动作，agent 在办）均已交接或闭合。
+- `deleteMomentDraft` 随机键此前已标注为设计权衡，不报。
+
+### 2026-11-27 D-A-364 实施进展（判据 / 负向验证 / 全量）
+
+- 判据 `RelationActionStaleResponseTest` 4 项；定向测试全绿（`D:/work/toolchain/tmp/da364-target.log`，4/0）。
+- 负向验证：`ownsRelationAction` 临时恒真 → ①②③ **FAILED**、④仍绿（`da364-neg.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **214 项 / 0 失败**（210 → +4，`da364-full.log`）。
+- 决策 D-A-364 已写 `docs/decisions-auto.md`。
+- 下一步：提交 → `dev check` 13 阶段 → 进度表补门禁证据 → 合回 develop → 工作树归零。
+
+### 下一轮候选（按审查交接 2026-11-27 23:38 排序）
+
+1. `loadProfile()` 的请求 / 账号身份守卫（SUGGESTION-1，跨账号资料串号）。
+2. `loadPersonalSpace()` 的守卫 + 切号 / 登出清空 personalSpace 组（SUGGESTION-2，残留 accountId 最严重）。
+- 均为纯客户端状态隔离，零契约改动；复用 D-A-361/362/363/364 的可控网关模式。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 D-A-365 自身资料晚到响应隔离（最小落盘轮）
+
+### 已完成步骤
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/ProfileGateway.kt`：
+  `ProfileGateway` 接口 + `HttpProfileGateway` 生产实现（仅转发 `OpenchatApiClient.profile`）。
+- `AppViewModel`：新增带生产默认值的构造参数 `profileFeed`；新增 `profileLoadToken` 单调计数与
+  `ownsProfile(loadToken, accountKey)`；`loadProfile()` 成功 / 失败回写前校验「最新请求 + 当前账号」，
+  否则 `return@launch`；`resetTransientState()` 递增 `profileLoadToken`。
+- 新增判据 `client/android/src/test/kotlin/openchat/client/android/ui/ProfileStaleResponseTest.kt` 4 项
+  （旧账号成功 / 失败晚到、旧刷新覆盖、正常路径）。
+- 定向测试 4/0 全绿（`D:/work/toolchain/tmp/da365-target.log`）；负向验证 `ownsProfile` 恒真 →
+  ①②③ FAILED、④仍绿（`da365-neg.log`），还原后全绿。
+- 决策 D-A-365 已写入 `docs/decisions-auto.md`，进度已写入 `docs/01-progress.md`。
+
+### 下一步
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks`（预期 218 项）→ `dev check` 13 阶段
+  → 进度表补门禁证据（覆盖 D-A-364 + D-A-365）→ 合回 `develop` → 工作树归零。
+- 下一候选：审查交接 SUGGESTION-2（`loadPersonalSpace()` 守卫 + 切号 / 登出清空 personalSpace 组）。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 D-A-366 个人空间晚到响应隔离（最小落盘轮）
+
+### 已完成步骤
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/PersonalSpaceGateway.kt`：
+  `PersonalSpaceGateway` 接口 + `HttpPersonalSpaceGateway` 生产实现，签名与
+  `OpenchatApiClient.personalSpace(baseUrl, accessToken, accountId, cursor, limit)` 一一对应，
+  仅做转发，生产行为不变（可注入测试网关的前置条件）。
+- 本轮按「强制最小落盘轮」执行，未跑全量测试 / dev check；D-A-365 的收口门禁仍待补。
+
+### 下一步
+- `AppViewModel`：新增带生产默认值的 `personalSpaceFeed` 构造参数；`personalSpaceLoadToken` 单调计数与
+  `ownsPersonalSpace(loadToken, accountKey, targetAccountId)`；成功 / 失败回写前校验并 `return@launch`。
+- `resetTransientState()` / `switchAccount()` / `signOut()`：递增 token 并清空 `personalSpace` /
+  `personalSpaceAccountId` / `personalSpaceCursor` / `personalSpaceHasMore` / `personalSpaceLoadingMore`。
+- 新增 `PersonalSpaceStaleResponseTest` 4 项（旧账号成功 / 失败晚到、切号后 accountId 为空、正常路径），
+  负向验证（守卫恒真且不清空 → ①②③ 红、④ 绿）。
+- 之后统一补：全量 `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段
+  → 进度表门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 合回 `develop`。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 审查交接 2026-11-28 03:41（火眼眼，基线 da70f9f → 审查 HEAD 5e39941）
+
+边界：本段只补负向单测 + 修复 + 合回 `develop`，排在 D-A-366 之后；不新增 T 任务、不改三件套文档版本、
+不放宽 AC / CT / 契约；任何需要改契约的发现停下登记待裁决，不在本段自行动手。
+
+### 已验证闭合 / 去重（勿重复交接）
+- D-A-364（relation-action）、D-A-365（loadProfile）异步回写守卫已闭合；D-A-366（personalSpace）网关已提交、
+  AppViewModel 守卫仍在工作区未提交（agent 在办），本段不触碰其文件，等 agent 先提交。
+- 以下均已交接或闭合，勿再报：`loadProfile` / `loadPersonalSpace` / `relationAction` / `loadMoments` 分页 /
+  `imageSelection` / `voiceClips` / 草稿 store / `deviceId` / 上传 job 取消；`deleteMomentDraft` 随机键属设计权衡。
+
+### SUGGESTION-1：动态详情 / 受众更新 / 发布 / 删除四条异步回写无账号与请求身份守卫（stale-response 家族漏掉的旁路）
+
+- 位置（当前工作区行号）：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`
+  - `:2064-2080` `loadMomentDetail()`：`api.momentDetail` 异步回写 `openedMoment` / `moments` / `personalSpace`（`:2072-2074`）。
+  - `:2269-2292` `updateMomentAudience()`：回写 `openedMoment` / `moments` / `personalSpace`（`:2283-2285`）。
+  - `:2215-2242` `publishMoment()`：回写 `moments`（`:2229`）。
+  - `:2298-2305` `deleteMoment()`：回写 `openedMoment` / `moments`（`:2303-2304`）。
+  - `:429-484` `resetTransientState()`、`:1928-1957` `switchAccount()`、`:1964-1990` `signOut()`：
+    清空列表含 `personalSpace*` 但都不含 `moments` / `openedMoment`。
+- 现象：① 同账号连续打开两条动态详情（A 慢、B 快），A 的晚到响应覆盖 B 的 `openedMoment` 与 `moments`；
+  ② 账号 A 发起详情/受众/发布/删除（慢请求挂起）→ 切到 B 或登出 → A 的晚到响应把 A 的动态写进 B 的
+  `moments` / `openedMoment`，并在 B 已打开自己个人空间时 `upsertFeed` 进 B 的 `personalSpace`。
+- 为何是真 bug：同族 `loadMoments()`（`:2005-2041`）有 `momentLoadToken` + `ownsMomentFeed`，
+  `loadPersonalSpace()`（`:2334-2377`）有 `personalSpaceLoadToken` + `ownsPersonalSpace`；这四条是串行补做
+  漏掉的旁路，`loadMomentDetail` 尤其能绕过 D-A-366 刚加的 `personalSpace` 隔离。`moments` / `openedMoment`
+  与 `personalSpace` 同为账号级 UI 状态，切号不清 + 晚到回写无校验 = 明确的跨账号数据污染，不是设计权衡。
+- 具体修复：沿用现有可控网关模式——把 `momentDetail` / `updateMomentAudience` / `publishMoment` /
+  `deleteMoment` 提取为带生产默认值的 gateway 构造参数；每条在发起前捕获 `accountKey` 与单调 token，
+  成功 / 失败回写前统一校验「仍是最新请求 + 当前账号仍是发起账号」，否则 `return@launch`。
+  `resetTransientState()` 递增对应 token，并在清空列表补 `moments = null` / `openedMoment = null`
+  （`switchAccount` / `signOut` 的显式清空同样补）。幂等键 `momentPublishKey` / `momentAudienceKey`
+  与发布失败恢复草稿路径保持现有语义，只加身份守卫。定级 SUGGESTION；若判定动态详情属敏感内容，
+  可按要求升 BLOCKER。
+- 建议负向验证单测（新增 `MomentDetailStaleResponseTest`，4 项）：① 可控网关挂起 A 的 `momentDetail`
+  → 打开 B → 放行 A 响应，断言 `openedMoment` / `moments` 未被 A 覆盖；② 切号 B 后 A 的详情/受众晚到
+  不污染 B 的 `moments` / `personalSpace`；③ A 的 `publishMoment` / `deleteMoment` 晚到不改 B 的 `moments`；
+  ④ 正常同账号路径回归全绿。负向自证：把新守卫改恒真且不清空 → ①②③ FAILED、④ 仍绿，
+  逐字节还原后全绿。
+
+### 2026-11-28 D-A-366 实施进展（AppViewModel + 判据 + 负向验证）
+
+- `PersonalSpaceGateway.kt` 修正误引用 `openchat.contracts.model.Paged`（实际类型在
+  `openchat.client.android.data.Paged`，同包无需 import）；上轮最小落盘轮未编译，本轮修正。
+- `AppViewModel`：构造参数 `personalSpaceFeed: PersonalSpaceGateway = HttpPersonalSpaceGateway(api)`；
+  `personalSpaceLoadToken` 单调计数 + `ownsPersonalSpace(loadToken, accountKey, targetAccountId)`
+  校验「最新请求 + 当前账号未变 + 目标空间未变」；`loadPersonalSpace()` 成功 / 失败回写前统一校验并
+  `return@launch`（失败分支也受保护，不再无条件写 Loading 之外的状态）；`resetTransientState()` 递增
+  token 并清空 personalSpace / personalSpaceAccountId / personalSpaceCursor / personalSpaceHasMore /
+  personalSpaceLoadingMore；`switchAccount()` / `signOut()` 状态块同步显式清空这组字段。
+- 新增 `PersonalSpaceStaleResponseTest` 4 项：① 旧账号晚到成功页不填新账号；② 旧账号晚到失败不污染
+  新账号；③ 切号后目标上下文清空且 loadMore 不再发请求、晚到页不复活；④ 正常首页 + loadMore 合并回归。
+- 定向测试 4/0 全绿（`D:/work/toolchain/tmp/da366-target.log`）；负向验证 `ownsPersonalSpace` 恒真 →
+  ①②③ FAILED、④仍绿（`da366-neg.log`），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 下一步：全量 `:client:android:testDebugUnitTest --rerun-tasks`（预期 218 项）→ `dev check` 13 阶段
+  → 进度表补门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 决策 D-A-366 → 合回 develop。
+
+## 2026-11-28 D-A-367 动态详情 / 受众 / 发布 / 删除晚到响应隔离（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）；承接审查交接 SUGGESTION-1，修 stale-response 家族最后四条旁路。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 设计决策（已定，直接实现，不再推演）
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/MomentGateway.kt`：
+  `MomentGateway` 接口含 `momentDetail` / `updateMomentAudience` / `publishMoment` / `deleteMoment` 四方法，
+  `HttpMomentGateway(api)` 仅转发到现有 `OpenchatApiClient`，生产行为不变。
+- `AppViewModel` 构造参数 `momentActions: MomentGateway = HttpMomentGateway(api)`。
+- 单调计数：`momentDetailLoadToken`（详情读）、`momentMutationToken`（受众 / 发布 / 删除写共用）。
+  守卫：`ownsMomentDetail(loadToken, accountKey, momentId)` = 最新请求 && 当前账号未变 && `openedMoment?.momentId == momentId`；
+  `ownsMomentMutation(token, accountKey)` = 最新写 && 当前账号未变。
+- 四条异步回写统一：发起前捕获 `accountKey = session.account?.accountId` 与 token；成功 / 失败写入前校验，
+  不通过 `return@launch`（不写 Loading 之外的任何状态，也不弹旧账号横幅）。
+- `resetTransientState()` 递增两 token 并清 `moments = null` / `openedMoment = null`；
+  `switchAccount()` / `signOut()` 显式清空同组字段。
+- 幂等键 `momentPublishKey` / `momentAudienceKey` 与发布失败恢复草稿路径语义不变，只加身份守卫。
+
+### 下一步
+- 落最小骨架（MomentGateway + 构造参数）→ commit；再改四条函数 → commit；再写
+  `MomentDetailStaleResponseTest` 4 项 + 定向测试 + 负向验证 → 全量 Android → `dev check` → 进度 / 决策 → 合回 develop。
+
+
+### 2026-11-28 D-A-367 定向验证（判据已绿 / 负向已红）
+
+- `MomentDetailStaleResponseTest` 5 项全绿（`D:/work/toolchain/tmp/da367-target.log`，tests=5 failures=0）。
+- 负向验证：`ownsMomentDetail` / `ownsMomentMutation` 同时改恒真 → ①②③⑤ 共 4 项 FAILED、
+  正常路径回归仍绿（`da367-neg.log`），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **227 项 / 0 失败**
+  （214 → +4 D-A-365 → +4 D-A-366 → +5 D-A-367；`da367-full.log`）。
+- 下一步：`dev check` 13 阶段（`devcheck-da367.log` 运行中）→ 决策 D-A-366 / D-A-367 +
+  进度表门禁证据 → 合回 develop。
+
+
+### 2026-11-28 D-A-367 收口（门禁绿）
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da367.log`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 / 0；CK-13 956 文件零命中；CK-14 OK）。
+- 全量 Android **227 / 0**；进度表已补 D-A-366 / D-A-367 门禁证据。
+- 下一步：合回 `develop` → 工作树归零 → 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

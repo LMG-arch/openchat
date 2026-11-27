@@ -26,15 +26,23 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMomentFeedGateway
+import openchat.client.android.data.HttpMomentGateway
+import openchat.client.android.data.HttpPersonalSpaceGateway
+import openchat.client.android.data.HttpProfileGateway
+import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MomentDraftMemory
+import openchat.client.android.data.ProfileGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.MomentFeedGateway
+import openchat.client.android.data.MomentGateway
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
+import openchat.client.android.data.PersonalSpaceGateway
 import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.Registry
+import openchat.client.android.data.RelationGateway
 import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
@@ -293,6 +301,34 @@ class AppViewModel(
      */
     private val conversationFeed: ConversationFeedGateway = HttpConversationFeedGateway(api),
     private val momentFeed: MomentFeedGateway = HttpMomentFeedGateway(api),
+    /**
+     * Relation-list route (D-A-363). Defaults to the production HTTP binding;
+     * tests inject a gateway they can hold open to prove a late relation list
+     * from the previous account, or from an older refresh, is never applied to
+     * the current account.
+     */
+    private val relationFeed: RelationGateway = HttpRelationGateway(api),
+    /**
+     * Self-profile route (D-A-365). Defaults to the production HTTP binding;
+     * tests inject one they can hold open to prove a late profile from the
+     * previous account, or from an older refresh, is never applied.
+     */
+    private val profileFeed: ProfileGateway = HttpProfileGateway(api),
+    /**
+     * Personal-space read route (D-A-366, review handoff SUGGESTION-2). Defaults
+     * to the production HTTP binding; tests inject a gateway they can hold open
+     * to prove a late page from the previous account or target is never applied,
+     * and that switching accounts drops the previous target context.
+     */
+    private val personalSpaceFeed: PersonalSpaceGateway = HttpPersonalSpaceGateway(api),
+    /**
+     * Moment detail and mutation routes (D-A-367, review handoff SUGGESTION-1).
+     * Defaults to the production HTTP binding; tests inject a gateway they can
+     * hold open to prove a late detail, audience, publish or delete result from
+     * the previous account (or an older detail read) is never applied to the
+     * current account's feed or detail page.
+     */
+    private val momentActions: MomentGateway = HttpMomentGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -331,6 +367,49 @@ class AppViewModel(
      */
     private var conversationLoadToken = 0
     private var momentLoadToken = 0
+    /**
+     * Monotonic id of the newest relation-list request (D-A-363). A response is
+     * applied only if it is still the newest request *and* the active account is
+     * the one it was fetched for; otherwise a slow relation list from the
+     * previous account would fill the next account's list, and an older refresh
+     * could overwrite a newer one.
+     */
+    private var relationLoadToken = 0
+    /**
+     * Monotonic id of the newest relation *action* (D-A-364). A send/accept result
+     * is written to [AppState.relationAction] only if it is still the newest action
+     * *and* the active account is the one it was started for; otherwise a late
+     * banner from the previous account would appear in the next account's UI and
+     * an accept could trigger a relation refresh the user never asked for.
+     */
+    private var relationActionToken = 0
+    /**
+     * Monotonic id of the newest profile refresh (D-A-365). The self-profile
+     * belongs to one account; a late response from the previous account must not
+     * overwrite the next account's profile (a cross-account leak of name/avatar/
+     * signature), and an older refresh must not overwrite a newer one.
+     */
+    private var profileLoadToken = 0
+    /**
+     * Monotonic id of the newest personal-space page request (D-A-366). A page
+     * belongs to one account *and* one target account; a late response from the
+     * previous account, or from a target the user has already left, must not be
+     * applied to the current personal space (nor revive its cursor).
+     */
+    private var personalSpaceLoadToken = 0
+    /**
+     * Monotonic ids of the newest moment-detail read and the newest moment
+     * mutation (D-A-367, review handoff SUGGESTION-1). `moments` and
+     * `openedMoment` are account-level state: a late detail, audience, publish
+     * or delete result from the previous account must not write into the next
+     * account's feed or detail page, and an older detail read must not overwrite
+     * a newer one. [momentDetailTargetId] records which moment the newest detail
+     * read was for, so a late read cannot replace a detail the user has since
+     * opened on the same account.
+     */
+    private var momentDetailLoadToken = 0
+    private var momentMutationToken = 0
+    private var momentDetailTargetId: String? = null
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -377,6 +456,15 @@ class AppViewModel(
         // their late responses cannot refill the next account's lists (D-A-362).
         conversationLoadToken++
         momentLoadToken++
+        relationLoadToken++
+        relationActionToken++
+        profileLoadToken++
+        personalSpaceLoadToken++
+        // D-A-367: invalidate in-flight moment detail reads and mutations, and
+        // forget which detail the newest read targeted.
+        momentDetailLoadToken++
+        momentMutationToken++
+        momentDetailTargetId = null
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -412,6 +500,19 @@ class AppViewModel(
                 composerError = null,
                 composerNotice = null,
                 momentAction = null,
+                relationAction = null,
+                // D-A-366: a stale target context must not survive the
+                // account switch — otherwise "load more" would combine the
+                // next account's token with the previous target's accountId.
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
+                // D-A-367: moments / opened moment belong to the account being
+                // left; their late responses are invalidated by the token bump.
+                moments = null,
+                openedMoment = null,
             )
         }
     }
@@ -768,14 +869,29 @@ class AppViewModel(
 
     fun loadProfile() {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++profileLoadToken
         _state.update { it.copy(profile = UiState.Loading) }
         scope.launch {
-            when (val result = api.profile(server.baseUrl, token)) {
-                is ApiResult.Success -> _state.update { it.copy(profile = UiState.Content(result.value)) }
-                is ApiResult.Failure -> _state.update { it.copy(profile = result.error.toUiState()) }
+            when (val result = profileFeed.profile(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    if (!ownsProfile(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(profile = UiState.Content(result.value)) }
+                }
+                is ApiResult.Failure -> {
+                    if (!ownsProfile(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(profile = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    /**
+     * A profile response may be written only if it belongs to the newest refresh
+     * *and* the active account is the one it was requested for (D-A-365).
+     */
+    private fun ownsProfile(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == profileLoadToken && _state.value.activeAccount?.key == accountKey
 
     /** Restore an unfinished draft (appendix G) or seed it from the loaded profile. */
     fun openProfileEditor() {
@@ -864,22 +980,33 @@ class AppViewModel(
 
     fun loadRelations() {
         val (server, token) = context() ?: return
+        val loadToken = ++relationLoadToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relations = UiState.Loading) }
         scope.launch {
-            when (val result = api.relations(server.baseUrl, token)) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(
-                        relations = if (result.value.items.isEmpty()) {
-                            UiState.Empty
-                        } else {
-                            UiState.Content(result.value.items)
-                        },
-                    )
+            when (val result = relationFeed.relations(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    if (!ownsRelations(loadToken, accountKey)) return@launch
+                    _state.update {
+                        it.copy(
+                            relations = if (result.value.items.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Content(result.value.items)
+                            },
+                        )
+                    }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relations = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelations(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(relations = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    private fun ownsRelations(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == relationLoadToken && _state.value.activeAccount?.key == accountKey
 
     fun sendRelationRequest(recipientAccountId: String, message: String) {
         val (server, token) = context() ?: return
@@ -891,17 +1018,23 @@ class AppViewModel(
             _state.update { it.copy(relationAction = UiState.Failure("请输入对方账号 ID")) }
             return
         }
+        val actionToken = ++relationActionToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relationAction = UiState.Loading) }
         scope.launch {
             val request = RelationRequestCreateRequest(
                 recipientAccountId = recipientAccountId,
                 message = message.ifBlank { null },
             )
-            when (val result = api.createRelationRequest(server.baseUrl, token, request, UuidV7.newId())) {
-                is ApiResult.Success -> _state.update {
-                    it.copy(relationAction = UiState.Content("申请已发送"))
+            when (val result = relationFeed.sendRequest(server.baseUrl, token, request, UuidV7.newId())) {
+                is ApiResult.Success -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = UiState.Content("申请已发送")) }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relationAction = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = result.error.toUiState()) }
+                }
             }
         }
     }
@@ -912,17 +1045,26 @@ class AppViewModel(
             _state.update { it.copy(relationAction = UiState.Failure("请输入申请 ID")) }
             return
         }
+        val actionToken = ++relationActionToken
+        val accountKey = _state.value.activeAccount?.key
         _state.update { it.copy(relationAction = UiState.Loading) }
         scope.launch {
-            when (val result = api.acceptRelationRequest(server.baseUrl, token, requestId, UuidV7.newId())) {
+            when (val result = relationFeed.acceptRequest(server.baseUrl, token, requestId, UuidV7.newId())) {
                 is ApiResult.Success -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
                     _state.update { it.copy(relationAction = UiState.Content("已接受申请")) }
                     loadRelations()
                 }
-                is ApiResult.Failure -> _state.update { it.copy(relationAction = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsRelationAction(actionToken, accountKey)) return@launch
+                    _state.update { it.copy(relationAction = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    private fun ownsRelationAction(actionToken: Int, accountKey: ServerAccountKey?): Boolean =
+        actionToken == relationActionToken && _state.value.activeAccount?.key == accountKey
 
     // ---------------------------------------------------------------- conversations / chat
 
@@ -1833,6 +1975,13 @@ class AppViewModel(
                 chatDraft = "",
                 chatAction = null,
                 chatReadSeq = null,
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
+                moments = null,
+                openedMoment = null,
                 actionMessage = when {
                     failure != null -> UiState.Failure(
                         "切换账号失败：${failure.message ?: "本地会话不可用"}",
@@ -1862,6 +2011,13 @@ class AppViewModel(
                 chatDraft = "",
                 chatAction = null,
                 chatReadSeq = null,
+                personalSpace = null,
+                personalSpaceAccountId = null,
+                personalSpaceCursor = null,
+                personalSpaceHasMore = false,
+                personalSpaceLoadingMore = false,
+                moments = null,
+                openedMoment = null,
                 screen = AppScreen.Auth,
                 actionMessage = if (failure == null) {
                     UiState.Content("已退出当前账号")
@@ -1946,9 +2102,18 @@ class AppViewModel(
     fun loadMomentDetail(momentId: String? = null) {
         val (server, token) = context() ?: return
         val id = momentId ?: (_state.value.openedMoment as? UiState.Content)?.value?.momentId ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++momentDetailLoadToken
+        momentDetailTargetId = id
         _state.update { it.copy(openedMoment = UiState.Loading) }
         scope.launch {
-            when (val result = api.momentDetail(server.baseUrl, token, id)) {
+            val result = momentActions.momentDetail(server.baseUrl, token, id)
+            // D-A-367: only the newest detail read for the moment still open
+            // under the same account may write back. A late read from the
+            // previous account, or from a detail the user has since replaced,
+            // is dropped instead of overwriting the current page and feed.
+            if (!ownsMomentDetail(loadToken, accountKey, id)) return@launch
+            when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
                         openedMoment = UiState.Content(result.value),
@@ -1960,6 +2125,17 @@ class AppViewModel(
             }
         }
     }
+
+    /** True only for the newest detail read of the still-active account (D-A-367). */
+    private fun ownsMomentDetail(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+        momentId: String,
+    ): Boolean =
+        loadToken == momentDetailLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            momentDetailTargetId == momentId
 
     /** Opens the composer and restores the server draft plus the locally kept audience. */
     fun openMomentComposer() {
@@ -2091,11 +2267,17 @@ class AppViewModel(
         }
         val (server, token) = context() ?: return
         if (_state.value.composerBusy) return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         val key = momentPublishKey ?: UuidV7.newId().also { momentPublishKey = it }
         persistComposerDraft()
         _state.update { it.copy(composerBusy = true, composerError = null, composerNotice = UiState.Loading) }
         scope.launch {
-            when (val result = api.publishMoment(server.baseUrl, token, composer.toPublishRequest(), key)) {
+            val result = momentActions.publishMoment(server.baseUrl, token, composer.toPublishRequest(), key)
+            // D-A-367: a publish that completes after the user switched accounts
+            // must not touch the next account's composer, draft keys or feed.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     momentPublishKey = null
                     momentDraftKey = null
@@ -2146,18 +2328,22 @@ class AppViewModel(
             }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         val key = momentAudienceKey ?: UuidV7.newId().also { momentAudienceKey = it }
         _state.update { it.copy(momentAction = UiState.Loading) }
         scope.launch {
-            when (
-                val result = api.updateMomentAudience(
-                    server.baseUrl,
-                    token,
-                    moment.momentId,
-                    choice.toSpec(),
-                    key,
-                )
-            ) {
+            val result = momentActions.updateMomentAudience(
+                server.baseUrl,
+                token,
+                moment.momentId,
+                choice.toSpec(),
+                key,
+            )
+            // D-A-367: a late audience result from the previous account must not
+            // rewrite the next account's detail page or banner.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     momentAudienceKey = null
                     _state.update {
@@ -2176,9 +2362,15 @@ class AppViewModel(
 
     fun deleteMoment(momentId: String) {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++momentMutationToken
         _state.update { it.copy(momentAction = UiState.Loading) }
         scope.launch {
-            when (val result = api.deleteMoment(server.baseUrl, token, momentId, UuidV7.newId())) {
+            val result = momentActions.deleteMoment(server.baseUrl, token, momentId, UuidV7.newId())
+            // D-A-367: a late delete result from the previous account must not
+            // remove an identically keyed moment from the next account's feed.
+            if (!ownsMomentMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(
                         screen = it.momentDetailParent,
@@ -2192,6 +2384,12 @@ class AppViewModel(
             }
         }
     }
+
+    /** True only for the newest moment mutation of the still-active account (D-A-367). */
+    private fun ownsMomentMutation(actionToken: Int, accountKey: ServerAccountKey?): Boolean =
+        actionToken == momentMutationToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
 
     fun openPersonalSpace(accountId: String) {
         _state.update {
@@ -2213,6 +2411,8 @@ class AppViewModel(
         if (loadMore && (!_state.value.personalSpaceHasMore || _state.value.personalSpaceLoadingMore)) return
         val existing = (_state.value.personalSpace as? UiState.Content)?.value.orEmpty()
         val cursor = if (loadMore) _state.value.personalSpaceCursor else null
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++personalSpaceLoadToken
         _state.update {
             it.copy(
                 personalSpace = if (loadMore) it.personalSpace else UiState.Loading,
@@ -2220,7 +2420,18 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.personalSpace(server.baseUrl, token, accountId, cursor)) {
+            val result = personalSpaceFeed.personalSpace(
+                server.baseUrl,
+                token,
+                accountId,
+                cursor,
+                OpenchatApiClient.DEFAULT_PAGE_SIZE,
+            )
+            // D-A-366: only the newest request for the target still open under
+            // the same account may write back. Late pages from the previous
+            // account/target are dropped rather than merged into the next one.
+            if (!ownsPersonalSpace(loadToken, accountKey, accountId)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     val merged = if (loadMore) {
                         MomentFeed.merge(existing, result.value.value.items)
@@ -2245,6 +2456,20 @@ class AppViewModel(
             }
         }
     }
+
+    /**
+     * A personal-space page may be written only if it belongs to the newest
+     * request, the active account is the one it was requested for, and the
+     * target account is still the one the user has open (D-A-366).
+     */
+    private fun ownsPersonalSpace(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+        targetAccountId: String,
+    ): Boolean =
+        loadToken == personalSpaceLoadToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.personalSpaceAccountId == targetAccountId
 
     fun dismissMomentAction() {
         _state.update { it.copy(momentAction = null) }
