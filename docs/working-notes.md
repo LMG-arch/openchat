@@ -9130,3 +9130,15 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - Grep `AppViewModel.kt` 中消息相关 `scope.launch` 与 token 字段，确认现状后直接落盘。
 - 收口顺序：定向测试 → 全量 `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段
   → 决策 D-A-368 + 进度表证据 → 合回 `develop`。
+
+### 2026-11-28 D-A-368 实施进展（判据 + 全量 Android 绿）
+
+- 新增 `data/MessageSendGateway.kt`（`MessageSendGateway` + `HttpMessageSendGateway` 仅转发）。
+- `AppViewModel.deliver()` 捕获 `accountKey`，成功 / 失败回写前经 `ownsMessageDelivery`
+  （当前账号一致 && `chat.conversationId` 一致 && `outgoing` 仍含 `localId`）校验，否则 `return@launch`。
+- 判据 `MessageSendStaleResponseTest` **4 项**全绿；全量 `:client:android:testDebugUnitTest --rerun-tasks`
+  **231 项 / 0 失败**（`D:/work/toolchain/tmp/da368-full.log`）。
+- 决策 D-A-368 已写 `docs/decisions-auto.md`（提交 `893db1d`）。
+- 下一步：负向验证（`ownsMessageDelivery` 恒真 → ①②③ 应 FAILED、④绿）→ `dev check` 13 阶段
+  （`devcheck-da368.log` 运行中）→ 进度表门禁证据 → 合回 `develop`。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
