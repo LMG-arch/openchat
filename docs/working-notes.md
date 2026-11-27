@@ -8863,3 +8863,13 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   ③ 旧刷新晚到不覆盖新列表；④ 正常路径（含空列表 Empty）回归。
 - 定向测试已绿（`D:/work/toolchain/tmp/da363-target.log`）。下一步：负向验证 → 全量 Android 单测 → dev check 13 阶段
   → 决策 D-A-363 → 进度补记 → 合回 develop。
+
+### 2026-11-27 D-A-363 实施进展（负向验证与全量）
+
+- 判据收紧：`RelationStaleResponseTest` ② 原断言「不是 `UiState.Failure`」对 `ApiFailure.Network → UiState.Offline`
+  不具区分力，负向验证时未红；改为「切换后 `relations` 保持 `null`」，并改用 `ApiFailure.Server` 覆盖 `Failure` 映射（收紧，不放松）。
+- 负向验证：`ownsRelations` 临时恒真 → ①②③ **FAILED**、④仍绿（`D:/work/toolchain/tmp/da363-neg2.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **210 项 / 0 失败**（206 → +4，`da363-full.log`）。
+- 决策 D-A-363 已写 `docs/decisions-auto.md`。
+- 下一步：提交 → `dev check` 13 阶段 → 进度表补门禁证据 → 合回 develop → 工作树归零。

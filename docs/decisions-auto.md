@@ -5077,3 +5077,10 @@
   - **依据**：规格 v1.1.3 账号 / 会话隔离（旧上下文结果不得污染当前页面）；D-A-360 / D-A-361 的旧上下文回写修复口径；硬约束 5「实现必须可运行、可验证」。
   - **验证**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/ListFeedStaleResponseTest.kt` **4 项**（可控网关阻塞分页响应）——① 旧账号会话页晚到不填新账号列表、不恢复游标；② 旧刷新晚到不覆盖最新列表与游标；③ 旧账号动态流晚到不填新账号；④ 正常路径回归。**先红后绿**：临时把 `ownsConversationList` / `ownsMomentFeed` 改为恒真 → ①②③ **FAILED**（④ 仍绿，符合预期），`cp` 逐字节还原后 `cmp` 一致、4 项全绿；全量 `:client:android:testDebugUnitTest --rerun-tasks` **206 项 / 0 失败**（202 → +4）。
   - **取舍**：不取消分页协程（同 D-A-361：请求体小、取消语义复杂，用请求身份丢弃更窄）；token 不重置（`owns*` 已含账号校验，登出后 `activeAccount == null` 亦会丢弃）；不改列表合并 / 游标语义，只在回写前加身份门。
+
+- **2026-11-27 关系列表的晚到响应隔离（D-A-363，D-A-361 / D-A-362 同族加固）**：无新增 T 编号；不改 AC / CT / 契约 / 冻结基线。
+  - **问题**：`loadRelations()` 的 `scope.launch` 与前两轮修复的会话列表 / 动态流同构——没有请求身份与账号身份校验。`switchAccount` / 登出后旧账号的关系列表响应（成功或失败）晚到会填进新账号的 `relations` 状态，等于把「谁的好友」跨账号泄漏；同一账号内，较旧的刷新晚到也会覆盖较新刷新写入的列表。
+  - **决定**：① 新增 `data/RelationGateway`（生产实现 `HttpRelationGateway` 仅转发 `OpenchatApiClient` 的关系列表路由）；`AppViewModel` 追加带生产默认值的构造参数 `relationFeed`，生产默认即原绑定，测试可注入可控网关。② `relationLoadToken` 单调计数，每次加载取号；成功与失败回写前统一经 `ownsRelations` 校验「仍是最新请求」且「当前账号仍是发起时的账号」，否则丢弃（不写列表、不写失败态）。③ `resetTransientState()`（`switchAccount` / `signOut` 调用）递增 token，切号 / 登出即令在途请求失效。
+  - **依据**：规格 v1.1.3 账号隔离（旧上下文结果不得污染当前页面）；D-A-361 / D-A-362 的旧上下文回写修复口径；硬约束 5「实现必须可运行、可验证」。
+  - **验证**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/RelationStaleResponseTest.kt` **4 项**（可控网关阻塞响应）——① 旧账号成功列表晚到不填新账号；② 旧账号失败晚到不把新账号打成失败 / 离线态（失败态用 `ApiFailure.Server` 以覆盖 `UiState.Failure` 映射）；③ 旧刷新晚到不覆盖最新列表；④ 正常路径（含空列表 Empty）回归。**先红后绿**：临时把 `ownsRelations` 改为恒真 → ①②③ **FAILED**（④ 仍绿，符合预期），`cp` 逐字节还原后 `cmp` 一致、4 项全绿；全量 `:client:android:testDebugUnitTest --rerun-tasks` **210 项 / 0 失败**（206 → +4）。
+  - **取舍**：不取消加载协程（同 D-A-361 / 362：请求体小、取消语义复杂，用请求身份丢弃更窄）；token 不重置（`ownsRelations` 已含账号校验，登出后 `activeAccount == null` 亦会丢弃）；不改列表合并语义，只在回写前加身份门。② 首版断言只检查「不是 `UiState.Failure`」，而 `ApiFailure.Network` 映射为 `UiState.Offline`，该断言对网络失败不具区分力（负向验证时该项未红）；已改为「切换后关系状态保持 `null`」并用 `ApiFailure.Server` 触发 `Failure` 映射，判据不放松而是收紧。

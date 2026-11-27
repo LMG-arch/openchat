@@ -79,19 +79,21 @@ class RelationStaleResponseTest {
     fun `a late relation-list failure from the previous account does not fail the new account`(): Unit = runBlocking {
         val relations = ControllableRelationFeed()
         relations.hold(0)
-        relations.respond(0, ApiResult.Failure(ApiFailure.Network("网络不可用")))
+        relations.respond(0, ApiResult.Failure(ApiFailure.Server(500, "OCH-9001", "internal")))
         val vm = viewModel(relations)
 
         vm.loadRelations()
         withTimeout(5_000) { while (relations.callCount < 1) delay(10) }
         vm.switchAccount(bob)
+        vm.state.value.relations shouldBe null
 
         relations.release(0)
         withTimeout(5_000) { relations.returned(0).await() }
         delay(200)
 
-        // A's failure must not be rendered in B's session.
-        (vm.state.value.relations is UiState.Failure) shouldBe false
+        // A's failure must not be rendered in B's session, not even as a mapped
+        // offline/permission state: B never asked for its own list, so it stays null.
+        vm.state.value.relations shouldBe null
     }
 
     @Test
