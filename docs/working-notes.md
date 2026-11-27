@@ -8842,3 +8842,10 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - `dev check` 13 阶段运行中（`D:/work/toolchain/tmp/da362-dc13.log`）。
 - 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-27 D-A-362 收口
+
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da362-dc13.log`，13 段逐段 `[PASS]`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；CK-13 扫描面 **947 文件**零命中；CK-14 OK）。
+- 进度表已补 D-A-362 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
