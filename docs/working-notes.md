@@ -8771,3 +8771,12 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 决策 D-A-360 已写 `docs/decisions-auto.md` 并提交 `9fbc3c4`。
 - `dev check` 13 阶段后台运行中（`D:/work/toolchain/tmp/da360-dc13.log`）。
 - 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+
+### 2026-11-27 D-A-360 收口
+
+- 补 `resetTransientState()` / `openChat()` 的 `sending = false`（取消可能落在 `sendMessage` 挂起点），提交 `f3f54ae`；
+  KDoc 归位 `ca50a0f`。
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da360-dc13c.log`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；13 段逐段 `[PASS]`）。
+- 决策与进度表证据已补写。下一步：提交文档 → 合回 develop → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
