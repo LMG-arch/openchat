@@ -26,6 +26,7 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMomentFeedGateway
+import openchat.client.android.data.HttpMomentGateway
 import openchat.client.android.data.HttpPersonalSpaceGateway
 import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
@@ -35,6 +36,7 @@ import openchat.client.android.data.MomentDraftMemory
 import openchat.client.android.data.ProfileGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.MomentFeedGateway
+import openchat.client.android.data.MomentGateway
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.PersonalSpaceGateway
