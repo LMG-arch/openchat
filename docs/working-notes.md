@@ -8705,3 +8705,23 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   `dev test unit: OK (867 test(s), 0 failed)`（860 → 867）；契约 23 项 OK；CK-13 **941 文件**零命中；CK-14 OK）。
 - 进度表已补 D-A-359 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+
+## 2026-11-27 D-A-360 开工（审查交接遗留：图片上传协程在切号 / 登出 / 切会话时未被取消）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；承接 2026-11-21 23:43 审查交接 SUGGESTION-1 末尾的独立加固建议
+  （「image 上传 job 未被跟踪，可在修复时补齐」）。D-A-359 只解决了选择集容器的并发结构安全，未解决协程生命周期。
+- 现状：`sendPickedImages()` 在 `scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)` 中 `launch`，无 job 句柄；
+  `openChat()` / `resetTransientState()`（`switchAccount` / `signOut` 调用）只 `imageSelection.clear()`，不取消上传协程。
+- 风险（按真 bug 修）：上传中切会话 / 切号 / 登出后协程继续跑，把旧会话的媒体继续上传并向旧服务器发送消息；
+  切号后后续发送写入新账号状态（跨账号串扰）；signOut 后仍占用网络与凭证。与 D-A-343 BLOCKER-1（录音泄漏）同族。
+- 设计（宁窄不宽）：
+  1. `AppViewModel` 增 `private var imageUploadJob: Job?`；`sendPickedImages()` 内 `imageUploadJob = scope.launch {...}`；
+     已有 `uploadingImages` 前置校验之外补 `imageUploadJob?.isActive == true` 直接 return（同一时刻至多一个批次，不排队）。
+  2. `resetTransientState()` 与 `openChat()` 在 clear 选择集**之前** `imageUploadJob?.cancel(); imageUploadJob = null`。
+  3. 协程内在发送前与每张图之间 `ensureActive()`；`finally` 只在句柄仍是自己时清空，避免旧协程清掉新批次句柄。
+  4. 取消 ≠ 失败：被取消批次不写 FAILED 文案、不新增 pending 行；已进入 `sendMessage` 的消息由既有幂等键兜底。
+- 判据 `ImageUploadJobCancellationTest`（3 项）：① 上传阻塞中途走 reset 路径 → 协程 `isActive == false` 且假 API 零新调用；
+  ② 取消后 `uploadingImages == false`、选择集为空；③ 正常路径回归（一批 2 张按序发送、句柄最终为 null）。
+- 下一步：读 `AppViewModel.sendPickedImages / resetTransientState / openChat` 与 `ImageUploadPipelineTest` /
+  `TransientStateResetTest` 夹具 → 先写判据（先红）→ 实现 → `:client:android:testDebugUnitTest --rerun-tasks` →
+  `dev check` 13 阶段 → 决策 D-A-360 → 进度补记 → 合回 develop。
