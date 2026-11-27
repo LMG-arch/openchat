@@ -8706,6 +8706,27 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 进度表已补 D-A-359 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
 
+## 审查交接 2026-11-27 19:28（增量审查：基线 d9437d7 → 审查 HEAD 81ba4dd，火眼眼）
+
+**边界**：本段为定时增量审查发现，**不新增 T 编号**、**不改三件套文档版本**、**不放宽 AC / CT / 契约**。D-A-359（容器并发锁）已在 c5274a7 / bb83156 闭合，本段不重复交接；下列发现若需改契约请停下登记待裁决（本条不需要）。
+
+### SUGGESTION-1：切号 / 登出无法取消在途图片上传，旧账号结果写进新账号 UI state
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1214`（`scope.launch` 无 Job 引用）、`:312-345`（`resetTransientState()` 只取消 `voiceTickJob`、无上传 job）、`:1230-1233` + `:1295-1309`（协程收尾 `_state.update`）、`:1190-1191`（server/token/conversation 快照捕获）。
+- **现象**：账号 A 选中图片并执行 `sendPickedImages()` 后，在上传尚未完成时切号（`switchAccount`）或登出（`signOut`）。`resetTransientState()` 只 `imageSelection.clear()`，但发起上传的 `scope.launch` 没有保存 Job、无从取消，仍以捕获的旧 `server` / `token` / `conversation` 继续 `uploadAll` 与 `sendMessage`。随后 `onState`（:1230-1233）与收尾块（:1295-1309）把 A 的 `imageUploads` 进度、`outgoing` 消息行、`imageAction = "已发送 N 张图片"` 写进**当前（已切到 B）的** `_state`；`loadMessages()`（:1310）也按新账号上下文触发。用户看到的是 B 界面却出现 A 的发送结果与进度。
+- **为何是真 bug**：① D-A-343 `resetTransientState()` 的契约就是「Drop everything tied to the account currently in use」，其 KDoc（:303-310）明确列举麦克风、草稿、图片 outbox、clip 缓存；图片**上传协程**是唯一遗漏面。② 与同文件的 voice 路径不对称——voice 有 `voiceTickJob?.cancel()`（:313-314）并能停麦克风，图片上传却没有任何取消句柄。③ `prepared` 在 :1193 已从 `imageSelection.images` 取出独立快照，`clear()` 不影响它，所以 clear 之后上传与发送**照常进行**，不是偶发时序问题——消息会以旧身份发到旧会话且不可回滚。④ 这是跨账号状态污染与数据边界失配，属真实可复现缺陷；与已闭合的 D-A-359 容器锁是不同的 file:line、不同的失效面（容器锁解决 CME，本条解决生命周期与身份隔离）。
+  - **定级说明**：定为 SUGGESTION（触发需「上传中切号/登出」的组合操作，非主路径）；若产品口径要求严格跨账号隔离，可裁决定为 BLOCKER。
+- **具体修复**：
+  1. 新增 `private var imageUploadJob: Job? = null`，`sendPickedImages()` 的 `scope.launch` 改为给该字段赋值，末尾 `finally` 置空（注意避免覆盖新 job）。
+  2. `resetTransientState()` 增加 `imageUploadJob?.cancel()` + 置空；cancel 协作式生效，`queue.uploadAll` 的网络挂起点会响应。
+  3. 收尾 `_state.update` 与 `steps.forEach` 发送前做账号二次校验（例如捕获发起时的 `activeAccount.key`，发送前比对当前 `_state.value.activeAccount?.key`，不一致即 `break` 且不写回 A 的结果），堵住「已发出消息无法回滚」的窗口。
+  4. 保持公共 API、契约、AC/CT 零改动。
+- **建议的负向验证单测**（放 `TransientStateResetTest.kt`）：用可控 `MediaGateway`（`requestUpload` 里用 latch 挂住）启动 `sendPickedImages()`，再调 `switchAccount(bob)`；断言（a）上传 job 被取消（latch 释放后无 `sendMessage` 调用、无 `outgoing` 新增）、（b）B 的 `state.value.imageUploads` / `imageAction` 不出现 A 的内容。**先红后绿**：临时移除 `imageUploadJob?.cancel()` 与账号二次校验 → 该用例 FAILED；逐字节还原后全绿。
+
+### 链路健康附带发现（非源码缺陷，仅登记）
+
+- `D:/work/claude-run/loop.log` 在 `2026-11-22 02:05:52`（第 66 轮）至 `2026-11-27 19:22:51` 之间约 5 天无任何新行，`STATUS.md` 同步冻结于 02:05:50——这是一段真实停摆空窗。审查触发瞬间 supervisor 于 19:22:59 重新拉起 loop（PID 16088 为 loop.ps1 真身、11380 为 supervisor.ps1 真身，命令行已核对；claude.exe 7692 在第 1 轮）。无 STOP.flag / QUOTA-EXHAUSTED.flag。审查者**未自行重启**。已写 `SURVEILLANCE-ALERT.txt` 记录现象，请用户确认停摆原因（宿主休眠 / 上游额度）。
+
 ## 2026-11-27 D-A-360 开工（审查交接遗留：图片上传协程在切号 / 登出 / 切会话时未被取消）
 
 - 无 T 编号（79 完成 / T-P8-02 缺席 B-004）；承接 2026-11-21 23:43 审查交接 SUGGESTION-1 末尾的独立加固建议
