@@ -89,6 +89,7 @@ class MediaSendJobCancellationTest {
         gateway.calls shouldBe 1
         vm.state.value.uploadingImages shouldBe false
         vm.state.value.pickedImages shouldBe emptyList()
+        vm.state.value.sending shouldBe false
         vm.state.value.outgoing shouldBe emptyList()
     }
 
@@ -107,6 +108,7 @@ class MediaSendJobCancellationTest {
         gateway.calls shouldBe 1
         vm.state.value.uploadingImages shouldBe false
         vm.state.value.pickedImages shouldBe emptyList()
+        vm.state.value.sending shouldBe false
         vm.state.value.outgoing shouldBe emptyList()
     }
 
@@ -169,6 +171,7 @@ class MediaSendJobCancellationTest {
         gateway.calls shouldBe 1
         vm.state.value.uploadingImages shouldBe false
         vm.state.value.pickedImages shouldBe emptyList()
+        vm.state.value.sending shouldBe false
         vm.state.value.outgoing shouldBe emptyList()
         vm.state.value.activeAccount?.displayName shouldNotBe null
     }
