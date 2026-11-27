@@ -318,6 +318,14 @@ class AppViewModel(
     /** True once the user typed in the composer; an in-flight draft fetch must not clobber it. */
     private var composerLocalEdited = false
 
+    /** Cancels in-flight media batches when leaving a conversation or account (D-A-360). */
+    private fun cancelMediaSendJobs() {
+        imageUploadJob?.cancel()
+        imageUploadJob = null
+        voiceUploadJob?.cancel()
+        voiceUploadJob = null
+    }
+
     /**
      * Drop everything tied to the account currently in use (D-A-343, code review
      * BLOCKER-1). Recording keeps the microphone open, the tick job keeps firing
@@ -328,13 +336,6 @@ class AppViewModel(
      * target server is known to exist — a rejected switch must not destroy the
      * still-active account's recording or draft (D-A-347, SUGGESTION-2).
      */
-    private fun cancelMediaSendJobs() {
-        imageUploadJob?.cancel()
-        imageUploadJob = null
-        voiceUploadJob?.cancel()
-        voiceUploadJob = null
-    }
-
     private fun resetTransientState() {
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
