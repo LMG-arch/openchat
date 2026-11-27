@@ -8795,3 +8795,13 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
 - 判据 `MessageHistoryStaleResponseTest`：① 旧会话成功页晚到不覆盖新会话消息与游标、不触发旧会话 markRead；
   ② 旧会话失败页晚到不把新会话打成 Failure；③ 旧会话 markRead 晚到确认（seq 更大）不推进新会话已读位置；④ 正常路径回归。
 - 下一步：写判据（先红）→ 实现（已在工作树）→ `:client:android:testDebugUnitTest --rerun-tasks` → 负向验证 → `dev check` → 决策/进度 → 合回 develop。
+
+### 2026-11-27 D-A-361 实施进展
+
+- 实现（工作树）：`data/MessageHistoryGateway` + `HttpMessageHistoryGateway`；`AppViewModel` 增 `messageHistory` 构造参数（默认生产绑定）、
+  `messageLoadToken` 与 `ownsMessagePage()`；`loadMessages` 成功 / 失败回写前校验；`markRead` 确认按会话匹配才推进 `chatReadSeq`。
+- 判据 `MessageHistoryStaleResponseTest` 4 项：首跑**全绿**；负向验证（`ownsMessagePage` 恒真 + `chatReadSeq` 无条件推进）→ ①②③ **FAILED**、④仍绿，
+  `cp` 还原后 `cmp` IDENTICAL。全量 `:client:android:testDebugUnitTest --rerun-tasks` **202 项 / 0 失败**（198 → +4，`D:/work/toolchain/tmp/da361-full.log`）。
+- 决策 D-A-361 已写入 `docs/decisions-auto.md`。
+- `dev check` 13 阶段后台运行中（`D:/work/toolchain/tmp/da361-dc13.log`）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
