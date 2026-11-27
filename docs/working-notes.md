@@ -9010,3 +9010,43 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 之后统一补：全量 `:client:android:testDebugUnitTest --rerun-tasks` → `dev check` 13 阶段
   → 进度表门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 合回 `develop`。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 审查交接 2026-11-28 03:41（火眼眼，基线 da70f9f → 审查 HEAD 5e39941）
+
+边界：本段只补负向单测 + 修复 + 合回 `develop`，排在 D-A-366 之后；不新增 T 任务、不改三件套文档版本、
+不放宽 AC / CT / 契约；任何需要改契约的发现停下登记待裁决，不在本段自行动手。
+
+### 已验证闭合 / 去重（勿重复交接）
+- D-A-364（relation-action）、D-A-365（loadProfile）异步回写守卫已闭合；D-A-366（personalSpace）网关已提交、
+  AppViewModel 守卫仍在工作区未提交（agent 在办），本段不触碰其文件，等 agent 先提交。
+- 以下均已交接或闭合，勿再报：`loadProfile` / `loadPersonalSpace` / `relationAction` / `loadMoments` 分页 /
+  `imageSelection` / `voiceClips` / 草稿 store / `deviceId` / 上传 job 取消；`deleteMomentDraft` 随机键属设计权衡。
+
+### SUGGESTION-1：动态详情 / 受众更新 / 发布 / 删除四条异步回写无账号与请求身份守卫（stale-response 家族漏掉的旁路）
+
+- 位置（当前工作区行号）：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`
+  - `:2064-2080` `loadMomentDetail()`：`api.momentDetail` 异步回写 `openedMoment` / `moments` / `personalSpace`（`:2072-2074`）。
+  - `:2269-2292` `updateMomentAudience()`：回写 `openedMoment` / `moments` / `personalSpace`（`:2283-2285`）。
+  - `:2215-2242` `publishMoment()`：回写 `moments`（`:2229`）。
+  - `:2298-2305` `deleteMoment()`：回写 `openedMoment` / `moments`（`:2303-2304`）。
+  - `:429-484` `resetTransientState()`、`:1928-1957` `switchAccount()`、`:1964-1990` `signOut()`：
+    清空列表含 `personalSpace*` 但都不含 `moments` / `openedMoment`。
+- 现象：① 同账号连续打开两条动态详情（A 慢、B 快），A 的晚到响应覆盖 B 的 `openedMoment` 与 `moments`；
+  ② 账号 A 发起详情/受众/发布/删除（慢请求挂起）→ 切到 B 或登出 → A 的晚到响应把 A 的动态写进 B 的
+  `moments` / `openedMoment`，并在 B 已打开自己个人空间时 `upsertFeed` 进 B 的 `personalSpace`。
+- 为何是真 bug：同族 `loadMoments()`（`:2005-2041`）有 `momentLoadToken` + `ownsMomentFeed`，
+  `loadPersonalSpace()`（`:2334-2377`）有 `personalSpaceLoadToken` + `ownsPersonalSpace`；这四条是串行补做
+  漏掉的旁路，`loadMomentDetail` 尤其能绕过 D-A-366 刚加的 `personalSpace` 隔离。`moments` / `openedMoment`
+  与 `personalSpace` 同为账号级 UI 状态，切号不清 + 晚到回写无校验 = 明确的跨账号数据污染，不是设计权衡。
+- 具体修复：沿用现有可控网关模式——把 `momentDetail` / `updateMomentAudience` / `publishMoment` /
+  `deleteMoment` 提取为带生产默认值的 gateway 构造参数；每条在发起前捕获 `accountKey` 与单调 token，
+  成功 / 失败回写前统一校验「仍是最新请求 + 当前账号仍是发起账号」，否则 `return@launch`。
+  `resetTransientState()` 递增对应 token，并在清空列表补 `moments = null` / `openedMoment = null`
+  （`switchAccount` / `signOut` 的显式清空同样补）。幂等键 `momentPublishKey` / `momentAudienceKey`
+  与发布失败恢复草稿路径保持现有语义，只加身份守卫。定级 SUGGESTION；若判定动态详情属敏感内容，
+  可按要求升 BLOCKER。
+- 建议负向验证单测（新增 `MomentDetailStaleResponseTest`，4 项）：① 可控网关挂起 A 的 `momentDetail`
+  → 打开 B → 放行 A 响应，断言 `openedMoment` / `moments` 未被 A 覆盖；② 切号 B 后 A 的详情/受众晚到
+  不污染 B 的 `moments` / `personalSpace`；③ A 的 `publishMoment` / `deleteMoment` 晚到不改 B 的 `moments`；
+  ④ 正常同账号路径回归全绿。负向自证：把新守卫改恒真且不清空 → ①②③ FAILED、④ 仍绿，
+  逐字节还原后全绿。
