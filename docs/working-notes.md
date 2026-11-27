@@ -8881,3 +8881,23 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   A 的「申请已发送」/ 失败横幅会写进 B 的 `relationAction`。严重度低于列表数据泄漏（仅瞬时动作横幅），
   但仍属旧上下文回写。若下一轮无 T 任务可做，按 D-A-361/362/363 同口径加 `relationActionToken` + 账号校验，
   判据复用 `RelationStaleResponseTest` 的可控网关模式。
+
+## 2026-11-27 D-A-364 开工（关系动作的晚到响应 / 跨账号回写隔离）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。接 D-A-361 / D-A-362 / D-A-363 同族最后一项：
+  `sendRelationRequest` / `acceptRelationRequest` 的 `scope.launch` 无请求身份与账号身份校验，
+  上传 / 网络挂起中切号或登出后，A 的「申请已发送」/ 失败横幅会写进 B 的 `relationAction`；
+  accept 成功后还会无条件 `loadRelations()`（按新账号发起一次与用户操作无关的刷新）。
+- 设计（宁窄不宽）：
+  1. `data/RelationGateway` 扩 `sendRequest` / `acceptRequest` 两方法；`HttpRelationGateway` 转发原
+     `OpenchatApiClient.createRelationRequest / acceptRelationRequest`（生产行为一字不变）。
+     `AppViewModel` 两动作改走 `relationFeed`，测试可注入可控网关。
+  2. `relationActionToken` 单调计数：动作发起时 `++` 并捕获 `accountKey`；成功 / 失败回写前经
+     `ownsRelationAction(token, accountKey)` 校验「仍是最新动作」且「当前账号仍是发起时账号」。
+  3. `resetTransientState()` 递增 `relationActionToken`（切号 / 登出即失效）。
+  4. accept 成功后的 `loadRelations()` 仅在未失效时触发；`Loading` 同步写入保持原样。
+- 判据 `RelationActionStaleResponseTest` 4 项：① 旧账号发送成功晚到不写新账号横幅；
+  ② 旧账号发送失败晚到不污染新账号；③ 旧账号接受成功晚到不写横幅且不触发新账号关系刷新；
+  ④ 正常路径（发送成功 / 接受成功 + 刷新）回归。
+- 下一步：写判据（先红）→ 扩网关 + 守卫 → 定向测试 → 负向验证 → 全量 Android 单测 →
+  `dev check` 13 阶段 → 决策 D-A-364 → 进度补记 → 合回 develop。
