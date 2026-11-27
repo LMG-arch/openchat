@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
+import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
@@ -177,7 +178,7 @@ class MessageSendStaleResponseTest {
             while (vm.state.value.outgoing.none { it.delivery == OutgoingDelivery.FAILED }) delay(10)
         }
         vm.state.value.sending shouldBe false
-        vm.state.value.chatAction.shouldBeInstanceOf<UiState.Failure>()
+        vm.state.value.chatAction.shouldBeInstanceOf<UiState.Offline>()
     }
 
     private fun message(id: String, conversationId: String) = MessageView(
