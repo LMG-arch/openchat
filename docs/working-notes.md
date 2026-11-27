@@ -9091,3 +9091,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 落最小骨架（MomentGateway + 构造参数）→ commit；再改四条函数 → commit；再写
   `MomentDetailStaleResponseTest` 4 项 + 定向测试 + 负向验证 → 全量 Android → `dev check` → 进度 / 决策 → 合回 develop。
+
+
+### 2026-11-28 D-A-367 定向验证（判据已绿 / 负向已红）
+
+- `MomentDetailStaleResponseTest` 5 项全绿（`D:/work/toolchain/tmp/da367-target.log`，tests=5 failures=0）。
+- 负向验证：`ownsMomentDetail` / `ownsMomentMutation` 同时改恒真 → ①②③⑤ 共 4 项 FAILED、
+  正常路径回归仍绿（`da367-neg.log`），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **227 项 / 0 失败**
+  （214 → +4 D-A-365 → +4 D-A-366 → +5 D-A-367；`da367-full.log`）。
+- 下一步：`dev check` 13 阶段（`devcheck-da367.log` 运行中）→ 决策 D-A-366 / D-A-367 +
+  进度表门禁证据 → 合回 develop。
