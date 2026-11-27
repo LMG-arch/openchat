@@ -9151,3 +9151,60 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   （`devcheck-da368.log`；Python 单元 867 / 0；契约 23 / 0；CK-13 958 文件零命中；CK-14 OK）。
 - 决策 D-A-368（`893db1d`）、进展（`b9c247e`）、进度表门禁证据已落盘。
 - 下一步：合回 `develop` → 工作树归零 → 下一任务编号 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 终态加固 D-A-369：群控制台异步回写身份守卫（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席不伪造。
+- 承接 D-A-365—368 的 stale-response 家族收口：本轮审查群控制台（群列表 / 群详情 / 成员）的读写旁路。
+
+### 现状（已核）
+- `loadGroups()`（`:2556`）、`loadGroupDetail()`（`:2655` 附近）无请求令牌 / 账号校验；后者先后写
+  `openedGroup` 与 `groupMembers`，失败分支只写 `openedGroup`。
+- `createGroup` / `acceptGroupInvite` / `renameOpenedGroup` / `inviteGroupMember` /
+  `changeGroupMemberRole` / `removeGroupMember` / `leaveOpenedGroup` / `dissolveOpenedGroup`
+  的成功 / 失败均无条件回写 `groupBusy` / `groupAction` / `openedGroup` / `screen`，并可能触发
+  `loadGroups()` / `loadGroupDetail()`；切号 / 登出 / 切群后晚到结果会污染新账号或新群界面。
+- `resetTransientState()` 递增了其它域的 token，但群相关组未清空（虽然 switchAccount/signOut 另有清理，需核对）。
+
+### 设计决策（已定，直接实现，不再推演）
+- 新增 `data/GroupGateway.kt`：`GroupGateway` 接口含 `groups` / `group` / `groupMembers` /
+  `createGroup` / `acceptGroupInvite` / `renameGroup` / `inviteGroupMember` /
+  `changeGroupMemberRole` / `removeGroupMember` / `leaveGroup` / `dissolveGroup`，
+  `HttpGroupGateway(api)` 逐个转发，生产行为不变。
+- `AppViewModel` 构造参数 `groupActions: GroupGateway = HttpGroupGateway(api)`。
+- token：`groupListLoadToken`（列表读）、`groupDetailLoadToken`（详情 + 成员读）、
+  `groupMutationToken`（8 个写动作共用）。守卫：
+  - `ownsGroupList(token, accountKey)` = 最新列表请求 && 当前账号未变。
+  - `ownsGroupDetail(token, accountKey, conversationId)` = 最新详情请求 && 当前账号未变 &&
+    `openedGroup` 仍是该 `conversationId`。
+  - `ownsGroupMutation(token, accountKey)` = 最新写 && 当前账号未变。
+- 所有成功 / 失败回写前统一校验，不通过 `return@launch`（不写状态、不跳屏、不触发后续加载）。
+- `resetTransientState()` 递增三 token 并清空 `groups` / `openedGroup` / `groupMembers` /
+  `groupBusy` / `groupAction`；`switchAccount()` / `signOut()` 同组字段一并清空。
+- 幂等键与 `GroupConsole` 角色校验语义不变，仅加身份守卫。
+
+### 下一步
+- 落 `GroupGateway.kt` + 构造参数骨架 → commit。
+- 改 `loadGroups` / `loadGroupDetail` / 8 个写动作 → commit。
+- 新增 `GroupStaleResponseTest` 4—5 项 → 定向测试 → 负向验证（守卫恒真 → 核心用例红、正常路径绿）
+  → 全量 Android → `dev check` 13 阶段 → 决策 D-A-369 + 进度证据 → 合回 `develop`。
+
+### 2026-11-28 D-A-369 实施进展（判据 / 负向 / 全量 Android）
+
+- 判据 `GroupStaleResponseTest` **6 项**全绿（`D:/work/toolchain/tmp/da369-target.log`，BUILD SUCCESSFUL；
+  XML tests=6 failures=0）。
+- 负向验证：三个守卫同时改恒真 → ①②③④⑤ 共 **5 项 FAILED**、正常路径回归仍绿
+  （`da369-neg.log`，6 tests / 5 failed），`cp` 还原后 6 项全绿。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **237 项 / 0 失败**
+  （231 → +6，`da369-full.log`）。
+- 决策 D-A-369 已写 `docs/decisions-auto.md`。
+- 下一步：`dev check` 13 阶段 → 进度表门禁证据 → commit → 合回 `develop` → 工作树归零。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-28 D-A-369 收口（门禁绿）
+
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da369b.log`；
+  `dev test unit: OK (867 test(s), 0 failed)`；契约 23 / 0；CK-13 扫描 960 文件零命中；CK-14 OK）。
+- 决策 D-A-369（含门禁证据）与进度表证据已落盘。
+- 下一步：commit → 合回 `develop` → 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
