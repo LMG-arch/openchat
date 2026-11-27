@@ -9142,3 +9142,12 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 下一步：负向验证（`ownsMessageDelivery` 恒真 → ①②③ 应 FAILED、④绿）→ `dev check` 13 阶段
   （`devcheck-da368.log` 运行中）→ 进度表门禁证据 → 合回 `develop`。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-11-28 D-A-368 收口（门禁绿 / 负向已红）
+
+- 负向验证：`ownsMessageDelivery` 恒真 → ①②③ **FAILED**、④正常路径仍绿（`da368-neg.log`），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL，`git status` 零残留。
+- 全量 Android **231 / 0**（`da368-full.log`）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**
+  （`devcheck-da368.log`；Python 单元 867 / 0；契约 23 / 0；CK-13 958 文件零命中；CK-14 OK）。
+- 决策 D-A-368（`893db1d`）、进展（`b9c247e`）、进度表门禁证据已落盘。
+- 下一步：合回 `develop` → 工作树归零 → 下一任务编号 T-P8-02（B-004 真机缺失，缺席不伪造）。
