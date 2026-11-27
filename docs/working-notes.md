@@ -8901,3 +8901,56 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   ④ 正常路径（发送成功 / 接受成功 + 刷新）回归。
 - 下一步：写判据（先红）→ 扩网关 + 守卫 → 定向测试 → 负向验证 → 全量 Android 单测 →
   `dev check` 13 阶段 → 决策 D-A-364 → 进度补记 → 合回 develop。
+
+## 审查交接 2026-11-27 23:38（基线 81ba4dd → 审查 HEAD da70f9f）
+
+**边界（fire-eye 只读审查，给 Claude Code agent）**：本段两条发现均为纯客户端 UI 状态隔离加固，
+不新增 T 任务、不改动三件套文档版本、不放宽任何 AC / CT / 契约；行号以审查 HEAD `da70f9f` 的已提交版本为准
+（交接写入时工作区有 agent 的 D-A-364 WIP，行号会漂移，勿按工作树行号定位）。无需改契约，无待裁决事项。
+**排序**：这两条排在 agent 当前进行中的 D-A-364（relation-action）**之后**处理，不打断在办工作；
+D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
+
+### 上轮交接闭合核验（简要）
+- D-A-360（上轮 sendPickedImages 上传 job 取消）：`imageUploadJob` / `voiceUploadJob` + LAZY 启动先赋句柄再 start +
+  `cancelMediaSendJobs()` 接入 `resetTransientState()`/`openChat()` + 批次内 `ensureActive()`；`MediaSendJobCancellationTest` 5 项，闭合，无回归。
+- D-A-361（messageHistory）/ D-A-362（ListFeedGateway）/ D-A-363（RelationGateway）：token + owns* 守卫 + 成功/失败双分支 + reset 递增，
+  负向验证均先红后绿；D-A-363 的 71f92a7 把失败判据从「非 Failure」收紧为「relations 保持 null」（覆盖 Offline 误映射），合理，闭合。
+
+### SUGGESTION-1：`loadProfile()` 缺请求身份 / 账号身份守卫（跨账号资料串号）
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:787`（方法），回写 `:792`（Success）/ `:793`（Failure）；
+  `switchAccount()` `:1836`、二次 `loadProfile()` `:1874`；`signOut()` `:1877`；`resetTransientState()` `:392` 未递增任何 profile token。
+- **现象**：`loadProfile()` 在 `scope.launch` 内用发起时的 `server/token` 调 `api.profile()`，成功/失败都直接
+  `_state.update { profile = ... }`，既不校验「是否仍是最新资料请求」，也不校验「当前账号是否仍是发起时账号」。
+- **为何是真 bug**：账号 A 的资料请求在途（`profile = Loading`）时切号到 B，`switchAccount()` 先把 `profile = null` 再为 B 调
+  `loadProfile()`；若 A 的晚到响应晚于 B 到达，`UiState.Content(A 的资料)` 会直接写进 B 的界面 → 跨账号资料串号显示
+  （A 的昵称/头像/签名出现在 B 会话）。失败回写同理会把 B 打成 A 请求的错误态。与已修的 D-A-363 关系列表泄漏同族同根因，仅遗漏 profile 这一处。
+- **具体修复**：按 D-A-363 同口径——① 提取 `data/ProfileGateway`（`profile(server, token)`），生产实现 `HttpProfileGateway` 仅转发
+  `api.profile`，`AppViewModel` 加带生产默认值的构造参数供测试注入；② 增 `profileLoadToken` 单调计数，入口 `++` 并捕获 `accountKey`，
+  成功/失败回写前经 `ownsProfile(token, accountKey)` 校验「仍是最新请求且当前账号未变」否则 `return@launch`；
+  ③ `resetTransientState()` 递增 token（切换/登出即失效，切号已有的 `profile=null` 保持）。零契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / AC / CT 改动。
+- **建议负向验证单测**：新建 `ProfileStaleResponseTest`，复用 `RelationStaleResponseTest` 可控网关模式——
+  ① hold 账号 A 的 profile 响应 → 切号 B → release A：断言 `profile` 不含 A 的数据且不被覆盖为 A 的错误态；
+  ② 旧账号失败晚到不把 B 打成 Failure；③ 同账号旧刷新晚到不覆盖新刷新；④ 正常路径回归。
+  负向验证把 `ownsProfile` 改恒真 → ①②③ FAILED、④仍绿，还原后全绿。
+
+### SUGGESTION-2：`loadPersonalSpace()` 缺守卫，且切号 / 登出不清空个人空间状态
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:2239`（方法），回写 `:2261`（Success）/ `:2270`（Failure）；
+  `resetTransientState()` `:392`、`switchAccount()` `:1836`、`signOut()` `:1877` 均未重置 `personalSpace` / `personalSpaceAccountId` /
+  `personalSpaceCursor` / `personalSpaceHasMore` / `personalSpaceLoadingMore`，且无 personalSpace 专属 token（`:395`-`:397` 只递增 conversation/moment/relation 三个）。
+- **现象**：`loadPersonalSpace()` 异步回写无 token / 账号校验；切号或登出时个人空间整组状态（含目标 accountId）全部残留。
+- **为何是真 bug**：两层叠加——(a) 账号 A 打开某人空间 X、请求在途时切号到 B，A 的晚到分页直接写进 B 的 `personalSpace`；
+  (b) 更严重的是 `personalSpaceAccountId` 残留为 X，B 若触发「加载更多」会用 B 的 token + X 的 accountId 请求，把 A 的查看上下文带进 B；
+  即便晚到响应被屏蔽，残留的 personalSpace 页也会在 B 主动重开个人空间前显示 A 的数据。与已修的 D-A-362 动态流泄漏同族，遗漏个人空间这条读路径。
+- **具体修复**：① 提取 `data/PersonalSpaceGateway`（`personalSpace(server, token, accountId, cursor)`），生产实现仅转发 `api.personalSpace`，
+  加带生产默认值的构造参数；② 增 `personalSpaceLoadToken` + `ownsPersonalSpace(token, accountKey, targetAccountId)`，成功/失败回写前校验；
+  ③ `resetTransientState()` 递增 token 并把 `personalSpace = null` / `personalSpaceAccountId = null` / `personalSpaceCursor = null` /
+  `personalSpaceHasMore = false` / `personalSpaceLoadingMore = false`；`switchAccount()` `:1850`-`:1872` 与 `signOut()` `:1880`-`:1901` 的清理块同步补这组字段。零契约改动。
+- **建议负向验证单测**：新建 `PersonalSpaceStaleResponseTest`（同可控网关模式）——
+  ① hold A 的空间页 → 切号 B → release：断言 `personalSpace` 不含 A 数据且不恢复 A 的游标；
+  ② 切号后 `personalSpaceAccountId == null`，B 的 loadMore 用 B 上下文；③ 失败晚到不污染 B；④ 正常路径回归。
+  负向验证把守卫改恒真且不清空 → ①②③ FAILED、④绿，还原后全绿。
+
+### 去重清单（勿重复交接）
+- D-A-347 / 350 / 353 / 356（持久化 best-effort）、D-A-360（上传 job 取消）、D-A-361（消息历史）、
+  D-A-362（会话/动态列表）、D-A-363（关系列表）、D-A-364（关系动作，agent 在办）均已交接或闭合。
+- `deleteMomentDraft` 随机键此前已标注为设计权衡，不报。
