@@ -22,7 +22,9 @@ import openchat.client.android.core.toUiState
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.KeyValueStore
+import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MomentDraftMemory
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
@@ -274,6 +276,12 @@ class AppViewModel(
      */
     private val mediaGatewayFactory: (ServerProfile, String) -> MediaGateway =
         { server, token -> HttpMediaGateway(api, server.baseUrl, token) },
+    /**
+     * Message-history routes (D-A-361). Defaults to the production HTTP binding;
+     * tests inject one that can hold a page open to prove a stale response is
+     * never applied to the conversation the user has since opened.
+     */
+    private val messageHistory: MessageHistoryGateway = HttpMessageHistoryGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -295,6 +303,14 @@ class AppViewModel(
      */
     private var imageUploadJob: Job? = null
     private var voiceUploadJob: Job? = null
+    /**
+     * Monotonic id of the newest message-page request (D-A-361). A response is
+     * applied only if it is still the newest request *and* the open conversation
+     * is still the one it was fetched for; otherwise a slow page from the
+     * previous chat would overwrite the current chat's history, cursor and read
+     * position.
+     */
+    private var messageLoadToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -981,6 +997,7 @@ class AppViewModel(
         if (loadMore && (!_state.value.messageHasMore || _state.value.messagesLoadingMore)) return
         val existing = (_state.value.messages as? UiState.Content)?.value.orEmpty()
         val cursor = if (loadMore) _state.value.messageCursor else null
+        val loadToken = ++messageLoadToken
         _state.update {
             it.copy(
                 messages = if (loadMore) it.messages else UiState.Loading,
@@ -988,8 +1005,9 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.messages(server.baseUrl, token, conversation.conversationId, cursor)) {
+            when (val result = messageHistory.page(server.baseUrl, token, conversation.conversationId, cursor)) {
                 is ApiResult.Success -> {
+                    if (!ownsMessagePage(loadToken, conversation.conversationId)) return@launch
                     val page = result.value.value
                     val merged = mergeHistory(if (loadMore) existing else emptyList(), page.items)
                     _state.update {
@@ -1008,15 +1026,22 @@ class AppViewModel(
                     }
                     if (!loadMore) markRead(conversation, merged)
                 }
-                is ApiResult.Failure -> _state.update {
-                    it.copy(
-                        messages = if (loadMore) it.messages else result.error.toUiState(),
-                        messagesLoadingMore = false,
-                    )
+                is ApiResult.Failure -> {
+                    if (!ownsMessagePage(loadToken, conversation.conversationId)) return@launch
+                    _state.update {
+                        it.copy(
+                            messages = if (loadMore) it.messages else result.error.toUiState(),
+                            messagesLoadingMore = false,
+                        )
+                    }
                 }
             }
         }
     }
+
+    /** True only for the newest page request of the still-open conversation (D-A-361). */
+    private fun ownsMessagePage(loadToken: Int, conversationId: String): Boolean =
+        loadToken == messageLoadToken && _state.value.chat?.conversationId == conversationId
 
     /** Best-effort, monotonic read cursor. Failure never blocks reading. */
     private fun markRead(conversation: ConversationSummary, messages: List<MessageView>) {
@@ -1027,12 +1052,18 @@ class AppViewModel(
         if (previous != null && target <= previous) return
         _state.update { it.copy(chatReadSeq = target) }
         scope.launch {
-            when (val result = api.markRead(server.baseUrl, token, conversation.conversationId, target, UuidV7.newId())) {
+            when (val result = messageHistory.markRead(server.baseUrl, token, conversation.conversationId, target, UuidV7.newId())) {
                 is ApiResult.Success -> {
                     val confirmed = result.value
                     _state.update {
                         it.copy(
-                            chatReadSeq = advanceReadPosition(it.chatReadSeq, confirmed.lastReadSeq),
+                            // A late confirmation for a chat the user already left must
+                            // not move the open chat's read position (D-A-361).
+                            chatReadSeq = if (it.chat?.conversationId == confirmed.conversationId) {
+                                advanceReadPosition(it.chatReadSeq, confirmed.lastReadSeq)
+                            } else {
+                                it.chatReadSeq
+                            },
                             conversations = (it.conversations as? UiState.Content)?.let { content ->
                                 UiState.Content(
                                     content.value.map { summary ->

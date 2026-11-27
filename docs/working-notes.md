@@ -8780,3 +8780,38 @@ D-A-350 设备级三项、D-A-353 `deviceId()` 均已交接闭合，勿重复；
   `dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；13 段逐段 `[PASS]`）。
 - 决策与进度表证据已补写。下一步：提交文档 → 合回 develop → 工作树归零。
   下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-27 D-A-361 开工（会话历史分页响应晚到覆盖当前会话）
+
+- 无 T 编号（79 完成 / T-P8-02 缺席 B-004）。承接 D-A-360 同族的「旧上下文回写」问题：
+  `loadMessages()` 的 `scope.launch` 无请求身份，切会话后旧会话的分页响应仍会写
+  `messages / messageCursor / messageHasMore / chatReadSeq`；`markRead` 的晚到确认也会推进新会话的已读位置。
+- 设计（宁窄不宽）：
+  1. 提取 `data/MessageHistoryGateway`（page + markRead），生产实现 `HttpMessageHistoryGateway` 仍走原 `OpenchatApiClient`；
+     `AppViewModel` 构造参数 `messageHistory` 默认即原行为，测试注入可控网关。
+  2. `messageLoadToken` 单调计数：成功 / 失败回写前校验「仍是最新请求」且 `_state.value.chat.conversationId` 未变，否则丢弃。
+  3. `markRead` 确认回写 `chatReadSeq` 前校验 `it.chat?.conversationId == confirmed.conversationId`；
+     会话列表与 `chat` 行的已读位置更新保持原语义（按 conversationId 匹配）。
+- 判据 `MessageHistoryStaleResponseTest`：① 旧会话成功页晚到不覆盖新会话消息与游标、不触发旧会话 markRead；
+  ② 旧会话失败页晚到不把新会话打成 Failure；③ 旧会话 markRead 晚到确认（seq 更大）不推进新会话已读位置；④ 正常路径回归。
+- 下一步：写判据（先红）→ 实现（已在工作树）→ `:client:android:testDebugUnitTest --rerun-tasks` → 负向验证 → `dev check` → 决策/进度 → 合回 develop。
+
+### 2026-11-27 D-A-361 实施进展
+
+- 实现（工作树）：`data/MessageHistoryGateway` + `HttpMessageHistoryGateway`；`AppViewModel` 增 `messageHistory` 构造参数（默认生产绑定）、
+  `messageLoadToken` 与 `ownsMessagePage()`；`loadMessages` 成功 / 失败回写前校验；`markRead` 确认按会话匹配才推进 `chatReadSeq`。
+- 判据 `MessageHistoryStaleResponseTest` 4 项：首跑**全绿**；负向验证（`ownsMessagePage` 恒真 + `chatReadSeq` 无条件推进）→ ①②③ **FAILED**、④仍绿，
+  `cp` 还原后 `cmp` IDENTICAL。全量 `:client:android:testDebugUnitTest --rerun-tasks` **202 项 / 0 失败**（198 → +4，`D:/work/toolchain/tmp/da361-full.log`）。
+- 决策 D-A-361 已写入 `docs/decisions-auto.md`。
+- `dev check` 13 阶段后台运行中（`D:/work/toolchain/tmp/da361-dc13.log`）。
+- 下一步：读 `EXIT=` / `ALL 13 STAGES GREEN` → 进度表补记 → 提交 → 合回 develop → 工作树归零。
+
+### 2026-11-27 D-A-361 收口
+
+- 首轮 `da361-dc13.log` 在测试阶段被中断（无 `EXIT=`），原样重跑 `da361-dc13b.log`：
+  **ALL 13 STAGES GREEN / `EXIT=0`**（`dev test unit: OK (867 test(s), 0 failed)`；契约 23 项 OK；
+  CK-13 扫描面 **945 文件**零命中；CK-14 OK）。
+- 补 `MessageHistoryGateway.kt` 文件末尾换行（仅格式，无行为变化）。
+- 进度表已补 D-A-361 门禁证据。下一步：提交 → 合回 `develop` → 工作树归零。
+  下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+  后续无 T 编号时继续做终态质量加固（旧上下文异步回写同族 / 审查交接），不重复已闭合项。
