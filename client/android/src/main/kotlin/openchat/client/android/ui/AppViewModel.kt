@@ -26,10 +26,12 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMomentFeedGateway
+import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MomentDraftMemory
+import openchat.client.android.data.ProfileGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.MomentFeedGateway
 import openchat.client.android.data.NetworkMonitor
@@ -302,6 +304,12 @@ class AppViewModel(
      * the current account.
      */
     private val relationFeed: RelationGateway = HttpRelationGateway(api),
+    /**
+     * Self-profile route (D-A-365). Defaults to the production HTTP binding;
+     * tests inject one they can hold open to prove a late profile from the
+     * previous account, or from an older refresh, is never applied.
+     */
+    private val profileFeed: ProfileGateway = HttpProfileGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -356,6 +364,13 @@ class AppViewModel(
      * an accept could trigger a relation refresh the user never asked for.
      */
     private var relationActionToken = 0
+    /**
+     * Monotonic id of the newest profile refresh (D-A-365). The self-profile
+     * belongs to one account; a late response from the previous account must not
+     * overwrite the next account's profile (a cross-account leak of name/avatar/
+     * signature), and an older refresh must not overwrite a newer one.
+     */
+    private var profileLoadToken = 0
     private var voiceTakeId: String? = null
     private var voiceTakeBytes: ByteArray? = null
     /**
@@ -404,6 +419,7 @@ class AppViewModel(
         momentLoadToken++
         relationLoadToken++
         relationActionToken++
+        profileLoadToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -796,14 +812,29 @@ class AppViewModel(
 
     fun loadProfile() {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++profileLoadToken
         _state.update { it.copy(profile = UiState.Loading) }
         scope.launch {
-            when (val result = api.profile(server.baseUrl, token)) {
-                is ApiResult.Success -> _state.update { it.copy(profile = UiState.Content(result.value)) }
-                is ApiResult.Failure -> _state.update { it.copy(profile = result.error.toUiState()) }
+            when (val result = profileFeed.profile(server.baseUrl, token)) {
+                is ApiResult.Success -> {
+                    if (!ownsProfile(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(profile = UiState.Content(result.value)) }
+                }
+                is ApiResult.Failure -> {
+                    if (!ownsProfile(loadToken, accountKey)) return@launch
+                    _state.update { it.copy(profile = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    /**
+     * A profile response may be written only if it belongs to the newest refresh
+     * *and* the active account is the one it was requested for (D-A-365).
+     */
+    private fun ownsProfile(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
+        loadToken == profileLoadToken && _state.value.activeAccount?.key == accountKey
 
     /** Restore an unfinished draft (appendix G) or seed it from the loaded profile. */
     fun openProfileEditor() {

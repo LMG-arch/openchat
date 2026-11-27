@@ -8970,3 +8970,23 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 2. `loadPersonalSpace()` 的守卫 + 切号 / 登出清空 personalSpace 组（SUGGESTION-2，残留 accountId 最严重）。
 - 均为纯客户端状态隔离，零契约改动；复用 D-A-361/362/363/364 的可控网关模式。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 D-A-365 自身资料晚到响应隔离（最小落盘轮）
+
+### 已完成步骤
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/ProfileGateway.kt`：
+  `ProfileGateway` 接口 + `HttpProfileGateway` 生产实现（仅转发 `OpenchatApiClient.profile`）。
+- `AppViewModel`：新增带生产默认值的构造参数 `profileFeed`；新增 `profileLoadToken` 单调计数与
+  `ownsProfile(loadToken, accountKey)`；`loadProfile()` 成功 / 失败回写前校验「最新请求 + 当前账号」，
+  否则 `return@launch`；`resetTransientState()` 递增 `profileLoadToken`。
+- 新增判据 `client/android/src/test/kotlin/openchat/client/android/ui/ProfileStaleResponseTest.kt` 4 项
+  （旧账号成功 / 失败晚到、旧刷新覆盖、正常路径）。
+- 定向测试 4/0 全绿（`D:/work/toolchain/tmp/da365-target.log`）；负向验证 `ownsProfile` 恒真 →
+  ①②③ FAILED、④仍绿（`da365-neg.log`），还原后全绿。
+- 决策 D-A-365 已写入 `docs/decisions-auto.md`，进度已写入 `docs/01-progress.md`。
+
+### 下一步
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks`（预期 218 项）→ `dev check` 13 阶段
+  → 进度表补门禁证据（覆盖 D-A-364 + D-A-365）→ 合回 `develop` → 工作树归零。
+- 下一候选：审查交接 SUGGESTION-2（`loadPersonalSpace()` 守卫 + 切号 / 登出清空 personalSpace 组）。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
