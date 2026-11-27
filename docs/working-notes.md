@@ -9067,3 +9067,27 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   ①②③ FAILED、④仍绿（`da366-neg.log`），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
 - 下一步：全量 `:client:android:testDebugUnitTest --rerun-tasks`（预期 218 项）→ `dev check` 13 阶段
   → 进度表补门禁证据（覆盖 D-A-364 / D-A-365 / D-A-366）→ 决策 D-A-366 → 合回 develop。
+
+## 2026-11-28 D-A-367 动态详情 / 受众 / 发布 / 删除晚到响应隔离（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）；承接审查交接 SUGGESTION-1，修 stale-response 家族最后四条旁路。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 设计决策（已定，直接实现，不再推演）
+- 新增 `client/android/src/main/kotlin/openchat/client/android/data/MomentGateway.kt`：
+  `MomentGateway` 接口含 `momentDetail` / `updateMomentAudience` / `publishMoment` / `deleteMoment` 四方法，
+  `HttpMomentGateway(api)` 仅转发到现有 `OpenchatApiClient`，生产行为不变。
+- `AppViewModel` 构造参数 `momentActions: MomentGateway = HttpMomentGateway(api)`。
+- 单调计数：`momentDetailLoadToken`（详情读）、`momentMutationToken`（受众 / 发布 / 删除写共用）。
+  守卫：`ownsMomentDetail(loadToken, accountKey, momentId)` = 最新请求 && 当前账号未变 && `openedMoment?.momentId == momentId`；
+  `ownsMomentMutation(token, accountKey)` = 最新写 && 当前账号未变。
+- 四条异步回写统一：发起前捕获 `accountKey = session.account?.accountId` 与 token；成功 / 失败写入前校验，
+  不通过 `return@launch`（不写 Loading 之外的任何状态，也不弹旧账号横幅）。
+- `resetTransientState()` 递增两 token 并清 `moments = null` / `openedMoment = null`；
+  `switchAccount()` / `signOut()` 显式清空同组字段。
+- 幂等键 `momentPublishKey` / `momentAudienceKey` 与发布失败恢复草稿路径语义不变，只加身份守卫。
+
+### 下一步
+- 落最小骨架（MomentGateway + 构造参数）→ commit；再改四条函数 → commit；再写
+  `MomentDetailStaleResponseTest` 4 项 + 定向测试 + 负向验证 → 全量 Android → `dev check` → 进度 / 决策 → 合回 develop。
