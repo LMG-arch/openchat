@@ -9467,6 +9467,20 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 先找到既有 AppViewModel 测试夹具（fakes），落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
 
+### 2026-11-28 D-A-374 定向 / 负向 / 全量（进展）
+- 实现已提交 `6bfac09`：`data/ServerCheckGateway.kt`（`HttpServerCheckGateway` 仅转发
+  `OpenchatApiClient.checkServer`）；`AppViewModel.serverChecks` 带生产默认值；`addServer()` 捕获
+  `checkToken = ++serverCheckToken`，成功 / 失败回写前校验仍是最新探测；`removeServer()` 删除活动账号
+  所属服务器时 `signOut()` + 清 `selectedServer` / 回 `ServerSelection`，删除已选中的非活动服务器时
+  仅清选中态，`serverCheckToken++` 令在途探测失效。
+- 判据 `ServerRecordGuardTest` 4 项：定向 **4 / 0**（`D:/work/toolchain/tmp/da374-target.log`，
+  XML tests=4 failures=0 errors=0）。
+- 负向：摘掉 `addServer` 两处令牌校验 + `removeServer` 选中态 / 会话清理 → ①②③ **3 项 FAILED**、
+  ④正常路径仍绿（`da374-neg.log`，4 tests / 3 failed，EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **257 项 / 0 失败**（253 → +4，
+  `da374-full.log`，XML 汇总 257 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策 D-A-374 / 进度表条目 → commit → 合回 `develop`。
+
 ## 审查交接 2026-11-28 15:57
 
 边界：本段仅交付审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；本轮无需改契约项，若后续判为需改契约则停下登记待裁决。排在 D-A-374（服务器记录移除 / add 探测守卫）之后处理。
@@ -9481,3 +9495,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 为何是真 bug：与 D-A-374 自述意图「stale probe must not steal the auth page from the newer submission」直接冲突——用户显式 selectServer 比在途探测更新、更强，却被覆盖；现有 `ServerRecordGuardTest` 只覆盖 add→add 竞争（`hold(0)` + 二次 addServer），未覆盖 add→select；`serverCheckToken` 仅在 `:733`/`:788` 递增，而 `resetTransientState()`（`:548-645`）递增近 20 个其它令牌却独漏它，switchAccount/signOut 路径同样不受保护。
 - 具体修复：① `selectServer()` 入口 `serverCheckToken++`（显式选择即在途探测作废）；② 根因收口：`resetTransientState()` 增 `serverCheckToken++`，与其余令牌一致，一并覆盖切号/登出；③ 保持 `registry.addServer(profile)` 在守卫前执行（测试已认可该语义），幂等键/契约不动。
 - 建议负向验证单测：`ServerRecordGuardTest` 新增 "an explicit selectServer during a pending add probe keeps the chosen server" —— `hold(0)`、`respond(0, Success(C))`、`vm.addServer(C)` → `vm.selectServer(B)` → `release(0)` → 断言 `selectedServer==B` 且 `screen==Auth`；负向：摘掉 selectServer 的 `serverCheckToken++` → 该用例 FAILED，还原后全绿。
+
+### 2026-11-28 D-A-375 定向 / 负向 / 全量（进展）
+- 实现已提交 `4ffb2b7`：`selectServer()` 入口 `serverCheckToken++`；`resetTransientState()`
+  增 `serverCheckToken++`（覆盖 `switchAccount()` / `signOut()`）；`addServer()` /
+  `removeServer()` 既有语义与幂等键不动。判据 `ServerRecordGuardTest` 新增 2 项（累计 6 项）。
+- 定向 **6 / 0**（`D:/work/toolchain/tmp/da375-target.log`，XML tests=6 failures=0 errors=0）。
+- 负向：摘掉两处递增 → ⑤⑥ **2 项 FAILED**、既有 4 项仍绿（`da375-neg.log`，6 tests / 2 failed，
+  EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **259 项 / 0 失败**（257 → +2，
+  `da375-full.log`，XML 259 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策 D-A-375 / 进度表条目 → commit → 合回 `develop`。
