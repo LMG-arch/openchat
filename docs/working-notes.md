@@ -9323,4 +9323,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   ② 旧账号保存失败晚到不弹新账号横幅；③ 同账号离开编辑页后晚到结果不改写界面；④ 正常路径保存仍生效。
 
 ### 下一步
-- 落网关 + 守卫 → 判据 → 定向 → 负向（守卫恒真） → 全量 Android → `dev check` → 决策 D-A-372 → 合回 develop。
+- 负向（守卫恒真） → 全量 Android → `dev check` → 决策 D-A-372 → 合回 develop。
+
+### 2026-11-28 D-A-372 定向验证
+
+- 网关 + 守卫 + 判据已提交 `16f0bab`（`ProfileGateway.updateProfile`；`profileSubmitToken` +
+  `ownsProfileSubmit(submitToken, accountKey)` 校验最新提交 / 账号 / `ProfileEdit`；`drafts.clear()`
+  仅在守卫通过后执行；`resetTransientState()` 递增令牌）。
+- 定向：`:client:android:testDebugUnitTest --tests "*ProfileSubmitStaleResponseTest" --rerun-tasks`
+  **4 项 / 0 失败**（`D:/work/toolchain/tmp/da372-target.log`，XML tests=4 failures=0 errors=0）。
+- 已完成步骤：设计笔记 → 网关 + 守卫 + 判据 → 定向全绿。
+- 下一步：负向验证（`ownsProfileSubmit` 改恒真应使 ①②③ FAILED、④仍绿，逐字节还原）。
