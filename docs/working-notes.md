@@ -9915,3 +9915,17 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 读 `web/console/src/pages/ModerationPage.vue`（382 行，唯一大页面）与 `src/api/client.js`，
   逐个 `await` / `.then` 回写核对是否有请求代次 / 选中项归属校验；确认后落判据 → 定向 → 负向 → dev check → commit。
+
+### 2026-11-29 D-A-385 实现与判据（进展）
+- 缺陷确认：`ModerationPage.vue` 的 `loadReports` 以 `if (listLoading.value) return` 丢弃并发
+  请求（切过滤条件时旧数据继续显示且旧响应随后覆盖）；`logout()` 不清 `nextCursor` /
+  `listError` / `resolveError`；三个处置函数的成功回写无会话代次校验（登出后晚到响应仍写
+  `lastResult`，并用失效令牌再 `loadReports`）。
+- 修复：`sessionEpoch`（每次 `setToken()` 递增）+ `reportRequestSeq`（每次加载递增）；
+  `resetSessionState()` 清七项瞬时状态（含 `busy` / `loginError`）；`ownsReportResponse()`
+  同时校验请求代次 / 会话代次 / 过滤条件；三个处置函数捕获 epoch，回写与 `busy` 复位均加守卫。
+- 判据 `tests/unit/test_console_moderation_guard.py` 3 项：定向 3 / 0（`da385-target.log`）；
+  负向 A（删两处响应守卫）1 FAILED 并点名（`da385-neg-a.log`，EXIT=1）；负向 B（删 `setToken`
+  两行代次递增）1 FAILED 并点名（`da385-neg-b.log`，EXIT=1）；`cp` 还原 `cmp` RESTORED_IDENTICAL。
+- `npm run build`（输出到 `D:/work/toolchain/tmp/console-build-385`）BUILD_EXIT=0。
+- 下一步：`dev check` 全量 → 决策 / 进度 → commit → 合回 develop。
