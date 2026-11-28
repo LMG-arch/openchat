@@ -9802,3 +9802,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步（交 Claude Code agent）
 - 排在 agent 在办的 D-A-382 之后；先落判据（负向用例真红）→ 再改守卫 → 定向 → 全量 → dev check → 决策 / 进度 → commit → 合回 develop。
 - 基线文件由审查者更新为审查 HEAD `68b2708`；本交接提交自身不作为下轮新提交。
+
+### 2026-11-29 D-A-382 定向 / 负向（进展）
+- 判据 `tests/unit/test_android_token_reset_guard.py` **5 / 0**（定向实跑 OK）。
+- 负向：向真实 `AppViewModel.kt` 类体插入 `private var probeToken: Long = 0L`
+  → ④ **1 项 FAILED** 并点名 `probeToken`（EXIT=1）；`cp` 还原后
+  `cmp` RESTORED_IDENTICAL。
+- 决策 D-A-382 已写入 `docs/decisions-auto.md`。
+- 下一步：`dev check` 13 阶段 → 补门禁证据 → commit → 合回 develop。
