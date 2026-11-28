@@ -10203,3 +10203,32 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `npm run build`（`console-build-392.log`）**BUILD_EXIT=0**。
 - `dev check` 后台运行中（`dc392.log`）；绿后补决策与进度条目 → commit → 合回 develop。
 - **2026-11-29 会话中断复核**：`dc392b.log` 停在 Python 测试阶段、无 `ALL 13 STAGES GREEN` / 无 `EXIT=`，为会话结束导致的进程终止，**不作门禁证据**；工作树干净。已用同一环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc392c.log`。
+
+## 2026-11-29 终态加固 D-A-393：CK-14 夹具随机 SHA 撞手机号规则（跨轮续跑笔记）
+
+### 现象
+- `dc392c.log`：894 项单元测试 1 失败 —— `test_ck14_passes_on_full_repository`，
+  断言输出点名 `d7e5e7f7aed8 docs/privacy-history-content-baseline.json [手机号]`。
+- 单测单独运行 4/4 通过 → 非确定性 flake，与环境无关。
+
+### 根因（已实测确认）
+- 夹具 `tests/unit/test_shallow_history_guard.py` 的 `_FullRepoCase.setUp` 先提交 seed，
+  再把 seed SHA 写进 `docs/privacy-history-content-baseline.json` 并在**下一个提交**里提交；
+  历史内容闸扫描 baseline 之后的 `+` 行，于是随机 SHA 进入 CK-13 手机号正则的输入。
+- 40 位十六进制串中出现 `1[3-9]\d{9}` 的概率实测 **5 / 2000 ≈ 0.25%/次**（`privacy.scan_text` 实测）。
+  随机 SHA 恰好含 11 位纯数字片段即误报。
+- 生产侧同风险：真实 baseline 文件也是 baseline 之后提交，但当前 SHA 干净；属低概率残余风险，
+  本次只修夹具（不削弱 CK-13 生产判据）。
+
+### 决定
+- 在 `setUp` 中循环修正 seed 提交：若 baseline JSON 行被 CK-13 命中，则用递增
+  `GIT_COMMITTER_DATE` `git commit --amend --no-edit` 换 SHA，直到干净（上限 20 次，超出 fail）。
+- 新增独立判据 `test_fixture_baseline_line_is_privacy_clean`：直接断言夹具写入的 baseline JSON
+  不含任何隐私命中，防止将来退回。
+- 不动 `contracts/` / 路由 / 错误码 / 事件 / 迁移 / AC / CT；不改 `release_check` 生产逻辑。
+
+### 下一步
+1. 基于 `develop` 开 `feature/T-P8-08-ck14-fixture-sha-flake`，实现夹具修正 + 判据 + 决策 D-A-393，
+   定向跑 `tests.unit.test_shallow_history_guard` 多次（≥10 次循环确认无 flake），commit，合回 develop。
+2. 把 develop 合回 `feature/T-P8-08-console-client-transport`，重跑完整 `dev check`（新日志 `dc393.log`）。
+3. 绿后补 D-A-392 决策/进度条目与门禁证据 → commit → 合回 develop → 写回断点。
