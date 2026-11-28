@@ -10085,3 +10085,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 落 `ServerRuntime.kt` + `Main.kt` 接线 + `DataRoot` 空值口径 + Kotlin 判据（默认 / 显式 / 空值 /
   相对路径 / 接线源码断言）→ 定向 `:server:jvm:test` → `dev check` → 决策/进度 → commit。
+
+### 2026-11-29 D-A-389 收口
+- 判据 `ServerRuntimeTest` **6 / 0**；负向（`Main` 还原旧写法）`main entry…` **1 FAILED**（`da389-neg.log`，EXIT=1），`cmp` RESTORED_IDENTICAL。
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc389.log`；unit **886 / 0**、contract 23 / 0、CK-13 扫描面 **978 文件**零命中、CK-14 OK）。
+- 受影响文档判据复跑：`test_acceptance_report_evidence_guard.py` 4 / 0；`test_progress_commit_evidence_guard.py` 4 / 0。
+- 决策 D-A-389 与进度条目、AC-23 证据引用（`ServerRuntimeTest`）已补。
+- 下一步：commit 文档 → 合回 `develop` → 记录合并哈希 → 写回断点（下一任务仍为 T-P8-02，B-004 真机缺失）。
