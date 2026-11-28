@@ -9427,3 +9427,42 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da373.log`；
   unit 867/0、contract 23/0、CK-13 966 文件零命中、CK-08 662 代码文件无违禁能力、CK-14 OK）。
 - 进度表 D-A-373 条目已补门禁证据。下一步：commit → 合回 develop → 补合并哈希。
+
+## 2026-11-28 D-A-374 服务器记录删除 / 校验的选中态一致性与晚到响应（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷面（服务器注册表，此前 D-A-360~373 未覆盖）：
+  1. `removeServer(server)`（AppViewModel:759）只做 `registry.removeServer` + `refreshServers`，
+     不清理 `selectedServer`：删除当前选中的服务器后，`selectedServer` 仍指向已不存在的记录，
+     `currentServer()` 继续返回它；Auth/ServerSelection 页会在下一次提交时用一条幽灵记录。
+  2. UI（OpenchatRoot.kt:165）对每一行都提供删除，**包括正在承载活动账号的服务器**。删除后
+     `sessions` 的活动会话 / live 连接仍指向该服务器，`activeAccount` 仍显示，界面看似正常，
+     后续请求继续发往用户已「忘记」的服务器——与「删除即不再使用」的用户预期相反。
+  3. `addServer()`（AppViewModel:717）的 `api.checkServer` 晚到结果无请求令牌：并发添加两台服务器时，
+     先发起的慢响应会覆盖后发起的结果（`selectedServer` / `screen` / `actionMessage` 被旧结果改写）。
+- 非契约改动：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+
+### 已定设计（直接实现，不再推演）
+- 新增单调 `serverCheckToken`；`addServer()` 发起前捕获 `val checkToken = ++serverCheckToken`，
+  成功与失败回写前校验 `checkToken == serverCheckToken`，不通过 `return@launch`。
+- `removeServer(server)`：
+  - 先 `registry.removeServer` 并递增 `serverCheckToken`（在途校验不得再把状态拉回 Auth）；
+  - 若被删服务器是活动会话所属服务器（`sessions.activeAccount?.key?.serverId == server.serverId`
+    或 `sessions.activeAccount` 对应 registry 已无该 server），执行 `sessions.signOut()` +
+    `resetTransientState()`，清空账号域状态，`activeAccount = null`、`screen = ServerSelection`；
+  - 否则若 `selectedServer?.serverId == server.serverId`，清空 `selectedServer` 并把
+    `screen = ServerSelection`（不打断其它账号的活动会话）；
+  - 统一 `refreshServers()` 收尾。
+- 判据新增 `ServerRecordStaleTest`（VM 级，沿用既有 fake 注册表 / 会话 / API 测试夹具）：
+  ① 删除非活动但已选中的服务器 → `selectedServer == null`、`screen == ServerSelection`，
+     活动账号保持不变；
+  ② 删除活动账号所属服务器 → `activeAccount == null`、账号域状态清空、`screen == ServerSelection`，
+     且 `sessions.signOut()` 被调用；
+  ③ 并发 `addServer`：先发起的慢成功后到，不覆盖后发起成功写入的 `selectedServer`；
+  ④ 正常路径：单独 `addServer` 仍写入服务器并进入 Auth。
+- 负向：摘掉 `removeServer` 的选中态清理（与 `serverCheckToken` 校验）→ ①②③ FAILED、④绿；
+  逐字节还原后全绿。
+
+### 下一步
+- 先找到既有 AppViewModel 测试夹具（fakes），落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
