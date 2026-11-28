@@ -85,17 +85,27 @@ class VoicePlaybackStaleResponseTest {
             val reader = ControllableMediaReader()
             val vm = viewModel(reader, RecordingPlayer())
             reader.holdDownload("a")
+            reader.respondDownload("b", ApiResult.Success(byteArrayOf(1)))
 
             vm.toggleVoicePlayback("a")
             withTimeout(5_000) { reader.downloadStarted("a").await() }
             vm.switchAccount(bob)
             vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
 
+            // The new account starts its own clip while the previous account's
+            // download is still in flight.
+            vm.toggleVoicePlayback("b")
+            withTimeout(5_000) { while (vm.state.value.voicePlayback !is VoicePlaybackState.Playing) delay(10) }
+            val playingB = vm.state.value.voicePlayback
+            (playingB as VoicePlaybackState.Playing).mediaId shouldBe "b"
+
             reader.respondDownload("a", ApiResult.Failure(ApiFailure.Network("解码失败")))
             withTimeout(5_000) { reader.downloadReturned("a").await() }
             delay(200)
 
-            vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+            vm.state.value.voicePlayback shouldBe playingB
+            vm.toggleVoicePlayback("b")
+            vm.state.value.voicePlayback shouldBe VoicePlaybackState.Paused("b", 0, 0)
         }
 
     @Test

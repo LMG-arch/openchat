@@ -9406,3 +9406,19 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 先完成 D-A-372 收口（dev check 全绿 → 决策/进度 → commit → 合回 develop），再开工 D-A-373。
+
+### 2026-11-28 D-A-373 定向 / 负向 / 全量（进展）
+- 实现已提交 `0d162e2`：`VoicePlaybackController.fail(mediaId, message)` 失败归属守卫；
+  `failPlayback()` 先按 UI 快照 `same` 判定、不通过直接 return；新增 `data/MediaReadGateway.kt`
+  与 `HttpMediaReadGateway`、`AppViewModel.mediaReader` 构造参数；`startVoicePlayback()` 捕获
+  `accountKey` + `voicePlaybackToken`，`getMedia` / 下载成功与失败回写前经 `ownsVoicePlayback`
+  校验；`resetTransientState()` 递增令牌。
+- 判据 `VoicePlaybackStaleResponseTest` 4 项：初版跨账号用例仅停在 Idle，负向只能红 2 项；
+  已把用例②强化为「切号后新账号播 B，旧账号 A 晚到失败不改写 `Playing(B)` 且 B 仍可暂停」，
+  定向 4 / 0（`da373-target2.log`）。
+- 负向（`ownsVoicePlayback` 恒真 + `failPlayback` 无条件控制器写 + `fail` 按 `activeMediaId()`）：
+  ①②③ **3 项 FAILED**、④绿（`da373-neg2.log`，4 tests / 3 failed，EXIT=1），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **253 项 / 0 失败**（249 → +4，`da373-full.log`）。
+- 决策 D-A-373 已写入 `docs/decisions-auto.md`。
+- 下一步：`dev check` 13 阶段 → 进度表条目 → commit → 合回 `develop` → 工作树归零。
