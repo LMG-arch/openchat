@@ -9884,3 +9884,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 定向 3 / 0；负向注释 `openChat()` 的 `cancelMediaSendJobs()` → 1 FAILED 并点名；
   `cp` 还原 `cmp` RESTORED_IDENTICAL。
 - `dev check` 运行中（`D:/work/toolchain/tmp/dc384.log`），日志早期出现 1 个 `F`，待收口时定位。
+
+### 2026-11-29 D-A-384 首跑 dc384 失败定位
+- `dev test unit` **875 / 1 failed**，失败项 `test_privacy_scan_surface_guard.ScanSurfaceTest.test_real_repo_surface_equals_all_tracked_text_files`：
+  `scanned` 多出 `tests/unit/test_android_media_reset_guard.py`。
+- 原因：dev check 起跑时该判据文件尚未 `git add`（运行中途才提交 `025c1f7`），
+  `iter_scannable_files` 扫工作树已包含它、`git ls-files` 尚未包含 → 扫描面差一。
+  属并发 / 时序污染，非代码或判据缺陷；工作树已零未提交改动。
+- 处理：文件已跟踪后原样复跑 `dev check` → `dc384b.log`，不复用失败结论、不改判据。
