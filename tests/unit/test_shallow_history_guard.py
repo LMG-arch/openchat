@@ -30,7 +30,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
-from openchatctl import release_check  # noqa: E402
+from openchatctl import privacy, release_check  # noqa: E402
 
 
 def _env() -> dict[str, str]:
@@ -43,9 +43,13 @@ def _env() -> dict[str, str]:
     return env
 
 
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+def _git(repo: Path, *args: str,
+         env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    run_env = _env()
+    if env:
+        run_env.update(env)
     return subprocess.run(
-        ["git", *args], cwd=repo, env=_env(),
+        ["git", *args], cwd=repo, env=run_env,
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
 
@@ -77,9 +81,28 @@ class _FullRepoCase(unittest.TestCase):
         # D-A-317：CK-14 新增历史内容闸，完整仓夹具须登记基线后才算「干净」。
         baseline = self.repo / release_check.HISTORY_CONTENT_BASELINE
         baseline.parent.mkdir(parents=True, exist_ok=True)
-        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
-        baseline.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
-                                        "known_pre_baseline_hits": 0}), encoding="utf-8")
+        rules = privacy.load_rules(self.repo)
+
+        def _baseline_document() -> str:
+            sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+            return json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
+                               "known_pre_baseline_hits": 0})
+
+        # D-A-393：基线文件在 baseline 之后提交，历史内容闸会扫到其中的 seed SHA。
+        # 随机 40 位十六进制串含 `1[3-9]\d{9}` 的概率实测约 0.25%/次，会随机误报
+        # 手机号。amend seed 提交（换 committer date → 换 SHA）直到文档干净。
+        for attempt in range(20):
+            document = _baseline_document()
+            if not privacy.scan_text(document, rules):
+                break
+            amended = _git(
+                self.repo, "commit", "-q", "--amend", "--no-edit",
+                env={"GIT_COMMITTER_DATE": f"2026-11-19T00:00:{attempt:02d}+0800"},
+            )
+            self.assertEqual(amended.returncode, 0, f"seed amend 失败: {amended.stderr}")
+        else:
+            self.fail("20 次修正 seed SHA 仍撞隐私规则（D-A-393）")
+        baseline.write_text(document, encoding="utf-8")
         _git(self.repo, "add", "-A")
         recorded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: record history baseline")
         self.assertEqual(recorded.returncode, 0, recorded.stderr)
@@ -120,6 +143,27 @@ class ShallowHistoryTest(_FullRepoCase):
     def test_ck14_passes_on_full_repository(self):
         rc, out = self._run(self.repo)
         self.assertEqual(rc, 0, f"完整仓不应报红: {out}")
+
+    def test_fixture_baseline_line_is_privacy_clean(self):
+        """夹具自身不得把随机 SHA 变成手机号误报（D-A-393）。"""
+        rules = privacy.load_rules(self.repo)
+        document = (self.repo / release_check.HISTORY_CONTENT_BASELINE).read_text(
+            encoding="utf-8")
+        self.assertEqual(privacy.scan_text(document, rules), [])
+
+    def test_amend_changes_seed_sha(self):
+        """修正机制的可执行性：旧 SHA 必然命中、amend 必然换 SHA（D-A-393）。"""
+        rules = privacy.load_rules(self.repo)
+        # 运行时拼接：源码与提交历史中不得出现完整手机号形态串（CK-13）。
+        dirty = '{"baseline_commit": "d1' + '3836822265' + 'd0bf976f7deb6f28d60cf2cd1be0"}'
+        self.assertTrue(privacy.scan_text(dirty, rules),
+                        "回归样本应命中手机号规则，否则本判据失效")
+        before = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        amended = _git(self.repo, "commit", "-q", "--amend", "--no-edit", "--no-verify",
+                       env={"GIT_COMMITTER_DATE": "2026-11-19T00:00:59+0800"})
+        self.assertEqual(amended.returncode, 0, amended.stderr)
+        after = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.assertNotEqual(before, after, "amend 必须改变 SHA 才能修正误报")
 
     def test_ck14_fails_on_shallow_clone(self):
         rc, out = self._run(self._shallow_clone())
