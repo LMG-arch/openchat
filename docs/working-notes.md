@@ -9980,3 +9980,50 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc386.log`；unit **878 / 0**、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 685.174s`）。
 - D-A-386 决策与进度条目已补；实现+判据 `db362dd`、决策 `fab2c0d`。
 - 分支 `feature/T-P8-08-outbox-deliver-guard` 已合回 `develop`，合并提交 **`aed551c`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-387：进度台账提交哈希证据闸
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-progress-commit-evidence`。
+- 发现：79 个已完成 T 行中 29 行提交列只写「见提交（分支 …）」，无提交对象；
+  D-A-357 只校验非空，分支名可删除 / 改名，`dev trace` 无法回溯。T-P5-07 分支名亦写错。
+- 修复：29 行补真实合并提交哈希（全部 `cat-file -e` 验证）；T-P5-07 分支名更正；
+  新增 `tests/unit/test_progress_commit_evidence_guard.py` 4 项（哈希可解析 / HEAD 祖先 /
+  活体 155 唯一哈希 / 纯函数负向自证）。
+- 零实现 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 进展
+- 定向 **4 / 0**；负向把 T-P1-03 还原为「见提交」→ 1 FAILED 并点名，`cmp` RESTORED_IDENTICAL。
+- 下一步：commit → `dev check` 13 阶段 → 补门禁证据 → 合回 develop。
+
+## 审查记录 2026-11-29 04:17（火眼眼 · 本轮无新缺陷可交接）
+
+### 边界
+- 本段为审查记录而非缺陷交接：不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；无需 Claude Code 改动任何源码。
+- 本轮未发现需改契约的项，无待裁决登记。
+
+### 审查范围（基线 68b2708 → HEAD 4244bab，38 提交）
+- 含业务源码改动的提交仅 4 个：D-A-383（f499b55，上轮交接的 markRead 账号归属）、D-A-385（79eb2bb，审核页会话/请求代次）、D-A-386（db362dd，审核页登录代次）、D-A-387（4244bab，只读台账哈希判据）。其余均为计划/决策/门禁/合并/合并哈希记录。
+
+### 验证闭合（逐路径交叉验证，无回归）
+- D-A-383 markRead：ownsReadConfirmation 校验 confirmed.accountId == accountKey.accountId 且 activeAccount.key 未变；同服务器同会话（群聊）跨账号场景被挡。上游 loadMessages 的 ownsMessagePage 已守会话与代次，整条已读链（loadMessages:1484 → markRead:1537 → ownsReadConfirmation:1595）无串号。
+- D-A-385 审核页：sessionEpoch / reportRequestSeq 双代次 + ownsReportResponse 三重判定（请求最新 + 会话未变 + 过滤未变）；resolveReport / banTarget / unbanTarget 在各 await 后逐步 epoch 校验，busy / listLoading 复位加归属守卫。逐路径推演 login / 刷新 / filter 切换 / 下一页 / 401 / 登出竞态均自洽。
+- D-A-386 登录回写：login 捕获 epoch，setToken 前 + catch + finally 三处守卫；setToken → resetSessionState 复位 busy 与 finally 代次守卫互补，无状态机分裂。
+- D-A-387 台账判据：4 项含活体规模 150+ 唯一哈希、HEAD 祖先校验、纯函数负向自证，只读零契约改动。
+
+### 深度审查且判定无缺陷（去重提醒，勿重复审计）
+- web/console 其余三页（OverviewPage.vue / RegistrationConfigPage.vue / ServerSettingsPage.vue）：仅 onMounted 一次性只读 GET metadata，无会话切换、无异步写回，无 stale-response 面。
+- web/console/src/api/client.js、router.js：只读请求封装与 hash 路由，无状态写回。
+- server/governance/.../AdminAuthService.kt：HMAC 恒定时间校验，格式 → HMAC → 过期任一失败同形 OCH-2001；前端 loadReports 的 401 → setToken('') 处理与之一致，令牌过期可自动登出。
+- 设计权衡不报：审核页「下一页」按钮无 listLoading 禁用（requestId 守卫保证最新请求胜出，连点取最后一次结果，属可接受行为）。
+
+### 结论
+- 本轮 0 条新缺陷、0 条需交接修复项。所有新提交源码均为前序交接缺陷的闭合修复或只读加固。
+
+### 2026-11-29 D-A-387 门禁启动
+- 分支 `feature/T-P8-08-progress-commit-evidence`；HEAD `d44350c`（含 4244bab 判据实现与审查记录），工作树在 `git checkout -- docs/working-notes.md` 还原误删的审查记录后归零。
+- 定向复跑 `python -m unittest discover -s tests/unit -p "test_progress_commit_evidence_guard.py"`：**4 项 OK / 0 失败**（31.8s）。
+- `dev check` 已后台启动（`D:/work/toolchain/run-devcheck-da387.bat` → `D:/work/toolchain/tmp/dc387.log`），环境 `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`。
+- **收口**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc387.log`；unit **882 / 0**（878 → +4）、contract 23 / 0、CK-13 扫描面 **975 文件**零命中、CK-14 OK）。
+- 下一步：commit 决策 / 进度 / 本笔记 → 合回 `develop` → 记录合并哈希；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
