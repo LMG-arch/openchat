@@ -9334,3 +9334,32 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   **4 项 / 0 失败**（`D:/work/toolchain/tmp/da372-target.log`，XML tests=4 failures=0 errors=0）。
 - 已完成步骤：设计笔记 → 网关 + 守卫 + 判据 → 定向全绿。
 - 下一步：负向验证（`ownsProfileSubmit` 改恒真应使 ①②③ FAILED、④仍绿，逐字节还原）。
+
+## 审查交接 2026-11-28 11:51
+
+**边界（遵守）**：不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；本条为纯客户端加固，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动，无需裁决契约。若修复过程中发现必须改契约，停下登记待裁决。
+
+**本轮范围**：基线 `ceae2d4` → 审查 HEAD `94e12b2`，21 个新提交。含源码改动仅 3 个：D-A-370（`bf457a3`，上轮交接的草稿守卫）、D-A-371（`d6c6b8d`，账号状态/注销读写守卫）、D-A-372（`16f0bab`，资料提交守卫）。已交叉验证上轮交接（D-A-370 composer draft）与 D-A-371/372 全部闭合，无回归：账号键 + 单调令牌 + owns* 守卫 + reset 递增齐全。以下为本轮新发现。
+
+---
+
+### SUGGESTION-1：语音播放的晚到失败无条件改写共享控制器，污染当前正在播放的另一条语音（stale-response 家族最后一处未守卫的回写面）
+
+- **location**：
+  - `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:2001-2028`（`startVoicePlayback` 的 `scope.launch`：原始 `api.getMedia` / `api.downloadMediaContent`，无 gateway seam、无 token、无 accountKey 捕获）
+  - `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:2071-2083`（`failPlayback`：`voicePlayback.fail(message)` 在守卫之前被无条件调用）
+  - `client/android/src/main/kotlin/openchat/client/android/media/VoiceRecording.kt:346-348`（`VoicePlaybackController.fail` 用 `activeMediaId()` 而非传入的失败 mediaId 构造 `Failed`）
+
+- **现象**：`failPlayback(mediaId, message)` 在 `:2072` 先无条件执行 `voicePlayback.fail(message)`；控制器 `fail()` 取的是**当前正在播放**的 mediaId 来构造 `Failed(mediaId, msg)`，而不是那个真正失败的 mediaId。随后 `_state.update` 的守卫（`:2074-2081`）虽然正确判断 `same=false` 而**不改** UI 的 `Playing(B)`，但控制器已被改写 → 控制器 state 与 `_state.voicePlayback` 确定性分裂。复现（同账号内即可，无需切号）：① 点播语音 A，缓存未命中，下载协程在途；② 在响应返回前点播语音 B，`startVoicePlayback(B)` 把控制器置为 `Playing(B)`、UI 置为 `Playing(B)`；③ A 的 `getMedia` 或 `downloadMediaContent` 晚到失败 → `failPlayback("A", err)` → 控制器写成 `Failed("B", err)`，UI 仍 `Playing(B)`；④ 用户对 B 点暂停 → `toggleVoicePlayback` 读 UI 的 `Playing(B)` 进入 pause 分支，但 `voicePlayback.pause()`（`:328`）要求控制器处于 `Playing`，此刻是 `Failed` → 返回状态不变，`_state` 被写成 `Failed("B", A 的错误消息)`；B 既无法暂停也无法恢复（`resume()` 同样要求 `Paused`），下一次点击走 `else` → `startVoicePlayback` 从头重播。切号场景：`resetTransientState()`（`:555`）虽调 `voicePlayback.stop()` 令控制器 Idle，但晚到失败仍把控制器写成 `Failed("", err)`。
+
+- **为何是真 bug**：D-A-360~372 已把网络回写逐条补齐「最新请求 + 账号 + 目标」守卫，唯独播放下载的失败回写绕过全部守卫且先改控制器再判 UI，属于同一 stale-response 家族确定性的状态机损坏，不是偶发竞态：网络稍慢 + 连续点两条语音即可稳定复现。现有测试覆盖不足：`VoiceRecordingTest.kt:220-224` 只测「同一条语音 fail」的自洽场景，无法捕获「A 失败污染 B」；`startVoicePlayback` 无任何 VM 级负向测试。这不是设计权衡——控制器语义本应只对当前播放的那条语音生效，而不是被任意晚到失败改写。
+
+- **具体修复**：
+  1. `VoicePlaybackController.fail` 增加 `mediaId` 参数：仅当 `activeMediaId() == mediaId` 时才切换为 `Failed(mediaId, message)`，否则返回当前 state（保持纯状态机与现有测试风格）。
+  2. `AppViewModel.failPlayback` 删除守卫前的无条件 `voicePlayback.fail(message)`；把控制器更新并入 `_state.update` 的同一判据——仅当 `same || active is Finished` 时控制器与 UI 一起进入失败态，否则两者都不动。
+  3. `startVoicePlayback` 提取带生产默认值的只读网关接缝（如 `MediaReadGateway.getMedia` / `downloadMediaContent`，生产实现仅转发 `OpenchatApiClient`）；发起前捕获 `accountKey` 与单调 `voicePlaybackToken`，成功与失败回写（`:2005/:2011/:2015/:2018/:2020`）前经 `ownsVoicePlayback(token, accountKey, mediaId)` 校验，不通过 `return@launch`；`resetTransientState()` 递增该 token。
+  4. 幂等键语义不动（UuidV7 新键只用于上传/删除，播放读取不涉及）；上传/删除的 `cancelMediaSendJobs()` 已是正确范式，照此对齐。
+
+- **建议的负向验证单测**：新增 `VoicePlaybackStaleResponseTest` 4 项——① 注入网关持有 A 的 `getMedia` 响应，启动 A 播放后再启动 B 播放并成功，释放 A 的失败响应，断言 `_state.voicePlayback` 仍为 `Playing(B)`、控制器 state 未被污染，随后 `toggleVoicePlayback(B)` 得到 `Paused(B)` 而非 `Failed`；② 旧账号 A 的播放下载晚到失败不改写新账号 B 的播放态（切号场景）；③ `VoicePlaybackController` 纯函数用例：控制器 `Playing("b")` 时 `fail("a", msg)` 返回 `Playing("b")` 不变、`fail("b", msg)` 才返回 `Failed("b", msg)`（对现有 `playback failure is visible` 做参数化）；④ 正常路径回归：当前语音自身失败仍进入 `Failed` 且 UI 同步。负向验证：把 `ownsVoicePlayback` 改恒真并恢复 `failPlayback` 的无条件控制器写入 → ①②③ FAILED、④ 仍绿；逐字节还原后全绿。
+
+按顺序补单测 + 修复 + 合回 develop；不抢 agent 当前在办分支（`feature/T-P8-08-profile-submit-stale`）。
