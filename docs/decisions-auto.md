@@ -5270,4 +5270,4 @@
   - **依据**：硬约束 4「版本可追溯：语义化 tag 与契约版本、CHANGELOG、兼容性基线对齐，`dev trace` 可回溯」；D-A-357 已确立「已完成行必须有提交哈希」的口径，本轮只是让判据真正校验哈希而非文字；规格 v1.1.3 证据可复核要求。最保守方案：仅补证据与判据，不改运行时行为、不改判据宽严以外的任何条文。
   - **取舍**：① 用合并提交而非实现分支末提交作为主证据——合并提交在 `develop` 历史上稳定存在且聚合全部改动；② 额外要求 HEAD 祖先，排除「对象存在但游离在别的分支」的伪证据；③ 哈希正则加前后 lookaround，避免把更长的十六进制串截断匹配；④ 负向自证同时证明「见提交」裸文体、空哈希、非台账行误判三种边界。
   - **判据**：`tests/unit/test_progress_commit_evidence_guard.py` **4 项**，定向 **4 / 0**。**先红后绿**：把 T-P1-03 行还原为「见提交（分支 …）」→ 第 1 项 **1 FAILED** 并点名 `T-P1-03: 仅有『见提交』无提交对象`，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
-  - **门禁证据**：`dev check` 结果见收口补记。
+  - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc387.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (882 test(s), 0 failed)`，878 → **882 项 / 0 失败**；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **975 文件**零命中；CK-14 OK）。零实现 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

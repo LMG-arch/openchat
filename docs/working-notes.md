@@ -10020,3 +10020,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 结论
 - 本轮 0 条新缺陷、0 条需交接修复项。所有新提交源码均为前序交接缺陷的闭合修复或只读加固。
+
+### 2026-11-29 D-A-387 门禁启动
+- 分支 `feature/T-P8-08-progress-commit-evidence`；HEAD `d44350c`（含 4244bab 判据实现与审查记录），工作树在 `git checkout -- docs/working-notes.md` 还原误删的审查记录后归零。
+- 定向复跑 `python -m unittest discover -s tests/unit -p "test_progress_commit_evidence_guard.py"`：**4 项 OK / 0 失败**（31.8s）。
+- `dev check` 已后台启动（`D:/work/toolchain/run-devcheck-da387.bat` → `D:/work/toolchain/tmp/dc387.log`），环境 `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`。
+- **收口**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc387.log`；unit **882 / 0**（878 → +4）、contract 23 / 0、CK-13 扫描面 **975 文件**零命中、CK-14 OK）。
+- 下一步：commit 决策 / 进度 / 本笔记 → 合回 `develop` → 记录合并哈希；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
