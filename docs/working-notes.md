@@ -9937,3 +9937,46 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-385 合并
 - 分支 `feature/T-P8-08-console-async-guard` 合回 `develop`，合并提交 **`8684045`**。
 - 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固（无 T 编号）：文本出站投递 deliver 的账号 / 会话归属审计
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-outbox-deliver-guard`。
+- 已完成的相邻面：`loadConversations` / `loadMessages` / `markRead` / 资料 / 关系 / 动态 /
+  群组 / 账号状态与注销 / 媒体批次 / web/console 审核页，均有令牌或句柄守卫（D-A-361—385）。
+- 本轮审计面：`AppViewModel.deliver()`（约 1643 行）及文本发送 `sendMessage` 的出站路径——
+  这是唯一走 outbox 队列、可能在切号 / 切会话后晚到回写的路径。
+- 下一步：读 1560-1780 与 sendMessage 调用方，确认回写前是否校验发起账号 / 会话；
+  有真实缺陷则先红判据后实现，无缺陷则补结构判据并记录复核结论。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 2026-11-29 审计结论与 D-A-386 实现
+- 出站投递 `deliver()`：回写前已有 `ownsMessageDelivery(pending, accountKey)`（D-A-368）校验
+  账号未变 + 当前会话仍是发起会话 + outgoing 中仍有该 localId；失败 / 成功两分支都守。
+  `sendMessage()` / `retryMessage()` 均从 `context()` 取 server/token 并捕获 accountKey。
+  **未发现可触发缺陷，零改动**。
+- 相邻面唯一未受会话代次约束的异步写入：`ModerationPage.vue` 的 `login()`。
+  成功路径直接 `setToken(payload.data.admin_token)`，catch / finally 无条件写
+  `loginError` / `busy`；若登录在途时发生 `setToken('')`（登出 / 401 / 另一次登录），
+  晚到响应会复活已失效会话或把错误写进新会话界面。当前 UI 下登录表单仅在未登录时可见，
+  无法从界面触发，但与 D-A-381 同属「令牌失效簇不完整」的防御缺口。
+- 修复（D-A-386）：`login()` 发起前 `const epoch = sessionEpoch`；成功 `setToken` 前
+  `if (epoch !== sessionEpoch) return`；catch / finally 分别加 `epoch === sessionEpoch` 守卫。
+- 判据扩展 `tests/unit/test_console_moderation_guard.py`：SIGNATURES / REQUIRED 增 `login`，
+  新增「令牌回写必须先过会话代次守卫」顺序断言与 late_login 负向样本，complete 样本补齐全守卫。
+- 定向 **3 / 0**；负向：用 `git show HEAD:` 还原页面（仅缺 login 守卫）→ **1 FAILED** 并点名
+  login 五项缺失，`cp` 还原 `cmp` RESTORED_IDENTICAL；`npm run build` **BUILD_EXIT=0**
+  （`console-build-386.log`）。
+- 下一步：`dev check` 全量 → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-11-29 D-A-386 门禁启动
+- 当前分支 `feature/T-P8-08-outbox-deliver-guard`；HEAD `e1f1b6b`，工作树零未提交改动。
+- `dev check` 已后台启动（`D:/work/toolchain/run-devcheck-da386.bat` → `D:/work/toolchain/tmp/dc386.log`），
+  环境 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 按既有口径。
+- 绿则：补决策 D-A-386（decisions-auto.md）+ 进度条目 → commit → 合回 develop → 记录合并哈希。
+
+### 2026-11-29 D-A-386 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc386.log`；unit **878 / 0**、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 685.174s`）。
+- D-A-386 决策与进度条目已补；实现+判据 `db362dd`、决策 `fab2c0d`。
+- 下一步：commit 文档 → 合回 `develop` → 记录合并哈希；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

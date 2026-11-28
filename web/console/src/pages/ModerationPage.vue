@@ -95,6 +95,10 @@ async function adminRequest(path, { method = 'GET', body = null, idempotent = fa
 
 async function login() {
   if (busy.value) return
+  // 登录响应同样受会话代次约束（D-A-386）：请求在途时若已有 setToken()
+  // （登出 / 401 / 另一登录）改变了会话，晚到的成功响应不得复活旧会话，
+  // 迟到错误也不得写进新会话的界面上。
+  const epoch = sessionEpoch
   busy.value = true
   loginError.value = null
   try {
@@ -114,13 +118,14 @@ async function login() {
       err.code = payload.error.code
       throw err
     }
+    if (epoch !== sessionEpoch) return
     setToken(payload.data.admin_token)
     password.value = ''
     await loadReports()
   } catch (exc) {
-    loginError.value = exc
+    if (epoch === sessionEpoch) loginError.value = exc
   } finally {
-    busy.value = false
+    if (epoch === sessionEpoch) busy.value = false
   }
 }
 

@@ -12,6 +12,9 @@
 3. `resolveReport()` / `banTarget()` / `unbanTarget()` 的成功回写没有会话代次校验：
    登出或令牌失效后晚到的响应仍会写入 `lastResult`，并在 `await loadReports()` 里
    用失效令牌再发一次请求。
+4. `login()` 的成功回写没有会话代次校验（D-A-386）：登录请求在途时若有 `setToken()`
+   改变了会话（登出 / 401 / 另一次登录），晚到的成功响应仍会写回旧令牌并重新打开
+   已失效的会话；迟到错误也会污染新会话的 `loginError` / `busy`。
 
 修复采用两级代次：
 
@@ -42,6 +45,7 @@ SIGNATURES: dict[str, re.Pattern[str]] = {
     "resolveReport": re.compile(r"async\s+function\s+resolveReport\s*\([^)]*\)\s*\{"),
     "banTarget": re.compile(r"async\s+function\s+banTarget\s*\([^)]*\)\s*\{"),
     "unbanTarget": re.compile(r"async\s+function\s+unbanTarget\s*\([^)]*\)\s*\{"),
+    "login": re.compile(r"async\s+function\s+login\s*\(\s*\)\s*\{"),
     "logout": re.compile(r"function\s+logout\s*\(\s*\)\s*\{"),
 }
 
@@ -68,6 +72,12 @@ REQUIRED: dict[str, tuple[str, ...]] = {
         "requestId === reportRequestSeq",
         "epoch === sessionEpoch",
         "requestedFilter === statusFilter.value",
+    ),
+    "login": (
+        "const epoch = sessionEpoch",
+        "if (epoch !== sessionEpoch) return",
+        "if (epoch === sessionEpoch) loginError.value = exc",
+        "if (epoch === sessionEpoch) busy.value = false",
     ),
 }
 
@@ -150,6 +160,16 @@ def missing_console_guard(source: str) -> list[str]:
             if write_at < 0 or write_at < guard_at:
                 missing.append(f"{name}:lastResult 回写必须先过会话代次守卫")
 
+    login_body = function_body(source, "login")
+    if login_body is not None:
+        normalized_login = normalize(login_body)
+        guard_at = normalized_login.find(normalize("if (epoch !== sessionEpoch) return"))
+        write_at = normalized_login.find(
+            normalize("setToken(payload.data.admin_token)")
+        )
+        if guard_at < 0 or write_at < 0 or write_at < guard_at:
+            missing.append("login:令牌回写必须先过会话代次守卫")
+
     logout_body = function_body(source, "logout")
     if logout_body is None:
         missing.append("logout:<函数未找到>")
@@ -203,6 +223,10 @@ class ConsoleModerationGuardTest(unittest.TestCase):
           const payload = await adminRequest('/unban')
           lastResult.value = { kind: 'unban' }
         }
+        async function login() {
+          const payload = await fetch('/api/admin/v1/sessions')
+          setToken(payload.data.admin_token)
+        }
         function logout() {
           setToken('')
         }
@@ -217,6 +241,9 @@ class ConsoleModerationGuardTest(unittest.TestCase):
         self.assertIn("resolveReport:if (epoch !== sessionEpoch) return", missing)
         self.assertIn("banTarget:const epoch = sessionEpoch", missing)
         self.assertIn("unbanTarget:if (epoch !== sessionEpoch) return", missing)
+        self.assertIn("login:const epoch = sessionEpoch", missing)
+        self.assertIn("login:if (epoch === sessionEpoch) loginError.value = exc", missing)
+        self.assertIn("login:令牌回写必须先过会话代次守卫", missing)
         # 旧 logout 已调用 setToken('')，不应点名。
         self.assertFalse([item for item in missing if item.startswith("logout:")])
 
@@ -230,6 +257,21 @@ class ConsoleModerationGuardTest(unittest.TestCase):
         self.assertIn(
             "resolveReport:lastResult 回写必须先过会话代次守卫",
             missing_console_guard(unordered),
+        )
+
+        late_login = """
+        async function login() {
+          const epoch = sessionEpoch
+          const payload = await fetch('/api/admin/v1/sessions')
+          setToken(payload.data.admin_token)
+          if (epoch !== sessionEpoch) return
+          if (epoch === sessionEpoch) loginError.value = exc
+          if (epoch === sessionEpoch) busy.value = false
+        }
+        """
+        self.assertIn(
+            "login:令牌回写必须先过会话代次守卫",
+            missing_console_guard(late_login),
         )
 
         absent = "const token = ref('')"
@@ -290,6 +332,18 @@ class ConsoleModerationGuardTest(unittest.TestCase):
           const payload = await adminRequest('/unban')
           if (epoch !== sessionEpoch) return
           lastResult.value = { kind: 'unban' }
+        }
+        async function login() {
+          const epoch = sessionEpoch
+          try {
+            const payload = await fetch('/api/admin/v1/sessions')
+            if (epoch !== sessionEpoch) return
+            setToken(payload.data.admin_token)
+          } catch (exc) {
+            if (epoch === sessionEpoch) loginError.value = exc
+          } finally {
+            if (epoch === sessionEpoch) busy.value = false
+          }
         }
         function logout() {
           setToken('')
