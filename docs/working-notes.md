@@ -10202,3 +10202,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   定向 **8 / 0**；负向（还原旧 client.js）**8 FAILED**（`da392-neg.log`），`cmp` RESTORED_IDENTICAL。
 - `npm run build`（`console-build-392.log`）**BUILD_EXIT=0**。
 - `dev check` 后台运行中（`dc392.log`）；绿后补决策与进度条目 → commit → 合回 develop。
+- **2026-11-29 会话中断复核**：`dc392b.log` 停在 Python 测试阶段、无 `ALL 13 STAGES GREEN` / 无 `EXIT=`，为会话结束导致的进程终止，**不作门禁证据**；工作树干净。已用同一环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc392c.log`。
