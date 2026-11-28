@@ -180,6 +180,34 @@ class ModeProbeStaleResponseTest {
     }
 
     @Test
+    fun `a late probe success cannot overwrite a server added during the probe`(): Unit = runBlocking {
+        val probes = ControllableProbes()
+        probes.hold(0)
+        probes.respond(0, ApiResult.Success(metadata(loopbackId)))
+        val addedId = "0190a000-0000-7000-8000-0000000000c3"
+        probes.respond(1, ApiResult.Success(metadata(addedId)))
+        val runtime = FakeModeRuntime()
+        val vm = viewModel(probes, runtime)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(5_000) { while (probes.callCount < 1) delay(10) }
+
+        vm.addServer("https://c.example", "服务器 C")
+        withTimeout(5_000) { while (vm.state.value.selectedServer?.serverId != addedId) delay(10) }
+
+        probes.release(0)
+        withTimeout(5_000) { probes.returned(0).await() }
+        delay(200)
+
+        // D-A-379: the newly added server is the newer, explicit selection.
+        vm.state.value.selectedServer?.serverId shouldBe addedId
+        vm.state.value.screen shouldBe AppScreen.Auth
+        vm.state.value.modeInit shouldBe ModeInitStatus.STARTING
+        val servers = (vm.state.value.servers as? UiState.Content)?.value.orEmpty()
+        servers.map { it.serverId } shouldBe listOf(addedId)
+    }
+
+    @Test
     fun `the newest combined probe still reports ready`(): Unit = runBlocking {
         val probes = ControllableProbes()
         probes.respond(0, ApiResult.Success(metadata(loopbackId)))
