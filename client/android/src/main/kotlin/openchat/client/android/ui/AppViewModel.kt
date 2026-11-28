@@ -419,6 +419,12 @@ class AppViewModel(
      */
     private var profileLoadToken = 0
     /**
+     * Monotonic id of the newest profile save (D-A-372). A save started under
+     * one account must not write its result into the account signed in
+     * afterwards (nor clear that account's draft or leave the editor page).
+     */
+    private var profileSubmitToken = 0
+    /**
      * Monotonic id of the newest personal-space page request (D-A-366). A page
      * belongs to one account *and* one target account; a late response from the
      * previous account, or from a target the user has already left, must not be
@@ -518,6 +524,7 @@ class AppViewModel(
         relationLoadToken++
         relationActionToken++
         profileLoadToken++
+        profileSubmitToken++
         personalSpaceLoadToken++
         // D-A-367: invalidate in-flight moment detail reads and mutations, and
         // forget which detail the newest read targeted.
@@ -981,6 +988,17 @@ class AppViewModel(
     private fun ownsProfile(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
         loadToken == profileLoadToken && _state.value.activeAccount?.key == accountKey
 
+    /**
+     * A profile save may be applied only if it is the newest submit, the active
+     * account is the one that started it, and the user is still in the editor
+     * for that account (D-A-372). Otherwise the late result must not overwrite
+     * the new account's profile, clear its draft, or navigate its screen.
+     */
+    private fun ownsProfileSubmit(submitToken: Int, accountKey: ServerAccountKey?): Boolean =
+        submitToken == profileSubmitToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.ProfileEdit
+
     /** Restore an unfinished draft (appendix G) or seed it from the loaded profile. */
     fun openProfileEditor() {
         val recovered = drafts.load()
@@ -1011,6 +1029,8 @@ class AppViewModel(
             _state.update { it.copy(actionMessage = UiState.Failure("提交进行中，请勿重复提交")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val submitToken = ++profileSubmitToken
         val draft = _state.value.profileDraft
         _state.update { it.copy(submitting = true, actionMessage = null) }
         scope.launch {
@@ -1021,8 +1041,9 @@ class AppViewModel(
                     signature = draft.signature,
                     bio = draft.bio,
                 )
-                when (val result = api.updateProfile(server.baseUrl, token, request, UuidV7.newId())) {
+                when (val result = profileFeed.updateProfile(server.baseUrl, token, request, UuidV7.newId())) {
                     is ApiResult.Success -> {
+                        if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
                         drafts.clear()
                         _state.update {
                             it.copy(
@@ -1034,11 +1055,14 @@ class AppViewModel(
                             )
                         }
                     }
-                    is ApiResult.Failure -> _state.update {
-                        it.copy(
-                            submitting = false,
-                            actionMessage = result.error.toUiState(),
-                        )
+                    is ApiResult.Failure -> {
+                        if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
+                        _state.update {
+                            it.copy(
+                                submitting = false,
+                                actionMessage = result.error.toUiState(),
+                            )
+                        }
                     }
                 }
             } catch (duplicate: DuplicateSubmitBlocked) {
@@ -1052,7 +1076,16 @@ class AppViewModel(
     /** Explicitly throw the draft away (back navigation keeps it). */
     fun discardDraft() {
         drafts.clear()
-        _state.update { it.copy(profileDraft = ProfileDraft(), draftRecovered = false, screen = AppScreen.Profile) }
+        // D-A-372: leaving the editor abandons the visible submit indicator; the
+        // in-flight save is still rejected by ownsProfileSubmit when it returns.
+        _state.update {
+            it.copy(
+                submitting = false,
+                profileDraft = ProfileDraft(),
+                draftRecovered = false,
+                screen = AppScreen.Profile,
+            )
+        }
     }
 
     // ---------------------------------------------------------------- agent credentials

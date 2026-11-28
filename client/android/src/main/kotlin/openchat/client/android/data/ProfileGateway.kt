@@ -2,6 +2,7 @@ package openchat.client.android.data
 
 import openchat.client.android.core.ApiResult
 import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.UpdateAccountProfileRequest
 
 /**
  * The self-profile route (D-A-365).
@@ -15,6 +16,17 @@ interface ProfileGateway {
         baseUrl: String,
         token: String,
     ): ApiResult<AccountProfileView>
+
+    /**
+     * D-A-372: persisting the profile is account state too. A save started
+     * under one account must not land in the account signed in afterwards.
+     */
+    suspend fun updateProfile(
+        baseUrl: String,
+        token: String,
+        request: UpdateAccountProfileRequest,
+        idempotencyKey: String,
+    ): ApiResult<AccountProfileView>
 }
 
 /** Production binding: unchanged [OpenchatApiClient] behavior. */
@@ -25,4 +37,12 @@ class HttpProfileGateway(
         baseUrl: String,
         token: String,
     ): ApiResult<AccountProfileView> = api.profile(baseUrl, token)
+
+    override suspend fun updateProfile(
+        baseUrl: String,
+        token: String,
+        request: UpdateAccountProfileRequest,
+        idempotencyKey: String,
+    ): ApiResult<AccountProfileView> =
+        api.updateProfile(baseUrl, token, request, idempotencyKey)
 }
