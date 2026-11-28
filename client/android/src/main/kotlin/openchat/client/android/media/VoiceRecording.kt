@@ -343,8 +343,14 @@ class VoicePlaybackController {
         return state
     }
 
-    fun fail(message: String): VoicePlaybackState {
-        val mediaId = activeMediaId() ?: ""
+    fun fail(mediaId: String, message: String): VoicePlaybackState {
+        // A failure belongs to the clip that produced it (D-A-373). A late
+        // failure from a clip the user has since replaced must not turn the
+        // clip now playing into a failed one.
+        val activeId = activeMediaId()
+        val owned = activeId == mediaId ||
+            (state as? VoicePlaybackState.Finished)?.mediaId == mediaId
+        if (!owned) return state
         state = VoicePlaybackState.Failed(mediaId, message)
         return state
     }

@@ -220,7 +220,7 @@ class VoiceRecordingTest {
     fun `playback failure is visible`() {
         val playback = VoicePlaybackController()
         playback.play("a", 5_000)
-        assertEquals(VoicePlaybackState.Failed("a", "解码失败"), playback.fail("解码失败"))
+        assertEquals(VoicePlaybackState.Failed("a", "解码失败"), playback.fail("a", "解码失败"))
     }
 
     @Test
