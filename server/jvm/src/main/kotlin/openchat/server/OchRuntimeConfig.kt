@@ -129,6 +129,26 @@ data class OchRuntimeConfig(
                 return value ?: fallback
             }
 
+            /**
+             * 解析「必须为正整数且必须落在 Int 可表示范围」的配置（D-A-390）。
+             * 此前调用点先 `requirePositive` 再 `.toInt()`：超过 `Int.MAX_VALUE` 的值会被静默截断
+             * （如 4294967297 → 1、2147483648 → `Int.MIN_VALUE`），启动不报错但实际生效值与
+             * 运维配置不一致。这里显式拒绝并点名变量，禁止静默改写。
+             */
+            fun requirePositiveInt(name: String, raw: String, fallback: Int = -1): Int {
+                if (raw.isEmpty()) return fallback
+                val value = raw.toLongOrNull()
+                if (value == null || value <= 0) {
+                    problems.add("$name 必须为正整数: $raw")
+                    return fallback
+                }
+                if (value > Int.MAX_VALUE) {
+                    problems.add("$name 超出可表示范围（最大 ${Int.MAX_VALUE}）: $raw")
+                    return fallback
+                }
+                return value.toInt()
+            }
+
             fun requireBool(name: String, raw: String): Boolean {
                 if (raw.isEmpty()) return false
                 val lower = raw.lowercase()
@@ -145,36 +165,36 @@ data class OchRuntimeConfig(
             val mediaMaxVoiceSeconds = requirePositive("OCH_MEDIA_MAX_VOICE_SECONDS", required("OCH_MEDIA_MAX_VOICE_SECONDS"))
             val storageBytesPerAccount = requirePositive(
                 "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT", required("OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT"))
-            val momentMaxChars = requirePositive(
-                "OCH_CONTENT_MAX_MOMENT_CHARS", required("OCH_CONTENT_MAX_MOMENT_CHARS")).toInt()
-            val momentMaxImages = requirePositive(
-                "OCH_CONTENT_MAX_MOMENT_IMAGES", required("OCH_CONTENT_MAX_MOMENT_IMAGES")).toInt()
+            val momentMaxChars = requirePositiveInt(
+                "OCH_CONTENT_MAX_MOMENT_CHARS", required("OCH_CONTENT_MAX_MOMENT_CHARS"))
+            val momentMaxImages = requirePositiveInt(
+                "OCH_CONTENT_MAX_MOMENT_IMAGES", required("OCH_CONTENT_MAX_MOMENT_IMAGES"))
             val selfRegistrationRaw = required("OCH_REG_SELF_ENABLED")
             val selfRegistrationEnabled = requireBool("OCH_REG_SELF_ENABLED", selfRegistrationRaw)
             val registrationDailyQuota = requirePositive(
                 "OCH_REG_DAILY_QUOTA_PER_SOURCE", required("OCH_REG_DAILY_QUOTA_PER_SOURCE"))
             val rateRaw = required("OCH_REG_RATE_LIMIT_PER_SOURCE")
             val retryAfterSeconds = requirePositive("OCH_LIMIT_RETRY_AFTER_SECONDS", required("OCH_LIMIT_RETRY_AFTER_SECONDS"))
-            val rateLimitRequestsPerMinute = requirePositive(
-                "OCH_LIMIT_REQUESTS_PER_MINUTE", required("OCH_LIMIT_REQUESTS_PER_MINUTE")).toInt()
+            val rateLimitRequestsPerMinute = requirePositiveInt(
+                "OCH_LIMIT_REQUESTS_PER_MINUTE", required("OCH_LIMIT_REQUESTS_PER_MINUTE"))
             val auditSourceTagEnabled = requireBool(
                 "OCH_AUDIT_SOURCE_TAG_ENABLED", required("OCH_AUDIT_SOURCE_TAG_ENABLED"))
             val idempotencyResultTtlSeconds = requirePositive(
                 "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS", required("OCH_IDEMPOTENCY_RESULT_TTL_SECONDS"))
-            val paginationDefaultLimit = requirePositive(
-                "OCH_PAGINATION_DEFAULT_LIMIT", required("OCH_PAGINATION_DEFAULT_LIMIT")).toInt()
-            val paginationMaxLimit = requirePositive(
-                "OCH_PAGINATION_MAX_LIMIT", required("OCH_PAGINATION_MAX_LIMIT")).toInt()
+            val paginationDefaultLimit = requirePositiveInt(
+                "OCH_PAGINATION_DEFAULT_LIMIT", required("OCH_PAGINATION_DEFAULT_LIMIT"))
+            val paginationMaxLimit = requirePositiveInt(
+                "OCH_PAGINATION_MAX_LIMIT", required("OCH_PAGINATION_MAX_LIMIT"))
             val paginationSessionRaw = env("OCH_PAGINATION_SESSION_DEFAULT_LIMIT")?.trim().orEmpty()
             var paginationSessionLimitIsFallback = false
             val paginationSessionDefaultLimit = when {
                 paginationSessionRaw.isEmpty() -> {
                     // 规格 I.4 CFG-42：未配置时回落 CFG-39 通用值，回落事实写入启动日志
                     paginationSessionLimitIsFallback = true
-                    paginationDefaultLimit.toInt()
+                    paginationDefaultLimit
                 }
-                else -> requirePositive(
-                    "OCH_PAGINATION_SESSION_DEFAULT_LIMIT", paginationSessionRaw).toInt()
+                else -> requirePositiveInt(
+                    "OCH_PAGINATION_SESSION_DEFAULT_LIMIT", paginationSessionRaw)
             }
             val paginationSearchRaw = env("OCH_PAGINATION_SEARCH_DEFAULT_LIMIT")?.trim().orEmpty()
             var paginationSearchLimitIsFallback = false
@@ -182,10 +202,10 @@ data class OchRuntimeConfig(
                 paginationSearchRaw.isEmpty() -> {
                     // 规格 I.10 CFG-44：未配置时回落 CFG-39 通用值，回落事实写入启动日志
                     paginationSearchLimitIsFallback = true
-                    paginationDefaultLimit.toInt()
+                    paginationDefaultLimit
                 }
-                else -> requirePositive(
-                    "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT", paginationSearchRaw).toInt()
+                else -> requirePositiveInt(
+                    "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT", paginationSearchRaw)
             }
             val paginationMomentRaw = env("OCH_PAGINATION_MOMENT_DEFAULT_LIMIT")?.trim().orEmpty()
             var paginationMomentLimitIsFallback = false
@@ -193,10 +213,10 @@ data class OchRuntimeConfig(
                 paginationMomentRaw.isEmpty() -> {
                     // 规格 I.4 CFG-43：未配置时回落 CFG-39 通用值，回落事实写入启动日志
                     paginationMomentLimitIsFallback = true
-                    paginationDefaultLimit.toInt()
+                    paginationDefaultLimit
                 }
-                else -> requirePositive(
-                    "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT", paginationMomentRaw).toInt()
+                else -> requirePositiveInt(
+                    "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT", paginationMomentRaw)
             }
             val recallWindowSeconds = requirePositive(
                 "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
@@ -207,16 +227,16 @@ data class OchRuntimeConfig(
             val accountDeletionCooldownSeconds = requirePositive(
                 "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
                 required("OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS"))
-            val eventPullMaxCount = requirePositive(
-                "OCH_EVENT_PULL_MAX_COUNT", required("OCH_EVENT_PULL_MAX_COUNT")).toInt()
-            val wsConnectionsPerAccount = requirePositive(
-                "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT", required("OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT")).toInt()
+            val eventPullMaxCount = requirePositiveInt(
+                "OCH_EVENT_PULL_MAX_COUNT", required("OCH_EVENT_PULL_MAX_COUNT"))
+            val wsConnectionsPerAccount = requirePositiveInt(
+                "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT", required("OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT"))
             // CFG-23 / CFG-24（KI-018 接线）：群容量上限必须显式配置，缺失或非正整数启动失败。
             // 此前 Main 直接取 GroupLimits.BASELINE_* 常量，运维设置本变量静默无效。
-            val groupMaxMembers = requirePositive(
-                "OCH_GROUP_MAX_MEMBERS", required("OCH_GROUP_MAX_MEMBERS")).toInt()
-            val groupMaxPerAccount = requirePositive(
-                "OCH_GROUP_MAX_PER_ACCOUNT", required("OCH_GROUP_MAX_PER_ACCOUNT")).toInt()
+            val groupMaxMembers = requirePositiveInt(
+                "OCH_GROUP_MAX_MEMBERS", required("OCH_GROUP_MAX_MEMBERS"))
+            val groupMaxPerAccount = requirePositiveInt(
+                "OCH_GROUP_MAX_PER_ACCOUNT", required("OCH_GROUP_MAX_PER_ACCOUNT"))
             // CFG-56（KI-018 接线）：日志级别必须是已登记枚举值；缺失或未登记即启动失败，
             // 禁止静默回落默认级别（规格 2027 行「禁止用『全量调试』兜底」）。
             val logLevelRaw = required("OCH_LOG_LEVEL").trim()
@@ -271,8 +291,8 @@ data class OchRuntimeConfig(
             }
             val sessionExpiresSeconds = requirePositive(
                 "OCH_SESSION_EXPIRES_SECONDS", required("OCH_SESSION_EXPIRES_SECONDS"))
-            val credentialMaxPerAccount = requirePositive(
-                "OCH_CREDENTIAL_MAX_PER_ACCOUNT", required("OCH_CREDENTIAL_MAX_PER_ACCOUNT")).toInt()
+            val credentialMaxPerAccount = requirePositiveInt(
+                "OCH_CREDENTIAL_MAX_PER_ACCOUNT", required("OCH_CREDENTIAL_MAX_PER_ACCOUNT"))
             val relayType = env("OCH_RELAY_TYPE")?.trim().ifBlankToNull()
             val relayUrl = env("OCH_RELAY_URL")?.trim().ifBlankToNull()
 
