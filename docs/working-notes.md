@@ -9427,3 +9427,82 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da373.log`；
   unit 867/0、contract 23/0、CK-13 966 文件零命中、CK-08 662 代码文件无违禁能力、CK-14 OK）。
 - 进度表 D-A-373 条目已补门禁证据。下一步：commit → 合回 develop → 补合并哈希。
+
+## 2026-11-28 D-A-374 服务器记录删除 / 校验的选中态一致性与晚到响应（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷面（服务器注册表，此前 D-A-360~373 未覆盖）：
+  1. `removeServer(server)`（AppViewModel:759）只做 `registry.removeServer` + `refreshServers`，
+     不清理 `selectedServer`：删除当前选中的服务器后，`selectedServer` 仍指向已不存在的记录，
+     `currentServer()` 继续返回它；Auth/ServerSelection 页会在下一次提交时用一条幽灵记录。
+  2. UI（OpenchatRoot.kt:165）对每一行都提供删除，**包括正在承载活动账号的服务器**。删除后
+     `sessions` 的活动会话 / live 连接仍指向该服务器，`activeAccount` 仍显示，界面看似正常，
+     后续请求继续发往用户已「忘记」的服务器——与「删除即不再使用」的用户预期相反。
+  3. `addServer()`（AppViewModel:717）的 `api.checkServer` 晚到结果无请求令牌：并发添加两台服务器时，
+     先发起的慢响应会覆盖后发起的结果（`selectedServer` / `screen` / `actionMessage` 被旧结果改写）。
+- 非契约改动：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+
+### 已定设计（直接实现，不再推演）
+- 新增单调 `serverCheckToken`；`addServer()` 发起前捕获 `val checkToken = ++serverCheckToken`，
+  成功与失败回写前校验 `checkToken == serverCheckToken`，不通过 `return@launch`。
+- `removeServer(server)`：
+  - 先 `registry.removeServer` 并递增 `serverCheckToken`（在途校验不得再把状态拉回 Auth）；
+  - 若被删服务器是活动会话所属服务器（`sessions.activeAccount?.key?.serverId == server.serverId`
+    或 `sessions.activeAccount` 对应 registry 已无该 server），执行 `sessions.signOut()` +
+    `resetTransientState()`，清空账号域状态，`activeAccount = null`、`screen = ServerSelection`；
+  - 否则若 `selectedServer?.serverId == server.serverId`，清空 `selectedServer` 并把
+    `screen = ServerSelection`（不打断其它账号的活动会话）；
+  - 统一 `refreshServers()` 收尾。
+- 判据新增 `ServerRecordStaleTest`（VM 级，沿用既有 fake 注册表 / 会话 / API 测试夹具）：
+  ① 删除非活动但已选中的服务器 → `selectedServer == null`、`screen == ServerSelection`，
+     活动账号保持不变；
+  ② 删除活动账号所属服务器 → `activeAccount == null`、账号域状态清空、`screen == ServerSelection`，
+     且 `sessions.signOut()` 被调用；
+  ③ 并发 `addServer`：先发起的慢成功后到，不覆盖后发起成功写入的 `selectedServer`；
+  ④ 正常路径：单独 `addServer` 仍写入服务器并进入 Auth。
+- 负向：摘掉 `removeServer` 的选中态清理（与 `serverCheckToken` 校验）→ ①②③ FAILED、④绿；
+  逐字节还原后全绿。
+
+### 下一步
+- 先找到既有 AppViewModel 测试夹具（fakes），落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+### 2026-11-28 D-A-374 定向 / 负向 / 全量（进展）
+- 实现已提交 `6bfac09`：`data/ServerCheckGateway.kt`（`HttpServerCheckGateway` 仅转发
+  `OpenchatApiClient.checkServer`）；`AppViewModel.serverChecks` 带生产默认值；`addServer()` 捕获
+  `checkToken = ++serverCheckToken`，成功 / 失败回写前校验仍是最新探测；`removeServer()` 删除活动账号
+  所属服务器时 `signOut()` + 清 `selectedServer` / 回 `ServerSelection`，删除已选中的非活动服务器时
+  仅清选中态，`serverCheckToken++` 令在途探测失效。
+- 判据 `ServerRecordGuardTest` 4 项：定向 **4 / 0**（`D:/work/toolchain/tmp/da374-target.log`，
+  XML tests=4 failures=0 errors=0）。
+- 负向：摘掉 `addServer` 两处令牌校验 + `removeServer` 选中态 / 会话清理 → ①②③ **3 项 FAILED**、
+  ④正常路径仍绿（`da374-neg.log`，4 tests / 3 failed，EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **257 项 / 0 失败**（253 → +4，
+  `da374-full.log`，XML 汇总 257 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策 D-A-374 / 进度表条目 → commit → 合回 `develop`。
+
+## 审查交接 2026-11-28 15:57
+
+边界：本段仅交付审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；本轮无需改契约项，若后续判为需改契约则停下登记待裁决。排在 D-A-374（服务器记录移除 / add 探测守卫）之后处理。
+
+### 已验证闭合（本轮新提交）
+- D-A-373（`0d162e2` / `3d2b84d`）：上轮交接的语音播放 stale-failure 已闭合——`VoicePlaybackController.fail(mediaId, message)`（`media/VoiceRecording.kt:346`）、`failPlayback(mediaId, …)`（`AppViewModel.kt:2170`）按失败归属 mediaId 写控制器，`ownsVoicePlayback` 三态守卫 + 令牌 + 账号键齐全，`resetTransientState()`（`:575`）递增 voicePlaybackToken；无回归。
+- D-A-374（`6bfac09`）：`ServerCheckGateway` seam + addServer/removeServer 令牌守卫 + 移除活动账号所属服务器即 signOut，方向正确；`ServerRecordGuardTest` 4 项负向验证真实（摘守卫 → 3 FAILED）。
+
+### SUGGESTION-1：addServer 探测在途时 selectServer 不使探测失效 → 登录目标被晚到探测改写为另一服务器（凭据可能发往错误服务器）
+- file:line：`AppViewModel.kt:767-775` selectServer 无 `serverCheckToken++`；`:733/:749/:760` 探测守卫仅比对令牌；`:753` Success 无条件写 `selectedServer = profile` + `screen = Auth`；`:825-826 currentServer()` 取 selectedServer；`OpenchatRoot.kt:238` login 用 currentServer 决定目标。
+- 现象（可复现时序）：① ServerSelection 页对服务器 C 发起 `addServer(C)`（慢探测挂起，serverAction=Loading）；② 探测未回时点下方服务器列表 B 的「登录」→ `selectServer(B)`，`selectedServer=B`、`screen=Auth`（该「登录」按钮无 busy 禁用，UI 可达）；③ 用户在 Auth 页看到「服务器：B」，输入账号密码；④ C 探测 Success 晚到，`checkToken == serverCheckToken`（selectServer 未递增）→ 守卫通过 → `selectedServer` 被改写为 C；⑤ 用户点登录，`currentServer()` 现为 C，凭据发往 C 而非 B。
+- 为何是真 bug：与 D-A-374 自述意图「stale probe must not steal the auth page from the newer submission」直接冲突——用户显式 selectServer 比在途探测更新、更强，却被覆盖；现有 `ServerRecordGuardTest` 只覆盖 add→add 竞争（`hold(0)` + 二次 addServer），未覆盖 add→select；`serverCheckToken` 仅在 `:733`/`:788` 递增，而 `resetTransientState()`（`:548-645`）递增近 20 个其它令牌却独漏它，switchAccount/signOut 路径同样不受保护。
+- 具体修复：① `selectServer()` 入口 `serverCheckToken++`（显式选择即在途探测作废）；② 根因收口：`resetTransientState()` 增 `serverCheckToken++`，与其余令牌一致，一并覆盖切号/登出；③ 保持 `registry.addServer(profile)` 在守卫前执行（测试已认可该语义），幂等键/契约不动。
+- 建议负向验证单测：`ServerRecordGuardTest` 新增 "an explicit selectServer during a pending add probe keeps the chosen server" —— `hold(0)`、`respond(0, Success(C))`、`vm.addServer(C)` → `vm.selectServer(B)` → `release(0)` → 断言 `selectedServer==B` 且 `screen==Auth`；负向：摘掉 selectServer 的 `serverCheckToken++` → 该用例 FAILED，还原后全绿。
+
+### 2026-11-28 D-A-375 定向 / 负向 / 全量（进展）
+- 实现已提交 `4ffb2b7`：`selectServer()` 入口 `serverCheckToken++`；`resetTransientState()`
+  增 `serverCheckToken++`（覆盖 `switchAccount()` / `signOut()`）；`addServer()` /
+  `removeServer()` 既有语义与幂等键不动。判据 `ServerRecordGuardTest` 新增 2 项（累计 6 项）。
+- 定向 **6 / 0**（`D:/work/toolchain/tmp/da375-target.log`，XML tests=6 failures=0 errors=0）。
+- 负向：摘掉两处递增 → ⑤⑥ **2 项 FAILED**、既有 4 项仍绿（`da375-neg.log`，6 tests / 2 failed，
+  EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **259 项 / 0 失败**（257 → +2，
+  `da375-full.log`，XML 259 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策 D-A-375 / 进度表条目 → commit → 合回 `develop`。
