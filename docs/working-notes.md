@@ -9222,3 +9222,20 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - **具体修复**：① 在 `data/MomentGateway.kt` 增加 `suspend fun momentDraft(...)`（`saveMomentDraft` 一并纳入则更好），`HttpMomentGateway` 仅转发原 `OpenchatApiClient`，`openMomentComposer()` 改走 `momentActions` seam（带生产默认值构造参数，行为不变）。② `AppViewModel` 增 `composerDraftLoadToken`（草稿读）、`composerSaveToken`（保存回写）单调计数；`openMomentComposer()` 发起前捕获 `accountKey = _state.value.activeAccount?.key` 与 `val loadToken = ++composerDraftLoadToken`，成功 / 失败回写前校验 `ownsComposerDraft(loadToken, accountKey)`（仍是最新请求 && 当前账号未变 && `screen` 仍为 `MomentComposer`），不通过则 `return@launch`；`saveMomentDraft()` 的 `composerBusy/composerNotice` 回写同理加 token 守卫。③ `resetTransientState()` 递增两个 token。④ 幂等键 `momentPublishKey/momentDraftKey/momentAudienceKey` 与 `composerLocalEdited` 语义一律不动。
 - **建议的负向验证单测**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/ComposerDraftStaleResponseTest.kt`（约 4 项）：① 旧 composer 草稿读晚到不覆盖已重开的 composer；② 账号 A 的草稿读晚到不写进账号 B 的 composer（断言 composer 内容仍为 B 的）；③ 旧 `saveMomentDraft` 结果晚到不改新账号的 `composerNotice/composerBusy`；④ 正常路径回归（无切号 / 重开时草稿正常恢复）。负向：把 `ownsComposerDraft` 改恒真 → ①②③ FAILED、④ 仍绿，还原后全绿。
 - 定级 SUGGESTION（切号 / 重开组合操作触发，非任意时刻必现）。非契约改动。
+
+## 2026-11-28 终态加固 D-A-370：动态发布页服务端草稿晚到回写身份守卫（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。承接审查交接 2026-11-28 07:44 的 SUGGESTION-1，排在 D-A-369 之后。
+- T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席不伪造。
+
+### 已定设计（直接实现，不再推演）
+- `MomentGateway` 增加 `momentDraft` / `saveMomentDraft`；`HttpMomentGateway` 仅转发，生产行为不变。
+- `AppViewModel` 增 `composerDraftLoadToken` / `composerSaveToken`；`openMomentComposer()` 捕获 `accountKey`
+  与令牌，成功 / 失败回写前经 `ownsComposerDraft`（最新请求 && 账号未变 && `screen == MomentComposer`）
+  校验，否则 `return@launch`；`saveMomentDraft()` 同样加 `ownsComposerSave` 守卫。
+- `resetTransientState()` 递增两令牌；幂等键与 `composerLocalEdited` 语义不动。
+- 判据 `ComposerDraftStaleResponseTest` 4 项；负向验证守卫恒真 → ①②③ 红、④ 绿。
+
+### 下一步
+- 落网关 + 守卫 → 判据 → 定向测试 → 负向 → 全量 Android → `dev check` → 决策 D-A-370 → 合回 develop。

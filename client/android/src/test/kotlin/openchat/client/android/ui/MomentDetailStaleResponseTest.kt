@@ -33,6 +33,8 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.contracts.model.MomentAudienceScope
 import openchat.contracts.model.MomentAudienceSpec
+import openchat.contracts.model.MomentDraftSaveRequest
+import openchat.contracts.model.MomentDraftView
 import openchat.contracts.model.MomentPublishRequest
 import openchat.contracts.model.MomentView
 import org.junit.jupiter.api.AfterEach
@@ -293,6 +295,18 @@ class MomentDetailStaleResponseTest {
         val audiences = Calls<ApiResult<MomentView>>()
         val publishes = Calls<ApiResult<MomentView>>()
         val deletes = Calls<ApiResult<JsonElement>>()
+
+        override suspend fun momentDraft(
+            baseUrl: String,
+            token: String,
+        ): ApiResult<MomentDraftView?> = error("draft reads are not part of the detail tests")
+
+        override suspend fun saveMomentDraft(
+            baseUrl: String,
+            token: String,
+            request: MomentDraftSaveRequest,
+            idempotencyKey: String,
+        ): ApiResult<MomentDraftView> = error("draft saves are not part of the detail tests")
 
         override suspend fun momentDetail(
             baseUrl: String,

@@ -465,6 +465,14 @@ class AppViewModel(
     /** True once the user typed in the composer; an in-flight draft fetch must not clobber it. */
     private var composerLocalEdited = false
 
+    /**
+     * D-A-370: the composer reads and saves its server draft asynchronously.
+     * A result from an older open, or from the account the user has since left,
+     * must not write into the composer now on screen.
+     */
+    private var composerDraftLoadToken = 0
+    private var composerSaveToken = 0
+
     /** Cancels in-flight media batches when leaving a conversation or account (D-A-360). */
     private fun cancelMediaSendJobs() {
         imageUploadJob?.cancel()
@@ -503,6 +511,10 @@ class AppViewModel(
         groupDetailLoadToken++
         groupMutationToken++
         groupDetailTargetId = null
+        // D-A-370: invalidate in-flight composer draft reads/saves; a draft
+        // belongs to the account being left.
+        composerDraftLoadToken++
+        composerSaveToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -2235,10 +2247,16 @@ class AppViewModel(
                 composerNotice = if (restored.isEmpty) null else UiState.Content("已恢复未发布的草稿"),
             )
         }
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++composerDraftLoadToken
         scope.launch {
-            when (val result = api.momentDraft(server.baseUrl, token)) {
+            when (val result = momentActions.momentDraft(server.baseUrl, token)) {
                 is ApiResult.Success -> {
                     val draft = result.value ?: return@launch
+                    // D-A-370: a draft fetched for an older composer open, or
+                    // for the account the user has since left, is dropped
+                    // instead of overwriting the composer now on screen.
+                    if (!ownsComposerDraft(loadToken, accountKey)) return@launch
                     _state.update { current ->
                         if (composerLocalEdited) return@update current
                         val audienceNow = momentDrafts.load()?.let {
@@ -2250,12 +2268,35 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure -> _state.update {
-                    if (composerLocalEdited) it else it.copy(composerNotice = result.error.toUiState())
+                is ApiResult.Failure -> {
+                    if (!ownsComposerDraft(loadToken, accountKey)) return@launch
+                    _state.update {
+                        if (composerLocalEdited) it else it.copy(composerNotice = result.error.toUiState())
+                    }
                 }
             }
         }
     }
+
+    /** True only for the newest composer open of the still-active account (D-A-370). */
+    private fun ownsComposerDraft(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        loadToken == composerDraftLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.MomentComposer
+
+    /** True only for the newest draft save of the still-active composer account (D-A-370). */
+    private fun ownsComposerSave(
+        saveToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        saveToken == composerSaveToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.MomentComposer
 
     fun editMomentContent(text: String) {
         composerLocalEdited = true
@@ -2315,21 +2356,27 @@ class AppViewModel(
         val (server, token) = context() ?: return
         if (_state.value.composerBusy) return
         val key = momentDraftKey ?: UuidV7.newId().also { momentDraftKey = it }
+        val accountKey = _state.value.activeAccount?.key
+        val saveToken = ++composerSaveToken
         persistComposerDraft()
         _state.update { it.copy(composerBusy = true, composerError = null, composerNotice = UiState.Loading) }
         scope.launch {
             when (
-                val result = api.saveMomentDraft(
+                val result = momentActions.saveMomentDraft(
                     server.baseUrl,
                     token,
                     _state.value.composer.toDraftRequest(),
                     key,
                 )
             ) {
-                is ApiResult.Success ->
+                is ApiResult.Success -> {
+                    if (!ownsComposerSave(saveToken, accountKey)) return@launch
                     _state.update { it.copy(composerBusy = false, composerNotice = UiState.Content("草稿已保存")) }
-                is ApiResult.Failure ->
+                }
+                is ApiResult.Failure -> {
+                    if (!ownsComposerSave(saveToken, accountKey)) return@launch
                     _state.update { it.copy(composerBusy = false, composerNotice = result.error.toUiState()) }
+                }
             }
         }
     }

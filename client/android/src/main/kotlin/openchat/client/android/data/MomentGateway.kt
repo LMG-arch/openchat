@@ -3,6 +3,8 @@ package openchat.client.android.data
 import kotlinx.serialization.json.JsonElement
 import openchat.client.android.core.ApiResult
 import openchat.contracts.model.MomentAudienceSpec
+import openchat.contracts.model.MomentDraftSaveRequest
+import openchat.contracts.model.MomentDraftView
 import openchat.contracts.model.MomentPublishRequest
 import openchat.contracts.model.MomentView
 
@@ -15,6 +17,22 @@ import openchat.contracts.model.MomentView
  * before, so behavior is unchanged.
  */
 interface MomentGateway {
+    /**
+     * D-A-370: the server-side composer draft is account state too, so the
+     * read and save paths go through the same seam as the other moment calls.
+     */
+    suspend fun momentDraft(
+        baseUrl: String,
+        token: String,
+    ): ApiResult<MomentDraftView?>
+
+    suspend fun saveMomentDraft(
+        baseUrl: String,
+        token: String,
+        request: MomentDraftSaveRequest,
+        idempotencyKey: String,
+    ): ApiResult<MomentDraftView>
+
     suspend fun momentDetail(
         baseUrl: String,
         token: String,
@@ -48,6 +66,18 @@ interface MomentGateway {
 class HttpMomentGateway(
     private val api: OpenchatApiClient,
 ) : MomentGateway {
+    override suspend fun momentDraft(
+        baseUrl: String,
+        token: String,
+    ): ApiResult<MomentDraftView?> = api.momentDraft(baseUrl, token)
+
+    override suspend fun saveMomentDraft(
+        baseUrl: String,
+        token: String,
+        request: MomentDraftSaveRequest,
+        idempotencyKey: String,
+    ): ApiResult<MomentDraftView> = api.saveMomentDraft(baseUrl, token, request, idempotencyKey)
+
     override suspend fun momentDetail(
         baseUrl: String,
         token: String,
