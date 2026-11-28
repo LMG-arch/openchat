@@ -10096,3 +10096,38 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-389 合并
 - 分支 `feature/T-P8-08-data-root-default-wiring` 合回 `develop`，合并提交 **`3a7eff7`**。
 - 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-390：配置整数解析的 Int 截断缺陷
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-config-int-overflow`。
+- 审计面：`server/jvm/.../OchRuntimeConfig.kt` 中 `requirePositive(...).toInt()` 的整数配置解析。
+
+### 发现的缺陷（先确认再动手）
+- `requirePositive` 只校验 Long 范围（>0），调用点再 `.toInt()`：超过 `Int.MAX_VALUE` 的值被**静默截断**。
+  实测示例：`OCH_GROUP_MAX_MEMBERS=4294967297` → `toInt()` = 1（群上限悄悄变成 1）；
+  `OCH_EVENT_PULL_MAX_COUNT=2147483648` → `toInt()` = `Int.MIN_VALUE`（补拉上限变负数）。
+  配置校验不报错，启动成功但行为与运维配置不一致——违反附录 I「缺失 / 非法时启动失败并点名变量」。
+- 受影响字段：`momentMaxChars` / `momentMaxImages` / `rateLimitRequestsPerMinute` /
+  `paginationDefaultLimit` / `paginationMaxLimit` / 三个分页缺省回落 / `eventPullMaxCount` /
+  `wsConnectionsPerAccount` / `groupMaxMembers` / `groupMaxPerAccount` / `credentialMaxPerAccount`。
+
+### 决定
+- 新增 `requirePositiveInt(name, raw, fallback)`：Long 解析 → 正数校验 → 显式拒绝 `> Int.MAX_VALUE` 并点名变量；
+  所有 Int 字段改用该助手，删除 `.toInt()` 截断点。
+- 保留 `requirePositive` 供 Long 字段（媒体字节、秒数、TTL 等）使用。
+- 不动路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 下一步
+- 改 `OchRuntimeConfig.kt` → 补 `OchRuntimeConfigTest` 溢出判据 → 定向 `:server:jvm:test` → 负向 → `dev check`。
+
+### 2026-11-29 D-A-390 执行记录（本轮）
+- `OchRuntimeConfig.kt` 新增 `requirePositiveInt`，13 个 Int 字段全部改用它（`da50436`）。
+- 判据 `OchRuntimeConfigTest.int backed limits reject ...`：定向 **15 / 0**（新增 1 项）。
+- 负向：移除溢出拒绝分支 → 新判据 **1 FAILED**（`da390-neg.log`，EXIT=1），`cmp` RESTORED_IDENTICAL。
+- `dev check` 后台运行中（`dc390.log`）；绿后补进度条目 → commit → 合回 develop → 记录合并哈希。
+
+### 2026-11-29 D-A-390 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc390.log`；Python unit **886 / 0**、contract 23 / 0、CK-13 扫描面 **978 文件**零命中、CK-14 OK；Kotlin 定向 15 / 0）。
+- 决策 D-A-390 与进度条目已补。下一步：commit → 合回 `develop` → 记录合并哈希 → 写回断点。

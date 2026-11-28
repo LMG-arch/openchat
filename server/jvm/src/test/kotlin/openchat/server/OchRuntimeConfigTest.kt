@@ -112,6 +112,47 @@ class OchRuntimeConfigTest {
     }
 
     @Test
+    fun `int backed limits reject values beyond int range instead of silently truncating`() {
+        // D-A-390：此前先 requirePositive(Long) 再 .toInt()，超过 Int.MAX_VALUE 的值被静默截断——
+        // 4294967297 → 1（群上限悄悄变 1）、2147483648 → Int.MIN_VALUE（补拉上限变负数），
+        // 启动不报错但实际生效值与运维配置不一致。所有 Int 字段必须点名变量并拒绝。
+        val overflowing = listOf(
+            "OCH_GROUP_MAX_MEMBERS" to "4294967297",
+            "OCH_GROUP_MAX_PER_ACCOUNT" to "4294967297",
+            "OCH_EVENT_PULL_MAX_COUNT" to "2147483648",
+            "OCH_LIMIT_REQUESTS_PER_MINUTE" to "2147483648",
+            "OCH_PAGINATION_DEFAULT_LIMIT" to "2147483648",
+            "OCH_PAGINATION_MAX_LIMIT" to "2147483648",
+            "OCH_PAGINATION_SESSION_DEFAULT_LIMIT" to "2147483648",
+            "OCH_PAGINATION_SEARCH_DEFAULT_LIMIT" to "2147483648",
+            "OCH_PAGINATION_MOMENT_DEFAULT_LIMIT" to "2147483648",
+            "OCH_CONTENT_MAX_MOMENT_CHARS" to "2147483648",
+            "OCH_CONTENT_MAX_MOMENT_IMAGES" to "2147483648",
+            "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT" to "2147483648",
+            "OCH_CREDENTIAL_MAX_PER_ACCOUNT" to "2147483648",
+        )
+        for ((name, raw) in overflowing) {
+            val failure = shouldThrow<ConfigValidationException> {
+                OchRuntimeConfig.fromEnv { if (it == name) raw else env(it) }
+            }
+            failure.message!!.contains(name) shouldBe true
+        }
+
+        // 边界：Int.MAX_VALUE 本身合法，且必须按原值生效（不得被改成别的数）。
+        val config = OchRuntimeConfig.fromEnv {
+            when (it) {
+                "OCH_GROUP_MAX_MEMBERS", "OCH_GROUP_MAX_PER_ACCOUNT",
+                "OCH_EVENT_PULL_MAX_COUNT", "OCH_LIMIT_REQUESTS_PER_MINUTE" -> Int.MAX_VALUE.toString()
+                else -> env(it)
+            }
+        }
+        config.groupMaxMembers shouldBe Int.MAX_VALUE
+        config.groupMaxPerAccount shouldBe Int.MAX_VALUE
+        config.eventPullMaxCount shouldBe Int.MAX_VALUE
+        config.rateLimitRequestsPerMinute shouldBe Int.MAX_VALUE
+    }
+
+    @Test
     fun `configured log level is applied to the logging backend`() {
         // CFG-56 接线判据：不只「读进配置」，还要真实作用到日志后端（此前零读取点，设置后静默无效）。
         val context = org.slf4j.LoggerFactory.getILoggerFactory()
