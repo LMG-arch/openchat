@@ -9969,3 +9969,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   login 五项缺失，`cp` 还原 `cmp` RESTORED_IDENTICAL；`npm run build` **BUILD_EXIT=0**
   （`console-build-386.log`）。
 - 下一步：`dev check` 全量 → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-11-29 D-A-386 门禁启动
+- 当前分支 `feature/T-P8-08-outbox-deliver-guard`；HEAD `e1f1b6b`，工作树零未提交改动。
+- `dev check` 已后台启动（`D:/work/toolchain/run-devcheck-da386.bat` → `D:/work/toolchain/tmp/dc386.log`），
+  环境 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` 按既有口径。
+- 绿则：补决策 D-A-386（decisions-auto.md）+ 进度条目 → commit → 合回 develop → 记录合并哈希。
