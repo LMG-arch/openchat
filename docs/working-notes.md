@@ -9875,3 +9875,12 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 读 `runImageUploadBatch`（约 1824-1925）与 `runVoiceSendBatch`（约 2068-2173），
   核对每一步写入前是否校验发起账号与当前页面；确认后落判据 → 定向 → 负向 → dev check → commit。
+
+### 2026-11-29 D-A-384（媒体批次取消 / 清空守卫）进展
+- 审计结论：`runImageUploadBatch` / `runVoiceSendBatch` 无令牌守卫，但由
+  `cancelMediaSendJobs()` + `resetTransientState()` / `openChat()` 的取消与清空承担
+  （D-A-360）；两个批次的 finally 都有句柄身份判断，未发现可触发的现存缺陷。
+- 该路径此前无结构判据（D-A-382 只守 `*Token`），故补 `tests/unit/test_android_media_reset_guard.py` 3 项。
+- 定向 3 / 0；负向注释 `openChat()` 的 `cancelMediaSendJobs()` → 1 FAILED 并点名；
+  `cp` 还原 `cmp` RESTORED_IDENTICAL。
+- `dev check` 运行中（`D:/work/toolchain/tmp/dc384.log`），日志早期出现 1 个 `F`，待收口时定位。
