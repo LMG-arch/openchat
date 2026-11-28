@@ -9363,3 +9363,15 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - **建议的负向验证单测**：新增 `VoicePlaybackStaleResponseTest` 4 项——① 注入网关持有 A 的 `getMedia` 响应，启动 A 播放后再启动 B 播放并成功，释放 A 的失败响应，断言 `_state.voicePlayback` 仍为 `Playing(B)`、控制器 state 未被污染，随后 `toggleVoicePlayback(B)` 得到 `Paused(B)` 而非 `Failed`；② 旧账号 A 的播放下载晚到失败不改写新账号 B 的播放态（切号场景）；③ `VoicePlaybackController` 纯函数用例：控制器 `Playing("b")` 时 `fail("a", msg)` 返回 `Playing("b")` 不变、`fail("b", msg)` 才返回 `Failed("b", msg)`（对现有 `playback failure is visible` 做参数化）；④ 正常路径回归：当前语音自身失败仍进入 `Failed` 且 UI 同步。负向验证：把 `ownsVoicePlayback` 改恒真并恢复 `failPlayback` 的无条件控制器写入 → ①②③ FAILED、④ 仍绿；逐字节还原后全绿。
 
 按顺序补单测 + 修复 + 合回 develop；不抢 agent 当前在办分支（`feature/T-P8-08-profile-submit-stale`）。
+
+### 2026-11-28 D-A-372 负向验证与全量回归
+
+- 负向：`ownsProfileSubmit` 改恒真 → ①②③ **3 项 FAILED**、④正常路径仍绿
+  （`D:/work/toolchain/tmp/da372-neg.log`，4 tests / 3 failed，EXIT=1）；
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL、定向 4 / 0（`da372-target-restored.log`）。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **249 项 / 0 失败**
+  （245 → +4，`D:/work/toolchain/tmp/da372-full.log`，XML tests=249 failures=0 errors=0）。
+- `dev check` 使用 `/d/work/toolchain/venv-contract/Scripts/python.exe`（系统 Python 缺 yaml），
+  日志 `D:/work/toolchain/tmp/devcheck-da372b.log`。
+- 下一步：门禁全绿 → 决策 D-A-372 门禁证据 + 进度表条目 → commit → 合回 `develop`。
+- 之后：D-A-373 语音播放晚到失败污染当前语音（审查交接 2026-11-28 11:51 SUGGESTION-1）。
