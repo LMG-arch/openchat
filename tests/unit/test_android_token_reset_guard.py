@@ -21,6 +21,9 @@
    不算失效，防止守卫被注释文本骗过。
 3. 声明数必须 ≥ 20，防止正则失配后「零令牌 = 零缺失」的恒真通过。
 4. 纯函数负向自证：遗漏令牌、注释掉的递增、用赋值代替递增、函数缺失均须判红。
+5. 广义声明自证（D-A-382）：任何 `private var|val <name>Token` 若未被第 1 条的严格
+   正则识别（如 `Long = 0L`、`= AtomicInteger(0)`），同样判红并点名——否则该令牌会
+   从重置判据中静默消失，恒真缺口只是从正则匹配侧移到声明侧。
 
 只读源码，不改任何实现；零路由 / 字段 / 错误码 / 事件 / 迁移 / 契约改动。
 """
@@ -49,6 +52,9 @@ VIEW_MODEL = (
 TOKEN_DECL = re.compile(
     r"private\s+var\s+([A-Za-z_][A-Za-z0-9_]*Token)\s*(?::\s*Int\s*)?=\s*0\b"
 )
+# 广义声明：任何 private var/val 的 *Token 字段。严格正则会忽略非 `Int = 0` 的初始化形式；
+# 这些声明必须先被广义正则看见，再由判据要求实现者更新严格正则，而不是静默消失。
+BROAD_TOKEN_DECL = re.compile(r"private\s+(?:var|val)\s+([A-Za-z_][A-Za-z0-9_]*Token)\b")
 RESET_SIGNATURE = re.compile(r"private\s+fun\s+resetTransientState\s*\(\s*\)\s*\{")
 
 # 已登记的例外：令牌与账号无关、无需随切号失效时在此登记并写明理由。
@@ -69,6 +75,33 @@ def declared_tokens(source: str) -> list[str]:
         if name not in seen:
             seen.append(name)
     return seen
+
+
+def broad_token_declarations(source: str) -> list[str]:
+    """按出现顺序返回所有 `private var|val *Token` 声明（不论初始化形式）。"""
+    seen: list[str] = []
+    for match in BROAD_TOKEN_DECL.finditer(strip_comments(source)):
+        name = match.group(1)
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
+def unrecognized_token_declarations(
+    source: str, recognized: list[str] | None = None
+) -> list[str]:
+    """纯函数：返回广义可见但未被严格正则承认的令牌声明名。
+
+    严格正则只认 `private var <name>Token...= 0`；`private val`、`Long = 0L`、
+    `= AtomicInteger(0)` 等写法会被漏掉。漏掉即意味着该令牌不参与「必须重置」判据，
+    因此这里把差异显式判红，要求实现者主动扩展守卫。
+    """
+    known = set(declared_tokens(source) if recognized is None else recognized)
+    unknown: list[str] = []
+    for name in broad_token_declarations(source):
+        if name not in known and name not in unknown:
+            unknown.append(name)
+    return unknown
 
 
 def reset_body(source: str) -> str | None:
@@ -124,6 +157,43 @@ class AndroidTokenResetGuardTest(unittest.TestCase):
         assert body is not None
         for representative in ("messageLoadToken", "authToken", "conversationLoadToken"):
             self.assertIn(representative + "++", re.sub(r"\s+", "", body))
+
+    def test_every_token_declaration_is_recognized(self) -> None:
+        source = VIEW_MODEL.read_text(encoding="utf-8")
+        unknown = unrecognized_token_declarations(source)
+        self.assertEqual(
+            [],
+            unknown,
+            "以下 *Token 声明未被严格正则识别，会逃出重置判据；请扩展 TOKEN_DECL："
+            + ", ".join(unknown),
+        )
+        broad = broad_token_declarations(source)
+        # 广义正则自身也可能失配；实测量级必须足够大。
+        self.assertGreaterEqual(len(broad), 20, f"广义正则仅解析到 {len(broad)} 个声明")
+
+    def test_unrecognized_declaration_negative_self_check(self) -> None:
+        fake = """
+        class FakeViewModel {
+            private var alphaToken = 0
+            private val deltaToken: Long = 0L
+            private var epsilonToken = AtomicInteger(0)
+            // private var commentToken = 0
+        }
+        """
+        self.assertEqual(
+            ["deltaToken", "epsilonToken"], unrecognized_token_declarations(fake)
+        )
+        self.assertEqual(
+            [],
+            unrecognized_token_declarations("class F { private var alphaToken = 0 }"),
+        )
+        # 已显式承认的集合可放行，便于未来按需扩展严格正则。
+        self.assertEqual(
+            [],
+            unrecognized_token_declarations(
+                fake, ["alphaToken", "deltaToken", "epsilonToken"]
+            ),
+        )
 
     def test_pure_function_negative_self_check(self) -> None:
         incomplete = """
