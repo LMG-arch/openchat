@@ -31,10 +31,36 @@ const lastResult = ref(null)
 
 const isLoggedIn = computed(() => token.value.length > 0)
 
+// 两级代次（D-A-385）：会话代次在每次令牌变化（登录 / 登出 / 401）时递增，
+// 使上一会话在途的响应整体失效；请求代次让同一会话内的新加载取代旧加载。
+let sessionEpoch = 0
+let reportRequestSeq = 0
+
+function resetSessionState() {
+  loginError.value = null
+  reports.value = []
+  nextCursor.value = null
+  lastResult.value = null
+  listError.value = null
+  resolveError.value = null
+  listLoading.value = false
+  busy.value = false
+}
+
 function setToken(value) {
+  sessionEpoch += 1
+  reportRequestSeq += 1
   token.value = value
   if (value) sessionStorage.setItem(TOKEN_KEY, value)
   else sessionStorage.removeItem(TOKEN_KEY)
+  resetSessionState()
+}
+
+/** 举报队列响应只有「请求代次最新 + 会话代次未变 + 过滤条件未变」时才允许写入。 */
+function ownsReportResponse(requestId, epoch, requestedFilter) {
+  return requestId === reportRequestSeq
+    && epoch === sessionEpoch
+    && requestedFilter === statusFilter.value
 }
 
 /** 管理面统一调用：管理员令牌走 Authorization: Bearer（H08 分离），统一三段封装解包。 */
@@ -99,33 +125,37 @@ async function login() {
 }
 
 function logout() {
+  // setToken('') 递增会话代次、作废在途响应并清空全部瞬时状态。
   setToken('')
-  reports.value = []
-  lastResult.value = null
 }
 
 async function loadReports(cursor = null) {
-  if (listLoading.value) return
+  const requestId = ++reportRequestSeq
+  const epoch = sessionEpoch
+  const requestedFilter = statusFilter.value
   listLoading.value = true
   listError.value = null
   try {
     const query = new URLSearchParams()
-    if (statusFilter.value) query.set('status', statusFilter.value)
+    if (requestedFilter) query.set('status', requestedFilter)
     if (cursor) query.set('cursor', cursor)
     const suffix = query.toString() ? `?${query.toString()}` : ''
     const payload = await adminRequest(`/moderation/reports${suffix}`)
+    if (!ownsReportResponse(requestId, epoch, requestedFilter)) return
     reports.value = payload.data.items || []
     nextCursor.value = payload.data.next_cursor || null
   } catch (exc) {
+    if (!ownsReportResponse(requestId, epoch, requestedFilter)) return
     listError.value = exc
     if (exc.code === 'OCH-2001') setToken('')
   } finally {
-    listLoading.value = false
+    if (requestId === reportRequestSeq) listLoading.value = false
   }
 }
 
 async function resolveReport(report) {
   if (busy.value) return
+  const epoch = sessionEpoch
   busy.value = true
   resolveError.value = null
   lastResult.value = null
@@ -138,6 +168,7 @@ async function resolveReport(report) {
       `/moderation/reports/${report.report_id}/resolution`,
       { method: 'POST', body, idempotent: true },
     )
+    if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'resolve',
       reportId: report.report_id,
@@ -146,14 +177,15 @@ async function resolveReport(report) {
     }
     await loadReports()
   } catch (exc) {
-    resolveError.value = exc
+    if (epoch === sessionEpoch) resolveError.value = exc
   } finally {
-    busy.value = false
+    if (epoch === sessionEpoch) busy.value = false
   }
 }
 
 async function banTarget(report) {
   if (busy.value) return
+  const epoch = sessionEpoch
   busy.value = true
   resolveError.value = null
   lastResult.value = null
@@ -167,6 +199,7 @@ async function banTarget(report) {
         idempotent: true,
       },
     )
+    if (epoch !== sessionEpoch) return
     const payload = await adminRequest(`/moderation/accounts/${report.target_account_id}/ban`, {
       method: 'POST',
       body: {
@@ -175,6 +208,7 @@ async function banTarget(report) {
       },
       idempotent: true,
     })
+    if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'ban',
       accountId: payload.data.account_id,
@@ -182,14 +216,15 @@ async function banTarget(report) {
     }
     await loadReports()
   } catch (exc) {
-    resolveError.value = exc
+    if (epoch === sessionEpoch) resolveError.value = exc
   } finally {
-    busy.value = false
+    if (epoch === sessionEpoch) busy.value = false
   }
 }
 
 async function unbanTarget(accountId) {
   if (busy.value) return
+  const epoch = sessionEpoch
   busy.value = true
   resolveError.value = null
   lastResult.value = null
@@ -199,15 +234,16 @@ async function unbanTarget(accountId) {
       body: { reason: reason.value.trim() || '申诉通过' },
       idempotent: true,
     })
+    if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'unban',
       accountId: payload.data.account_id,
       liftedAt: payload.data.lifted_at,
     }
   } catch (exc) {
-    resolveError.value = exc
+    if (epoch === sessionEpoch) resolveError.value = exc
   } finally {
-    busy.value = false
+    if (epoch === sessionEpoch) busy.value = false
   }
 }
 

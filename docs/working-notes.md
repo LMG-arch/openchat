@@ -9901,3 +9901,35 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-384 合并
 - 分支 `feature/T-P8-08-media-batch-guard` 合回 `develop`，合并提交 **`0dfc3da`**。
 - 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固（无 T 编号）：web/console 异步回写与账号/页面归属审计
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-console-async-guard`。
+- 审计面：`web/console/src`（Vue 管理控制台）所有异步请求回写，寻找与 D-A-361/370/371/383 同族的
+  「切页 / 切账号 / 并发重发后旧响应污染新界面」真实缺陷。
+- 先确认缺陷（先红判据）再实现；若确认无缺陷则零代码改动，记录复核结论，再换相邻面。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 下一步
+- 读 `web/console/src/pages/ModerationPage.vue`（382 行，唯一大页面）与 `src/api/client.js`，
+  逐个 `await` / `.then` 回写核对是否有请求代次 / 选中项归属校验；确认后落判据 → 定向 → 负向 → dev check → commit。
+
+### 2026-11-29 D-A-385 实现与判据（进展）
+- 缺陷确认：`ModerationPage.vue` 的 `loadReports` 以 `if (listLoading.value) return` 丢弃并发
+  请求（切过滤条件时旧数据继续显示且旧响应随后覆盖）；`logout()` 不清 `nextCursor` /
+  `listError` / `resolveError`；三个处置函数的成功回写无会话代次校验（登出后晚到响应仍写
+  `lastResult`，并用失效令牌再 `loadReports`）。
+- 修复：`sessionEpoch`（每次 `setToken()` 递增）+ `reportRequestSeq`（每次加载递增）；
+  `resetSessionState()` 清七项瞬时状态（含 `busy` / `loginError`）；`ownsReportResponse()`
+  同时校验请求代次 / 会话代次 / 过滤条件；三个处置函数捕获 epoch，回写与 `busy` 复位均加守卫。
+- 判据 `tests/unit/test_console_moderation_guard.py` 3 项：定向 3 / 0（`da385-target.log`）；
+  负向 A（删两处响应守卫）1 FAILED 并点名（`da385-neg-a.log`，EXIT=1）；负向 B（删 `setToken`
+  两行代次递增）1 FAILED 并点名（`da385-neg-b.log`，EXIT=1）；`cp` 还原 `cmp` RESTORED_IDENTICAL。
+- `npm run build`（输出到 `D:/work/toolchain/tmp/console-build-385`）BUILD_EXIT=0。
+
+### 2026-11-29 D-A-385 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc385.log`；unit **878 / 0**（875 → +3）、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 716.195s`），运行于 `79eb2bb` 之后、工作树零改动状态。
+- 实现+判据 `79eb2bb`；决策 D-A-385 与进度条目已补。
+- 下一步：commit 决策+进度+本笔记 → 合回 `develop` → 记录合并哈希；下一任务仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
