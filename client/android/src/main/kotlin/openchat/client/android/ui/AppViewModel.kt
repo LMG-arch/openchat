@@ -573,6 +573,9 @@ class AppViewModel(
         // D-A-373: playback state and its in-flight reads belong to the
         // account being left.
         voicePlaybackToken++
+        // D-A-375: an add-server probe started for the account being left must
+        // not re-open the auth page for the next account.
+        serverCheckToken++
         // D-A-371: presence / deletion state belongs to the account being left.
         accountStatusLoadToken++
         accountStatusMutationToken++
@@ -765,6 +768,10 @@ class AppViewModel(
     }
 
     fun selectServer(server: ServerProfile) {
+        // An explicit pick is newer and stronger than any probe still in
+        // flight; the probe's late success must not rewrite the chosen server
+        // or steal the auth page (D-A-375).
+        serverCheckToken++
         _state.update {
             it.copy(
                 serverAction = UiState.Content(Unit),

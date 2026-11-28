@@ -111,6 +111,51 @@ class ServerRecordGuardTest {
     }
 
     @Test
+    fun `an explicit select during a pending add probe keeps the chosen server`(): Unit = runBlocking {
+        val checks = ControllableServerChecks()
+        checks.hold(0)
+        checks.respond(0, ApiResult.Success(metadata(serverA.serverId, serverA.displayName, serverA.baseUrl)))
+        val vm = viewModel(checks)
+
+        vm.addServer(serverA.baseUrl, serverA.displayName)
+        withTimeout(5_000) { while (checks.callCount < 1) delay(10) }
+
+        // The user explicitly picks B while the add-probe for A is pending.
+        vm.selectServer(serverB)
+        vm.state.value.selectedServer shouldBe serverB
+        vm.state.value.screen shouldBe AppScreen.Auth
+
+        checks.release(0)
+        withTimeout(5_000) { checks.returned(0).await() }
+        delay(200)
+
+        // The late probe must not rewrite the explicit pick nor the auth page.
+        vm.state.value.selectedServer?.serverId shouldBe serverB.serverId
+        vm.state.value.screen shouldBe AppScreen.Auth
+    }
+
+    @Test
+    fun `a pending add probe does not re-select a server after sign out`(): Unit = runBlocking {
+        val checks = ControllableServerChecks()
+        checks.hold(0)
+        checks.respond(0, ApiResult.Success(metadata(serverB.serverId, serverB.displayName, serverB.baseUrl)))
+        val vm = viewModel(checks)
+
+        vm.addServer(serverB.baseUrl, serverB.displayName)
+        withTimeout(5_000) { while (checks.callCount < 1) delay(10) }
+
+        vm.signOut()
+        checks.release(0)
+        withTimeout(5_000) { checks.returned(0).await() }
+        delay(200)
+
+        // Reset transient state invalidates the probe: a late success must not
+        // hand the signed-out user a selected server again.
+        vm.state.value.selectedServer shouldBe null
+        vm.state.value.activeAccount shouldBe null
+    }
+
+    @Test
     fun `a normal add still selects the server and opens auth`(): Unit = runBlocking {
         val checks = ControllableServerChecks()
         checks.respond(0, ApiResult.Success(metadata(serverB.serverId, serverB.displayName, serverB.baseUrl)))
