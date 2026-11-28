@@ -9980,3 +9980,19 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc386.log`；unit **878 / 0**、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 685.174s`）。
 - D-A-386 决策与进度条目已补；实现+判据 `db362dd`、决策 `fab2c0d`。
 - 分支 `feature/T-P8-08-outbox-deliver-guard` 已合回 `develop`，合并提交 **`aed551c`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-387：进度台账提交哈希证据闸
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-progress-commit-evidence`。
+- 发现：79 个已完成 T 行中 29 行提交列只写「见提交（分支 …）」，无提交对象；
+  D-A-357 只校验非空，分支名可删除 / 改名，`dev trace` 无法回溯。T-P5-07 分支名亦写错。
+- 修复：29 行补真实合并提交哈希（全部 `cat-file -e` 验证）；T-P5-07 分支名更正；
+  新增 `tests/unit/test_progress_commit_evidence_guard.py` 4 项（哈希可解析 / HEAD 祖先 /
+  活体 155 唯一哈希 / 纯函数负向自证）。
+- 零实现 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 进展
+- 定向 **4 / 0**；负向把 T-P1-03 还原为「见提交」→ 1 FAILED 并点名，`cmp` RESTORED_IDENTICAL。
+- 下一步：commit → `dev check` 13 阶段 → 补门禁证据 → 合回 develop。
