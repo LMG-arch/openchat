@@ -9511,3 +9511,43 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `feature/T-P8-08-server-record-guards` 合回 `develop`，合并提交 `9b98446`；工作树零改动。
 - 门禁日志已核验：`D:/work/toolchain/tmp/devcheck-da375.log` 尾行 `ALL 13 STAGES GREEN` / `EXIT=0`。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+
+## 2026-11-28 终态加固 D-A-376：登录 / 注册晚到响应不得改写服务器与账号归属（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`login()` / `register()`（AppViewModel:957 / 998）的异步结果无请求令牌、未捕获发起服务器。
+  登录 B 在途时用户改选 C 并登录成功，B 的晚到成功仍会 `registry.addAccount` + `sessions.activate(B)`
+  + `openLive(B)` + `screen = Home`，把用户会话与后续请求切到一台用户已放弃的服务器；登出后晚到成功
+  同样把用户重新登录。失败晚到也会把新服务器的成功态改写成旧服务器错误。
+- 非契约改动：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+
+### 已定设计
+- 新增 `data/AuthGateway.kt`：`login` / `register` 两个方法，生产 `HttpAuthGateway` 仅转发
+  `OpenchatApiClient`；`AppViewModel` 增加带生产默认值的构造参数 `auth: AuthGateway`。
+- 单调 `authToken`；`login` / `register` 发起前捕获 `attempt = ++authToken` 与 `targetServerId`；
+  成功与失败回写（含 `registry.addAccount` / `sessions.activate` / `saveSession` / `openLive` 全部副作用）
+  之前经 `ownsAuth(attempt, targetServerId)`（令牌最新 && `currentServer()?.serverId` 未变）校验，
+  不通过 `return@launch`。
+- `selectServer()` / `addServer()` 成功改写选中服务器处 / `resetTransientState()` 递增 `authToken`。
+- 判据 `AuthStaleResponseTest` 4 项：① 登录 B 在途 → 改选 C 登录成功 → B 晚到成功不注册 B 账号、
+  不激活 B 会话、界面仍为 C；② 登出后旧登录晚到成功不把用户重新登录；③ 旧登录晚到失败不改写
+  新服务器成功态；④ 正常路径登录仍激活账号并进入首页。
+- 负向：`ownsAuth` 改恒真 → ①②③ FAILED、④绿；逐字节还原后全绿。
+
+### 下一步
+- 落盘 Gateway + 守卫 + 判据 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+### 2026-11-28 D-A-376 定向 / 负向 / 全量（进展）
+- 实现：`data/AuthGateway.kt`（`HttpAuthGateway` 仅转发既有路由）；`AppViewModel.auth` 生产默认参数；
+  单调 `authToken`，`login()` / `register()` 捕获 `attempt` + `targetServerId`，成功 / 失败回写前经
+  `ownsAuth()`（令牌最新 && `currentServer()` 未变）；`selectServer()` / `addServer()` 成功 / 
+  `resetTransientState()` 递增令牌。
+- 判据 `AuthStaleResponseTest` 4 项（修正两处初稿：测试辅助类重名 → `AuthIdleConnection`；
+  登出后页面为 `Auth` 而非 `ServerSelection`，与既有 `signOut()` 语义一致）。
+- 定向 **4 / 0**（`D:/work/toolchain/tmp/da376-target.log`，XML tests=4 failures=0 errors=0）。
+- 负向：`ownsAuth` 改恒真 → ①②③ **3 项 FAILED**、④绿（`da376-neg.log`，4 tests / 3 failed，EXIT=1），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **263 项 / 0 失败**（259 → +4，
+  `da376-full.log`，XML 263 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策门禁证据 / 进度表条目 → commit → 合回 `develop`。
