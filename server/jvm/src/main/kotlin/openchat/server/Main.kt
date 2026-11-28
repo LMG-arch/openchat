@@ -46,7 +46,6 @@ import openchat.group.GroupMemberService
 import openchat.group.GroupService
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
-import openchat.persistence.DataRoot
 import openchat.persistence.IdentityClaimRegistry
 import openchat.persistence.InstanceLease
 import openchat.persistence.SqliteDatabase
@@ -66,12 +65,15 @@ private const val WEBHOOK_DISPATCH_INITIAL_DELAY_SECONDS = 5L
  * 启动失败即进程失败（配置缺失 / 身份私钥缺失 / 迁移失败），禁止带病服务。
  */
 fun main() {
-    val config = OchRuntimeConfig.fromEnv(System.getenv()::get)
+    // CFG-64 / 规格 10.16.2：OCH_DATA_DIR 缺失时按平台默认路径初始化（D-A-389）。
+    // 解析必须先于配置装配：配置里的 dataDir 来自这里解析出的绝对路径，而不是 required()。
+    val runtime = loadServerRuntime()
+    val config = runtime.config
+    val dataRoot = runtime.dataRoot
     // 日志级别（CFG-56 / KI-018 / D-A-228）：装配期把 logback 根级别设为已登记级别，
     // 使运维按附录 I 设置的 `OCH_LOG_LEVEL` 真实生效（此前零读取点，设置后静默无效）。
     // 级别本身已在 OchRuntimeConfig 校验为已登记枚举，未登记值到不了这里。
     applyLogLevel(config.logLevel)
-    val dataRoot = DataRoot.of(Path.of(config.dataDir), resolvedFrom = "OCH_DATA_DIR")
     // 单实例边界（规格 10.6 / AC-29 / D-A-156）：先占数据根独占锁，再打开数据库。
     // 同一数据根被第二个进程打开时在这里就 OCH-4006 失败（冲突 / 409，D-A-216），
     // 不会出现两进程共写一个库的分裂状态。
@@ -82,7 +84,8 @@ fun main() {
     val claim = IdentityClaimRegistry.claimRegistry().claim(identity.serverId, dataRoot)
     println(
         "openchat instance lease acquired (${lease.describe}); " +
-            "server_id=${identity.serverId} claim=${claim.claimFile.fileName}" +
+            "server_id=${identity.serverId} claim=${claim.claimFile.fileName} " +
+            "data=${dataRoot.path} resolved=${dataRoot.resolvedFrom}" +
             (claim.previous?.let { " ← 接管陈旧认领：$it" } ?: ""),
     )
     val server = buildOpenchatServer(config, db)
