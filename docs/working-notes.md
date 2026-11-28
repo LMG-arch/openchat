@@ -10135,3 +10135,26 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-390 合并
 - 分支 `feature/T-P8-08-config-int-overflow` 合回 `develop`，合并提交 **`28628b3`**。
 - 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-391：Int 截断的横向清扫（注册配额 / 中继配置）
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机阻塞。
+- 分支 `feature/T-P8-08-int-truncation-sweep`（D-A-390 同族残留点）。
+
+### 发现
+- `Main.kt:282` `config.registrationDailyQuota.toInt()`：CFG-27 经 `requirePositive`（Long）后截断，
+  `OCH_REG_DAILY_QUOTA_PER_SOURCE=4294967296` → 0 → `RegistrationPolicy.requireValid` 在装配期报错（尚非静默），
+  但 4294967297 → 1 则**静默改写为 1**。
+- `RelayEndpointConfig` 官方公共中继 `maxConnections` / `rateLimitPerWindow`：`positive(...).toInt()` 同类截断。
+- `RelayMain` `RELAY_MAX_CONNECTIONS_PER_SERVER` / `RELAY_LEASE_SECONDS` / 三个端口：`envPositive(...).toInt()` 同类截断；
+  `RELAY_TUNNEL_PORT=4294967296` → 0（静默变成临时端口）。
+
+### 决定
+- CFG-27 字段改 `Int` + `requirePositiveInt`；Main 装配用 `Int`，元信息处显式 `.toLong()`。
+- 中继客户端新增 `positiveInt`（超 `Int.MAX_VALUE` 抛 `RelayConfigException`）。
+- 中继服务端新增可测纯函数 `positiveIntOrNull` + `envPositiveInt`（超界 / 非正 / 非数 → 点名并退出码 2）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 下一步
+- 改三处源码 → 三处判据 → 定向测试 → 负向 → `dev check`。
