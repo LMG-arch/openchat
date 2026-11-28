@@ -10193,3 +10193,12 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 改 client.js → 写 node 判据 6 项 → 定向 → 负向 → `dev check`。
+
+### 2026-11-29 D-A-392 执行记录（本轮）
+- `client.js` 重写 `request()`：AbortController 30s 超时 + `clearTimeout`；服务端结构化 error 优先；
+  JSON null / 数组 / 非对象判 `CLIENT-INVALID-RESPONSE`；非 2xx 无 error 判 `CLIENT-HTTP-ERROR`；
+  超时 `CLIENT-TIMEOUT`、断网 `CLIENT-NETWORK`（均 retryable）；不再误用 OCH-7002（`a89e9d5`）。
+- 判据 `tests/unit/test_console_client_transport_guard.py` 8 项：node 真实执行 ESM + 注入 fetch，
+  定向 **8 / 0**；负向（还原旧 client.js）**8 FAILED**（`da392-neg.log`），`cmp` RESTORED_IDENTICAL。
+- `npm run build`（`console-build-392.log`）**BUILD_EXIT=0**。
+- `dev check` 后台运行中（`dc392.log`）；绿后补决策与进度条目 → commit → 合回 develop。
