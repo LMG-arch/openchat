@@ -10121,3 +10121,13 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 改 `OchRuntimeConfig.kt` → 补 `OchRuntimeConfigTest` 溢出判据 → 定向 `:server:jvm:test` → 负向 → `dev check`。
+
+### 2026-11-29 D-A-390 执行记录（本轮）
+- `OchRuntimeConfig.kt` 新增 `requirePositiveInt`，13 个 Int 字段全部改用它（`da50436`）。
+- 判据 `OchRuntimeConfigTest.int backed limits reject ...`：定向 **15 / 0**（新增 1 项）。
+- 负向：移除溢出拒绝分支 → 新判据 **1 FAILED**（`da390-neg.log`，EXIT=1），`cmp` RESTORED_IDENTICAL。
+- `dev check` 后台运行中（`dc390.log`）；绿后补进度条目 → commit → 合回 develop → 记录合并哈希。
+
+### 2026-11-29 D-A-390 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc390.log`；Python unit **886 / 0**、contract 23 / 0、CK-13 扫描面 **978 文件**零命中、CK-14 OK；Kotlin 定向 15 / 0）。
+- 决策 D-A-390 与进度条目已补。下一步：commit → 合回 `develop` → 记录合并哈希 → 写回断点。
