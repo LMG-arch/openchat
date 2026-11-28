@@ -9551,3 +9551,34 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **263 项 / 0 失败**（259 → +4，
   `da376-full.log`，XML 263 / 0 / 0）。
 - 下一步：`dev check` 13 阶段 → 决策门禁证据 / 进度表条目 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-376 收口
+- `dev check` ALL 13 STAGES GREEN / EXIT=0（`devcheck-da376c.log`）；分支合回 `develop`，合并提交 `5263a90`。
+- 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 终态加固 D-A-377：运行模式回环探测晚到响应不得改写模式状态（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`probeLoopback()`（AppViewModel 约 :938）的探测结果无请求令牌。组合模式探测在途时，
+  用户改选 SERVER_ONLY / CLIENT_ONLY 或点「停止手机服务器」后，旧探测的晚到成功仍会
+  `registry.addServer(loopback)` + `refreshServers()` + `selectedServer = loopback` +
+  `modeInit = READY`，把已停止 / 已放弃的本地服务器重新标记为就绪并选中；晚到失败同样会把
+  新模式写成 FAILED。属 D-A-374/375 服务器探测同族，此前 `serverCheckToken` 未覆盖模式探测。
+
+### 已定设计（直接实现，不再推演）
+- `probeLoopback()` 改走既有 `ServerCheckGateway`（生产 `HttpServerCheckGateway` 仅转发
+  `OpenchatApiClient.checkServer`，行为不变），便于单测注入可控探测。
+- 新增单调 `modeProbeToken`；`selectMode()` 入口 `val probeToken = ++modeProbeToken` 并传入
+  `probeLoopback(loopback, probeToken)`；`stopLocalServer()` 入口 `modeProbeToken++`。
+- `ownsModeProbe(probeToken) = probeToken == modeProbeToken`；探测循环每次发起前与每次回写
+  （`registry.addServer` / `refreshServers` / `recordModeStatus` / `_state.update` / `failMode`）前
+  校验，不通过直接结束协程。
+- 判据 `ModeProbeStaleResponseTest` 4 项：① 组合探测在途 → 改选 SERVER_ONLY → 晚到成功不置
+  READY / 不选回环 / 不登记服务器；② 探测在途 → `stopLocalServer()` → 晚到成功保持 IDLE；
+  ③ 探测在途 → 改选 CLIENT_ONLY → 晚到失败不写 FAILED；④ 正常路径组合探测成功仍 READY +
+  选中回环 + 登记服务器。
+- 负向：`ownsModeProbe` 恒真 + 摘掉两处令牌递增 → ①②③ FAILED、④绿；逐字节还原。
+
+### 下一步
+- 落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
