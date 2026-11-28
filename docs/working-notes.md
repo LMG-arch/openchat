@@ -9596,3 +9596,22 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 首轮 `dev check` 因新判据文件未跟踪触发 `test_privacy_scan_surface_guard`（扫描面含未跟踪文件）1 FAILED；
   提交 `3b5a2e3` 后重跑门禁。
 - 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
+
+## 审查交接 2026-11-28 20:05（火眼眼 / 增量审查 基线 6bfac09 → 审查 HEAD f5c1dbb）
+
+**边界声明**：本段只登记审查发现，不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；
+若修复需要改契约则停下登记待裁决。本条排在 D-A-377 之后，属其同族漏点收口，无 T 编号。
+
+### SUGGESTION-1（可裁定升 BLOCKER）：D-A-377 的新令牌 `modeProbeToken` 未接入显式改选/登出/切号/删服的失效点，组合模式在途回环探测晚到成功覆盖用户显式选中的服务器
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`
+  - `:404` `modeProbeToken` 定义；`:882` 仅 `selectMode()` 入口 `++`；`:926` 仅 `stopLocalServer()` 入口 `++`；`:989` `ownsModeProbe()`。
+  - 写回面：`:951-986` `probeLoopback()`，成功分支 `:967` `registry.addServer(profile)` / `:968 refreshServers()` / `:970-977 _state.update{..., selectedServer = profile, modeInit=READY}`。
+  - **遗漏的失效点**：`:804-819 selectServer()`（只 `serverCheckToken++`/`authToken++`，无 `modeProbeToken++`）；`:577-617 resetTransientState()` 递增近 20 个令牌、独漏 `modeProbeToken`（`switchAccount`/`signOut` 均走此，已核对 `:2293` / `:2342`）；`:828-859 removeServer()`（只 `serverCheckToken++`）。
+- **现象**：组合模式（COMBINED：`startsLocalServer=true, clientEnabled=true`，见 `mode/AppRunMode.kt:110-113`）启动手机服务器时 `selectMode()` 发起回环探测（`PROBE_ATTEMPTS=10`，`PROBE_DELAY_MS=300L`，:3754-3755，探测在途可秒级挂起）。`ServerHostScreen` 的「进入客户端」按钮（`OpenchatRoot.kt:1390`）→ `go(ServerSelection)` → 服务器行 `onSelect={vm.selectServer(server)}`（`OpenchatRoot.kt:165`）可让用户显式改选服务器 B。B 的 `selectServer()` 不递增 `modeProbeToken`，在途探测晚到成功时 `ownsModeProbe` 仍为真，`:975` 把 `selectedServer` 覆盖回回环 profile、`:972` 报 `modeInit=READY`。
+- **为何是真 bug**：认证页取的是 `_state.value.selectedServer`（`OpenchatRoot.kt:201`），用户看到的是刚选中的 B，但 `login()`/`currentServer()`（`:864-866`）此刻返回被覆盖的回环服务器，账号密码实际发往回环/旧服务器；与已闭合的 D-A-375（addServer 探测覆盖显式选服）是同一失效面，只是 D-A-377 新建令牌时只接了 `selectMode`/`stopLocalServer` 两个入口，漏接了 D-A-374/375/376 已反复确立的三个规范失效点。属跨服务器/跨账号数据隔离与安全边界，可导致凭据发往用户已放弃的服务器。现有 `ModeProbeStaleResponseTest` 4 项只覆盖「停止服务器 / 改 run mode / 改 run mode 后失败 / 正常路径」，无任何一项覆盖「探测在途显式选服或登出」，故漏检。
+- **具体修复**：在 `selectServer()`（:804 入口）、`resetTransientState()`（:577 令牌簇）、`removeServer()`（:828 入口）各补一行 `modeProbeToken++`，与其它令牌一同收口；可选加固：`ownsModeProbe()` 除令牌外再校验当前仍处 COMBINED 计划、目标仍是当前 `selectedServer`。幂等键、路由、字段、错误码、事件、迁移、`contracts/`、AC、CT 一律不动，无需改契约。
+- **建议负向验证单测**（追加进 `ModeProbeStaleResponseTest`）：
+  - ⑤ `a late probe success cannot overwrite an explicit server picked during the probe`：hold 探测 0 → `selectMode(COMBINED)` → 等 `callCount>=1` → 用第二台服务器 `selectServer(B)` → release → 断言 `selectedServer==B`、`servers` 不含 loopbackId、`modeInit` 未被置 READY。
+  - ⑥ `a late probe success after sign out does not re-select the loopback`：hold → `selectMode(COMBINED)` → `signOut()` → release → 断言 `selectedServer==null`、`servers` 不含 loopback。
+  - 负向自证：临时摘掉 `selectServer()` 与 `resetTransientState()` 的 `modeProbeToken++` → ⑤⑥ FAILED、既有 4 项仍绿；逐字节还原后全绿。
