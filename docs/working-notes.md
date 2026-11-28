@@ -9643,3 +9643,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **269 项 / 0 失败**（267 → +2，`da378-full.log`，XML 汇总 269 / 0 / 0）。
 - `dev check` 进行中（`devcheck-da378.log`）。
 - 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-378 收口
+- `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/devcheck-da378.log`；unit 867 / 0、contract 23 / 0、CK-13 扫描面 971 文件零命中）。
+- 决策 D-A-377 / D-A-378 门禁证据补齐；分支合回 `develop`。
+
+### 下一步
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 受 B-004 真机缺失阻塞，缺席不伪造。
+- 下一轮先读本文件尾部「下一步」，仅做终态加固或复核，不重读规格全文。
