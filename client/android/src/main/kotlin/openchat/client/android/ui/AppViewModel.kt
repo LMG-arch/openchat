@@ -28,6 +28,7 @@ import openchat.client.android.data.GroupGateway
 import openchat.client.android.data.HttpAccountGateway
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpGroupGateway
+import openchat.client.android.data.HttpMediaReadGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
 import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.HttpMomentFeedGateway
@@ -36,6 +37,7 @@ import openchat.client.android.data.HttpPersonalSpaceGateway
 import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
 import openchat.client.android.data.KeyValueStore
+import openchat.client.android.data.MediaReadGateway
 import openchat.client.android.data.MessageHistoryGateway
 import openchat.client.android.data.MessageSendGateway
 import openchat.client.android.data.MomentDraftMemory
@@ -357,6 +359,14 @@ class AppViewModel(
      * writes into the account now signed in.
      */
     private val accountActions: AccountGateway = HttpAccountGateway(api),
+    /**
+     * Read-only media routes used by voice playback (D-A-373). Defaults to the
+     * production HTTP binding; tests inject a gateway they can hold open to
+     * prove a late failure from a clip the user has since replaced (or from an
+     * account they have since switched away from) never writes into the clip
+     * now playing.
+     */
+    private val mediaReader: MediaReadGateway = HttpMediaReadGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -370,6 +380,14 @@ class AppViewModel(
     private val voiceMachine = VoiceRecorderMachine()
     private val voicePlayback = VoicePlaybackController()
     private var voiceTickJob: Job? = null
+    /**
+     * Monotonic id of the newest voice-playback start (D-A-373). A media
+     * metadata / content response is applied only if it still belongs to the
+     * newest start, the requesting account is still active, and the clip is
+     * still the one being played; otherwise a late failure from a replaced
+     * clip would poison the clip now playing.
+     */
+    private var voicePlaybackToken = 0
     /**
      * In-flight media send batches. A batch uploads on an IO coroutine, while a
      * conversation or account switch happens on the main thread; without a
@@ -418,6 +436,12 @@ class AppViewModel(
      * signature), and an older refresh must not overwrite a newer one.
      */
     private var profileLoadToken = 0
+    /**
+     * Monotonic id of the newest profile save (D-A-372). A save started under
+     * one account must not write its result into the account signed in
+     * afterwards (nor clear that account's draft or leave the editor page).
+     */
+    private var profileSubmitToken = 0
     /**
      * Monotonic id of the newest personal-space page request (D-A-366). A page
      * belongs to one account *and* one target account; a late response from the
@@ -518,6 +542,7 @@ class AppViewModel(
         relationLoadToken++
         relationActionToken++
         profileLoadToken++
+        profileSubmitToken++
         personalSpaceLoadToken++
         // D-A-367: invalidate in-flight moment detail reads and mutations, and
         // forget which detail the newest read targeted.
@@ -534,6 +559,9 @@ class AppViewModel(
         // belongs to the account being left.
         composerDraftLoadToken++
         composerSaveToken++
+        // D-A-373: playback state and its in-flight reads belong to the
+        // account being left.
+        voicePlaybackToken++
         // D-A-371: presence / deletion state belongs to the account being left.
         accountStatusLoadToken++
         accountStatusMutationToken++
@@ -981,6 +1009,17 @@ class AppViewModel(
     private fun ownsProfile(loadToken: Int, accountKey: ServerAccountKey?): Boolean =
         loadToken == profileLoadToken && _state.value.activeAccount?.key == accountKey
 
+    /**
+     * A profile save may be applied only if it is the newest submit, the active
+     * account is the one that started it, and the user is still in the editor
+     * for that account (D-A-372). Otherwise the late result must not overwrite
+     * the new account's profile, clear its draft, or navigate its screen.
+     */
+    private fun ownsProfileSubmit(submitToken: Int, accountKey: ServerAccountKey?): Boolean =
+        submitToken == profileSubmitToken &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.ProfileEdit
+
     /** Restore an unfinished draft (appendix G) or seed it from the loaded profile. */
     fun openProfileEditor() {
         val recovered = drafts.load()
@@ -1011,6 +1050,8 @@ class AppViewModel(
             _state.update { it.copy(actionMessage = UiState.Failure("提交进行中，请勿重复提交")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val submitToken = ++profileSubmitToken
         val draft = _state.value.profileDraft
         _state.update { it.copy(submitting = true, actionMessage = null) }
         scope.launch {
@@ -1021,8 +1062,9 @@ class AppViewModel(
                     signature = draft.signature,
                     bio = draft.bio,
                 )
-                when (val result = api.updateProfile(server.baseUrl, token, request, UuidV7.newId())) {
+                when (val result = profileFeed.updateProfile(server.baseUrl, token, request, UuidV7.newId())) {
                     is ApiResult.Success -> {
+                        if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
                         drafts.clear()
                         _state.update {
                             it.copy(
@@ -1034,11 +1076,14 @@ class AppViewModel(
                             )
                         }
                     }
-                    is ApiResult.Failure -> _state.update {
-                        it.copy(
-                            submitting = false,
-                            actionMessage = result.error.toUiState(),
-                        )
+                    is ApiResult.Failure -> {
+                        if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
+                        _state.update {
+                            it.copy(
+                                submitting = false,
+                                actionMessage = result.error.toUiState(),
+                            )
+                        }
                     }
                 }
             } catch (duplicate: DuplicateSubmitBlocked) {
@@ -1052,7 +1097,16 @@ class AppViewModel(
     /** Explicitly throw the draft away (back navigation keeps it). */
     fun discardDraft() {
         drafts.clear()
-        _state.update { it.copy(profileDraft = ProfileDraft(), draftRecovered = false, screen = AppScreen.Profile) }
+        // D-A-372: leaving the editor abandons the visible submit indicator; the
+        // in-flight save is still rejected by ownsProfileSubmit when it returns.
+        _state.update {
+            it.copy(
+                submitting = false,
+                profileDraft = ProfileDraft(),
+                draftRecovered = false,
+                screen = AppScreen.Profile,
+            )
+        }
     }
 
     // ---------------------------------------------------------------- agent credentials
@@ -1952,6 +2006,8 @@ class AppViewModel(
     }
 
     private fun startVoicePlayback(mediaId: String) {
+        val accountKey = _state.value.activeAccount?.key
+        val playbackToken = ++voicePlaybackToken
         val transition = voicePlayback.play(mediaId, _state.value.voiceDurations[mediaId] ?: 0L)
         transition.stopPreviousMediaId?.let { voicePlayer?.stop() }
         _state.update { it.copy(voicePlayback = transition.state) }
@@ -1966,7 +2022,8 @@ class AppViewModel(
         }
         val (server, token) = context() ?: run { failPlayback(mediaId, "会话已失效"); return }
         scope.launch {
-            val meta = api.getMedia(server.baseUrl, token, mediaId)
+            val meta = mediaReader.getMedia(server.baseUrl, token, mediaId)
+            if (!ownsVoicePlayback(playbackToken, accountKey, mediaId)) return@launch
             val asset = when (meta) {
                 is ApiResult.Failure -> {
                     failPlayback(mediaId, meta.error.message)
@@ -1978,7 +2035,9 @@ class AppViewModel(
                 failPlayback(mediaId, "该媒体不是语音")
                 return@launch
             }
-            when (val content = api.downloadMediaContent(server.baseUrl, token, mediaId)) {
+            val content = mediaReader.downloadMediaContent(server.baseUrl, token, mediaId)
+            if (!ownsVoicePlayback(playbackToken, accountKey, mediaId)) return@launch
+            when (content) {
                 is ApiResult.Failure -> failPlayback(mediaId, content.error.message)
                 is ApiResult.Success -> {
                     val bytes = content.value
@@ -1992,6 +2051,22 @@ class AppViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * True when a playback read may still write its result (D-A-373): it is the
+     * newest start, the account that started it is still active, and the clip is
+     * still the one shown as playing / paused / just finished.
+     */
+    private fun ownsVoicePlayback(token: Int, accountKey: ServerAccountKey?, mediaId: String): Boolean {
+        if (token != voicePlaybackToken) return false
+        if (_state.value.activeAccount?.key != accountKey) return false
+        return when (val active = _state.value.voicePlayback) {
+            is VoicePlaybackState.Playing -> active.mediaId == mediaId
+            is VoicePlaybackState.Paused -> active.mediaId == mediaId
+            is VoicePlaybackState.Finished -> active.mediaId == mediaId
+            else -> false
         }
     }
 
@@ -2036,12 +2111,21 @@ class AppViewModel(
     }
 
     private fun failPlayback(mediaId: String, message: String) {
-        voicePlayback.fail(message)
+        // A failure belongs to the clip that produced it (D-A-373). If the user
+        // has since started another clip (or switched account), the controller
+        // and the UI both keep the current clip untouched.
+        val active = _state.value.voicePlayback
+        val same = (active as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
+            (active as? VoicePlaybackState.Paused)?.mediaId == mediaId ||
+            (active as? VoicePlaybackState.Finished)?.mediaId == mediaId
+        if (!same) return
+        voicePlayback.fail(mediaId, message)
         _state.update { current ->
-            val active = current.voicePlayback
-            val same = (active as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
-                (active as? VoicePlaybackState.Paused)?.mediaId == mediaId
-            if (same || active is VoicePlaybackState.Finished) {
+            val shown = current.voicePlayback
+            val stillSame = (shown as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
+                (shown as? VoicePlaybackState.Paused)?.mediaId == mediaId ||
+                (shown as? VoicePlaybackState.Finished)?.mediaId == mediaId
+            if (stillSame) {
                 current.copy(voicePlayback = VoicePlaybackState.Failed(mediaId, message))
             } else {
                 current

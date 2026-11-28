@@ -25,6 +25,7 @@ import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.ProfileGateway
+import openchat.contracts.model.UpdateAccountProfileRequest
 import openchat.client.android.data.Registry
 import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
@@ -213,6 +214,14 @@ class ProfileStaleResponseTest {
 
         fun returned(index: Int): CompletableDeferred<Unit> =
             returns.computeIfAbsent(index) { CompletableDeferred() }
+
+        override suspend fun updateProfile(
+            baseUrl: String,
+            token: String,
+            request: UpdateAccountProfileRequest,
+            idempotencyKey: String,
+        ): ApiResult<AccountProfileView> =
+            ApiResult.Failure(ApiFailure.Server(500, "OCH-9001", "unexpected profile write"))
 
         override suspend fun profile(
             baseUrl: String,
