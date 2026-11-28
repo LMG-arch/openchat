@@ -130,6 +130,7 @@ class OchRuntimeConfigTest {
             "OCH_CONTENT_MAX_MOMENT_IMAGES" to "2147483648",
             "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT" to "2147483648",
             "OCH_CREDENTIAL_MAX_PER_ACCOUNT" to "2147483648",
+            "OCH_REG_DAILY_QUOTA_PER_SOURCE" to "4294967297",
         )
         for ((name, raw) in overflowing) {
             val failure = shouldThrow<ConfigValidationException> {

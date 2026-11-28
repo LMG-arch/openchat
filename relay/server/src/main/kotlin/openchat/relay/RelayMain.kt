@@ -30,9 +30,9 @@ fun main(args: Array<String>) {
     }
 
     val limits = RelayLimits(
-        maxConnectionsPerServer = envPositive("RELAY_MAX_CONNECTIONS_PER_SERVER", 4L).toInt(),
+        maxConnectionsPerServer = envPositiveInt("RELAY_MAX_CONNECTIONS_PER_SERVER", 4),
         maxBytesPerServer = envPositive("RELAY_MAX_BYTES_PER_SERVER", 64L * 1024 * 1024),
-        leaseSeconds = envPositive("RELAY_LEASE_SECONDS", 90L).toInt(),
+        leaseSeconds = envPositiveInt("RELAY_LEASE_SECONDS", 90),
         maxBytesPerSecondPerServer = envOptionalPositive("RELAY_MAX_BYTES_PER_SECOND_PER_SERVER"),
     )
 
@@ -55,13 +55,13 @@ fun main(args: Array<String>) {
 
     val tunnel = RelayTunnelServer(
         registry = registry,
-        tunnelPort = envPositive("RELAY_TUNNEL_PORT", 0).toInt(),
-        publicPort = envPositive("RELAY_PUBLIC_PORT", 0).toInt(),
+        tunnelPort = envPositiveInt("RELAY_TUNNEL_PORT", 0),
+        publicPort = envPositiveInt("RELAY_PUBLIC_PORT", 0),
     )
     tunnel.start()
     announcedEndpoint = "tcp://127.0.0.1:${tunnel.boundTunnelPort}"
 
-    val controlPort = envPositive("RELAY_CONTROL_PORT", 8088).toInt()
+    val controlPort = envPositiveInt("RELAY_CONTROL_PORT", 8088)
     val control = startRelayControlPlane(
         registry = registry,
         credential = credential,
@@ -116,6 +116,24 @@ private fun envNonNegative(name: String, default: Int): Int =
 private fun envCsv(name: String): Set<String> =
     System.getenv(name)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         ?: emptySet()
+
+/**
+ * 解析必须落在 Int 范围的正整数（D-A-391）：`envPositive` 返回 Long，直接 `.toInt()` 时
+ * 超界值静默截断（`RELAY_TUNNEL_PORT=4294967296` → 0，悄悄变成临时端口）。纯函数便于判据。
+ */
+internal fun positiveIntOrNull(raw: String?): Int? =
+    raw?.trim()?.takeIf { it.isNotEmpty() }?.toLongOrNull()
+        ?.takeIf { it > 0 && it <= Int.MAX_VALUE }
+        ?.toInt()
+
+/** Int 版本的环境正整数：缺失用默认值；非正 / 非数 / 超 Int 范围点名并以退出码 2 失败。 */
+private fun envPositiveInt(name: String, default: Int): Int =
+    System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        positiveIntOrNull(it) ?: run {
+            System.err.println("relay: $name 必须为正整数且不超过 ${Int.MAX_VALUE}，实际为「$it」")
+            exitProcess(2)
+        }
+    } ?: default
 
 private fun envPositive(name: String, default: Long): Long =
     System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }?.let {
