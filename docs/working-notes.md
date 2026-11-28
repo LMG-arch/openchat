@@ -10040,3 +10040,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 定向 → 负向（注入 `GhostTest`）→ `dev check` → 决策/进度 → commit → 合回 `develop`。
+
+### 2026-11-29 D-A-388 执行记录（本轮）
+- 分支 `feature/T-P8-08-acceptance-evidence-guard`；HEAD `534c200`（判据已提交），工作树零改动。
+- 定向 `test_acceptance_report_evidence_guard.py` **4 / 0**。
+- 负向：向 `docs/acceptance-report.md` 注入 AC-99 + `GhostTest` → **2 FAILED**（AC 行 42≠41、幽灵引用点名）；`cmp` RESTORED_IDENTICAL。
+- `dev check` 后台运行中（`D:/work/toolchain/run-devcheck-da388.bat` → `dc388.log`）。
+- 绿则：补 D-A-388 决策 + 进度条目 → commit → 合回 develop → 写合并哈希。
