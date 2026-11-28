@@ -9537,3 +9537,17 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 落盘 Gateway + 守卫 + 判据 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+### 2026-11-28 D-A-376 定向 / 负向 / 全量（进展）
+- 实现：`data/AuthGateway.kt`（`HttpAuthGateway` 仅转发既有路由）；`AppViewModel.auth` 生产默认参数；
+  单调 `authToken`，`login()` / `register()` 捕获 `attempt` + `targetServerId`，成功 / 失败回写前经
+  `ownsAuth()`（令牌最新 && `currentServer()` 未变）；`selectServer()` / `addServer()` 成功 / 
+  `resetTransientState()` 递增令牌。
+- 判据 `AuthStaleResponseTest` 4 项（修正两处初稿：测试辅助类重名 → `AuthIdleConnection`；
+  登出后页面为 `Auth` 而非 `ServerSelection`，与既有 `signOut()` 语义一致）。
+- 定向 **4 / 0**（`D:/work/toolchain/tmp/da376-target.log`，XML tests=4 failures=0 errors=0）。
+- 负向：`ownsAuth` 改恒真 → ①②③ **3 项 FAILED**、④绿（`da376-neg.log`，4 tests / 3 failed，EXIT=1），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **263 项 / 0 失败**（259 → +4，
+  `da376-full.log`，XML 263 / 0 / 0）。
+- 下一步：`dev check` 13 阶段 → 决策门禁证据 / 进度表条目 → commit → 合回 `develop`。

@@ -22,10 +22,12 @@ import openchat.client.android.core.toUiState
 import openchat.client.android.data.AccountGateway
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
+import openchat.client.android.data.AuthGateway
 import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.GroupGateway
 import openchat.client.android.data.HttpAccountGateway
+import openchat.client.android.data.HttpAuthGateway
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpGroupGateway
 import openchat.client.android.data.HttpMediaReadGateway
@@ -375,6 +377,14 @@ class AppViewModel(
      * superseded probe never drags the UI back to the auth page.
      */
     private val serverChecks: ServerCheckGateway = HttpServerCheckGateway(api),
+    /**
+     * Human login / registration routes (D-A-376). Defaults to the production
+     * HTTP binding; tests inject a gateway they can hold open to prove a late
+     * success cannot register an account, activate a session or take over the
+     * home screen for a server the user has since abandoned, and a late
+     * failure cannot overwrite the newer attempt's success.
+     */
+    private val auth: AuthGateway = HttpAuthGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -383,6 +393,16 @@ class AppViewModel(
 
     /** Monotonic id of the newest add-server probe (D-A-374). */
     private var serverCheckToken = 0
+
+    /**
+     * Monotonic id of the newest login / registration attempt (D-A-376). An
+     * auth response may register the account, activate the session, open the
+     * live connection and take over the screen only if it is still the newest
+     * attempt *and* its server is still the selected one; otherwise a late
+     * success would sign the user into a server they have since abandoned, or
+     * sign them back in after they ended the session.
+     */
+    private var authToken = 0
 
     /** Ordered image outbox; all ordering rules live in the tested pure class. */
     private val imageSelection = OrderedImageSelection()
@@ -576,6 +596,9 @@ class AppViewModel(
         // D-A-375: an add-server probe started for the account being left must
         // not re-open the auth page for the next account.
         serverCheckToken++
+        // D-A-376: a login / registration attempt started before sign-out or
+        // an account switch must not activate its account afterwards.
+        authToken++
         // D-A-371: presence / deletion state belongs to the account being left.
         accountStatusLoadToken++
         accountStatusMutationToken++
@@ -750,6 +773,8 @@ class AppViewModel(
                     // server it found, but must not steal the auth page from
                     // the newer submission (D-A-374).
                     if (checkToken != serverCheckToken) return@launch
+                    // The newest probe now owns the auth target (D-A-376).
+                    authToken++
                     _state.update {
                         it.copy(
                             serverAction = UiState.Content(Unit),
@@ -772,6 +797,9 @@ class AppViewModel(
         // flight; the probe's late success must not rewrite the chosen server
         // or steal the auth page (D-A-375).
         serverCheckToken++
+        // The auth target is now a different server: an attempt still in
+        // flight for the previous selection must not take over (D-A-376).
+        authToken++
         _state.update {
             it.copy(
                 serverAction = UiState.Content(Unit),
@@ -963,10 +991,21 @@ class AppViewModel(
             _state.update { it.copy(auth = UiState.Offline("当前无网络，无法登录")) }
             return
         }
+        val attemptToken = ++authToken
+        val targetServerId = server.serverId
         _state.update { it.copy(auth = UiState.Loading) }
         scope.launch {
-            when (val result = api.login(server.baseUrl, HumanLoginRequest(username, password, deviceId()))) {
+            when (
+                val result = auth.login(
+                    server.baseUrl,
+                    HumanLoginRequest(username, password, deviceId()),
+                )
+            ) {
                 is ApiResult.Success -> {
+                    // A late success for a server the user has since replaced
+                    // (or after sign-out) must not register the account,
+                    // activate the session or take the home screen (D-A-376).
+                    if (!ownsAuth(attemptToken, targetServerId)) return@launch
                     val view = result.value
                     val key = ServerAccountKey(server.serverId, view.accountId)
                     registry.addAccount(AccountSummary(key, view.accountId, username))
@@ -990,10 +1029,23 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(auth = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsAuth(attemptToken, targetServerId)) return@launch
+                    _state.update { it.copy(auth = result.error.toUiState()) }
+                }
             }
         }
     }
+
+    /**
+     * True only while [attemptToken] is still the newest auth attempt and the
+     * attempt's server is still the one selected (D-A-376). [selectServer],
+     * [addServer], [resetTransientState] (sign-out / account switch) and a new
+     * login each advance the token, so an abandoned attempt can never write
+     * account, session or screen state.
+     */
+    private fun ownsAuth(attemptToken: Int, serverId: String): Boolean =
+        attemptToken == authToken && currentServer()?.serverId == serverId
 
     fun register(displayName: String, username: String, password: String) {
         val server = currentServer() ?: run {
@@ -1004,6 +1056,8 @@ class AppViewModel(
             _state.update { it.copy(auth = UiState.Offline("当前无网络，无法注册")) }
             return
         }
+        val attemptToken = ++authToken
+        val targetServerId = server.serverId
         _state.update { it.copy(auth = UiState.Loading) }
         scope.launch {
             val request = HumanRegistrationRequest(
@@ -1012,8 +1066,9 @@ class AppViewModel(
                 password = password,
                 deviceId = deviceId(),
             )
-            when (val result = api.register(server.baseUrl, request, UuidV7.newId())) {
+            when (val result = auth.register(server.baseUrl, request, UuidV7.newId())) {
                 is ApiResult.Success -> {
+                    if (!ownsAuth(attemptToken, targetServerId)) return@launch
                     val view = result.value
                     val key = ServerAccountKey(server.serverId, view.accountId)
                     registry.addAccount(AccountSummary(key, view.displayName, username))
@@ -1040,7 +1095,10 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure -> _state.update { it.copy(auth = result.error.toUiState()) }
+                is ApiResult.Failure -> {
+                    if (!ownsAuth(attemptToken, targetServerId)) return@launch
+                    _state.update { it.copy(auth = result.error.toUiState()) }
+                }
             }
         }
     }
