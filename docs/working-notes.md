@@ -9928,4 +9928,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   负向 A（删两处响应守卫）1 FAILED 并点名（`da385-neg-a.log`，EXIT=1）；负向 B（删 `setToken`
   两行代次递增）1 FAILED 并点名（`da385-neg-b.log`，EXIT=1）；`cp` 还原 `cmp` RESTORED_IDENTICAL。
 - `npm run build`（输出到 `D:/work/toolchain/tmp/console-build-385`）BUILD_EXIT=0。
-- 下一步：`dev check` 全量 → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-11-29 D-A-385 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc385.log`；unit **878 / 0**（875 → +3）、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 716.195s`），运行于 `79eb2bb` 之后、工作树零改动状态。
+- 实现+判据 `79eb2bb`；决策 D-A-385 与进度条目已补。
+- 下一步：commit 决策+进度+本笔记 → 合回 `develop` → 记录合并哈希；下一任务仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
