@@ -106,6 +106,12 @@ sudo chown -R openchat:openchat /var/lib/openchat /var/lib/openchat-backups
 # 2) 产物与配置（三端同一个 jar）
 sudo cp server/jvm/build/libs/openchat-server.jar /opt/openchat/
 sudo cp config/*.example /etc/openchat/            # 参照填写为 /etc/openchat/openchat.env
+#    本手册示例统一使用 /var/lib/openchat/data，请在 openchat.env 中显式填写：
+#        OCH_DATA_DIR=/var/lib/openchat/data
+#        OCH_BACKUP_DIR=/var/lib/openchat-backups
+#    不填写时服务端按 10.16.2 用 openchat 用户家目录下的
+#    ~/.local/share/openchat/data（单元已把 /var/lib/openchat 授权为可写）；
+#    两种方式都合法，显式填写才与上面创建的目录一致。
 sudo cp identity-key.pem /etc/openchat/identity-key.pem
 sudo chown root:openchat /etc/openchat/openchat.env /etc/openchat/identity-key.pem
 sudo chmod 0640 /etc/openchat/openchat.env /etc/openchat/identity-key.pem

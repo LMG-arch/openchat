@@ -84,7 +84,10 @@ class DataRoot private constructor(
             androidPrivateBaseDir: Path? = null,
         ): DataRoot {
             for (derivedVar in listOf(PersistenceException.DB_PATH_VAR, PersistenceException.MEDIA_DIR_VAR)) {
-                if (env.containsKey(derivedVar)) {
+                // 只拒绝**非空**派生值：config/*.example 会生成 `OCH_DB_SQLITE_PATH=` /
+                // `OCH_MEDIA_DIR=` 空行，systemd EnvironmentFile 会把它设成空环境变量；
+                // 空值等于未设置，不应被误判为「试图单独配置」（D-A-389）。
+                if (!env[derivedVar].isNullOrBlank()) {
                     throw PersistenceException(
                         OchErrorCode.OCH_1007,
                         "$derivedVar 是由 $DATA_DIR_VAR 派生的只读值，不得单独设置（CFG-08 / CFG-09）",
