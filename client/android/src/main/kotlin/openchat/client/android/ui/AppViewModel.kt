@@ -19,11 +19,13 @@ import openchat.client.android.core.SubmitGuard
 import openchat.client.android.core.UiState
 import openchat.client.android.core.UuidV7
 import openchat.client.android.core.toUiState
+import openchat.client.android.data.AccountGateway
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.GroupGateway
+import openchat.client.android.data.HttpAccountGateway
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpGroupGateway
 import openchat.client.android.data.HttpMessageHistoryGateway
@@ -348,6 +350,13 @@ class AppViewModel(
      * group the user has since left, never writes into the current group UI.
      */
     private val groupActions: GroupGateway = HttpGroupGateway(api),
+    /**
+     * Presence and deletion routes (D-A-371). Defaults to the production HTTP
+     * binding; tests inject a gateway they can hold open to prove a late
+     * presence read or deletion mutation from the previous account never
+     * writes into the account now signed in.
+     */
+    private val accountActions: AccountGateway = HttpAccountGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -473,6 +482,16 @@ class AppViewModel(
     private var composerDraftLoadToken = 0
     private var composerSaveToken = 0
 
+    /**
+     * D-A-371: presence and deletion are account state. A read or mutation
+     * started for the account the user has since left must not write its
+     * result into the account now signed in.
+     */
+    private var accountStatusLoadToken = 0
+    private var accountStatusMutationToken = 0
+    private var accountDeletionLoadToken = 0
+    private var accountDeletionMutationToken = 0
+
     /** Cancels in-flight media batches when leaving a conversation or account (D-A-360). */
     private fun cancelMediaSendJobs() {
         imageUploadJob?.cancel()
@@ -515,6 +534,11 @@ class AppViewModel(
         // belongs to the account being left.
         composerDraftLoadToken++
         composerSaveToken++
+        // D-A-371: presence / deletion state belongs to the account being left.
+        accountStatusLoadToken++
+        accountStatusMutationToken++
+        accountDeletionLoadToken++
+        accountDeletionMutationToken++
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
@@ -530,6 +554,7 @@ class AppViewModel(
         momentDraftKey = null
         momentAudienceKey = null
         composerLocalEdited = false
+        deletionFlow.reset()
         _state.update {
             it.copy(
                 pickedImages = emptyList(),
@@ -569,6 +594,13 @@ class AppViewModel(
                 groupMembers = null,
                 groupBusy = false,
                 groupAction = null,
+                // D-A-371: presence / deletion belong to the account being left.
+                accountStatus = null,
+                accountStatusBusy = false,
+                accountDeletion = null,
+                deletionBusy = false,
+                deletionAction = null,
+                deletionFlow = DeletionFlowState.Idle,
             )
         }
     }
@@ -3198,11 +3230,33 @@ class AppViewModel(
         loadAccountStatus()
     }
 
+    /** True only for the newest presence read of the still-active account (D-A-371). */
+    private fun ownsAccountStatusLoad(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        loadToken == accountStatusLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
+
+    /** True only for the newest presence mutation of the still-active account (D-A-371). */
+    private fun ownsAccountStatusMutation(
+        mutationToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        mutationToken == accountStatusMutationToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey
+
     fun loadAccountStatus() {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++accountStatusLoadToken
         _state.update { it.copy(accountStatus = UiState.Loading) }
         scope.launch {
-            when (val result = api.accountStatus(server.baseUrl, token)) {
+            val result = accountActions.accountStatus(server.baseUrl, token)
+            if (!ownsAccountStatusLoad(loadToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(accountStatus = UiState.Content(result.value))
                 }
@@ -3221,14 +3275,17 @@ class AppViewModel(
             _state.update { it.copy(actionMessage = UiState.Failure("注销冷却期内不能手动修改在线状态")) }
             return
         }
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++accountStatusMutationToken
         _state.update { it.copy(accountStatusBusy = true, actionMessage = null) }
         scope.launch {
-            val result = api.updateAccountStatus(
+            val result = accountActions.updateAccountStatus(
                 server.baseUrl,
                 token,
                 UpdateAccountStatusRequest(choice.wire),
                 UuidV7.newId(),
             )
+            if (!ownsAccountStatusMutation(mutationToken, accountKey)) return@launch
             _state.update { state ->
                 when (result) {
                     is ApiResult.Success -> state.copy(
@@ -3252,11 +3309,35 @@ class AppViewModel(
         loadAccountDeletion()
     }
 
+    /** True only for the newest deletion read of the still-active account (D-A-371). */
+    private fun ownsAccountDeletionLoad(
+        loadToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        loadToken == accountDeletionLoadToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.AccountDeletion
+
+    /** True only for the newest deletion mutation of the still-active account (D-A-371). */
+    private fun ownsAccountDeletionMutation(
+        mutationToken: Int,
+        accountKey: ServerAccountKey?,
+    ): Boolean =
+        mutationToken == accountDeletionMutationToken &&
+            accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.screen == AppScreen.AccountDeletion
+
     fun loadAccountDeletion() {
         val (server, token) = context() ?: return
+        val accountKey = _state.value.activeAccount?.key
+        val loadToken = ++accountDeletionLoadToken
         _state.update { it.copy(accountDeletion = UiState.Loading) }
         scope.launch {
-            when (val result = api.accountDeletion(server.baseUrl, token)) {
+            val result = accountActions.accountDeletion(server.baseUrl, token)
+            if (!ownsAccountDeletionLoad(loadToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     val view = result.value
                     deletionFlow.reset()
@@ -3295,6 +3376,8 @@ class AppViewModel(
             ?: AccountDeletionConsole.FALLBACK_NOTICE
         deletionFlow.reset()
         deletionFlow.showNotice(notice)
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++accountDeletionMutationToken
         _state.update {
             it.copy(
                 deletionBusy = true,
@@ -3303,7 +3386,9 @@ class AppViewModel(
             )
         }
         scope.launch {
-            when (val result = api.requestDeletionConfirmation(server.baseUrl, token, UuidV7.newId())) {
+            val result = accountActions.requestDeletionConfirmation(server.baseUrl, token, UuidV7.newId())
+            if (!ownsAccountDeletionMutation(mutationToken, accountKey)) return@launch
+            when (result) {
                 is ApiResult.Success -> {
                     deletionFlow.issue(result.value)
                     _state.update {
@@ -3338,16 +3423,19 @@ class AppViewModel(
             return
         }
         if (!deletionFlow.markSubmitting()) return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++accountDeletionMutationToken
         _state.update {
             it.copy(deletionBusy = true, deletionFlow = deletionFlow.state, deletionAction = null)
         }
         scope.launch {
-            val result = api.requestAccountDeletion(
+            val result = accountActions.requestAccountDeletion(
                 server.baseUrl,
                 token,
                 AccountDeletionRequest(confirmation),
                 UuidV7.newId(),
             )
+            if (!ownsAccountDeletionMutation(mutationToken, accountKey)) return@launch
             when (result) {
                 is ApiResult.Success -> {
                     deletionFlow.settle(result.value)
@@ -3378,9 +3466,12 @@ class AppViewModel(
     fun cancelDeletion() {
         val (server, token) = context() ?: return
         if (_state.value.deletionBusy) return
+        val accountKey = _state.value.activeAccount?.key
+        val mutationToken = ++accountDeletionMutationToken
         _state.update { it.copy(deletionBusy = true, deletionAction = null) }
         scope.launch {
-            val result = api.cancelAccountDeletion(server.baseUrl, token, UuidV7.newId())
+            val result = accountActions.cancelAccountDeletion(server.baseUrl, token, UuidV7.newId())
+            if (!ownsAccountDeletionMutation(mutationToken, accountKey)) return@launch
             when (result) {
                 is ApiResult.Success -> {
                     deletionFlow.reset()
