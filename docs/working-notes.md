@@ -9651,3 +9651,24 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 受 B-004 真机缺失阻塞，缺席不伪造。
 - 下一轮先读本文件尾部「下一步」，仅做终态加固或复核，不重读规格全文。
+
+## 2026-11-28 终态加固 D-A-379：addServer 成功选中新服务器时须作废在途回环探测（开工笔记）
+
+### 任务
+- 无新增 T 编号。D-A-378 审查发现同族最后一个失效点：`addServer()` 成功路径
+  （AppViewModel.kt :784-803）设置 `selectedServer = profile` + `screen = Auth` + `authToken++`，
+  但未递增 `modeProbeToken`。时序：COMBINED `selectMode()` 发起回环探测（call 0 挂起）→ 用户
+  `addServer(C)` 探测成功选中 C 并进入 Auth → 回环探测晚到成功仍通过 `ownsModeProbe`，
+  覆盖 `selectedServer = loopback`、`modeInit = READY`、登记回环服务器。认证页展示 C，
+  凭据实际发往回环。与 D-A-375/378 同一失效面。
+
+### 已定修复（直接实现）
+- `addServer()` 成功路径在 `authToken++` 旁增 `modeProbeToken++`（仅最新探测 owns 认证目标时执行，
+  已被淘汰的 add 探测在 `checkToken != serverCheckToken` 处已提前 return）。
+- 判据 `ModeProbeStaleResponseTest` 增 ⑦：hold 回环探测 → `addServer(C)` 成功 → 释放回环探测
+  → `selectedServer == C`、`screen == Auth`、`modeInit == STARTING`、servers 不含 loopback。
+- 负向：摘掉这一行 → ⑦ FAILED、既有 6 项仍绿；逐字节还原。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 改动。
+
+### 下一步
+- 落盘判据 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → commit → 合回 develop。
