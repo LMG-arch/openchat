@@ -10052,3 +10052,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc388.log`；unit **886 / 0**（882→+4）、contract 23 / 0、CK-13 扫描面 **976 文件**零命中、CK-14 OK；`Ran 886 tests in 697.376s`）。
 - D-A-388 决策（decisions-auto.md）与进度条目（01-progress.md）已补。
 - 下一步：commit → 合回 `develop` → 记录合并哈希 → 写回断点。
+- 已合回 `develop`，合并提交 **`240df84`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
