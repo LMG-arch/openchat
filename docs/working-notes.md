@@ -10053,3 +10053,35 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - D-A-388 决策（decisions-auto.md）与进度条目（01-progress.md）已补。
 - 下一步：commit → 合回 `develop` → 记录合并哈希 → 写回断点。
 - 已合回 `develop`，合并提交 **`240df84`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-389：CFG-64 平台默认数据根未接入 JVM 启动
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-data-root-default-wiring`。
+- 审计面：JVM `main()` 的数据根解析。
+
+### 发现的缺陷（先确认再动手）
+1. 规格 10.16.2 / CFG-64 与 `docs/deployment.md` 第 52 行、`config/cli-contracts-data.example`
+   均规定「`OCH_DATA_DIR` 缺失时按三端默认路径初始化」；`DataRoot.fromEnvironment()` 已实现该规则
+   （`server/persistence-sqlite/.../DataRoot.kt`），但 **`Main.kt` 从未调用它**，而是
+   `OchRuntimeConfig.required("OCH_DATA_DIR")` + `DataRoot.of(Path.of(config.dataDir))`。
+   结果：缺失 `OCH_DATA_DIR` 直接启动失败，平台默认路径是死代码，只有测试在用。
+2. `DataRoot.fromEnvironment()` 用 `containsKey` 判断派生只读变量，而
+   `grep -h '^OCH_' config/*.example > openchat.env`（部署文档推荐生成方式）会写入
+   `OCH_DB_SQLITE_PATH=` / `OCH_MEDIA_DIR=` 空值行；systemd EnvironmentFile 会把空值也设为
+   环境变量 → `containsKey` 为真 → 一旦接线即误拒部署。应只对**非空**派生值 fail closed。
+3. 文档 Linux 单元不设 `OCH_DATA_DIR`，示例又创建 `/var/lib/openchat/data`；接线后默认会落在
+   `~/.local/share/openchat/data`，需在部署文档中把示例目录与显式配置讲清。
+
+### 决定
+- 新增 `server/jvm/.../ServerRuntime.kt`：`loadServerRuntime(env, platform, androidBase)` 先
+  `DataRoot.fromEnvironment` 解析（缺失走平台默认），再把解析结果以 `OCH_DATA_DIR` 注入配置
+  装配，返回 `(config, dataRoot)`；`Main` 改为调用它并打印 `resolved=` 来源。
+- `DataRoot.fromEnvironment` 的派生变量守卫改为「非空才拒绝」。
+- 平台默认只在 Windows / Linux 生效（容器与 Windows 安装脚本仍显式配置，文档说明）。
+- 不动路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 下一步
+- 落 `ServerRuntime.kt` + `Main.kt` 接线 + `DataRoot` 空值口径 + Kotlin 判据（默认 / 显式 / 空值 /
+  相对路径 / 接线源码断言）→ 定向 `:server:jvm:test` → `dev check` → 决策/进度 → commit。
