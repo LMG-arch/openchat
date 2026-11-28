@@ -10167,3 +10167,29 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - **2026-11-29 复核发现**：`dc391.log` 只到阶段 4 头 + 一次 Gradle `BUILD SUCCESSFUL`，随后是 Python 测试点输出即中止（无 `ALL 13 STAGES GREEN` / 无 `EXIT=`），上一会话结束时进程被终止，**不能作为门禁证据**。已用同一 `.dc8.sh` 环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc391-final.log`；完成后据实改写 D-A-391 门禁证据再提交、合回。
 - **2026-11-29 D-A-391 收口**：`dc391-final.log` **ALL 13 STAGES GREEN / `EXIT=0`**（unit 886 / 0、contract 23 / 0、CK-13 扫描 979 文件零命中、CK-14 OK）。D-A-391 决策与进度条目已据实改写 → 提交 → 合回 `develop` → 记录合并哈希。
 - **2026-11-29 D-A-391 合并**：分支 `feature/T-P8-08-int-truncation-sweep` 合回 `develop`，合并提交 **`d84d9fd`**。工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下一步：选下一项终态质量加固（无 T 编号），优先 stale-response / 结构守卫同族。
+
+## 2026-11-29 终态加固 D-A-392：控制台 API 客户端传输层错误分类（无 T 编号）
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机阻塞，按纪律缺席。
+- 范围：`web/console/src/api/client.js`（三页共用的 `request()`）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 发现的缺陷（先确认再动手）
+1. HTTP 非 2xx 且响应体是合法 JSON 但没有 `error` 字段（如网关返回 `{}`、`{"detail":...}`）时，
+   `request()` 当作成功返回，页面随后读取 `metadata.display_name` 抛 TypeError，界面白屏。
+2. 响应体为 JSON `null`（或字符串/数组）时，`body.error` 直接抛 TypeError，且无错误码。
+3. 非 JSON 响应被错误标注为 `OCH-7002`——该码在 `contracts/errors.yaml` 的语义是「迁移失败」，
+   与前端传输层失败无关（错误码误用）。
+4. 无超时：服务端不响应时 `fetch` 永久挂起，页面永远停在「正在加载…」。
+
+### 决定
+- `request(path, { timeoutMs = 30000, fetchImpl = globalThis.fetch } = {})`，AbortController 超时；
+  仅用于可测注入，页面调用不变。
+- 客户端本地失败码（非 `OCH-` 契约码，不进入白名单）：`CLIENT-TIMEOUT` / `CLIENT-NETWORK` /
+  `CLIENT-INVALID-RESPONSE` / `CLIENT-HTTP-ERROR`；服务端 `body.error.code` 原样保留。
+- 负响应判定顺序：服务端结构化 `error` 优先（保留其 code/retryable/retryAfterSeconds）→ 传输/解析失败 → 非 2xx。
+- 判据：`tests/unit/test_console_client_transport_guard.py` 用 node 真实执行 ESM 模块 + 注入 fetch。
+
+### 下一步
+- 改 client.js → 写 node 判据 6 项 → 定向 → 负向 → `dev check`。
