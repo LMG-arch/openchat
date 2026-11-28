@@ -605,6 +605,9 @@ class AppViewModel(
         // D-A-375: an add-server probe started for the account being left must
         // not re-open the auth page for the next account.
         serverCheckToken++
+        // D-A-378: a loopback probe started before sign-out / an account switch
+        // must not re-select the loopback server afterwards.
+        modeProbeToken++
         // D-A-376: a login / registration attempt started before sign-out or
         // an account switch must not activate its account afterwards.
         authToken++
@@ -809,6 +812,10 @@ class AppViewModel(
         // The auth target is now a different server: an attempt still in
         // flight for the previous selection must not take over (D-A-376).
         authToken++
+        // A combined-mode loopback probe may still be in flight. An explicit
+        // pick is newer and stronger, so its late success must not select the
+        // loopback server or report READY over this choice (D-A-378).
+        modeProbeToken++
         _state.update {
             it.copy(
                 serverAction = UiState.Content(Unit),
@@ -830,6 +837,9 @@ class AppViewModel(
         // A probe still in flight belongs to a flow the user has left; it must
         // not re-open the auth page after the server row is gone (D-A-374).
         serverCheckToken++
+        // The same applies to a combined-mode loopback probe: it must not
+        // re-select and re-register a server the user just removed (D-A-378).
+        modeProbeToken++
         if (sessions.activeAccount?.key?.serverId == server.serverId) {
             signOut()
             _state.update {

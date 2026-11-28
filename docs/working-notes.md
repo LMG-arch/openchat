@@ -9597,6 +9597,26 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   提交 `3b5a2e3` 后重跑门禁。
 - 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
 
+## 2026-11-28 D-A-378：D-A-377 令牌失效点补全（审查交接 SUGGESTION-1，开工笔记）
+
+### 任务
+- 无新增 T 编号。审查发现：`modeProbeToken` 只接 `selectMode()` / `stopLocalServer()`，未接
+  `selectServer()` / `resetTransientState()` / `removeServer()`。组合模式探测在途时显式选服 B 或登出，
+  晚到成功仍会 `selectedServer = loopback` + `README`，凭据目标被改写；与 D-A-375 同族。
+
+### 已定修复（直接实现）
+- `selectServer()` 入口 `modeProbeToken++`（显式选择作废在途回环探测，D-A-378 注释）。
+- `resetTransientState()` 令牌簇增 `modeProbeToken++`（覆盖 `switchAccount()` / `signOut()`）。
+- `removeServer()` 入口 `modeProbeToken++`（删除后晚到探测不得重新登记 / 选中）。
+- 判据 `ModeProbeStaleResponseTest` 增 2 项（累计 6）：
+  ⑤ 探测在途显式 `selectServer(B)` → 晚到成功不覆盖 B、不置 READY、不登记回环；
+  ⑥ 探测在途 `signOut()` → 晚到成功不选中、不登记回环、`modeInit` 仍 STARTING。
+- 负向：摘掉三处 `modeProbeToken++` → ⑤⑥ FAILED、既有 4 项仍绿；逐字节还原。
+- 幂等键 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 一律不动。
+
+### 下一步
+- 定向 → 负向 → 全量 → dev check → 决策 D-A-378 / 进度 → commit → 合回 develop。
+
 ## 审查交接 2026-11-28 20:05（火眼眼 / 增量审查 基线 6bfac09 → 审查 HEAD f5c1dbb）
 
 **边界声明**：本段只登记审查发现，不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；
@@ -9615,3 +9635,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   - ⑤ `a late probe success cannot overwrite an explicit server picked during the probe`：hold 探测 0 → `selectMode(COMBINED)` → 等 `callCount>=1` → 用第二台服务器 `selectServer(B)` → release → 断言 `selectedServer==B`、`servers` 不含 loopbackId、`modeInit` 未被置 READY。
   - ⑥ `a late probe success after sign out does not re-select the loopback`：hold → `selectMode(COMBINED)` → `signOut()` → release → 断言 `selectedServer==null`、`servers` 不含 loopback。
   - 负向自证：临时摘掉 `selectServer()` 与 `resetTransientState()` 的 `modeProbeToken++` → ⑤⑥ FAILED、既有 4 项仍绿；逐字节还原后全绿。
+
+### 2026-11-28 D-A-378 定向 / 负向 / 全量（进展）
+- 实现：`selectServer()` / `resetTransientState()` / `removeServer()` 各补 `modeProbeToken++`（共 3 处），其余不动。
+- 判据：`ModeProbeStaleResponseTest` 新增 ⑤⑥（累计 6 项）；定向 **6 / 0**（`D:/work/toolchain/tmp/da378-target.log`，XML tests=6 failures=0 errors=0）。
+- 负向：临时摘掉三处 `modeProbeToken++` → ⑤⑥ **2 项 FAILED**、既有 4 项仍绿（`da378-neg.log`，6 tests / 2 failed，EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **269 项 / 0 失败**（267 → +2，`da378-full.log`，XML 汇总 269 / 0 / 0）。
+- `dev check` 进行中（`devcheck-da378.log`）。
+- 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。

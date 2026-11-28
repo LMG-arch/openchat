@@ -128,6 +128,58 @@ class ModeProbeStaleResponseTest {
     }
 
     @Test
+    fun `a late probe success cannot overwrite an explicit server picked during the probe`(): Unit = runBlocking {
+        val probes = ControllableProbes()
+        probes.hold(0)
+        probes.respond(0, ApiResult.Success(metadata(loopbackId)))
+        val runtime = FakeModeRuntime()
+        val registry = Registry(InMemoryKeyValueStore())
+        val chosen = ServerProfile(
+            serverId = "0190a000-0000-7000-8000-0000000000c2",
+            displayName = "服务器 B",
+            baseUrl = "https://b.example",
+        )
+        registry.addServer(chosen)
+        val vm = viewModel(probes, runtime, registry)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(5_000) { while (probes.callCount < 1) delay(10) }
+
+        vm.selectServer(chosen)
+        probes.release(0)
+        withTimeout(5_000) { probes.returned(0).await() }
+        delay(200)
+
+        vm.state.value.selectedServer?.serverId shouldBe chosen.serverId
+        vm.state.value.screen shouldBe AppScreen.Auth
+        vm.state.value.modeInit shouldBe ModeInitStatus.STARTING
+        val servers = (vm.state.value.servers as? UiState.Content)?.value.orEmpty()
+        servers.map { it.serverId } shouldBe listOf(chosen.serverId)
+    }
+
+    @Test
+    fun `a late probe success after sign out does not re-select the loopback`(): Unit = runBlocking {
+        val probes = ControllableProbes()
+        probes.hold(0)
+        probes.respond(0, ApiResult.Success(metadata(loopbackId)))
+        val runtime = FakeModeRuntime()
+        val vm = viewModel(probes, runtime)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(5_000) { while (probes.callCount < 1) delay(10) }
+
+        vm.signOut()
+        probes.release(0)
+        withTimeout(5_000) { probes.returned(0).await() }
+        delay(200)
+
+        vm.state.value.selectedServer shouldBe null
+        vm.state.value.modeInit shouldBe ModeInitStatus.STARTING
+        val servers = (vm.state.value.servers as? UiState.Content)?.value.orEmpty()
+        servers.map { it.serverId } shouldBe emptyList()
+    }
+
+    @Test
     fun `the newest combined probe still reports ready`(): Unit = runBlocking {
         val probes = ControllableProbes()
         probes.respond(0, ApiResult.Success(metadata(loopbackId)))
@@ -156,9 +208,12 @@ class ModeProbeStaleResponseTest {
         media = MediaLimits(maxFileBytes = 1_048_576, maxVoiceSeconds = 60, storageBytesPerAccount = 1_048_576),
     )
 
-    private fun viewModel(probes: ServerCheckGateway, runtime: ModeRuntime): AppViewModel {
+    private fun viewModel(
+        probes: ServerCheckGateway,
+        runtime: ModeRuntime,
+        registry: Registry = Registry(InMemoryKeyValueStore()),
+    ): AppViewModel {
         val store = InMemoryKeyValueStore()
-        val registry = Registry(store)
         val scoped = AccountScopedStore(store)
         val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> ModeIdleConnection(key) })
         return AppViewModel(
