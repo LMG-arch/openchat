@@ -9247,3 +9247,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 判据 `ComposerDraftStaleResponseTest` 4 项；负向 3 FAILED / 正路径绿；定向 4/0；全量 241/0。
 - 决策 D-A-370 已写入 `docs/decisions-auto.md`。
 - 待办：`dev check` 全绿后补进度表条目 → 合回 `develop` → 下一任务 T-P8-02（B-004 阻塞）。
+
+### 2026-11-28 D-A-370 收口
+- `dev check` ALL 13 STAGES GREEN（`devcheck-da370e.log`，unit 867 / contract 23 / CK-13 961 文件零命中）。
+- 已合回 `develop`，合并提交 `883f81a`；工作树即将归零。
+- 下一任务 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
