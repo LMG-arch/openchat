@@ -9855,3 +9855,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 已确认无残留 python/openchatctl 进程后，单独复跑 `dev check` 至 `dc383.log`
   （`D:/work/toolchain/run-devcheck-da383.bat`）。工作树仅两处 D-A-383 实现/判据改动。
 - 下一步：绿则 commit 实现+判据 → 更新进度 → 合回 develop；不绿则先诊断再重跑。
+
+### 2026-11-29 D-A-383 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc383.log`；unit **872 / 0**、contract 23 / 0、CK-13 972 文件零命中、CK-14 OK）。
+- 实现+判据 `f499b55`，门禁证据与进度 `83b8117`，合并提交 **`948ebe3`** 合回 `develop`。
+- 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
+- 下轮：先读本文件尾部，仅做终态加固或复核；不重读规格全文。
