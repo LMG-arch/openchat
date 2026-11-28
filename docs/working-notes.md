@@ -9892,3 +9892,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   `iter_scannable_files` 扫工作树已包含它、`git ls-files` 尚未包含 → 扫描面差一。
   属并发 / 时序污染，非代码或判据缺陷；工作树已零未提交改动。
 - 处理：文件已跟踪后原样复跑 `dev check` → `dc384b.log`，不复用失败结论、不改判据。
+
+### 2026-11-29 D-A-384 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc384b.log`；unit **875 / 0**（872 → +3）、contract 23 / 0、CK-13 扫描面 973 文件零命中、CK-14 OK）。
+- 判据 `tests/unit/test_android_media_reset_guard.py` 3 项；零实现改动。
+- 下一步：commit 决策+进度 → 合回 develop → 记录合并哈希；下一任务仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
