@@ -9506,3 +9506,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **259 项 / 0 失败**（257 → +2，
   `da375-full.log`，XML 259 / 0 / 0）。
 - 下一步：`dev check` 13 阶段 → 决策 D-A-375 / 进度表条目 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-374 / D-A-375 合并收口
+- `feature/T-P8-08-server-record-guards` 合回 `develop`，合并提交 `9b98446`；工作树零改动。
+- 门禁日志已核验：`D:/work/toolchain/tmp/devcheck-da375.log` 尾行 `ALL 13 STAGES GREEN` / `EXIT=0`。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
