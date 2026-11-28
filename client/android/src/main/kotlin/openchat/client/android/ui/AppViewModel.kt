@@ -95,6 +95,7 @@ import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanRegistrationRequest
 import openchat.contracts.model.MessageView
+import openchat.contracts.model.ReadPosition
 import openchat.contracts.model.MomentAudienceScope
 import openchat.contracts.model.MomentView
 import openchat.contracts.model.RelationRequestCreateRequest
@@ -1535,6 +1536,10 @@ class AppViewModel(
     /** Best-effort, monotonic read cursor. Failure never blocks reading. */
     private fun markRead(conversation: ConversationSummary, messages: List<MessageView>) {
         val (server, token) = context() ?: return
+        // D-A-383: a read confirmation belongs to the account that asked for it.
+        // Two accounts on one server can share a conversation (group chat), so
+        // the conversation id alone cannot prove whose confirmation this is.
+        val accountKey = _state.value.activeAccount?.key
         val newest = messages.maxOfOrNull { it.serverSeq } ?: conversation.lastSeq ?: return
         val previous = _state.value.chatReadSeq
         val target = advanceReadPosition(previous, newest) ?: return
@@ -1544,6 +1549,7 @@ class AppViewModel(
             when (val result = messageHistory.markRead(server.baseUrl, token, conversation.conversationId, target, UuidV7.newId())) {
                 is ApiResult.Success -> {
                     val confirmed = result.value
+                    if (!ownsReadConfirmation(confirmed, accountKey)) return@launch
                     _state.update {
                         it.copy(
                             // A late confirmation for a chat the user already left must
@@ -1578,6 +1584,18 @@ class AppViewModel(
             }
         }
     }
+
+    /**
+     * True only when the read confirmation names the account that started the
+     * request and that account is still active (D-A-383). The conversation check
+     * stays inside the state update (D-A-361): a confirmation for another
+     * conversation of the same account may still settle the list row, but never
+     * the open chat.
+     */
+    private fun ownsReadConfirmation(confirmed: ReadPosition, accountKey: ServerAccountKey?): Boolean =
+        accountKey != null &&
+            confirmed.accountId == accountKey.accountId &&
+            _state.value.activeAccount?.key == accountKey
 
     fun editChatDraft(text: String) {
         _state.update { it.copy(chatDraft = text) }
