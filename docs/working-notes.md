@@ -9778,3 +9778,27 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 改判据 → 定向 5/0 → 负向 → dev check → 决策 D-A-382 / 进度 → commit → 合回 develop。
+
+## 审查交接 2026-11-29 00:07（火眼眼 / 定时增量审查 基线 f5c1dbb → 审查 HEAD 68b2708）
+
+边界（本交接不改变以下约定）：不新增 T 任务；不改三件套文档版本；不放宽 AC / CT / 契约。当前分支为 agent 在办的 feature 分支，本交接仅追加文档、不碰源码与 agent 未提交 WIP。若修复需改契约，停下登记待裁决（本条无需改契约）。
+
+本轮新提交 f5c1dbb..68b2708 共 24 条：D-A-378（modeProbeToken 三处失效点）、D-A-379（addServer 作废在途回环探测）、D-A-380（profileSubmit 守卫槽位释放）、D-A-381（messageLoadToken 并入 reset 令牌簇）均已交叉验证闭合、无回归。上轮交接（modeProbeToken 失效点）已由 D-A-378/379 修复。data 层已全量改 commit + 校验返回值、stale-response 家族令牌均在 reset 递增、文本发送 deliver() 有身份守卫——这几面均非缺陷，不再重复。
+
+### SUGGESTION-1：`markRead` 晚到已读确认缺账号归属守卫，同会话跨账号切号时污染新账号未读状态
+
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1543-1576`（发起 :1538-1542，回写 :1550-1571）
+
+- **现象**：`markRead()` 的 Success 回写只校验 `it.chat?.conversationId == confirmed.conversationId`（:1551），既未校验 `confirmed.accountId` 是否等于发起请求的账号，也无专用令牌在 `resetTransientState()` 中失效。服务端 `ReadPosition` 按 (conversationId, accountId) 一行隔离（`server/core/src/main/kotlin/openchat/core/message/ReadPositionService.kt:56`/`:118`），契约 `ReadPosition` 亦带 `accountId`（`contracts/generated/kotlin/openchat/contracts/model/ReadPosition.kt:18`）。
+
+- **为何是真 bug**：账号 A、B 同属一台服务器且都是会话 X 的成员（同一群聊 → conversationId 相同）。A 在 X 触发 `markRead(X, 100)`，请求在途时切到 B，B 也 `openChat(X)`（其 chatReadSeq=10）。A 的确认晚到时 conversationId 同为 X → 守卫通过 → `advanceReadPosition(10, 100)` 把 B 的已读游标错误推到 100，并把 conversations / chat 中 X 的 `unreadCount=0`、`readPosition=confirmed(accountId=A)` 写进 B 的界面 → B 丢失未读提示、读到 A 的已读位置。D-A-361 的守卫只防「切换会话」（conversationId 不同），漏了「同会话跨账号」。`markRead` 是账号级异步写回点中唯一无账号令牌守卫者，与已闭合的 stale-response 家族不对称。
+
+- **具体修复**：`markRead()` 发起前捕获 `accountKey = _state.value.activeAccount?.key`；Success 回写前加归属校验 `confirmed.accountId == accountKey?.accountId && _state.value.activeAccount?.key == accountKey && _state.value.chat?.conversationId == confirmed.conversationId`，不满足则 `return@launch`。可选加固：新增 `messageReadToken`，在 `resetTransientState()` 递增并校验令牌最新。`accountId` 契约字段已存在，零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT 改动。
+
+- **建议的负向验证单测**：在 `client/android/src/test/kotlin/openchat/client/android/ui/MessageHistoryStaleResponseTest.kt` 增一例——A 在 conv-1 的 markRead 挂起（seq=100），切到 B 且 B 也 `openChat(conv-1)`（chatReadSeq=10），释放 A 的确认，断言 B 的 chatReadSeq 仍为 10、unreadCount 未被清零、readPosition.accountId 属于 B。负向：摘除 accountId 守卫 → 该例 FAILED、其余用例仍绿。
+
+- **定级说明**：SUGGESTION（需同会话 + 双账号 + 切号时序三者叠加，触发面较窄；但一旦触发即跨账号未读数据污染，若后续确认群聊多账号场景普遍可裁定升 BLOCKER）。
+
+### 下一步（交 Claude Code agent）
+- 排在 agent 在办的 D-A-382 之后；先落判据（负向用例真红）→ 再改守卫 → 定向 → 全量 → dev check → 决策 / 进度 → commit → 合回 develop。
+- 基线文件由审查者更新为审查 HEAD `68b2708`；本交接提交自身不作为下轮新提交。
