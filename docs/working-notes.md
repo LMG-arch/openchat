@@ -9720,3 +9720,40 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 决策 D-A-380、进度表条目与合并哈希（`7af415b`）已补；分支合回 `develop`。
 - 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
 - 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
+
+## 2026-11-28 终态加固 D-A-381：消息加载令牌未纳入账号切换失效簇（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 实测遗漏（非当前可触发的越权）：`resetTransientState()` 的令牌簇（AppViewModel.kt:580-630）
+  递增了 22 个令牌，独漏 `messageLoadToken`。`loadMessages()` 以 `++messageLoadToken` 发起，
+  `ownsMessagePage()` 只比较令牌与 `chat.conversationId`，不比较账号。
+  **当前不可触发**：两个调用方 `switchAccount()` / `signOut()` 都在同一同步块内把 `chat` 置 null，
+  旧响应的 `chat?.conversationId` 判定必然失败；且再次 `openChat` 会先递增令牌。
+  因此本轮不伪造「跨账号泄漏」行为用例，只补结构收口与判据。
+
+### 已定修复（直接实现）
+- `resetTransientState()` 令牌簇补 `messageLoadToken++`，并注明「当前由 chat 清空兜底，
+  此递增保证未来调用方保留 chat 时旧页也不会落入新账号」。
+- 新增 Python 结构守卫 `tests/unit/test_android_token_reset_guard.py` 3 项：
+  ① 解析 `AppViewModel.kt` 全部 `private var *Token = 0`，逐个要求在
+  `resetTransientState()` 体内出现 `<token>++`，缺一判红并点名；
+  ② 规模非平凡（≥20 个令牌且含 `messageLoadToken`），防正则失配恒真；
+  ③ 纯函数负向自证（遗漏 / 仅注释 / 用赋值代替递增 / 函数缺失 / 例外表）。
+  注释先剥离，注释掉的递增不算失效。
+- 负向：把真实文件新增行改成注释 → 2 项 FAILED 并点名 `messageLoadToken`；`cp` 还原后
+  `cmp` RESTORED_IDENTICAL。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 2026-11-28 D-A-381 定向 / 负向（进展）
+- 判据 `tests/unit/test_android_token_reset_guard.py` **3 / 0**（定向实跑 OK）。
+- 负向：把真实文件 `messageLoadToken++` 改成注释 → **2 项 FAILED** 并点名 `messageLoadToken`
+  （`test_every_token_is_invalidated_on_reset` / `test_guard_is_live_and_non_trivial`，EXIT=1）；
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 决策 D-A-381 已写入 `docs/decisions-auto.md`。
+
+### 2026-11-28 D-A-381 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da381.log`；unit **870 / 0**（867 → +3）、contract 23 / 0、CK-13 扫描面 972 文件零命中、CK-14 OK）。
+- 决策与进度门禁证据已补；实现+判据+决策提交 `737c545`，随后 docs 提交并合回 `develop`。
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
