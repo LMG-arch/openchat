@@ -9847,3 +9847,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **273 项 / 0 失败**（272 → +1，`da383-full.log`）。
 - 决策 D-A-383 已写入 `docs/decisions-auto.md`（`767b0b8`）。
 - `dev check` 运行中（`dc13.log`）；下一步补门禁证据 → 进度 → commit → 合回 develop。
+
+### 2026-11-29 D-A-383 门禁复跑（dc13 干扰说明）
+- 上一轮 `dc13.log` 的 EXIT=4 不是实现缺陷：日志里 CK-08 扫描命中 `server/sample/Bad.kt`
+  （「cross-server federation enabled」），该文件随即消失，判断为并发/自测残留污染，导致 210 项
+  全仓扫描类单测连带失败、157 failures / 53 errors。
+- 已确认无残留 python/openchatctl 进程后，单独复跑 `dev check` 至 `dc383.log`
+  （`D:/work/toolchain/run-devcheck-da383.bat`）。工作树仅两处 D-A-383 实现/判据改动。
+- 下一步：绿则 commit 实现+判据 → 更新进度 → 合回 develop；不绿则先诊断再重跑。
