@@ -151,8 +151,8 @@ object RelayEndpointConfigParser {
         val quota = when (type) {
             RelayType.OFFICIAL_PUBLIC -> RelayPublicQuota(
                 quotaBytes = positive(env, KEY_QUOTA_BYTES),
-                maxConnections = positive(env, KEY_MAX_CONNECTIONS).toInt(),
-                rateLimitPerWindow = positive(env, KEY_RATE_LIMIT).toInt(),
+                maxConnections = positiveInt(env, KEY_MAX_CONNECTIONS),
+                rateLimitPerWindow = positiveInt(env, KEY_RATE_LIMIT),
             )
             else -> null
         }
@@ -164,6 +164,21 @@ object RelayEndpointConfigParser {
             credential = credential,
             publicQuota = quota,
         )
+    }
+
+    /**
+     * 必须为正整数且落在 Int 可表示范围（D-A-391）：`positive` 返回 Long，直接 `.toInt()`
+     * 会让超界值静默截断（4294967296 → 0、4294967297 → 1），额度上限被悄悄改写。
+     */
+    private fun positiveInt(env: Map<String, String>, key: String): Int {
+        val value = positive(env, key)
+        if (value > Int.MAX_VALUE) {
+            throw RelayConfigException(
+                "OCH-1007",
+                "$key 超出可表示范围（最大 ${Int.MAX_VALUE}），实际为「$value」",
+            )
+        }
+        return value.toInt()
     }
 
     private fun positive(env: Map<String, String>, key: String): Long {

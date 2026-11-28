@@ -157,6 +157,41 @@ class RelayEndpointConfigTest {
         }
     }
 
+    @Test
+    fun `official public quota rejects values beyond int range instead of truncating`() {
+        // D-A-391：positive() 返回 Long，旧实现直接 .toInt()：4294967296 → 0（连接数 / 速率被悄悄写成 0），
+        // 4294967297 → 1（额度被悄悄收紧为 1）。超界必须点名变量失败。
+        val base = mapOf(
+            "OCH_RELAY_TYPE" to "official_public",
+            "OCH_RELAY_URL" to "https://relay.example",
+            "OCH_RELAY_CREDENTIAL_ENV" to "MY_RELAY_TOKEN",
+            "MY_RELAY_TOKEN" to "shared-ticket",
+            "OCH_RELAY_PUBLIC_QUOTA_BYTES" to "1000000",
+            "OCH_RELAY_PUBLIC_MAX_CONNECTIONS" to "4",
+            "OCH_RELAY_PUBLIC_RATE_LIMIT" to "60",
+        )
+        for ((key, raw) in listOf(
+            "OCH_RELAY_PUBLIC_MAX_CONNECTIONS" to "4294967297",
+            "OCH_RELAY_PUBLIC_RATE_LIMIT" to "2147483648",
+        )) {
+            val error = shouldThrow<RelayConfigException> {
+                parser.parse(base + mapOf(key to raw))
+            }
+            error.code shouldBe "OCH-1007"
+            error.message shouldContain key
+        }
+
+        // 边界：Int.MAX_VALUE 合法并按原值生效
+        val ok = parser.parse(
+            base + mapOf(
+                "OCH_RELAY_PUBLIC_MAX_CONNECTIONS" to Int.MAX_VALUE.toString(),
+                "OCH_RELAY_PUBLIC_RATE_LIMIT" to Int.MAX_VALUE.toString(),
+            ),
+        ) as RelayEndpointConfig.Enabled
+        ok.publicQuota!!.maxConnections shouldBe Int.MAX_VALUE
+        ok.publicQuota!!.rateLimitPerWindow shouldBe Int.MAX_VALUE
+    }
+
     /** 自部署中继不受公共额度约束（规格 1977），也不要求凭证变量名。 */
     @Test
     fun `self hosted relay needs no public quota and no credential`() {

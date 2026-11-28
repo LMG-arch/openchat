@@ -43,7 +43,8 @@ data class OchRuntimeConfig(
     val momentMaxImages: Int,
     val selfRegistrationEnabled: Boolean,
     val registrationMethod: String?,
-    val registrationDailyQuota: Long,
+    /** CFG-27 `OCH_REG_DAILY_QUOTA_PER_SOURCE` 每来源每日配额（次）；D-A-391 改为 Int 并在超界时点名。 */
+    val registrationDailyQuota: Int,
     val rateLimitRequests: Int,
     val rateLimitWindowSeconds: Long,
     val retryAfterSeconds: Long,
@@ -171,7 +172,7 @@ data class OchRuntimeConfig(
                 "OCH_CONTENT_MAX_MOMENT_IMAGES", required("OCH_CONTENT_MAX_MOMENT_IMAGES"))
             val selfRegistrationRaw = required("OCH_REG_SELF_ENABLED")
             val selfRegistrationEnabled = requireBool("OCH_REG_SELF_ENABLED", selfRegistrationRaw)
-            val registrationDailyQuota = requirePositive(
+            val registrationDailyQuota = requirePositiveInt(
                 "OCH_REG_DAILY_QUOTA_PER_SOURCE", required("OCH_REG_DAILY_QUOTA_PER_SOURCE"))
             val rateRaw = required("OCH_REG_RATE_LIMIT_PER_SOURCE")
             val retryAfterSeconds = requirePositive("OCH_LIMIT_RETRY_AFTER_SECONDS", required("OCH_LIMIT_RETRY_AFTER_SECONDS"))

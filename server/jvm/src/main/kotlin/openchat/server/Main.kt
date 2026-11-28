@@ -168,7 +168,7 @@ fun buildOpenchatServer(
             federationNoticeEnabled = config.federationNoticeEnabled,
             selfRegistrationEnabled = config.selfRegistrationEnabled,
             registrationMethod = config.registrationMethod,
-            registrationDailyQuota = config.registrationDailyQuota,
+            registrationDailyQuota = config.registrationDailyQuota.toLong(),
             mediaMaxFileBytes = config.mediaMaxFileBytes,
             mediaMaxVoiceSeconds = config.mediaMaxVoiceSeconds,
             storageBytesPerAccount = config.storageBytesPerAccount,
@@ -279,7 +279,7 @@ fun buildOpenchatServer(
             verificationMethod = config.registrationMethod?.let {
                 openchat.registration.VerificationMethod.fromWire(it)
             },
-            dailyQuotaPerSource = config.registrationDailyQuota.toInt(),
+            dailyQuotaPerSource = config.registrationDailyQuota,
             rateLimitRequests = config.rateLimitRequests,
             rateLimitWindowSeconds = config.rateLimitWindowSeconds,
             retryAfterSeconds = config.retryAfterSeconds,

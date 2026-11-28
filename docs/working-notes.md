@@ -10135,3 +10135,34 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-390 合并
 - 分支 `feature/T-P8-08-config-int-overflow` 合回 `develop`，合并提交 **`28628b3`**。
 - 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固 D-A-391：Int 截断的横向清扫（注册配额 / 中继配置）
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机阻塞。
+- 分支 `feature/T-P8-08-int-truncation-sweep`（D-A-390 同族残留点）。
+
+### 发现
+- `Main.kt:282` `config.registrationDailyQuota.toInt()`：CFG-27 经 `requirePositive`（Long）后截断，
+  `OCH_REG_DAILY_QUOTA_PER_SOURCE=4294967296` → 0 → `RegistrationPolicy.requireValid` 在装配期报错（尚非静默），
+  但 4294967297 → 1 则**静默改写为 1**。
+- `RelayEndpointConfig` 官方公共中继 `maxConnections` / `rateLimitPerWindow`：`positive(...).toInt()` 同类截断。
+- `RelayMain` `RELAY_MAX_CONNECTIONS_PER_SERVER` / `RELAY_LEASE_SECONDS` / 三个端口：`envPositive(...).toInt()` 同类截断；
+  `RELAY_TUNNEL_PORT=4294967296` → 0（静默变成临时端口）。
+
+### 决定
+- CFG-27 字段改 `Int` + `requirePositiveInt`；Main 装配用 `Int`，元信息处显式 `.toLong()`。
+- 中继客户端新增 `positiveInt`（超 `Int.MAX_VALUE` 抛 `RelayConfigException`）。
+- 中继服务端新增可测纯函数 `positiveIntOrNull` + `envPositiveInt`（超界 / 非正 / 非数 → 点名并退出码 2）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 下一步
+- 改三处源码 → 三处判据 → 定向测试 → 负向 → `dev check`。
+
+### 2026-11-29 D-A-391 执行记录（本轮）
+- 三处源码修复已提交 `abd1a92`：CFG-27 改 Int、中继客户端 `positiveInt`、中继服务端 `positiveIntOrNull` + `envPositiveInt`。
+- 定向全绿：`OchRuntimeConfigTest` 15 / `RelayEndpointConfigTest` 8 / `RelayConfigParseTest` 1。
+- 负向：三处同时还原旧写法 → 三个判据各 1 FAILED（`da391-neg2.log`），`cmp` 三文件 RESTORED_IDENTICAL。
+- `dev check` 后台运行中（`dc391.log`）；绿后补进度条目 → commit → 合回 develop → 记录合并哈希。
+- **2026-11-29 复核发现**：`dc391.log` 只到阶段 4 头 + 一次 Gradle `BUILD SUCCESSFUL`，随后是 Python 测试点输出即中止（无 `ALL 13 STAGES GREEN` / 无 `EXIT=`），上一会话结束时进程被终止，**不能作为门禁证据**。已用同一 `.dc8.sh` 环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc391-final.log`；完成后据实改写 D-A-391 门禁证据再提交、合回。
+- **2026-11-29 D-A-391 收口**：`dc391-final.log` **ALL 13 STAGES GREEN / `EXIT=0`**（unit 886 / 0、contract 23 / 0、CK-13 扫描 979 文件零命中、CK-14 OK）。D-A-391 决策与进度条目已据实改写 → 提交 → 合回 `develop` → 记录合并哈希。
