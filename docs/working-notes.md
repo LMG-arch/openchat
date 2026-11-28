@@ -9680,3 +9680,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **270 项 / 0 失败**（269 → +1，`da379-full.log`，43 套件 XML 270 / 0 / 0）。
 - `dev check` 运行中（`devcheck-da379.log`）；需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME`，python 用 `D:/work/toolchain/venv-contract/Scripts/python.exe`（系统 3.15 缺 yaml）。
 - 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-379 收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da379.log`；unit 867 / 0、contract 23 / 0、CK-13 扫描面 971 文件零命中、CK-14 OK）。
+- 决策 D-A-379、进度表条目已补；下一步 commit 后合回 `develop`。
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
