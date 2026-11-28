@@ -10165,3 +10165,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 负向：三处同时还原旧写法 → 三个判据各 1 FAILED（`da391-neg2.log`），`cmp` 三文件 RESTORED_IDENTICAL。
 - `dev check` 后台运行中（`dc391.log`）；绿后补进度条目 → commit → 合回 develop → 记录合并哈希。
 - **2026-11-29 复核发现**：`dc391.log` 只到阶段 4 头 + 一次 Gradle `BUILD SUCCESSFUL`，随后是 Python 测试点输出即中止（无 `ALL 13 STAGES GREEN` / 无 `EXIT=`），上一会话结束时进程被终止，**不能作为门禁证据**。已用同一 `.dc8.sh` 环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc391-final.log`；完成后据实改写 D-A-391 门禁证据再提交、合回。
+- **2026-11-29 D-A-391 收口**：`dc391-final.log` **ALL 13 STAGES GREEN / `EXIT=0`**（unit 886 / 0、contract 23 / 0、CK-13 扫描 979 文件零命中、CK-14 OK）。D-A-391 决策与进度条目已据实改写 → 提交 → 合回 `develop` → 记录合并哈希。
