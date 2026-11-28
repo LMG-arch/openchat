@@ -9300,3 +9300,27 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-28 D-A-371 合并
 - 已合回 `develop`，合并提交 `5930609`。
 - 工作树归零；下一任务 T-P8-02（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
+
+## 2026-11-28 终态加固 D-A-372：自身资料保存（updateProfile）晚到回写账号身份守卫（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，维持缺席不伪造。
+- 新发现：`AppViewModel.submitProfile()`（约 :1007-1050）在 `scope.launch` 内直接调
+  `api.updateProfile`，未捕获发起账号、无单调请求令牌，也不经网关接缝；`resetTransientState()`
+  未使在途提交失效。切号后旧账号保存成功会把旧账号资料写进新账号 `profile`、把 `screen` 拉回
+  `Profile`、清掉新账号草稿（`drafts.clear()`）并弹「资料已保存」；旧账号失败横幅同样会落到新账号。
+  与 D-A-365（资料读）同族，属资料域最后一个未守卫的写路径。
+
+### 已定设计（直接实现，不再推演）
+- `ProfileGateway` 增加 `updateProfile(baseUrl, token, request, idempotencyKey)`；`HttpProfileGateway`
+  仅转发 `OpenchatApiClient.updateProfile`，生产行为不变。
+- `AppViewModel` 增 `profileSubmitToken` 单调计数；`submitProfile()` 发起前捕获 `accountKey`
+  与 `val submitToken = ++profileSubmitToken`，成功 / 失败回写前经 `ownsProfileSubmit(submitToken, accountKey)`
+  （仍是最新提交 && 当前账号未变 && `screen == ProfileEdit`）校验，不通过 `return@launch`；
+  `drafts.clear()` 仅在守卫通过后执行。
+- `resetTransientState()` 递增 `profileSubmitToken`；`profileSubmit` 幂等闸语义不动。
+- 判据新增 `ProfileSubmitStaleResponseTest` 4 项：① 旧账号保存成功晚到不覆盖新账号资料 / 不清草稿；
+  ② 旧账号保存失败晚到不弹新账号横幅；③ 同账号离开编辑页后晚到结果不改写界面；④ 正常路径保存仍生效。
+
+### 下一步
+- 落网关 + 守卫 → 判据 → 定向 → 负向（守卫恒真） → 全量 Android → `dev check` → 决策 D-A-372 → 合回 develop。
