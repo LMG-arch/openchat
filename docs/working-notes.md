@@ -9551,3 +9551,103 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **263 项 / 0 失败**（259 → +4，
   `da376-full.log`，XML 263 / 0 / 0）。
 - 下一步：`dev check` 13 阶段 → 决策门禁证据 / 进度表条目 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-376 收口
+- `dev check` ALL 13 STAGES GREEN / EXIT=0（`devcheck-da376c.log`）；分支合回 `develop`，合并提交 `5263a90`。
+- 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-28 终态加固 D-A-377：运行模式回环探测晚到响应不得改写模式状态（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`probeLoopback()`（AppViewModel 约 :938）的探测结果无请求令牌。组合模式探测在途时，
+  用户改选 SERVER_ONLY / CLIENT_ONLY 或点「停止手机服务器」后，旧探测的晚到成功仍会
+  `registry.addServer(loopback)` + `refreshServers()` + `selectedServer = loopback` +
+  `modeInit = READY`，把已停止 / 已放弃的本地服务器重新标记为就绪并选中；晚到失败同样会把
+  新模式写成 FAILED。属 D-A-374/375 服务器探测同族，此前 `serverCheckToken` 未覆盖模式探测。
+
+### 已定设计（直接实现，不再推演）
+- `probeLoopback()` 改走既有 `ServerCheckGateway`（生产 `HttpServerCheckGateway` 仅转发
+  `OpenchatApiClient.checkServer`，行为不变），便于单测注入可控探测。
+- 新增单调 `modeProbeToken`；`selectMode()` 入口 `val probeToken = ++modeProbeToken` 并传入
+  `probeLoopback(loopback, probeToken)`；`stopLocalServer()` 入口 `modeProbeToken++`。
+- `ownsModeProbe(probeToken) = probeToken == modeProbeToken`；探测循环每次发起前与每次回写
+  （`registry.addServer` / `refreshServers` / `recordModeStatus` / `_state.update` / `failMode`）前
+  校验，不通过直接结束协程。
+- 判据 `ModeProbeStaleResponseTest` 4 项：① 组合探测在途 → 改选 SERVER_ONLY → 晚到成功不置
+  READY / 不选回环 / 不登记服务器；② 探测在途 → `stopLocalServer()` → 晚到成功保持 IDLE；
+  ③ 探测在途 → 改选 CLIENT_ONLY → 晚到失败不写 FAILED；④ 正常路径组合探测成功仍 READY +
+  选中回环 + 登记服务器。
+- 负向：`ownsModeProbe` 恒真 + 摘掉两处令牌递增 → ①②③ FAILED、④绿；逐字节还原。
+
+### 下一步
+- 落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+### 2026-11-28 D-A-377 定向 / 负向 / 全量（进展）
+- 实现：`probeLoopback(baseUrl, probeToken)` 改走 `serverChecks`（生产 `HttpServerCheckGateway` 仅转发现有
+  `checkServer`）；新增单调 `modeProbeToken`；`selectMode()` 入口 `++modeProbeToken` 并传入；
+  `stopLocalServer()` 入口递增；探测每次发起前、成功回写前、失败 `failMode` 前经 `ownsModeProbe()` 校验。
+- 判据 `ModeProbeStaleResponseTest` 4 项；定向 **4 / 0**（`D:/work/toolchain/tmp/da377-target.log`，
+  XML tests=4 failures=0 errors=0）。
+- 负向：`ownsModeProbe` 改恒真 → ①②③ **3 项 FAILED**、④绿（`da377-neg.log`，4 tests / 3 failed，EXIT=1），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **267 项 / 0 失败**（263 → +4，
+  `da377-full.log`，43 套件 XML 267 / 0 / 0）。
+- 首轮 `dev check` 因新判据文件未跟踪触发 `test_privacy_scan_surface_guard`（扫描面含未跟踪文件）1 FAILED；
+  提交 `3b5a2e3` 后重跑门禁。
+- 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
+
+## 2026-11-28 D-A-378：D-A-377 令牌失效点补全（审查交接 SUGGESTION-1，开工笔记）
+
+### 任务
+- 无新增 T 编号。审查发现：`modeProbeToken` 只接 `selectMode()` / `stopLocalServer()`，未接
+  `selectServer()` / `resetTransientState()` / `removeServer()`。组合模式探测在途时显式选服 B 或登出，
+  晚到成功仍会 `selectedServer = loopback` + `README`，凭据目标被改写；与 D-A-375 同族。
+
+### 已定修复（直接实现）
+- `selectServer()` 入口 `modeProbeToken++`（显式选择作废在途回环探测，D-A-378 注释）。
+- `resetTransientState()` 令牌簇增 `modeProbeToken++`（覆盖 `switchAccount()` / `signOut()`）。
+- `removeServer()` 入口 `modeProbeToken++`（删除后晚到探测不得重新登记 / 选中）。
+- 判据 `ModeProbeStaleResponseTest` 增 2 项（累计 6）：
+  ⑤ 探测在途显式 `selectServer(B)` → 晚到成功不覆盖 B、不置 READY、不登记回环；
+  ⑥ 探测在途 `signOut()` → 晚到成功不选中、不登记回环、`modeInit` 仍 STARTING。
+- 负向：摘掉三处 `modeProbeToken++` → ⑤⑥ FAILED、既有 4 项仍绿；逐字节还原。
+- 幂等键 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` 一律不动。
+
+### 下一步
+- 定向 → 负向 → 全量 → dev check → 决策 D-A-378 / 进度 → commit → 合回 develop。
+
+## 审查交接 2026-11-28 20:05（火眼眼 / 增量审查 基线 6bfac09 → 审查 HEAD f5c1dbb）
+
+**边界声明**：本段只登记审查发现，不新增 T 任务、不改三件套文档版本、不放宽任何 AC/CT/契约；
+若修复需要改契约则停下登记待裁决。本条排在 D-A-377 之后，属其同族漏点收口，无 T 编号。
+
+### SUGGESTION-1（可裁定升 BLOCKER）：D-A-377 的新令牌 `modeProbeToken` 未接入显式改选/登出/切号/删服的失效点，组合模式在途回环探测晚到成功覆盖用户显式选中的服务器
+
+- **位置**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`
+  - `:404` `modeProbeToken` 定义；`:882` 仅 `selectMode()` 入口 `++`；`:926` 仅 `stopLocalServer()` 入口 `++`；`:989` `ownsModeProbe()`。
+  - 写回面：`:951-986` `probeLoopback()`，成功分支 `:967` `registry.addServer(profile)` / `:968 refreshServers()` / `:970-977 _state.update{..., selectedServer = profile, modeInit=READY}`。
+  - **遗漏的失效点**：`:804-819 selectServer()`（只 `serverCheckToken++`/`authToken++`，无 `modeProbeToken++`）；`:577-617 resetTransientState()` 递增近 20 个令牌、独漏 `modeProbeToken`（`switchAccount`/`signOut` 均走此，已核对 `:2293` / `:2342`）；`:828-859 removeServer()`（只 `serverCheckToken++`）。
+- **现象**：组合模式（COMBINED：`startsLocalServer=true, clientEnabled=true`，见 `mode/AppRunMode.kt:110-113`）启动手机服务器时 `selectMode()` 发起回环探测（`PROBE_ATTEMPTS=10`，`PROBE_DELAY_MS=300L`，:3754-3755，探测在途可秒级挂起）。`ServerHostScreen` 的「进入客户端」按钮（`OpenchatRoot.kt:1390`）→ `go(ServerSelection)` → 服务器行 `onSelect={vm.selectServer(server)}`（`OpenchatRoot.kt:165`）可让用户显式改选服务器 B。B 的 `selectServer()` 不递增 `modeProbeToken`，在途探测晚到成功时 `ownsModeProbe` 仍为真，`:975` 把 `selectedServer` 覆盖回回环 profile、`:972` 报 `modeInit=READY`。
+- **为何是真 bug**：认证页取的是 `_state.value.selectedServer`（`OpenchatRoot.kt:201`），用户看到的是刚选中的 B，但 `login()`/`currentServer()`（`:864-866`）此刻返回被覆盖的回环服务器，账号密码实际发往回环/旧服务器；与已闭合的 D-A-375（addServer 探测覆盖显式选服）是同一失效面，只是 D-A-377 新建令牌时只接了 `selectMode`/`stopLocalServer` 两个入口，漏接了 D-A-374/375/376 已反复确立的三个规范失效点。属跨服务器/跨账号数据隔离与安全边界，可导致凭据发往用户已放弃的服务器。现有 `ModeProbeStaleResponseTest` 4 项只覆盖「停止服务器 / 改 run mode / 改 run mode 后失败 / 正常路径」，无任何一项覆盖「探测在途显式选服或登出」，故漏检。
+- **具体修复**：在 `selectServer()`（:804 入口）、`resetTransientState()`（:577 令牌簇）、`removeServer()`（:828 入口）各补一行 `modeProbeToken++`，与其它令牌一同收口；可选加固：`ownsModeProbe()` 除令牌外再校验当前仍处 COMBINED 计划、目标仍是当前 `selectedServer`。幂等键、路由、字段、错误码、事件、迁移、`contracts/`、AC、CT 一律不动，无需改契约。
+- **建议负向验证单测**（追加进 `ModeProbeStaleResponseTest`）：
+  - ⑤ `a late probe success cannot overwrite an explicit server picked during the probe`：hold 探测 0 → `selectMode(COMBINED)` → 等 `callCount>=1` → 用第二台服务器 `selectServer(B)` → release → 断言 `selectedServer==B`、`servers` 不含 loopbackId、`modeInit` 未被置 READY。
+  - ⑥ `a late probe success after sign out does not re-select the loopback`：hold → `selectMode(COMBINED)` → `signOut()` → release → 断言 `selectedServer==null`、`servers` 不含 loopback。
+  - 负向自证：临时摘掉 `selectServer()` 与 `resetTransientState()` 的 `modeProbeToken++` → ⑤⑥ FAILED、既有 4 项仍绿；逐字节还原后全绿。
+
+### 2026-11-28 D-A-378 定向 / 负向 / 全量（进展）
+- 实现：`selectServer()` / `resetTransientState()` / `removeServer()` 各补 `modeProbeToken++`（共 3 处），其余不动。
+- 判据：`ModeProbeStaleResponseTest` 新增 ⑤⑥（累计 6 项）；定向 **6 / 0**（`D:/work/toolchain/tmp/da378-target.log`，XML tests=6 failures=0 errors=0）。
+- 负向：临时摘掉三处 `modeProbeToken++` → ⑤⑥ **2 项 FAILED**、既有 4 项仍绿（`da378-neg.log`，6 tests / 2 failed，EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **269 项 / 0 失败**（267 → +2，`da378-full.log`，XML 汇总 269 / 0 / 0）。
+- `dev check` 进行中（`devcheck-da378.log`）。
+- 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
+
+### 2026-11-28 D-A-378 收口
+- `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/devcheck-da378.log`；unit 867 / 0、contract 23 / 0、CK-13 扫描面 971 文件零命中）。
+- 决策 D-A-377 / D-A-378 门禁证据补齐；分支合回 `develop`。
+
+### 下一步
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 受 B-004 真机缺失阻塞，缺席不伪造。
+- 下一轮先读本文件尾部「下一步」，仅做终态加固或复核，不重读规格全文。

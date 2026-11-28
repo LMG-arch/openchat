@@ -395,6 +395,15 @@ class AppViewModel(
     private var serverCheckToken = 0
 
     /**
+     * Monotonic id of the newest run-mode loopback probe (D-A-377). A result
+     * may only select the loopback server and report READY while it is still
+     * the newest probe; after a mode change or a stop request a late success
+     * would revive a server the user has already given up, and a late failure
+     * would overwrite the newer mode's state.
+     */
+    private var modeProbeToken = 0
+
+    /**
      * Monotonic id of the newest login / registration attempt (D-A-376). An
      * auth response may register the account, activate the session, open the
      * live connection and take over the screen only if it is still the newest
@@ -596,6 +605,9 @@ class AppViewModel(
         // D-A-375: an add-server probe started for the account being left must
         // not re-open the auth page for the next account.
         serverCheckToken++
+        // D-A-378: a loopback probe started before sign-out / an account switch
+        // must not re-select the loopback server afterwards.
+        modeProbeToken++
         // D-A-376: a login / registration attempt started before sign-out or
         // an account switch must not activate its account afterwards.
         authToken++
@@ -800,6 +812,10 @@ class AppViewModel(
         // The auth target is now a different server: an attempt still in
         // flight for the previous selection must not take over (D-A-376).
         authToken++
+        // A combined-mode loopback probe may still be in flight. An explicit
+        // pick is newer and stronger, so its late success must not select the
+        // loopback server or report READY over this choice (D-A-378).
+        modeProbeToken++
         _state.update {
             it.copy(
                 serverAction = UiState.Content(Unit),
@@ -821,6 +837,9 @@ class AppViewModel(
         // A probe still in flight belongs to a flow the user has left; it must
         // not re-open the auth page after the server row is gone (D-A-374).
         serverCheckToken++
+        // The same applies to a combined-mode loopback probe: it must not
+        // re-select and re-register a server the user just removed (D-A-378).
+        modeProbeToken++
         if (sessions.activeAccount?.key?.serverId == server.serverId) {
             signOut()
             _state.update {
@@ -870,6 +889,7 @@ class AppViewModel(
      * reading the registered metadata route and remembering the returned server id.
      */
     fun selectMode(mode: AppRunMode, port: Int = LoopbackEndpoint.DEFAULT_PORT) {
+        val probeToken = ++modeProbeToken
         modePreferences?.choose(mode)
         val plan = mode.plan(port)
         _state.update {
@@ -898,7 +918,7 @@ class AppViewModel(
         recordModeStatus("${mode.label}：已请求启动手机服务器（$bindHost:$port）")
         val loopback = plan.loopbackBaseUrl
         if (plan.clientEnabled && loopback != null) {
-            probeLoopback(loopback)
+            probeLoopback(loopback, probeToken)
         } else {
             _state.update {
                 it.copy(
@@ -911,6 +931,9 @@ class AppViewModel(
 
     /** Stops the local foreground service from the phone-server page. */
     fun stopLocalServer() {
+        // D-A-377: a pending loopback probe must not report the server ready
+        // again after the user has explicitly stopped it.
+        modeProbeToken++
         val error = modeRuntime?.stopLocalServer()
         if (error != null) {
             failMode("停止前台服务失败：$error")
@@ -935,12 +958,16 @@ class AppViewModel(
      * few times. Success is only reported after the registered metadata route answers —
      * never from the fact that a start intent was sent.
      */
-    private fun probeLoopback(baseUrl: String) {
+    private fun probeLoopback(baseUrl: String, probeToken: Int) {
         scope.launch {
             var lastFailure: String? = null
             repeat(PROBE_ATTEMPTS) { attempt ->
-                when (val result = api.checkServer(baseUrl)) {
+                if (!ownsModeProbe(probeToken)) return@launch
+                when (val result = serverChecks.checkServer(baseUrl)) {
                     is ApiResult.Success -> {
+                        // D-A-377: the user may have changed the mode or stopped
+                        // the server while the probe was in flight.
+                        if (!ownsModeProbe(probeToken)) return@launch
                         val meta = result.value
                         val profile = ServerProfile(
                             serverId = meta.serverId,
@@ -964,9 +991,12 @@ class AppViewModel(
                 }
                 if (attempt < PROBE_ATTEMPTS - 1) delay(PROBE_DELAY_MS)
             }
+            if (!ownsModeProbe(probeToken)) return@launch
             failMode("回环探测失败：${lastFailure ?: "服务器未响应"}")
         }
     }
+
+    private fun ownsModeProbe(probeToken: Int): Boolean = probeToken == modeProbeToken
 
     private fun failMode(message: String) {
         recordModeStatus(message)
