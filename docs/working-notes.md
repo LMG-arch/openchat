@@ -9811,7 +9811,7 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 决策 D-A-382 已写入 `docs/decisions-auto.md`。
 - 下一步：`dev check` 13 阶段 → 补门禁证据 → commit → 合回 develop。
 
-### 2026-11-29 D-A-382 门禁执行中
-- 已启动 `.dc8.sh`（后台，日志 `D:/work/toolchain/tmp/dc13.log`，含 `EXIT=` 尾行）。
-- 完成后补 D-A-382 进度/门禁证据，commit 后合回 `develop`。
-- 随后按审查交接处理 SUGGESTION-1（markRead 同会话跨账号晚到确认守卫），先判据后实现。
+### 2026-11-29 D-A-382 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；unit **872 / 0**（870 → +2）、contract 23 / 0、CK-13 扫描面 972 文件零命中、CK-14 OK）。
+- 决策 D-A-382 门禁证据、进度表条目已补；commit 后合回 `develop`。
+- 下一步：按审查交接处理 SUGGESTION-1（markRead 同会话跨账号晚到确认守卫），先判据后实现。
