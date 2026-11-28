@@ -9672,3 +9672,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 落盘判据 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-11-28 D-A-379 定向 / 负向 / 全量（进展）
+- 实现已在 `596f711`：`addServer()` 成功路径（AppViewModel.kt:793）在 `authToken++` 旁增 `modeProbeToken++`；判据 `ModeProbeStaleResponseTest` 增 ⑦（累计 7）。
+- 定向 **7 / 0**（`D:/work/toolchain/tmp/da379-target.log`，XML tests=7 failures=0 errors=0）。
+- 负向：注释掉 :793 一行 → 仅 `a late probe success cannot overwrite a server added during the probe` **1 项 FAILED**、其余 6 项绿（`da379-neg.log`，7 tests / 1 failed，EXIT=1），`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **270 项 / 0 失败**（269 → +1，`da379-full.log`，43 套件 XML 270 / 0 / 0）。
+- `dev check` 运行中（`devcheck-da379.log`）；需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME`，python 用 `D:/work/toolchain/venv-contract/Scripts/python.exe`（系统 3.15 缺 yaml）。
+- 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
