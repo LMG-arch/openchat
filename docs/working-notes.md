@@ -9466,3 +9466,18 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 先找到既有 AppViewModel 测试夹具（fakes），落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+## 审查交接 2026-11-28 15:57
+
+边界：本段仅交付审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；本轮无需改契约项，若后续判为需改契约则停下登记待裁决。排在 D-A-374（服务器记录移除 / add 探测守卫）之后处理。
+
+### 已验证闭合（本轮新提交）
+- D-A-373（`0d162e2` / `3d2b84d`）：上轮交接的语音播放 stale-failure 已闭合——`VoicePlaybackController.fail(mediaId, message)`（`media/VoiceRecording.kt:346`）、`failPlayback(mediaId, …)`（`AppViewModel.kt:2170`）按失败归属 mediaId 写控制器，`ownsVoicePlayback` 三态守卫 + 令牌 + 账号键齐全，`resetTransientState()`（`:575`）递增 voicePlaybackToken；无回归。
+- D-A-374（`6bfac09`）：`ServerCheckGateway` seam + addServer/removeServer 令牌守卫 + 移除活动账号所属服务器即 signOut，方向正确；`ServerRecordGuardTest` 4 项负向验证真实（摘守卫 → 3 FAILED）。
+
+### SUGGESTION-1：addServer 探测在途时 selectServer 不使探测失效 → 登录目标被晚到探测改写为另一服务器（凭据可能发往错误服务器）
+- file:line：`AppViewModel.kt:767-775` selectServer 无 `serverCheckToken++`；`:733/:749/:760` 探测守卫仅比对令牌；`:753` Success 无条件写 `selectedServer = profile` + `screen = Auth`；`:825-826 currentServer()` 取 selectedServer；`OpenchatRoot.kt:238` login 用 currentServer 决定目标。
+- 现象（可复现时序）：① ServerSelection 页对服务器 C 发起 `addServer(C)`（慢探测挂起，serverAction=Loading）；② 探测未回时点下方服务器列表 B 的「登录」→ `selectServer(B)`，`selectedServer=B`、`screen=Auth`（该「登录」按钮无 busy 禁用，UI 可达）；③ 用户在 Auth 页看到「服务器：B」，输入账号密码；④ C 探测 Success 晚到，`checkToken == serverCheckToken`（selectServer 未递增）→ 守卫通过 → `selectedServer` 被改写为 C；⑤ 用户点登录，`currentServer()` 现为 C，凭据发往 C 而非 B。
+- 为何是真 bug：与 D-A-374 自述意图「stale probe must not steal the auth page from the newer submission」直接冲突——用户显式 selectServer 比在途探测更新、更强，却被覆盖；现有 `ServerRecordGuardTest` 只覆盖 add→add 竞争（`hold(0)` + 二次 addServer），未覆盖 add→select；`serverCheckToken` 仅在 `:733`/`:788` 递增，而 `resetTransientState()`（`:548-645`）递增近 20 个其它令牌却独漏它，switchAccount/signOut 路径同样不受保护。
+- 具体修复：① `selectServer()` 入口 `serverCheckToken++`（显式选择即在途探测作废）；② 根因收口：`resetTransientState()` 增 `serverCheckToken++`，与其余令牌一致，一并覆盖切号/登出；③ 保持 `registry.addServer(profile)` 在守卫前执行（测试已认可该语义），幂等键/契约不动。
+- 建议负向验证单测：`ServerRecordGuardTest` 新增 "an explicit selectServer during a pending add probe keeps the chosen server" —— `hold(0)`、`respond(0, Success(C))`、`vm.addServer(C)` → `vm.selectServer(B)` → `release(0)` → 断言 `selectedServer==B` 且 `screen==Auth`；负向：摘掉 selectServer 的 `serverCheckToken++` → 该用例 FAILED，还原后全绿。
