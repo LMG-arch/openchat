@@ -10092,3 +10092,7 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 受影响文档判据复跑：`test_acceptance_report_evidence_guard.py` 4 / 0；`test_progress_commit_evidence_guard.py` 4 / 0。
 - 决策 D-A-389 与进度条目、AC-23 证据引用（`ServerRuntimeTest`）已补。
 - 下一步：commit 文档 → 合回 `develop` → 记录合并哈希 → 写回断点（下一任务仍为 T-P8-02，B-004 真机缺失）。
+
+### 2026-11-29 D-A-389 合并
+- 分支 `feature/T-P8-08-data-root-default-wiring` 合回 `develop`，合并提交 **`3a7eff7`**。
+- 工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
