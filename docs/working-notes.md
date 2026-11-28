@@ -9375,3 +9375,34 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   日志 `D:/work/toolchain/tmp/devcheck-da372b.log`。
 - 下一步：门禁全绿 → 决策 D-A-372 门禁证据 + 进度表条目 → commit → 合回 `develop`。
 - 之后：D-A-373 语音播放晚到失败污染当前语音（审查交接 2026-11-28 11:51 SUGGESTION-1）。
+
+## 2026-11-28 终态加固 D-A-373：语音播放晚到失败污染当前语音（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`startVoicePlayback()` 的下载协程不经网关接缝、无请求令牌、未捕获发起账号；`failPlayback()`
+  在 UI 守卫之前无条件写 `voicePlayback.fail(message)`，而控制器 `fail()` 用**当前** mediaId 构造
+  `Failed`，A 的晚到失败会把正在播放的 B 的控制器状态污染成 `Failed(B, A 的错误)`，与 UI 的
+  `Playing(B)` 分裂，导致 B 无法暂停/恢复。切号后晚到失败同样改写新账号播放态。
+
+### 已定设计（直接实现，不再推演）
+- `data/MediaReadGateway.kt`：`getMedia(baseUrl, token, mediaId)` / `downloadMediaContent(baseUrl, token, mediaId)`，
+  生产实现 `HttpMediaReadGateway` 仅转发 `OpenchatApiClient`；`AppViewModel` 增加带默认值的构造参数
+  `mediaReader: MediaReadGateway = HttpMediaReadGateway(api)`。
+- `startVoicePlayback(mediaId)`：发起前捕获 `accountKey = state.activeAccount?.key` 与
+  `val playbackToken = ++voicePlaybackToken`；`getMedia` / `downloadMediaContent` 的成功与失败回写前
+  经 `ownsVoicePlayback(playbackToken, accountKey, mediaId)`（最新令牌 && 账号未变 && 目标语音仍是
+  当前播放/暂停中的 mediaId 或当前为 `Finished(mediaId)`）校验，不通过 `return@launch`；
+  `resetTransientState()` 递增令牌。
+- `VoicePlaybackController.fail(mediaId, message)`：仅当 `activeMediaId() == mediaId` 或当前状态是
+  `Finished(mediaId)` 时才转 `Failed(mediaId, message)`，否则原样返回（纯状态机）。
+- `AppViewModel.failPlayback(mediaId, message)`：先按 UI 快照判定（`same || active is Finished`），
+  不满足直接 return；满足才同时更新控制器与 `_state`（控制器更新不再无条件前置）。
+- 判据 `VoicePlaybackStaleResponseTest` 4 项：① A 下载在途 → 播 B 成功 → 释放 A 失败，`Playing(B)`
+  不被污染，`toggleVoicePlayback(B)` 得 `Paused(B)`；② 切号后旧账号 A 晚到失败不改写新账号播放态；
+  ③ 控制器纯函数 `Playing(b)` 时 `fail(a)` 不变、`fail(b)` 才 `Failed(b)`；④ 当前语音自身失败
+  仍进入 `Failed` 且 UI 同步。
+- 负向：`ownsVoicePlayback` 改恒真 + 恢复 failPlayback 无条件控制器写入 → ①②③ FAILED、④绿。
+
+### 下一步
+- 先完成 D-A-372 收口（dev check 全绿 → 决策/进度 → commit → 合回 develop），再开工 D-A-373。
