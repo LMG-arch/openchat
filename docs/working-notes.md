@@ -10027,3 +10027,28 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` 已后台启动（`D:/work/toolchain/run-devcheck-da387.bat` → `D:/work/toolchain/tmp/dc387.log`），环境 `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`。
 - **收口**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc387.log`；unit **882 / 0**（878 → +4）、contract 23 / 0、CK-13 扫描面 **975 文件**零命中、CK-14 OK）。
 - 分支 `feature/T-P8-08-progress-commit-evidence` 已合回 `develop`，合并提交 **`4fc1ba4`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 终态加固（无 T 编号）：验收报告证据引用与汇总计数守卫
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-acceptance-evidence-guard`。
+- 审计面：`docs/acceptance-report.md` 的测试类引用（69 个 CamelCase `*Test`）与汇总计数（27 通过 / 14 部分通过 / 0 缺席，AC 行 41）。
+- 实测：69 个引用全部命中真实 `class` / `object` 声明（`LoopbackMetadataTest` 在 `app/android`），汇总与 AC 行实际计数一致 → 零现存违约。
+- 新增 `tests/unit/test_acceptance_report_evidence_guard.py` 4 项（引用可解析 / 汇总自洽 / 活体规模 / 纯函数负向）。
+- 零 AC / CT / 契约 / 实现改动。
+
+### 下一步
+- 定向 → 负向（注入 `GhostTest`）→ `dev check` → 决策/进度 → commit → 合回 `develop`。
+
+### 2026-11-29 D-A-388 执行记录（本轮）
+- 分支 `feature/T-P8-08-acceptance-evidence-guard`；HEAD `534c200`（判据已提交），工作树零改动。
+- 定向 `test_acceptance_report_evidence_guard.py` **4 / 0**。
+- 负向：向 `docs/acceptance-report.md` 注入 AC-99 + `GhostTest` → **2 FAILED**（AC 行 42≠41、幽灵引用点名）；`cmp` RESTORED_IDENTICAL。
+- `dev check` 后台运行中（`D:/work/toolchain/run-devcheck-da388.bat` → `dc388.log`）。
+- 绿则：补 D-A-388 决策 + 进度条目 → commit → 合回 develop → 写合并哈希。
+
+### 2026-11-29 D-A-388 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`dc388.log`；unit **886 / 0**（882→+4）、contract 23 / 0、CK-13 扫描面 **976 文件**零命中、CK-14 OK；`Ran 886 tests in 697.376s`）。
+- D-A-388 决策（decisions-auto.md）与进度条目（01-progress.md）已补。
+- 下一步：commit → 合回 `develop` → 记录合并哈希 → 写回断点。
