@@ -787,6 +787,10 @@ class AppViewModel(
                     if (checkToken != serverCheckToken) return@launch
                     // The newest probe now owns the auth target (D-A-376).
                     authToken++
+                    // A combined-mode loopback probe may still be in flight; the
+                    // server just added is the user's newer, explicit selection,
+                    // so the late loopback success must not steal it (D-A-379).
+                    modeProbeToken++
                     _state.update {
                         it.copy(
                             serverAction = UiState.Content(Unit),
