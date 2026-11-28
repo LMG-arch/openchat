@@ -9720,3 +9720,28 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 决策 D-A-380、进度表条目与合并哈希（`7af415b`）已补；分支合回 `develop`。
 - 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
 - 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
+
+## 2026-11-28 终态加固 D-A-381：消息加载令牌未纳入账号切换失效簇（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 候选缺陷：`resetTransientState()` 的令牌簇（AppViewModel.kt:580-623）逐项递增了
+  `conversationLoadToken` / `momentLoadToken` / `relationLoadToken` / `profileLoadToken` /
+  `groupListLoadToken` / `composerDraftLoadToken` 等全部加载令牌，独漏 `messageLoadToken`。
+  `loadMessages()`（:1477）以 `++messageLoadToken` 发起、:1527 仅以
+  `loadToken == messageLoadToken && chat?.conversationId == conversationId` 判定。
+  账号切换后若新账号打开了**不同**会话，旧账号在途消息响应因 conversationId 不等而被丢弃；
+  但若切换后 `chat` 尚未重建（`chat == null`）或同 ID 会话被重新打开，旧响应仍可能通过
+  conversationId 判定，把上一账号的消息写入新账号视图——与 D-A-374/375/378/379/380
+  同一失效面（跨账号数据隔离）。
+
+### 已定修复（直接实现）
+- `resetTransientState()` 令牌簇补 `messageLoadToken++`，与其它加载令牌一致收口。
+- 判据：在既有消息加载相关测试套件中新增 1 项——旧账号消息加载在途时切号，
+  晚到响应不得写入新账号 `chat.messages`（先红后绿）。
+- 负向：摘掉新增一行 → 该用例 FAILED、其余全绿；逐字节还原。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 下一步
+- 读 :570-630 与 :1477-1530 确认现状 → 落盘判据 → 实现 → 定向 → 负向 → 全量 →
+  dev check → 决策 D-A-381 / 进度 → commit → 合回 develop。
