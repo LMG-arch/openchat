@@ -9840,5 +9840,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   `heldReadGates` 释放），避免 B 自己的确认也被挂起。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 
-### 下一步
-- 落判据 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → commit → 合回 develop。
+### 2026-11-29 D-A-383 定向 / 负向 / 全量（进展）
+- 判据先红：未实现守卫时 `MessageHistoryStaleResponseTest` **5 tests / 1 failed**（`D:/work/toolchain/tmp/da383-red.log`，EXIT=1）。
+- 实现后定向 **5 / 0 / 0**（`da383-target.log`，XML tests=5 failures=0 errors=0）。
+- 负向：临时注释 `ownsReadConfirmation` 调用 → 仅新增用例 **1 FAILED**、既有 4 项绿（`da383-neg.log`，5 tests / 1 failed，EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **273 项 / 0 失败**（272 → +1，`da383-full.log`）。
+- 决策 D-A-383 已写入 `docs/decisions-auto.md`（`767b0b8`）。
+- `dev check` 运行中（`dc13.log`）；下一步补门禁证据 → 进度 → commit → 合回 develop。
