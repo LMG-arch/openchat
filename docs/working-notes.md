@@ -9751,4 +9751,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   （`test_every_token_is_invalidated_on_reset` / `test_guard_is_live_and_non_trivial`，EXIT=1）；
   `cp` 还原后 `cmp` RESTORED_IDENTICAL。
 - 决策 D-A-381 已写入 `docs/decisions-auto.md`。
-- 下一步：`dev check` 通过 → 进度表与门禁证据 → commit → 合回 develop。
+
+### 2026-11-28 D-A-381 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da381.log`；unit **870 / 0**（867 → +3）、contract 23 / 0、CK-13 扫描面 972 文件零命中、CK-14 OK）。
+- 决策与进度门禁证据已补；实现+判据+决策提交 `737c545`，随后 docs 提交并合回 `develop`。
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
