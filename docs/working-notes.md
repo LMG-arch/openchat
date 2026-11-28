@@ -9422,3 +9422,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 全量 `:client:android:testDebugUnitTest --rerun-tasks` **253 项 / 0 失败**（249 → +4，`da373-full.log`）。
 - 决策 D-A-373 已写入 `docs/decisions-auto.md`。
 - 下一步：`dev check` 13 阶段 → 进度表条目 → commit → 合回 `develop` → 工作树归零。
+
+### 2026-11-28 D-A-373 门禁收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da373.log`；
+  unit 867/0、contract 23/0、CK-13 966 文件零命中、CK-08 662 代码文件无违禁能力、CK-14 OK）。
+- 进度表 D-A-373 条目已补门禁证据。下一步：commit → 合回 develop → 补合并哈希。
