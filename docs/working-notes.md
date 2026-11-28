@@ -9582,3 +9582,17 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 落盘判据骨架 → 实现 → 定向 → 负向 → 全量 → dev check → 决策/进度 → 合回 develop。
+
+### 2026-11-28 D-A-377 定向 / 负向 / 全量（进展）
+- 实现：`probeLoopback(baseUrl, probeToken)` 改走 `serverChecks`（生产 `HttpServerCheckGateway` 仅转发现有
+  `checkServer`）；新增单调 `modeProbeToken`；`selectMode()` 入口 `++modeProbeToken` 并传入；
+  `stopLocalServer()` 入口递增；探测每次发起前、成功回写前、失败 `failMode` 前经 `ownsModeProbe()` 校验。
+- 判据 `ModeProbeStaleResponseTest` 4 项；定向 **4 / 0**（`D:/work/toolchain/tmp/da377-target.log`，
+  XML tests=4 failures=0 errors=0）。
+- 负向：`ownsModeProbe` 改恒真 → ①②③ **3 项 FAILED**、④绿（`da377-neg.log`，4 tests / 3 failed，EXIT=1），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **267 项 / 0 失败**（263 → +4，
+  `da377-full.log`，43 套件 XML 267 / 0 / 0）。
+- 首轮 `dev check` 因新判据文件未跟踪触发 `test_privacy_scan_surface_guard`（扫描面含未跟踪文件）1 FAILED；
+  提交 `3b5a2e3` 后重跑门禁。
+- 下一步：门禁通过 → 决策/进度门禁证据 → commit → 合回 `develop`。
