@@ -583,6 +583,11 @@ class AppViewModel(
         relationActionToken++
         profileLoadToken++
         profileSubmitToken++
+        // D-A-380: a profile save still in flight for the account being left must
+        // not keep the submit guard closed for the next account. The stale
+        // coroutine's finally only releases a guard it still owns (token check),
+        // so this release can never double-unlock the new account's save.
+        profileSubmit.end()
         personalSpaceLoadToken++
         // D-A-367: invalidate in-flight moment detail reads and mutations, and
         // forget which detail the newest read targeted.
@@ -1245,7 +1250,9 @@ class AppViewModel(
             } catch (duplicate: DuplicateSubmitBlocked) {
                 _state.update { it.copy(submitting = false, actionMessage = UiState.Failure("提交进行中，请勿重复提交")) }
             } finally {
-                profileSubmit.end()
+                // D-A-380: after an account switch the guard may already belong to
+                // the new account, so a stale save may only release its own guard.
+                if (submitToken == profileSubmitToken) profileSubmit.end()
             }
         }
     }

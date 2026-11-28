@@ -150,6 +150,78 @@ class ProfileSubmitStaleResponseTest {
         message.value shouldBe "资料已保存"
     }
 
+    @Test
+    fun `an account switch releases the profile save guard for the next account`(): Unit =
+        runBlocking {
+            val profiles = ControllableProfileFeed()
+            profiles.holdUpdate(0)
+            profiles.respondUpdate(0, ApiResult.Success(profile(alice.key.accountId, "Alice-late")))
+            profiles.respondUpdate(1, ApiResult.Success(profile(bob.key.accountId, "Bob-saved")))
+            val (vm, _) = viewModel(profiles)
+            vm.openProfileEditor()
+            vm.editDraft(ProfileDraft(displayName = "Alice-edit"))
+            vm.submitProfile()
+            withTimeout(5_000) { while (profiles.updateCount < 1) delay(10) }
+
+            vm.switchAccount(bob)
+            vm.openProfileEditor()
+            vm.editDraft(ProfileDraft(displayName = "Bob-edit"))
+            vm.submitProfile()
+
+            // Bob's save must reach the gateway instead of being rejected as a
+            // duplicate of Alice's abandoned in-flight save (D-A-380).
+            withTimeout(5_000) { while (profiles.updateCount < 2) delay(10) }
+            withTimeout(5_000) {
+                while ((vm.state.value.profile as? UiState.Content)?.value?.displayName != "Bob-saved") delay(10)
+            }
+
+            // Alice's late response must not revive her guard or her result.
+            profiles.releaseUpdate(0)
+            withTimeout(5_000) { profiles.updateReturned(0).await() }
+            delay(200)
+
+            (vm.state.value.profile as? UiState.Content)?.value?.displayName shouldBe "Bob-saved"
+            vm.state.value.screen shouldBe AppScreen.Profile
+            vm.state.value.submitting shouldBe false
+        }
+
+    @Test
+    fun `a late save from the previous account does not release the new account's save guard`(): Unit =
+        runBlocking {
+            val profiles = ControllableProfileFeed()
+            profiles.holdUpdate(0)
+            profiles.holdUpdate(1)
+            profiles.respondUpdate(0, ApiResult.Success(profile(alice.key.accountId, "Alice-late")))
+            profiles.respondUpdate(1, ApiResult.Success(profile(bob.key.accountId, "Bob-saved")))
+            val (vm, _) = viewModel(profiles)
+            vm.openProfileEditor()
+            vm.editDraft(ProfileDraft(displayName = "Alice-edit"))
+            vm.submitProfile()
+            withTimeout(5_000) { while (profiles.updateCount < 1) delay(10) }
+
+            vm.switchAccount(bob)
+            vm.openProfileEditor()
+            vm.editDraft(ProfileDraft(displayName = "Bob-edit"))
+            vm.submitProfile()
+            withTimeout(5_000) { while (profiles.updateCount < 2) delay(10) }
+
+            profiles.releaseUpdate(0)
+            withTimeout(5_000) { profiles.updateReturned(0).await() }
+
+            // Bob's save is still in flight: Alice's stale finally must not
+            // unlock the guard and let a second Bob submit through (D-A-380).
+            vm.submitProfile()
+            delay(100)
+            profiles.updateCount shouldBe 2
+            val message = vm.state.value.actionMessage.shouldBeInstanceOf<UiState.Failure>()
+            message.message shouldBe "提交进行中，请勿重复提交"
+
+            profiles.releaseUpdate(1)
+            withTimeout(5_000) { profiles.updateReturned(1).await() }
+            delay(200)
+            (vm.state.value.profile as? UiState.Content)?.value?.displayName shouldBe "Bob-saved"
+        }
+
     private fun profile(accountId: String, displayName: String) = AccountProfileView(
         accountId = accountId,
         displayName = displayName,

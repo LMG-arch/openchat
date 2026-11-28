@@ -9685,3 +9685,32 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/devcheck-da379.log`；unit 867 / 0、contract 23 / 0、CK-13 扫描面 971 文件零命中、CK-14 OK）。
 - 决策 D-A-379、进度表条目已补；下一步 commit 后合回 `develop`。
 - 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+
+## 2026-11-28 终态加固 D-A-380：资料提交互斥锁跨账号残留（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`submitProfile()` 的 `profileSubmit`（`SubmitGuard`，进程级 AtomicBoolean）在
+  `resetTransientState()` 中既未释放也未换代。资料保存在途时切号 / 登出后，旧请求的
+  `finally { profileSubmit.end() }` 尚未执行，新账号 `submitProfile()` 被 `tryBegin()`
+  拒绝为「提交进行中，请勿重复提交」；若旧请求挂起，新账号永远无法保存资料。反之若简单
+  在切号时释放，旧请求晚到的 `finally` 又会释放新账号正在持有的锁，造成重复提交。
+
+### 已定修复（直接实现）
+- `resetTransientState()` 在 `profileSubmitToken++` 旁调用 `profileSubmit.end()` 释放旧账号占用的槽位。
+- `submitProfile()` 的 `finally` 改为 `if (submitToken == profileSubmitToken) profileSubmit.end()`：
+  只有仍持有最新令牌的提交才能释放，切号后旧提交的晚到 finally 不再误释放新账号的锁。
+- 判据 `ProfileSubmitStaleResponseTest` 新增 2 项（累计 6）：
+  ⑧ 切号后新账号保存必须到达网关并应用，旧账号晚到响应不改写；
+  ⑨ 旧账号晚到 finally 不得释放新账号在途保存的锁（重复提交仍被拒）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 下一步
+- 定向 → 负向（去掉 reset 释放 / finally 恒释放）→ 全量 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-11-28 D-A-380 定向 / 负向 / 全量（进展）
+- 实现已在 `eeee694`：`resetTransientState()` 释放 `profileSubmit`；`submitProfile()` 的 `finally` 仅当 `submitToken == profileSubmitToken` 时 `profileSubmit.end()`；判据 `ProfileSubmitStaleResponseTest` 增 ⑧⑨（累计 6）。
+- 定向 BUILD SUCCESSFUL（`D:/work/toolchain/tmp/da380-target.log`）；全量 `:client:android:testDebugUnitTest --rerun-tasks` **272 项 / 0 失败**（270 → +2，43 套件 XML 272 / 0 / 0，`da380-full.log`）。
+- 负向两路：去掉 reset 释放 / finally 恒释放 → ⑧⑨ **2 项 FAILED**、既有 4 项绿（`da380-neg-a.log` / `da380-neg-b.log`，6 tests / 2 failed，EXIT=1），还原后一致。
+- 上轮 `devcheck-da380.log` 在阶段 4 后中断（进程随会话结束）；已用 venv-contract python 重跑 `devcheck-da380-rerun.log`。
+- 下一步：重跑通过 → 决策 D-A-380 / 进度门禁证据 → commit → 合回 develop。
