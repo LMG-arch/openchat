@@ -9707,3 +9707,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 定向 → 负向（去掉 reset 释放 / finally 恒释放）→ 全量 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-11-28 D-A-380 定向 / 负向 / 全量（进展）
+- 实现已在 `eeee694`：`resetTransientState()` 释放 `profileSubmit`；`submitProfile()` 的 `finally` 仅当 `submitToken == profileSubmitToken` 时 `profileSubmit.end()`；判据 `ProfileSubmitStaleResponseTest` 增 ⑧⑨（累计 6）。
+- 定向 BUILD SUCCESSFUL（`D:/work/toolchain/tmp/da380-target.log`）；全量 `:client:android:testDebugUnitTest --rerun-tasks` **272 项 / 0 失败**（270 → +2，43 套件 XML 272 / 0 / 0，`da380-full.log`）。
+- 负向两路：去掉 reset 释放 / finally 恒释放 → ⑧⑨ **2 项 FAILED**、既有 4 项绿（`da380-neg-a.log` / `da380-neg-b.log`，6 tests / 2 failed，EXIT=1），还原后一致。
+- 上轮 `devcheck-da380.log` 在阶段 4 后中断（进程随会话结束）；已用 venv-contract python 重跑 `devcheck-da380-rerun.log`。
+- 下一步：重跑通过 → 决策 D-A-380 / 进度门禁证据 → commit → 合回 develop。
