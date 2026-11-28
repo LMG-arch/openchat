@@ -9239,3 +9239,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 落网关 + 守卫 → 判据 → 定向测试 → 负向 → 全量 Android → `dev check` → 决策 D-A-370 → 合回 develop。
+
+### 2026-11-28 进展
+- D-A-370 实现已提交 `bf457a3`：`MomentGateway` 增加 `momentDraft` / `saveMomentDraft`；
+  `openMomentComposer()` / `saveMomentDraft()` 加 `composerDraftLoadToken` / `composerSaveToken`
+  与 `ownsComposerDraft` / `ownsComposerSave` 守卫；`resetTransientState()` 递增两令牌。
+- 判据 `ComposerDraftStaleResponseTest` 4 项；负向 3 FAILED / 正路径绿；定向 4/0；全量 241/0。
+- 决策 D-A-370 已写入 `docs/decisions-auto.md`。
+- 待办：`dev check` 全绿后补进度表条目 → 合回 `develop` → 下一任务 T-P8-02（B-004 阻塞）。
