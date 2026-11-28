@@ -9757,3 +9757,24 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 决策与进度门禁证据已补；实现+判据+决策提交 `737c545`，随后 docs 提交并合回 `develop`。
 - 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
 - 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
+
+## 2026-11-28 终态加固 D-A-382：令牌簇守卫须识别广义令牌声明（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- D-A-381 的 Python 守卫只用严格正则 `private var <name>Token = 0` 收集令牌；
+  `private val <name>Token: Long = 0L` / `= AtomicInteger(0)` / 其它初始化形式会被
+  静默跳过——正是该守卫声称要防的「解析失配 = 零缺失恒真」失效模式，只是移到了声明侧。
+
+### 已定修复（直接实现）
+- `tests/unit/test_android_token_reset_guard.py` 增广义声明正则与纯函数
+  `unrecognized_token_declarations()`：任何 `private var|val <name>Token` 未被严格
+  正则识别即判红并点名，要求实现者显式更新守卫，而不是让令牌从判据中消失。
+- 新增 2 项（累计 5）：④ 真实 `AppViewModel.kt` 零未识别声明且广义声明 ≥20；
+  ⑤ 纯函数负向自证（`Long = 0L`、`AtomicInteger(0)`、注释中的声明不算）。
+- 负向：向真实类体临时插入 `private var probeToken: Long = 0L` → ④ FAILED 并点名
+  `probeToken`；`cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动，纯判据层。
+
+### 下一步
+- 改判据 → 定向 5/0 → 负向 → dev check → 决策 D-A-382 / 进度 → commit → 合回 develop。
