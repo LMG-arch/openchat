@@ -9725,23 +9725,30 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 任务
 - 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
-- 候选缺陷：`resetTransientState()` 的令牌簇（AppViewModel.kt:580-623）逐项递增了
-  `conversationLoadToken` / `momentLoadToken` / `relationLoadToken` / `profileLoadToken` /
-  `groupListLoadToken` / `composerDraftLoadToken` 等全部加载令牌，独漏 `messageLoadToken`。
-  `loadMessages()`（:1477）以 `++messageLoadToken` 发起、:1527 仅以
-  `loadToken == messageLoadToken && chat?.conversationId == conversationId` 判定。
-  账号切换后若新账号打开了**不同**会话，旧账号在途消息响应因 conversationId 不等而被丢弃；
-  但若切换后 `chat` 尚未重建（`chat == null`）或同 ID 会话被重新打开，旧响应仍可能通过
-  conversationId 判定，把上一账号的消息写入新账号视图——与 D-A-374/375/378/379/380
-  同一失效面（跨账号数据隔离）。
+- 实测遗漏（非当前可触发的越权）：`resetTransientState()` 的令牌簇（AppViewModel.kt:580-630）
+  递增了 22 个令牌，独漏 `messageLoadToken`。`loadMessages()` 以 `++messageLoadToken` 发起，
+  `ownsMessagePage()` 只比较令牌与 `chat.conversationId`，不比较账号。
+  **当前不可触发**：两个调用方 `switchAccount()` / `signOut()` 都在同一同步块内把 `chat` 置 null，
+  旧响应的 `chat?.conversationId` 判定必然失败；且再次 `openChat` 会先递增令牌。
+  因此本轮不伪造「跨账号泄漏」行为用例，只补结构收口与判据。
 
 ### 已定修复（直接实现）
-- `resetTransientState()` 令牌簇补 `messageLoadToken++`，与其它加载令牌一致收口。
-- 判据：在既有消息加载相关测试套件中新增 1 项——旧账号消息加载在途时切号，
-  晚到响应不得写入新账号 `chat.messages`（先红后绿）。
-- 负向：摘掉新增一行 → 该用例 FAILED、其余全绿；逐字节还原。
+- `resetTransientState()` 令牌簇补 `messageLoadToken++`，并注明「当前由 chat 清空兜底，
+  此递增保证未来调用方保留 chat 时旧页也不会落入新账号」。
+- 新增 Python 结构守卫 `tests/unit/test_android_token_reset_guard.py` 3 项：
+  ① 解析 `AppViewModel.kt` 全部 `private var *Token = 0`，逐个要求在
+  `resetTransientState()` 体内出现 `<token>++`，缺一判红并点名；
+  ② 规模非平凡（≥20 个令牌且含 `messageLoadToken`），防正则失配恒真；
+  ③ 纯函数负向自证（遗漏 / 仅注释 / 用赋值代替递增 / 函数缺失 / 例外表）。
+  注释先剥离，注释掉的递增不算失效。
+- 负向：把真实文件新增行改成注释 → 2 项 FAILED 并点名 `messageLoadToken`；`cp` 还原后
+  `cmp` RESTORED_IDENTICAL。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 
-### 下一步
-- 读 :570-630 与 :1477-1530 确认现状 → 落盘判据 → 实现 → 定向 → 负向 → 全量 →
-  dev check → 决策 D-A-381 / 进度 → commit → 合回 develop。
+### 2026-11-28 D-A-381 定向 / 负向（进展）
+- 判据 `tests/unit/test_android_token_reset_guard.py` **3 / 0**（定向实跑 OK）。
+- 负向：把真实文件 `messageLoadToken++` 改成注释 → **2 项 FAILED** 并点名 `messageLoadToken`
+  （`test_every_token_is_invalidated_on_reset` / `test_guard_is_live_and_non_trivial`，EXIT=1）；
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 决策 D-A-381 已写入 `docs/decisions-auto.md`。
+- 下一步：`dev check` 通过 → 进度表与门禁证据 → commit → 合回 develop。

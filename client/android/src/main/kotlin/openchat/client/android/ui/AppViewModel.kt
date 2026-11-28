@@ -578,6 +578,12 @@ class AppViewModel(
         // Invalidate paged-list requests started for the account being left, so
         // their late responses cannot refill the next account's lists (D-A-362).
         conversationLoadToken++
+        // D-A-381: the open chat is cleared by both callers, so a late message
+        // page is already dropped by its conversation guard today; invalidating
+        // the token here keeps every page token in one reset cluster, so a
+        // future caller that keeps a chat across a switch cannot receive the
+        // previous account's page.
+        messageLoadToken++
         momentLoadToken++
         relationLoadToken++
         relationActionToken++
