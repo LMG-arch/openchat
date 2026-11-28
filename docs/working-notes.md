@@ -9813,5 +9813,45 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 2026-11-29 D-A-382 收口
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc13.log`；unit **872 / 0**（870 → +2）、contract 23 / 0、CK-13 扫描面 972 文件零命中、CK-14 OK）。
-- 决策 D-A-382 门禁证据、进度表条目已补；commit 后合回 `develop`。
+- 决策 D-A-382 门禁证据、进度表条目已补；commit 后合回 `develop`（`ec09913`）。
 - 下一步：按审查交接处理 SUGGESTION-1（markRead 同会话跨账号晚到确认守卫），先判据后实现。
+
+## 2026-11-29 终态加固 D-A-383：markRead 晚到已读确认补账号归属守卫（审查交接 SUGGESTION-1）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 缺陷：`markRead()` 的 Success 回写只校验 `chat?.conversationId`（D-A-361），不校验
+  `confirmed.accountId` 与发起账号 / 当前账号。账号 A、B 同属一台服务器且都是会话 X 成员时，
+  A 的已读确认在切到 B 后晚到，conversationId 相同 → 守卫通过 → 把 B 的 `chatReadSeq`
+  推到 A 的序号，并把 `readPosition=confirmed(A)` / `unreadCount=0` 写进 B 的界面。
+
+### 已定修复（直接实现）
+- `markRead()` 发起前捕获 `accountKey = _state.value.activeAccount?.key`。
+- Success 回写前 `ownsReadConfirmation(confirmed, accountKey)`：
+  `accountKey != null && confirmed.accountId == accountKey.accountId &&
+   _state.value.activeAccount?.key == accountKey`；不满足 `return@launch`（三条回写全部跳过）。
+- 同账号内仍沿用 D-A-361 的会话守卫：会话列表行可按 conversationId 更新，
+  打开的 chat 与 `chatReadSeq` 只在该会话仍是当前会话时更新。
+- 判据 `MessageHistoryStaleResponseTest` 新增 1 项（累计 5）：A 在同会话 markRead 挂起
+  （seq=100）→ 切 B → B 打开同一会话（页 seq=10）→ 释放 A 确认 → B 的 `chatReadSeq`
+  仍为 10、`chat.unreadCount` 未被清零、`chat.readPosition?.accountId` 属于 B。
+- 测试双 `ControllableHistoryGateway.markRead` 改为按 token 返回发起账号的 accountId
+  （`accountIdsByToken`），并把按会话的读挂起改为「下一次调用」语义（pop 后由
+  `heldReadGates` 释放），避免 B 自己的确认也被挂起。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 2026-11-29 D-A-383 定向 / 负向 / 全量（进展）
+- 判据先红：未实现守卫时 `MessageHistoryStaleResponseTest` **5 tests / 1 failed**（`D:/work/toolchain/tmp/da383-red.log`，EXIT=1）。
+- 实现后定向 **5 / 0 / 0**（`da383-target.log`，XML tests=5 failures=0 errors=0）。
+- 负向：临时注释 `ownsReadConfirmation` 调用 → 仅新增用例 **1 FAILED**、既有 4 项绿（`da383-neg.log`，5 tests / 1 failed，EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **273 项 / 0 失败**（272 → +1，`da383-full.log`）。
+- 决策 D-A-383 已写入 `docs/decisions-auto.md`（`767b0b8`）。
+- `dev check` 运行中（`dc13.log`）；下一步补门禁证据 → 进度 → commit → 合回 develop。
+
+### 2026-11-29 D-A-383 门禁复跑（dc13 干扰说明）
+- 上一轮 `dc13.log` 的 EXIT=4 不是实现缺陷：日志里 CK-08 扫描命中 `server/sample/Bad.kt`
+  （「cross-server federation enabled」），该文件随即消失，判断为并发/自测残留污染，导致 210 项
+  全仓扫描类单测连带失败、157 failures / 53 errors。
+- 已确认无残留 python/openchatctl 进程后，单独复跑 `dev check` 至 `dc383.log`
+  （`D:/work/toolchain/run-devcheck-da383.bat`）。工作树仅两处 D-A-383 实现/判据改动。
+- 下一步：绿则 commit 实现+判据 → 更新进度 → 合回 develop；不绿则先诊断再重跑。

@@ -50,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap
 class MessageHistoryStaleResponseTest {
     private val server = ServerProfile("01H8ZY0A1A0A0A0A0A0A0A0A0A", "本地", "http://127.0.0.1:1")
     private val alice = AccountSummary(ServerAccountKey(server.serverId, "01H8ZY0B1B0B0B0B0B0B0B0B0B"), "Alice", "alice")
+    private val bob = AccountSummary(ServerAccountKey(server.serverId, "acc-bob"), "Bob", "bob")
     private val conversationA = ConversationSummary(
         conversationId = "conv-1",
         type = "direct",
@@ -154,6 +155,49 @@ class MessageHistoryStaleResponseTest {
     }
 
     @Test
+    fun `a late read confirmation from the previous account does not move the new account cursor`(): Unit = runBlocking {
+        val gateway = ControllableHistoryGateway()
+        // Two accounts on the same server and in the same conversation (a group
+        // chat): the conversation id alone cannot prove who confirmed the read.
+        gateway.holdRead("conv-1")
+        gateway.holdRead("conv-1")
+        gateway.respond(
+            "conv-1",
+            success(page("conv-1", listOf(message("a-1", "conv-1", 100)), cursor = null, hasMore = false)),
+        )
+        gateway.respond(
+            "conv-1",
+            success(page("conv-1", listOf(message("b-1", "conv-1", 10)), cursor = null, hasMore = false)),
+        )
+        val vm = viewModel(gateway, withBob = true)
+        val unread = conversationA.copy(unreadCount = 1)
+
+        vm.openChat(unread)
+        withTimeout(5_000) { while (!gateway.readCalls.contains("conv-1")) delay(10) }
+        vm.state.value.chatReadSeq shouldBe 100L
+
+        vm.switchAccount(bob)
+        withTimeout(5_000) { while (vm.state.value.activeAccount?.key != bob.key) delay(10) }
+        vm.openChat(unread)
+        withTimeout(5_000) { while (vm.state.value.chatReadSeq != 10L) delay(10) }
+        // Bob's own confirmation is still held, so his row keeps its unread count.
+        vm.state.value.chat?.readPosition shouldBe null
+        vm.state.value.chat?.unreadCount shouldBe 1
+
+        // Alice's confirmation for the same conversation arrives after the switch.
+        gateway.releaseRead("conv-1")
+        delay(300)
+
+        vm.state.value.activeAccount?.key shouldBe bob.key
+        vm.state.value.chatReadSeq shouldBe 10L
+        vm.state.value.chat?.unreadCount shouldBe 1
+        vm.state.value.chat?.readPosition shouldBe null
+
+        gateway.releaseRead("conv-1")
+        delay(50)
+    }
+
+    @Test
     fun `the normal page and read confirmation still apply to the open chat`(): Unit = runBlocking {
         val gateway = ControllableHistoryGateway()
         gateway.respond(
@@ -198,15 +242,25 @@ class MessageHistoryStaleResponseTest {
         createdAt = "2026-11-20T00:00:00.000Z",
     )
 
-    private fun viewModel(history: MessageHistoryGateway): AppViewModel {
+    private fun viewModel(history: MessageHistoryGateway, withBob: Boolean = false): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
         registry.addAccount(alice)
+        if (withBob) registry.addAccount(bob)
         val scoped = AccountScopedStore(store)
         val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> IdleConnection(key) })
         sessions.activate(alice.key)
         sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
+        if (withBob) {
+            sessions.activate(bob.key)
+            sessions.saveSession(StoredDeviceSession("s-bob", "bob-token", "r", "2027-01-01T00:00:00Z"))
+            sessions.activate(alice.key)
+        }
+        (history as? ControllableHistoryGateway)?.accountIdsByToken = buildMap {
+            put("alice-token", alice.key.accountId)
+            if (withBob) put("bob-token", bob.key.accountId)
+        }
         val vm = AppViewModel(
             api = OpenchatApiClient(HttpClient(CIO)),
             sessions = sessions,
@@ -232,21 +286,30 @@ class MessageHistoryStaleResponseTest {
         val pageCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val readCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
         private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
-        private val readGates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
-        private val pages = ConcurrentHashMap<String, ApiResult<Paged<MessageHistoryPage>>>()
+        // Each holdRead queues one gate for the next markRead call; a call takes
+        // the first queued gate and keeps it in heldReadGates until releaseRead.
+        private val readGates = ConcurrentHashMap<String, MutableList<CompletableDeferred<Unit>>>()
+        private val heldReadGates = ConcurrentHashMap<String, MutableList<CompletableDeferred<Unit>>>()
+        private val pages = ConcurrentHashMap<String, MutableList<ApiResult<Paged<MessageHistoryPage>>>>()
         private val pageReturns = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
         private val readReturns = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+        /** Token -> account id; a confirmation must name the account that sent it. */
+        @Volatile var accountIdsByToken: Map<String, String> = emptyMap()
 
         fun hold(conversationId: String) {
             gates[conversationId] = CompletableDeferred()
         }
 
         fun holdRead(conversationId: String) {
-            readGates[conversationId] = CompletableDeferred()
+            synchronized(readGates) {
+                readGates.getOrPut(conversationId) { mutableListOf() } += CompletableDeferred()
+            }
         }
 
         fun respond(conversationId: String, result: ApiResult<Paged<MessageHistoryPage>>) {
-            pages[conversationId] = result
+            synchronized(pages) {
+                pages.getOrPut(conversationId) { mutableListOf() } += result
+            }
         }
 
         fun release(conversationId: String) {
@@ -254,7 +317,9 @@ class MessageHistoryStaleResponseTest {
         }
 
         fun releaseRead(conversationId: String) {
-            readGates[conversationId]?.complete(Unit)
+            synchronized(heldReadGates) {
+                heldReadGates[conversationId]?.removeFirstOrNull()?.complete(Unit)
+            }
         }
 
         fun pageReturned(conversationId: String): CompletableDeferred<Unit> =
@@ -272,7 +337,10 @@ class MessageHistoryStaleResponseTest {
             pageCalls += conversationId
             try {
                 gates[conversationId]?.await()
-                return pages[conversationId]
+                val queued = synchronized(pages) {
+                    pages[conversationId]?.removeFirstOrNull()
+                }
+                return queued
                     ?: ApiResult.Success(Paged(MessageHistoryPage(items = emptyList(), unreadCount = 0)))
             } finally {
                 pageReturned(conversationId).complete(Unit)
@@ -287,12 +355,20 @@ class MessageHistoryStaleResponseTest {
             idempotencyKey: String,
         ): ApiResult<ReadPosition> {
             readCalls += conversationId
+            val gate = synchronized(readGates) {
+                readGates[conversationId]?.removeFirstOrNull()
+            }
+            if (gate != null) {
+                synchronized(heldReadGates) {
+                    heldReadGates.getOrPut(conversationId) { mutableListOf() } += gate
+                }
+            }
             try {
-                readGates[conversationId]?.await()
+                gate?.await()
                 return ApiResult.Success(
                     ReadPosition(
                         conversationId = conversationId,
-                        accountId = "acc-1",
+                        accountId = accountIdsByToken[token] ?: "acc-1",
                         lastReadSeq = lastReadSeq,
                         serverSeq = lastReadSeq + 1_000,
                         updatedAt = "2026-11-20T00:00:01.000Z",
