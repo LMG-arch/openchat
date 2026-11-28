@@ -129,7 +129,10 @@ class ConsoleClientTransportGuardTest(unittest.TestCase):
             [node, "--input-type=module", "-e", NODE_HARNESS, str(CLIENT)],
             cwd=REPO_ROOT,
             capture_output=True,
-            text=True,
+            # node 以 UTF-8 输出；Windows 默认按 locale（GBK）解码会在读取线程里
+            # 抛 UnicodeDecodeError 并让 stdout 变成 None（D-A-392 实测）。
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
         if completed.returncode != 0:
