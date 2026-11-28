@@ -9979,4 +9979,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 2026-11-29 D-A-386 收口
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc386.log`；unit **878 / 0**、contract 23 / 0、CK-13 扫描面 974 文件零命中、CK-14 OK；`Ran 878 tests in 685.174s`）。
 - D-A-386 决策与进度条目已补；实现+判据 `db362dd`、决策 `fab2c0d`。
-- 下一步：commit 文档 → 合回 `develop` → 记录合并哈希；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 分支 `feature/T-P8-08-outbox-deliver-guard` 已合回 `develop`，合并提交 **`aed551c`**；工作树零未提交改动。下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
