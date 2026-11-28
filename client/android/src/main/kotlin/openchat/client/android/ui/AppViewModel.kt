@@ -36,6 +36,7 @@ import openchat.client.android.data.HttpMomentGateway
 import openchat.client.android.data.HttpPersonalSpaceGateway
 import openchat.client.android.data.HttpProfileGateway
 import openchat.client.android.data.HttpRelationGateway
+import openchat.client.android.data.HttpServerCheckGateway
 import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.MediaReadGateway
 import openchat.client.android.data.MessageHistoryGateway
@@ -52,6 +53,7 @@ import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.Registry
 import openchat.client.android.data.RelationGateway
 import openchat.client.android.data.ServerAccountKey
+import openchat.client.android.data.ServerCheckGateway
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
@@ -367,11 +369,20 @@ class AppViewModel(
      * now playing.
      */
     private val mediaReader: MediaReadGateway = HttpMediaReadGateway(api),
+    /**
+     * Server metadata probe used by [addServer] (D-A-374). Defaults to the
+     * production HTTP binding; tests inject one they can hold open to prove a
+     * superseded probe never drags the UI back to the auth page.
+     */
+    private val serverChecks: ServerCheckGateway = HttpServerCheckGateway(api),
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private val profileSubmit = SubmitGuard()
+
+    /** Monotonic id of the newest add-server probe (D-A-374). */
+    private var serverCheckToken = 0
 
     /** Ordered image outbox; all ordering rules live in the tested pure class. */
     private val imageSelection = OrderedImageSelection()
@@ -719,9 +730,10 @@ class AppViewModel(
             _state.update { it.copy(serverAction = UiState.Offline("当前无网络，无法连接服务器")) }
             return
         }
+        val checkToken = ++serverCheckToken
         _state.update { it.copy(serverAction = UiState.Loading) }
         scope.launch {
-            when (val result = api.checkServer(baseUrl)) {
+            when (val result = serverChecks.checkServer(baseUrl)) {
                 is ApiResult.Success -> {
                     val meta: ServerMetadata = result.value
                     val profile = ServerProfile(
@@ -731,6 +743,10 @@ class AppViewModel(
                     )
                     registry.addServer(profile)
                     refreshServers()
+                    // A probe superseded by a newer add still registers the
+                    // server it found, but must not steal the auth page from
+                    // the newer submission (D-A-374).
+                    if (checkToken != serverCheckToken) return@launch
                     _state.update {
                         it.copy(
                             serverAction = UiState.Content(Unit),
@@ -740,8 +756,10 @@ class AppViewModel(
                         )
                     }
                 }
-                is ApiResult.Failure ->
+                is ApiResult.Failure -> {
+                    if (checkToken != serverCheckToken) return@launch
                     _state.update { it.copy(serverAction = result.error.toUiState()) }
+                }
             }
         }
     }
@@ -756,8 +774,47 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Forget a server. Removing the row that also carries the active account
+     * must end that session: otherwise the UI keeps showing a signed-in
+     * account whose next request still goes to a server the user just removed
+     * (D-A-374). A removed selection is cleared so auth can never act on a
+     * server that no longer exists.
+     */
     fun removeServer(server: ServerProfile) {
         registry.removeServer(server.serverId)
+        // A probe still in flight belongs to a flow the user has left; it must
+        // not re-open the auth page after the server row is gone (D-A-374).
+        serverCheckToken++
+        if (sessions.activeAccount?.key?.serverId == server.serverId) {
+            signOut()
+            _state.update {
+                it.copy(
+                    selectedServer = null,
+                    screen = AppScreen.ServerSelection,
+                    actionMessage = UiState.Content("已移除 ${server.displayName}，当前账号已退出"),
+                )
+            }
+        } else {
+            _state.update {
+                val selectedRemoved = it.selectedServer?.serverId == server.serverId
+                it.copy(
+                    selectedServer = if (selectedRemoved) null else it.selectedServer,
+                    screen = if (selectedRemoved &&
+                        (it.screen == AppScreen.Auth || it.screen == AppScreen.ServerSelection)
+                    ) {
+                        AppScreen.ServerSelection
+                    } else {
+                        it.screen
+                    },
+                    actionMessage = if (selectedRemoved) {
+                        UiState.Content("已移除 ${server.displayName}")
+                    } else {
+                        it.actionMessage
+                    },
+                )
+            }
+        }
         refreshServers()
     }
 
