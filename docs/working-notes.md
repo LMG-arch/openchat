@@ -9714,3 +9714,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 负向两路：去掉 reset 释放 / finally 恒释放 → ⑧⑨ **2 项 FAILED**、既有 4 项绿（`da380-neg-a.log` / `da380-neg-b.log`，6 tests / 2 failed，EXIT=1），还原后一致。
 - 上轮 `devcheck-da380.log` 在阶段 4 后中断（进程随会话结束）；已用 venv-contract python 重跑 `devcheck-da380-rerun.log`。
 - 下一步：重跑通过 → 决策 D-A-380 / 进度门禁证据 → commit → 合回 develop。
+
+### 2026-11-28 D-A-380 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/devcheck-da380-rerun.log`；unit 867 / 0、contract 23 / 0、CK-13 扫描面 971 文件零命中、CK-14 OK）。
+- 决策 D-A-380、进度表条目与合并哈希（`7af415b`）已补；分支合回 `develop`。
+- 无待办 T 编号（70 完成 / 10 环境缺席）；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 下一轮：先读本文件尾部，仅做终态加固或复核，不重读规格全文。
