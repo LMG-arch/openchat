@@ -9861,3 +9861,39 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 实现+判据 `f499b55`，门禁证据与进度 `83b8117`，合并提交 **`948ebe3`** 合回 `develop`。
 - 工作树归零；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
 - 下轮：先读本文件尾部，仅做终态加固或复核；不重读规格全文。
+
+## 2026-11-29 终态加固（无 T 编号）：媒体批次发送的账号切换 / 页面归属审计
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+- 分支 `feature/T-P8-08-media-batch-guard`。
+- 审计面：`AppViewModel.runImageUploadBatch` / `runVoiceSendBatch` 及 `web/console` 的异步回写，
+  寻找与 D-A-370/371/383 同族的「切号 / 切页后旧响应污染新界面」真实缺陷。
+- 先确认缺陷（先红判据）再实现；若无真实缺陷则零代码改动并把复核结论记入进度，再换相邻面。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 下一步
+- 读 `runImageUploadBatch`（约 1824-1925）与 `runVoiceSendBatch`（约 2068-2173），
+  核对每一步写入前是否校验发起账号与当前页面；确认后落判据 → 定向 → 负向 → dev check → commit。
+
+### 2026-11-29 D-A-384（媒体批次取消 / 清空守卫）进展
+- 审计结论：`runImageUploadBatch` / `runVoiceSendBatch` 无令牌守卫，但由
+  `cancelMediaSendJobs()` + `resetTransientState()` / `openChat()` 的取消与清空承担
+  （D-A-360）；两个批次的 finally 都有句柄身份判断，未发现可触发的现存缺陷。
+- 该路径此前无结构判据（D-A-382 只守 `*Token`），故补 `tests/unit/test_android_media_reset_guard.py` 3 项。
+- 定向 3 / 0；负向注释 `openChat()` 的 `cancelMediaSendJobs()` → 1 FAILED 并点名；
+  `cp` 还原 `cmp` RESTORED_IDENTICAL。
+- `dev check` 运行中（`D:/work/toolchain/tmp/dc384.log`），日志早期出现 1 个 `F`，待收口时定位。
+
+### 2026-11-29 D-A-384 首跑 dc384 失败定位
+- `dev test unit` **875 / 1 failed**，失败项 `test_privacy_scan_surface_guard.ScanSurfaceTest.test_real_repo_surface_equals_all_tracked_text_files`：
+  `scanned` 多出 `tests/unit/test_android_media_reset_guard.py`。
+- 原因：dev check 起跑时该判据文件尚未 `git add`（运行中途才提交 `025c1f7`），
+  `iter_scannable_files` 扫工作树已包含它、`git ls-files` 尚未包含 → 扫描面差一。
+  属并发 / 时序污染，非代码或判据缺陷；工作树已零未提交改动。
+- 处理：文件已跟踪后原样复跑 `dev check` → `dc384b.log`，不复用失败结论、不改判据。
+
+### 2026-11-29 D-A-384 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc384b.log`；unit **875 / 0**（872 → +3）、contract 23 / 0、CK-13 扫描面 973 文件零命中、CK-14 OK）。
+- 判据 `tests/unit/test_android_media_reset_guard.py` 3 项；零实现改动。
+- 下一步：commit 决策+进度 → 合回 develop → 记录合并哈希；下一任务仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
