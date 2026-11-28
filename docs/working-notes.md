@@ -9252,3 +9252,47 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dev check` ALL 13 STAGES GREEN（`devcheck-da370e.log`，unit 867 / contract 23 / CK-13 961 文件零命中）。
 - 已合回 `develop`，合并提交 `883f81a`；工作树即将归零。
 - 下一任务 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。
+
+## 2026-11-28 终态加固 D-A-371：账号状态 / 注销读写结果账号身份守卫（开工笔记）
+
+### 任务
+- 无新增 T 编号（终态质量加固）。T-P8-02 仍受 B-004 阻塞，维持缺席。
+- 新发现：`AppViewModel.kt` 的 `loadAccountStatus`（3201）、`setPresence`（3216）、
+  `loadAccountDeletion`（3255）、`startDeletion`（3289）、`confirmDeletion`（3332）、
+  `cancelDeletion`（3378）全部无请求令牌 / 账号身份校验，也不经网关接缝。
+  与 D-A-361…370 同族：切号后旧账号的在线状态 / 注销状态晚到会写进新账号，
+  旧注销确认凭证签发 / 申请 / 撤销结果会改写新账号的 accountDeletion / deletionFlow / deletionAction。
+
+### 已定设计（直接实现）
+- 新增 `data/AccountGateway.kt`：`accountStatus` / `updateAccountStatus` / `accountDeletion` /
+  `requestDeletionConfirmation` / `requestAccountDeletion` / `cancelAccountDeletion`；
+  `HttpAccountGateway` 仅转发 `OpenchatApiClient`；`AppViewModel` 增加带生产默认值构造参数 `accountActions`。
+- 令牌：`accountStatusLoadToken` / `accountStatusMutationToken` / `accountDeletionLoadToken` /
+  `accountDeletionMutationToken`；守卫 `ownsAccountStatusLoad/Mutation`、
+  `ownsAccountDeletionLoad/Mutation` = 最新请求 && 当前账号未变（注销侧再加 `screen == AccountDeletion`）。
+- 成功 / 失败回写前统一校验，不通过 `return@launch`；`resetTransientState()` 递增四令牌。
+- 幂等键与 `AccountStatusConsole` / `AccountDeletionConsole` 校验语义不动。
+
+### 下一步
+- 落网关 + 守卫 → `AccountStaleResponseTest` 判据 → 定向 → 负向（守卫恒真） → 全量 Android → `dev check` → 决策 D-A-371 → 合回 develop。
+
+### 2026-11-28 D-A-371 实施进展
+
+- 实现已提交 `d6c6b8d`：新增 `data/AccountGateway.kt`；`AppViewModel` 增 `accountActions` 构造参数
+  与四个令牌 `accountStatusLoadToken` / `accountStatusMutationToken` /
+  `accountDeletionLoadToken` / `accountDeletionMutationToken`；六条异步路径改走网关并经
+  `ownsAccountStatusLoad/Mutation`、`ownsAccountDeletionLoad/Mutation` 校验；
+  `resetTransientState()` 递增四令牌、清空账号状态 / 注销状态并 `deletionFlow.reset()`。
+- 判据 `AccountStaleResponseTest` **4 项**：定向 4 / 0（`da371-target.log`，XML tests=4 failures=0）；
+  负向（四守卫同时恒真）→ ①②③ **3 项 FAILED**、④仍绿（`da371-neg.log`，4 tests / 3 failed），
+  `cp` 还原后 `cmp` RESTORED_IDENTICAL。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **245 项 / 0 失败**（241 → +4，`da371-full.log`，
+  XML 汇总 245 / 0 / 0）。
+- 决策 D-A-371 已写入 `docs/decisions-auto.md`。
+- 待办：`dev check` 全绿后补进度表条目 → 合回 `develop` → 下一任务 T-P8-02（B-004 阻塞）。
+
+### 2026-11-28 D-A-371 收口
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/devcheck-da371.log`；unit 867 / 0；contract 23 / 0；CK-13 扫描 963 文件零命中；CK-14 OK）。
+- 决策 D-A-371 门禁证据与进度表条目已落盘。
+- 下一步：commit → 合回 `develop` → 记录合并哈希 → 工作树归零。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
