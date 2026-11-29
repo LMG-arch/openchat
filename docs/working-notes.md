@@ -10460,3 +10460,44 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### D-A-399 门禁复跑（2026-11-29）
 - 前两次 `dc399b.log` / `dc399c.log` 在上下文切换时被截断未收尾；工作树零改动状态下以同一命令重跑 `dc399d.log`。
 - 复跑完成后：确认 ALL 13 STAGES GREEN / EXIT=0 → 补记合并哈希 → 合回 develop。
+
+
+## 审查交接 2026-11-29 12:45（火眼眼 / 定时增量审查 基线 7e6f7c6 → 审查 HEAD 26ce014）
+
+### 边界声明（先读）
+- 本段为定时增量审查交接，**不新增 T 任务、不改三件套文档版本、不放宽任何 AC / CT / 契约**。
+- 下列发现为**零契约改动**（纯前端编排层），无需改契约；若后续修复中发现确需改服务端写操作语义，请停下登记待裁决，不要在 K 轮擅自改。
+- 只交接一条确信缺陷（node 实跑复现），NIT 与设计权衡不报。本轮无新的 BLOCKER 必修项。
+
+### SUGGESTION-1（触及 AC-13，可依裁定升 BLOCKER）：封禁两步编排在「第一步成功、第二步失败」时丢失「处置已记录」提示
+
+- **file:line**：`web/console/src/api/moderation.js:80-84`（第二步 catch 的 `if (preconditionSatisfied && exc ...)`）；关联 `:59`（`let preconditionSatisfied = false`）、`:67-70`（第一步 catch 仅在 OCH-4002 时置 true）；`web/console/src/pages/ModerationPage.vue:232-234`（banTarget catch → applyMutationFailure）；`web/console/src/api/moderation.js:167-183`（classifyMutationFailure）。
+- **现象**（node 22 实跑 `banWithResolution` 注入假 request）：
+  - 第一步返回成功 `{data:{action:'ban'}}`、第二步抛 `CLIENT-TIMEOUT` → 捕获错误的 `preconditionSatisfied=null`，`classifyMutationFailure` 输出裸消息 `CLIENT-TIMEOUT`，**没有**「处置已记录，请重试封禁执行」。
+  - 第一步成功、第二步抛 `OCH-2001` → 退回登录态，消息仅「管理员登录已过期，请重新登录」，**同样丢失**「处置已记录」。
+  - 对照（已被测覆盖）：第一步抛 `OCH-4002`、第二步抛同样超时 → 正确带「处置已记录，请重试封禁执行」。
+- **为何是真 bug**：
+  1. D-A-395 的核心场景就是「第一步 resolution 成功落库、第二步 ban 因超时/断网失败」（见 `moderation.js` 文件头注释 1-10 行、测试 `test_console_moderation_ban_flow.py` docstring 3-6 行）。此时举报已被置 `resolved` 且 action=ban 流水已写库，但账号封禁（凭证/会话/推送令牌吊销）**尚未执行**。
+  2. 修复只覆盖了「重试时第一步返回 OCH-4002」这一条路径（`:68-69`），**漏掉了首次执行就在第二步失败的路径**——而后者才是缺陷描述的主场景。
+  3. `classifyMutationFailure` 的注释（`moderation.js:161-162`）明确要求「封禁编排第一步已落库时必须保留『处置已记录』的信息，避免重新登录后误以为什么都没发生」，实现与该意图直接矛盾。
+  4. 后果：用户点「封禁并吊销」后只看到裸超时/过期提示，误以为整体失败、什么都没发生，因而不重试；AC-13「封禁即时生效」被架空（账号凭证/设备会话/推送令牌未吊销）。一旦用户手动刷新或切换过滤或重新登录，该举报变 `resolved` 并从 `open` 视图消失、封禁按钮（`ModerationPage.vue:409` 的 `v-if="r.report_status === 'open'"`）不再显示，**重试入口彻底失去**。
+  5. **测试缺口（虚假保证）**：`second_failure_marks_precondition`（`test_console_moderation_ban_flow.py:112-130`）只构造「第一步 OCH-4002 + 第二步失败」；`2001_precondition`（`test_console_moderation_session_expiry.py:43-48`）手工塞 `preconditionSatisfied:true`。两者都是理想输入，**没有任何判据走「第一步返回成功 + 第二步失败」这一真实主路径**，所以绿灯不代表该场景安全。
+- **具体修复**（零契约、纯前端）：在 `banWithResolution` 第二步 catch（`:80-85`）中无条件标记——执行到第二步即说明前置已达成（第一步成功落库或已被判 OCH-4002），两种情况都应给错误打标：
+  ```js
+  } catch (exc) {
+    if (exc && typeof exc === 'object') {
+      exc.preconditionSatisfied = true
+    }
+    throw exc
+  }
+  ```
+  或另设独立布尔 `preconditionDone`（第一步成功即置 true）供 catch 使用。**务必保持成功返回时 `preconditionSatisfied` 的既有语义**（表示「第一步因已处置被跳过」，供 `lastResult` 展示）不变。
+- **建议负向验证单测**：
+  1. 在 `tests/unit/test_console_moderation_ban_flow.py` 的 NODE_HARNESS 增场景 `first_success_second_failure_marks_precondition`：第一步 request 返回 `{data:{action:'ban'}}`、第二步抛 `CLIENT-TIMEOUT`，断言捕获错误 `preconditionSatisfied === true`（当前实现得到 null → 负向真红）。
+  2. 在 `tests/unit/test_console_moderation_session_expiry.py` 增一条**真实链路**（非手工构造）：第一步成功 + 第二步 `OCH-2001`，断言 `classifyMutationFailure` 的 message 含「处置已记录」。修复后转绿。
+- 定位依据与实跑脚本均为只读审查产物，未改任何业务源码。
+
+### 去重提醒（后续轮次勿重复交接）
+- 上轮交接的 `banTarget` 两步原子性/幂等键稳定性（`ModerationPage.vue:73-79/167-200`）、D-A-395（OCH-4002 重入）、D-A-397（resolve 单步重入）、D-A-398（解封单步重入）、D-A-399（写操作令牌过期退登录）均已实现并交叉验证；本条是 D-A-395/D-A-399 的**遗漏路径**，不重复。
+- `ids.js` 的 `newRequestId` 用 `Math.random` 兜底仅用于幂等键/请求标识、不参与鉴权——属设计权衡，不报。
+- `classifyMutationFailure` 原地 `Object.assign(exc, {message})` 每异常只 classify 一次，非缺陷，不报。
