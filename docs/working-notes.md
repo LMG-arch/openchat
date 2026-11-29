@@ -10456,3 +10456,7 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 新增 `tests/unit/test_console_moderation_session_expiry.py` 10 项（5 node 真执行 + 5 源码守卫）。
 - 定向 8 模块 **56 / 0**；负向（2001 分支短路）**2 FAILED**，`git checkout` 还原后重跑 OK；`npm run build` EXIT=0。
 - 决策 D-A-399 已写入 `docs/decisions-auto.md`。完整 `dev check` 运行中（`D:/work/toolchain/tmp/dc399b.log`）。
+
+### D-A-399 门禁复跑（2026-11-29）
+- 前两次 `dc399b.log` / `dc399c.log` 在上下文切换时被截断未收尾；工作树零改动状态下以同一命令重跑 `dc399d.log`。
+- 复跑完成后：确认 ALL 13 STAGES GREEN / EXIT=0 → 补记合并哈希 → 合回 develop。
