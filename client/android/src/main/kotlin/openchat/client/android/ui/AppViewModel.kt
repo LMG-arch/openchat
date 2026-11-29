@@ -581,6 +581,21 @@ class AppViewModel(
         if (playback is VoicePlaybackState.Playing || playback is VoicePlaybackState.Paused) {
             stopVoicePlayback()
         }
+        // D-A-416: a media send batch is conversation-scoped (D-A-360), so leaving
+        // the chat is leaving its conversation. Without this, a voice / image
+        // batch keeps uploading and sending into a chat the user no longer sees:
+        // success and failure text land in voiceAction / imageAction on a screen
+        // that cannot show them, and `sending` / `voiceSending` stay raised off
+        // screen. openChat and resetTransientState already cancel here.
+        cancelMediaSendJobs()
+        _state.update {
+            it.copy(
+                uploadingImages = false,
+                sending = false,
+                voiceSending = false,
+                voiceUpload = null,
+            )
+        }
         if (_state.value.voice !is VoiceRecordingState.Recording) return
         voiceTickJob?.cancel()
         voiceTickJob = null

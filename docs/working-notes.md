@@ -11099,3 +11099,40 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
 - 候选（须先用源码坐实缺陷，不猜测式改）：① 离开 Chat 后语音上传 / 发送的落点与可见性；② server / governance 两步写操作的跨请求竞态。
 - 纪律提醒：`dev check` 用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:\work\openchat\tools\openchatctl` + `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`，约 12–14 分钟，建议后台跑；Kotlin `runBlocking` 用例末尾显式 `Unit`。
+
+## 2026-11-30 D-A-416 开工：离开聊天页不取消在途语音 / 图片发送批次（无 T 编号，终态质量加固；D-A-360 / D-A-413 / D-A-415 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-media-cancel`。
+
+### 已确认事实（读源码）
+- `cancelMediaSendJobs()`（D-A-360）会取消 `imageUploadJob` / `voiceUploadJob`，只被 `openChat()`（换会话）与 `resetTransientState()`（切号 / 退出）调用。
+- `abandonVoiceCaptureIfLeavingChat(target)`（D-A-413 / 415）在 `go()` / `back()` 离开 Chat 时只停播放、清理录音，**不取消在途媒体批次**。
+- 因此离开 Chat 后语音 / 图片上传与发送仍在后台继续：完成时 `runVoiceSendBatch` 往 `outgoing` 写入 pending 行并调用 `loadMessages()` / `markRead()`，失败文本写入 `voiceAction`；这些状态在离屏页面不可见，用户既看不到「已发送」也看不到失败，且上一会话的批次违反 D-A-360「批次属于一个会话」的生命周期约定。
+
+### 决定（最保守，纯客户端）
+- 在 `abandonVoiceCaptureIfLeavingChat` 确认「当前 Chat → 目标非 Chat」后追加 `cancelMediaSendJobs()`（与 openChat / resetTransientState 同一取消口径），并复位媒体发送中标志 `uploadingImages=false`、`voiceSending=false`、`voiceUpload=null`。
+- 不改 `outgoing` 中既有行（已入列的行保留给重进会话时可见 / 重试），不改文本消息 `sendMessage`，不动播放 / 录音既有语义，不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- 唯一行为变化：离开聊天页即中止在途媒体批次，不再对一个用户已离开的会话继续上传 / 发送。
+
+### 判据计划（`MediaSendJobCancellationTest` 增项）
+- ① `back()` 离开 Chat → 在途语音批次被取消（calls 停在 1、voiceSending=false、voiceUpload=null、outgoing 空）。
+- ② `go(Home)` 离开 Chat → 在途图片批次被取消（uploadingImages=false、outgoing 空）。
+- ③ `go(ProfileEdit)` 早返回分支离开 Chat → 图片批次同样被取消（D-A-414 同形入口）。
+- ④ `go(Chat)`（目标仍是 Chat）→ 批次不被打断（负向自证守卫边界）。
+- 负向：移除守卫内 `cancelMediaSendJobs()` → ①②③ FAILED、④ 绿，`cmp` 验证还原。
+- 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-416 实现与判据完成（2026-11-30）
+- 实现：`abandonVoiceCaptureIfLeavingChat` 在「当前 Chat → 目标非 Chat」确认后，先停播放（D-A-415），再 `cancelMediaSendJobs()`（D-A-360 同一取消口径）并复位 `uploadingImages` / `sending` / `voiceSending` / `voiceUpload`，最后执行原录音清理。
+- 判据：`MediaSendJobCancellationTest` 由 5 项增至 **9 项** 新增 4 项——① `back()` 离开 Chat → 在途语音批次取消（calls 1、voiceSending=false、voiceUpload=null、outgoing 空）；② `go(Home)` → 在途图片批次取消；③ `go(ProfileEdit)` 早返回分支同样取消；④ `go(Chat)` 目标仍是 Chat → 批次不中断（负向边界）。
+- 定向：`:client:android:testDebugUnitTest --tests "openchat.client.android.ui.MediaSendJobCancellationTest" --rerun-tasks` **9 / 0**。
+- 负向：注释守卫内 `cancelMediaSendJobs()` → **3 FAILED / 9**（back / go(Home) / go(ProfileEdit)，`go(Chat)` 与既有 5 项仍绿），`D:/work/toolchain/tmp/da416-negative.log` EXIT=1；还原后与 HEAD 差异仅为预期新增块。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 314 tests / 0 failures / 0 errors**（310 → +4，`D:/work/toolchain/tmp/da416-full.log`，EXIT=0）。
+- 下一步：`dev check`（后台 `da416-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-416 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da416-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-416）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
