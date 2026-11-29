@@ -103,12 +103,41 @@ class OutboxStore(
     private val dataRoot: DataRoot,
     private val readLines: (Path) -> List<String> = { Files.readAllLines(it) },
 ) {
-    /** Distinguishes a missing outbox from one that exists but could not be read. */
+    /**
+     * Distinguishes a missing outbox from one that exists but could not be read.
+     *
+     * D-A-419: a readable file whose lines do not all decode is **not** a valid
+     * queue. Dropping undecodable lines and then re-persisting the truncated
+     * queue on recovery would erase the unconfirmed entries silently (AC-24);
+     * the unreadable path instead keeps the file byte-identical and makes the
+     * service refuse to start so an operator can repair it. Blank lines are
+     * ignored because they carry no entry and are common in hand-edited files.
+     */
     fun inspect(): OutboxLoad {
         val file = dataRoot.outboxFile
         if (!Files.isRegularFile(file)) return OutboxLoad.Missing
         return try {
-            OutboxLoad.Loaded(readLines(file).mapNotNull(::parseLine))
+            val entries = mutableListOf<OutboxEntry>()
+            var malformed = 0
+            var firstMalformedLine = 0
+            readLines(file).forEachIndexed { index, line ->
+                if (line.isBlank()) return@forEachIndexed
+                val entry = parseLine(line)
+                if (entry == null) {
+                    malformed += 1
+                    if (firstMalformedLine == 0) firstMalformedLine = index + 1
+                } else {
+                    entries += entry
+                }
+            }
+            if (malformed > 0) {
+                OutboxLoad.Unreadable(
+                    "未确认队列存在 $malformed 行无法解析（首个第 $firstMalformedLine 行）；" +
+                        "拒绝按部分队列恢复并保持文件原样",
+                )
+            } else {
+                OutboxLoad.Loaded(entries)
+            }
         } catch (error: IOException) {
             OutboxLoad.Unreadable(error.message ?: error.javaClass.simpleName)
         } catch (error: SecurityException) {
