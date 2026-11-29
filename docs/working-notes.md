@@ -10303,3 +10303,25 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   并为 `request` 的 `idempotentKey:` 选项补幂等判定；定向 11/0；负向摘掉 `|request` → 1 FAILED，RESTORED_IDENTICAL。
   已提交。
 - 正在重跑完整 `dev check`（`dc394b.log`）。
+
+## 2026-11-29 进行中 D-A-395：审核页封禁两步重入（审查 SUGGESTION-1 落地）
+
+### 任务
+`feature/T-P8-08-console-moderation-transport` 上闭合审查 SUGGESTION-1：`banTarget` 第一步处置成功后若第二步封禁失败，
+重试时第一步返回 OCH-4002（重复处置），旧页面直接进 `resolveError` 终态，永远到不了封禁 → 账号未吊销。
+
+### 已确认事实
+- 服务端 `banAccount` 自带两道校验：举报必须 `status=resolved` 且存在 `action=ban` 处置流水（`ModerationService.kt:234-248`）；
+  已封禁账号幂等返回现状（`:251-252`）。故第一步 OCH-4002 后继续第二步是安全的——若上次处置不是 ban，服务端会拒绝而非误封。
+- `api_request` 的幂等键仅有非唯一索引（M003），管理面只写审计、不去重；稳定键不改变服务端语义。
+
+### 决定（D-A-395）
+- 新增纯模块 `web/console/src/api/moderation.js`：`banWithResolution({request, reportId, accountId, reason, note, idempotentKey})`，
+  第一步 OCH-4002 视为「前置处置已达成」继续第二步；其错误若来自第一步则原样抛，第二步失败时在错误上挂 `preconditionSatisfied=true`。
+- 幂等键改为按业务稳定：`console-ban-<reportId>-resolution` / `console-ban-<reportId>-ban`（仅审计关联，不依赖服务端去重）。
+- `ModerationPage.vue` 的 `adminRequest` 支持显式 `idempotentKey`；`banTarget` 改调该模块；第二步失败时提示「处置已记录，请重试封禁执行」。
+- 判据：新增 node harness 真执行 ESM（4 场景：正常 / 第一步 OCH-4002 继续 / 非 4002 不继续 / 第二步失败带标记）；
+  源码守卫要求 banTarget 调用 `banWithResolution` 且不再内联第一步。
+
+### 下一步
+实现模块 → 改页面 → 新判据 + 负向 → 定向 → npm build → dev check（新日志 dc395.log）→ 决策/进度 → commit → 合回 develop。
