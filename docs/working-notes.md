@@ -11007,3 +11007,12 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决定 → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-413 实现与判据完成（2026-11-30）
+- 实现：`AppViewModel` 新增 `abandonVoiceCaptureIfLeavingChat(target)`；`go()`（ProfileEdit 早返回之后）与 `back()`（确定 target 之后）在切换屏幕前调用。仅「当前 Chat → 目标非 Chat 且 voice is Recording」时取消 tick job / recorder / 状态机，清 take 缓存、`voiceUpload`、`microphoneNotice`，回到 Idle。
+- 判据：新增 `ChatLeaveVoiceTest` **4 项**（back 离开 / go(Home) / 留在 Chat 不误伤 / 离开后可重新录音）。**踩坑**：`= runBlocking { … }` 末尾表达式返回非 Unit 的两个用例被 JUnit 5 忽略（XML 仅 2 项），补 `Unit` 后 4 项全部发现——后续 Kotlin 测试注意显式 Unit。
+- 定向 **4 / 0**（`da413-target.log`，EXIT=0）。
+- 负向：临时移除两处调用点 → **2 FAILED / 4**（back、go(Home) 失败；「留在 Chat」与「离开后重新录音」不依赖守卫仍绿，符合预期），`cmp` **RESTORED_IDENTICAL**（`da413-negative.log`）。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 305 tests / 0 failures / 0 errors**（301 → +4，`D:/work/toolchain/tmp/da413-full.log`，EXIT=0）。
+- 实现提交 `e1bed88`。
+- 下一步：`dev check` 13 阶段（`da413-dc.log`）→ 证据回填 → commit → 合回 develop → 补记合并哈希。
