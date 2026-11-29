@@ -11336,3 +11336,17 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决定 → 实现异常与三分支判定 → 改/增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-420 实现与判据完成（2026-11-30）
+- 实现（`d2cc754`）：新增 `IdentityStoreException`；`loadOrCreate()` 三态判定——三份全无 → `create()`；三份全存且可读非空 → 返回既有身份；其余（1～2 份、任一份不可读 / 空白）→ 抛异常，消息列出目录与缺失文件名，不创建、不改写。
+- `AndroidServerBootstrap.install` 捕获该异常：`identityFailure` 记录原因 + `Log.e`，**不安装服务器模块**（保持「无模块即无幽灵服务器」），客户端主功能不受影响，避免在 `Application.onCreate` 崩溃循环；恢复仍为人工删除身份目录。
+- 判据（`ServerIdentityStoreTest` 5 → **8**）：① 删私钥 → 抛异常、私钥不存在、server_id / 公钥逐字节不变、目录仅 2 文件；② `server_id.txt` 清空 → 抛异常、三份逐字节不变；③ 删公钥 → 抛异常、其余逐字节不变、目录仅 2 文件。
+- 定向：`:server:android:testDebugUnitTest --tests "...ServerIdentityStoreTest" --rerun-tasks` **8 / 0**（`D:/work/toolchain/tmp/da420-target.log` EXIT=0）。
+- 负向：`loadOrCreate()` 还原为「null 即 create」→ **3 FAILED / 8**（恰为新增三例，`da420-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 Android server 模块：`:server:android:testDebugUnitTest --rerun-tasks` **8 套件 / 73 tests / 0 failures / 0 errors**（70 → +3，`da420-full.log` EXIT=0）。
+- 下一步：`dev check`（`da420-dc.log`）→ 决策与进度证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-420 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da420-dc.log`；13 段逐段 `[PASS]`；contract 144 生成文件逐字节复现；CK-07 135 路由齐；CK-10 135 路由 / 63 CLI 全覆盖；CK-08 684 代码文件无禁止能力；CK-13 扫描面 1000 文件零命中；CK-14 OK）。日志中的子命令 `FAILED` 行均为测试内部的负向断言（坏样例 / 只读生成物），非阶段失败。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-420）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
