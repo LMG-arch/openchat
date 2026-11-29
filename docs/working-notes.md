@@ -10430,3 +10430,21 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `npm run build` BUILD_EXIT=0；完整 `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/dc398.log`，unit 929/0、CK-13 987 文件零命中）。
 - 决策已写入 `docs/decisions-auto.md`。下一步：合回 develop 并补记合并哈希；随后**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
 - **合并收口（D-A-398）**：合并提交 **`923e177`**；工作树干净。**下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
+
+## 2026-11-29 D-A-399：审核页写操作在管理员令牌过期时不退回登录态
+
+### 现象（已读源码确认）
+- `loadReports()` 对 `OCH-2001` 调 `setToken('')` 退回登录；但 `resolveReport()` / `banTarget()` / `unbanTarget()` 的 catch 只写 `resolveError`。
+- 管理员令牌 900 秒过期后，三个写操作全部显示「处置失败 OCH-2001」且页面保持「已登录」，用户只能手动退出；`banWithResolution` 第二步遇 2001 时已有 `preconditionSatisfied` 提示也会丢失。
+- `AdminAuthService.verifyToken` 过期 → `GovernanceAdminAuthException` → OCH-2001；`loadReports` 已按此判定。
+
+### 决定
+- `api/moderation.js` 新增纯函数 `classifyMutationFailure(exc)`：
+  - `OCH-2001` → `{ logout: true, message }`；若带 `preconditionSatisfied`，message 保留原错误并追加「处置已记录；管理员登录已过期，请重新登录后重试封禁执行」。
+  - 其它 `preconditionSatisfied` 错误 → `{ logout: false, error }`，沿用既有可重试 / 不可重试后缀。
+  - 其它 → `{ logout: false, error: exc }`。
+- 页面新增 `loginNotice` 与 `applyMutationFailure(exc, epoch)`：logout 时 `setToken('')` 后把 message 写入 `loginNotice`（登录卡片展示）；否则写 `resolveError`。三个写操作 catch 统一改调。
+- 不新增路由 / 字段 / 错误码 / 事件 / 迁移 / 契约 / AC / CT。
+
+### 下一步
+写模块 → 改页面 → 新增 `tests/unit/test_console_moderation_session_expiry.py`（node 真执行纯函数 + 源码守卫）→ 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
