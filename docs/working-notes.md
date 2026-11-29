@@ -10900,3 +10900,22 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 按 D-A-411 开工：先落盘设计决定与判据计划，再 `switchTo` 实现 + `SessionExpiryRestoreTest`，定向 → 负向 → 全量 Android → `dev check` → 决策 / 进度 → 合回 develop。
+
+## 2026-11-29 D-A-411 开工：存量会话到期时间从不校验（无 T 编号，终态质量加固；D-A-404 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-session-expiry-guard`。
+
+### 决定（最保守，纯客户端）
+- `SessionController` 注入 `now: () -> Instant = Instant::now`；`currentSession()` 对「解码成功但已过期 / `expiresAt` 无法解析」一律返回 `null`（fail-closed）。
+- 过期判定：`Instant.parse(expiresAt).isAfter(now())`，恰好等于当前时刻视为过期；不引入时钟偏移容忍，宁可多要求一次登录。
+- 效果：`switchTo()` 对过期会话返回 false → `AppViewModel.switchAccount` 落 Auth（D-A-404 既有语义）；`requireActiveToken` 对过期会话给出「会话已失效，请重新登录」，不再发送注定 401 的请求。
+- 不删除 / 不清空已过期会话存储，重新登录由既有 `saveSession` 覆盖；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划
+- 新增 `SessionExpiryRestoreTest`：① 过期会话切号 → Auth、live 0、提示重新登录；② 恰好等于当前时刻 → Auth；③ `expiresAt` 不可解析 → Auth；④ 未过期会话回归 → Home、live 1。
+- 负向：移除 `currentSession()` 的过期过滤 → ①②③ FAILED、④绿，`cmp` 验证还原。
+
+### 下一步
+改 `SessionController` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 决策 / 进度 → commit → 合回 develop。
