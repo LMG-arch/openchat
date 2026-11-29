@@ -5563,3 +5563,9 @@
 - **决定**：区分三种状态——三份全不存在 = 首次安装，正常创建；三份全存在且可读非空 = 正常加载；其余（1～2 份存在、或任一份不可读 / 空白）= 抛 `IdentityStoreException`，不创建、不改写任何字节。异常消息列出目录与问题文件，并说明「确认无可恢复身份后删除身份目录再启动」的人工恢复路径。
 - **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1 冲突裁决；与 D-A-403 / D-A-419 已确立的「读取失败 / 局部损坏不得当空、不得回写」原则一致；身份是长期信任根，静默轮换的破坏性大于启动失败的可诊断性。不改 AC / CT / 契约。
 - **证据（2026-11-30）**：`IdentityStoreException` + 三态判定落地（`d2cc754`）；`AndroidServerBootstrap.install` 捕获后记录 `identityFailure` / `Log.e` 并跳过模块安装，客户端不崩溃。判据 `ServerIdentityStoreTest` 5 → 8（删私钥 / 空 server_id / 删公钥 → 抛异常且文件逐字节不变）；定向 8/0（`da420-target.log`）；负向还原旧行为 → 3 FAILED / 8（`da420-negative.log`），`cmp` RESTORED_IDENTICAL；全量 Android server 8 套件 / 73 tests / 0 failures（`da420-full.log`）；`dev check` ALL 13 STAGES GREEN（`da420-dc.log`）。零契约 / AC / CT 改动。
+
+## D-A-421 启动清空 tmp/ 不跟随符号链接，防止越出数据根删除（2026-11-30）
+
+- **问题**：`DataRoot.ensureStructure()` 的 `clearTmp()` 经 `deleteRecursively` 清空 `tmp/`，后者用默认跟随链接的 `Files.isDirectory` 判断下钻。`tmp/` 内的符号链接（指向数据根外目录或数据根自身）会让启动清理递归删除外部文件或形成环，违反「数据根边界」硬约束与规格 10.16 的清空范围。
+- **决定**：改用 `Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)` 判断下钻，链接条目仅删除链接本身；再加 `normalize().startsWith(tmp)` 边界守卫。普通文件 / 目录仍照常清空，`tmp/` 启动清空语义与其余行为不变。
+- **依据**：规格 v1.1.3 10.16「tmp/ 启动时清空」限定在数据根内，未授权越界删除；工程硬约束禁止对工程与数据根之外路径做递归删除。不跟随链接是删除递归的最小安全语义，不改变任何 AC / CT / 契约。
