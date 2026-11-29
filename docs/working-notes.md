@@ -10924,4 +10924,5 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 实现：`SessionController` 注入 `now: () -> Instant`；`currentSession()` 对已过期 / `expiresAt` 不可解析的会话返回 null（fail-closed，恰好等于 now 视为过期）。`switchTo` 因此对过期会话返回 false，沿用 D-A-404 落 Auth；`requireActiveToken` 提示重新登录。
 - 判据：新增 `SessionExpiryRestoreTest` **4 / 0**（`da411-target.log`，EXIT=0）；负向还原 `currentSession` → **3 FAILED / 4**（`da411-negative.log`），`cmp RESTORED_IDENTICAL`。
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **49 套件 / 297 tests / 0 failures / 0 errors**（293 → +4，`da411-full.log`）。
-- 下一步：commit → `dev check` 13 阶段 → 证据回填 → 合回 develop → 补记合并哈希。
+- **门禁证据（2026-11-30）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da411-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **998 文件**零命中、CK-14 OK）；实现提交 `c19ea20`（`SessionController.kt` + `SessionExpiryRestoreTest.kt` + 决策/笔记）。
+- 下一步：证据回填 → 合回 develop → 补记合并哈希。
