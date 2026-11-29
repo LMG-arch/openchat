@@ -10251,3 +10251,20 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 当前分支：`develop`；工作树干净。
 - **下一任务编号：T-P8-02** —— 仍受 B-004 真机缺失阻塞，按纪律缺席不伪造；无其它未解决阻塞。
 - 后续若无新增阻塞，继续做终态质量加固（无 T 编号）或按计划书复核剩余 DoD；不得擅自放宽 AC / CT。
+
+## 2026-11-29 终态加固 D-A-394：审核页绕过加固客户端（裸 fetch）
+
+### 现象（实测 `web/console/src/pages/ModerationPage.vue`）
+- `adminRequest()` 与 `login()` 直接调用 `fetch`，绕过 `api/client.js` 的 D-A-392 加固：
+  无超时（服务端无响应 → 页面永久挂起）；登录 `response.json()` 无 try/catch（网关 HTML 502 抛裸 SyntaxError）；
+  非 JSON 被标 `OCH-7002`（迁移失败码误用，D-A-392 已明令禁止）；非 2xx 且无 error 体被当成功。
+- 首页三页走 `client.js`，审核页是唯一漏网页面（`grep fetch(` 仅此页两处）。
+
+### 决定
+- 扩展 `request(path, options)`：`method` / `headers` / `body`（对象自动 JSON + Content-Type）/ `authToken` /
+  `idempotentKey`，缺省行为与 D-A-392 完全一致（现有 8 项判据不变）。
+- `ModerationPage` 的 `adminRequest` / `login` 全部改走 `request`，删除两处裸 `fetch` 与 OCH-7002 误用。
+- 判据：node harness 增 POST 体/头/令牌用例；源码守卫断言审核页无裸 `fetch(`、无 `OCH-7002`。
+
+### 下一步
+- 改 client.js → 改 ModerationPage → 扩判据 → 定向 + 负向 → `dev check` → 决策/进度 → commit → 合回 develop。
