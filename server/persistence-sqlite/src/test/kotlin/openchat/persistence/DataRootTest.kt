@@ -4,8 +4,10 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.equals.shouldBeEqual
 import io.kotest.matchers.string.shouldContain
 import openchat.contracts.error.OchErrorCode
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 
 /** 数据根目录守卫（CFG-64 / 规格 10.16）：绝对路径、派生只读值、固定子目录、禁入目录、默认路径。 */
@@ -116,6 +118,41 @@ class DataRootTest {
         val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
         Files.createDirectories(root.path.resolve("backups"))
         shouldThrow<PersistenceException> { root.ensureStructure() }.message!! shouldContain "backups/"
+    }
+
+    @Test
+    fun `startup tmp cleanup never follows symlinks outside the data root`() {
+        val base = base()
+        val outside = Files.createDirectories(base.resolve("outside"))
+        val keep = Files.writeString(outside.resolve("keep.txt"), "must survive")
+        val root = DataRoot.of(base.resolve("data"), resolvedFrom = "test")
+        val tmp = Files.createDirectories(root.path.resolve("tmp"))
+        val link = tmp.resolve("escape")
+        val linked = try {
+            Files.createSymbolicLink(link, outside)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        assumeTrue(linked, "filesystem does not permit symbolic links")
+
+        root.ensureStructure()
+
+        Files.exists(keep) shouldBeEqual true
+        Files.exists(link, LinkOption.NOFOLLOW_LINKS) shouldBeEqual false
+    }
+
+    @Test
+    fun `startup tmp cleanup still removes ordinary nested content`() {
+        val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
+        root.ensureStructure()
+        val nested = Files.createDirectories(root.path.resolve("tmp").resolve("nested").resolve("deeper"))
+        Files.writeString(nested.resolve("upload.part"), "partial")
+
+        root.ensureStructure()
+
+        Files.exists(root.path.resolve("tmp").resolve("nested"), LinkOption.NOFOLLOW_LINKS) shouldBeEqual false
+        Files.isDirectory(root.path.resolve("tmp"), LinkOption.NOFOLLOW_LINKS) shouldBeEqual true
     }
 
     @Test
