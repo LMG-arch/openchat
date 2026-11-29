@@ -10744,3 +10744,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - D-A-406 代码 `d7dd99b` 已在分支上；本轮跑完整 `dev check`（`D:/work/toolchain/tmp/dc406c.log`）覆盖 D-A-405 + D-A-406 同树。
 - 绿后：回填 D-A-406 门禁证据 → 01-progress 新增条目 → commit → 合回 develop → 补记合并哈希。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-406 完成收口（2026-11-29）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc406c.log`；unit **966 / 0**、contract 23 / 0、CK-13 **994 文件**零命中、CK-14 OK）。
+- 已合回 `develop`，合并提交 **`c4491bd`**；D-A-405 门禁证据回填 `ea766ce`。
+- **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
