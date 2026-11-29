@@ -10879,3 +10879,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 改 `AppViewModel.login/register` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-410 实现与判据完成（2026-11-29）
+- 实现：`AppViewModel.login()` 成功分支的「登记 → 激活 → 保存会话 → openLive」与 `register()` 的「登记 → 激活」/「保存会话 → openLive」分别纳入 `runCatching`；任一步失败走 `failLocalAuth(...)`：关闭可能已开的 live、`auth = Failure(明确提示)`、`screen = Auth`、不宣称成功；注册无会话（D-A-408）语义不变。
+- 判据：新增 `AuthLocalPersistFailureTest` **4 项**——会话写失败登录 / 注册、账号索引损坏登录、正常登录回归。定向 **4 / 0**（`D:/work/toolchain/tmp/da410-target.log`，EXIT=0；首次编译因与 `AuthStaleResponseTest` 的私有 `AuthIdleConnection` 重名失败，改名 `AuthLocalPersistIdleConnection` 后通过）。
+- 负向：`git show HEAD^:...AppViewModel.kt` 还原旧裸链式调用 → **3 FAILED / 4**（正常登录回归仍绿，证明失败来自缺陷本身），`cmp` **RESTORED_IDENTICAL**（`da410-negative.log`）。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **48 套件 / 293 tests / 0 failures / 0 errors**（289 → +4，`da410-full.log`）。
+- 下一步：`dev check` 13 阶段 → 证据回填 → commit → 合回 develop → 补记合并哈希。
