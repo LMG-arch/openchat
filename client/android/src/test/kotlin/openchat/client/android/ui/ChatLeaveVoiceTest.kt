@@ -95,6 +95,24 @@ class ChatLeaveVoiceTest {
     }
 
     @Test
+    fun `opening the profile editor abandons the recording on the early-return path`() = runBlocking {
+        val vm = activeViewModel()
+        vm.openChat(conversation)
+        vm.startVoiceRecording()
+
+        val cancelsBefore = recorder.cancels
+        vm.go(AppScreen.ProfileEdit)
+
+        vm.state.value.screen shouldBe AppScreen.ProfileEdit
+        recorder.cancels shouldBe cancelsBefore + 1
+        vm.state.value.voice shouldBe VoiceRecordingState.Idle
+        vm.state.value.voiceUpload shouldBe null
+        delay(150)
+        vm.state.value.voice shouldBe VoiceRecordingState.Idle
+        Unit
+    }
+
+    @Test
     fun `staying on the chat keeps the recording running`() = runBlocking {
         val vm = activeViewModel()
         vm.openChat(conversation)

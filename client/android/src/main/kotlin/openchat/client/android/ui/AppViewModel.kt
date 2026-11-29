@@ -732,11 +732,14 @@ class AppViewModel(
     // ---------------------------------------------------------------- navigation
 
     fun go(screen: AppScreen) {
+        // D-A-414: the guard must run before every exit, including the
+        // ProfileEdit early return, or that branch silently keeps the
+        // microphone open while the screen has already changed.
+        abandonVoiceCaptureIfLeavingChat(screen)
         if (screen == AppScreen.ProfileEdit) {
             openProfileEditor()
             return
         }
-        abandonVoiceCaptureIfLeavingChat(screen)
         _state.update {
             it.copy(
                 screen = screen,
