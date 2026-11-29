@@ -10694,3 +10694,26 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc404c.log`；unit **957 / 0**、contract 23 / 0、CK-13 993 文件零命中、CK-14 OK）。
 - 入口修正备忘：dev check 需 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `GRADLE_USER_HOME` / JDK / Gradle 环境；C:\Python315 缺 yaml 不可用。
 - 下一步：commit → 合回 develop → 补记合并哈希；下一 T 仍为 T-P8-02（B-004 真机缺失），继续终态质量加固。
+
+## 2026-11-29 D-A-405：元信息页在 required 嵌套字段缺失时崩溃 / 静默显示错值
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-console-metadata-fields`。
+
+### 现象（已读源码确认）
+- `metadataLoad.js` 的 `MetadataLoadController.load()` 仅校验 `body.data` 是「非数组对象」；`{}`、缺 `federation` / `media` / `registration` 的响应仍被判为 `ready`。
+- `OverviewPage.vue:55` `metadata.federation.enabled`、`:62-64` `metadata.media.*` 在缺对象时模板渲染期解引用 `undefined` → Vue 渲染报错/白屏；`formatBytes(undefined)` 返回 `undefined B`（静默错值）。
+- `RegistrationConfigPage.vue:35` `registration.self_enabled ? '开启' : '关闭'`，缺字段时显示「关闭」——把「未知」谎报为「关闭」。
+- 契约 `contracts/schemas/server.schema.json:111-121` 明确这些为 required；缺字段是响应违约，不是合法降级。可选字段 `transcription` / `push` / `relay` / `registration.method` / `daily_quota_per_source` 应保持可选。
+
+### 决定（零契约、纯前端）
+- 在 `metadataLoad.js` 增 `validateMetadata(data)`：按 `ServerMetadata.required` 校验顶层必需键、`federation.enabled` / `federation.disabled_notice_enabled` / `registration.self_enabled` / `media.max_file_bytes` / `media.max_voice_seconds` / `media.storage_bytes_per_account` 的出现与基础类型（boolean / 非负整数）；缺或类型不符返回问题路径列表。
+- `load()` 在 data 为对象后调用校验；不通过 → `CLIENT-INVALID-RESPONSE`（不可重试，不臆造可重试），message 点名首个问题路径；页面走既有错误态，绝不用假值渲染。
+- 可选字段不校验存在性（仅当其存在时不对页面解引用造成崩溃——现模板均有 `v-if`）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 已完成
+- 方案落盘（本段）。
+
+### 下一步
+写 `validateMetadata` 并接入 `load()` → 新增 `tests/unit/test_console_metadata_shape.py`（node 真执行 + 源码守卫三页）→ 先红后绿 + 负向 → 定向 → `npm run build` → `dev check` → 决策/进度 → commit → 合回 develop。
