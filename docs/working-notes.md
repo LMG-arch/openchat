@@ -10749,3 +10749,22 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc406c.log`；unit **966 / 0**、contract 23 / 0、CK-13 **994 文件**零命中、CK-14 OK）。
 - 已合回 `develop`，合并提交 **`c4491bd`**；D-A-405 门禁证据回填 `ea766ce`。
 - **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
+
+## 2026-11-29 D-A-407 开工：KI-018 剩余未接线配置变量
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-config-wiring`。
+目标：清偿 KI-018 剩余 7 项「字典已登记、实现零读取」变量中的可独立接线项，不改路由 / 字段 / 错误码 / 事件 / 契约。
+
+### 候选与取舍（待勘察确认）
+1. `OCH_API_REQUEST_TIMEOUT_MS` —— KI-018 已注明需先补契约超时登记与错误码，本轮**不做**。
+2. `OCH_EVENT_RETENTION_DAYS` / `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT` —— 若已有事件保留清理实现则接线，否则不造桩。
+3. `OCH_ACCOUNT_DND_DEFAULT_WINDOW` / `OCH_ACCOUNT_DND_TIMEZONE_SOURCE` / `OCH_ACCOUNT_PROACTIVE_SWITCH_DEFAULT` —— 账号创建的默认偏好，优先勘察。
+4. `OCH_LOG_PRIVACY_RETENTION_DAYS` —— 若日志保留清理不存在则不造桩，维持登记。
+
+### 已确认约束
+- `tests/unit/test_config_usage_guard.py` 的 `UNWIRED` 快照双向封闭：接线一项必须同步从快照移除，否则守卫红。
+- 每接一项须有「变量生效」正向判据与「不设变量时行为不变」回归判据；负向验证去掉读取点应变红。
+
+### 下一步
+勘察 `test_config_usage_guard.py` 快照 + `config_dict.json` 三项 `OCH_ACCOUNT_*` 的取值域与现有账号偏好默认值落点 → 选 1—2 项可完整接线者实现 → 判据 → `dev check` → 决策/进度 → commit → 合回 develop。
