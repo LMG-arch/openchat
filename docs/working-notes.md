@@ -10336,3 +10336,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   增 banTarget 必须走编排 + 禁止内联第一步；`test_console_auth_guard.py` 的 CALL 纳入 `request(` 并以 `authToken` 判凭证。
 - 定向：全部 console 37 / 0；负向：去掉 OCH-4002 容忍 → ban flow 2 FAILED，`cmp` RESTORED_IDENTICAL；`npm run build` EXIT=0。
 - commit `97e136d`。完整 `dev check` 正在跑（`D:/work/toolchain/tmp/dc395.log`）。
+
+### D-A-395 收尾记录（2026-11-29 09:5x，门禁已绿）
+- `dc395.log` 红在 JVM `AgentWebSocketRoutesTest > 在线期新事件按游标增量推送`（TimeoutCancellationException），同一工作树重跑 `dc395c.log` 全绿：**ALL 13 STAGES GREEN / EXIT=0**，`dev test unit: OK (905 test(s), 0 failed)`、contract 23 / 0、CK-13 983 文件零命中、CK-14 OK；判定为 JVM 时序 flake，非本次前端改动所致（改动仅 `web/console/` + 测试）。
+- 已补 `docs/decisions-auto.md` D-A-395 与 `docs/01-progress.md` D-A-394 / D-A-395 条目 → commit → 合回 `develop`。
+- **断点：下一任务编号 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。**
