@@ -10559,6 +10559,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
   `ApiClientTimeoutTest > stalledServerSurfacesNetworkFailureInsteadOfHanging() FAILED`
   （`TimeoutCancellationException`，`D:/work/toolchain/tmp/da401-neg.log`，EXIT=1）；`git checkout` 还原，工作树干净。
   （首次负向尝试改为 `HttpTimeout.INFINITE_TIMEOUT_MS` 因该 Ktor 版本无此常量而编译失败，不作负向证据。）
-- 全量 `:client:android:testDebugUnitTest --rerun-tasks` 运行中（`D:/work/toolchain/tmp/da401-full.log`）。
-- 待全量结果后：补 D-A-401 决策与进度条目 → commit → `--no-ff` 合回 `develop` → 补记合并哈希 → 下一项终态加固
-  （下一 T 仍为受 B-004 阻塞的 T-P8-02）。
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` **44 套件 / 275 项 / 0 失败 / 0 错误 / 0 跳过**
+  （273 → +2，`D:/work/toolchain/tmp/da401-full.log`，EXIT=0）。
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc401.log`；unit 941 / 0、contract 23 / 0、
+  CK-13 989 文件零命中、CK-14 OK）。
+- 分支 `feature/T-P8-08-android-http-timeout` 以 `163a32b` / `89f032a` / `e888c2d` 合回 `develop`，
+  合并提交 **`2b592f4`**；工作树干净。
+- **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
