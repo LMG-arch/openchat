@@ -10641,3 +10641,10 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 banWithResolution precondition；serverCheckToken / selectServer 登录目标串号；modeProbeToken 失效点；markRead 账号归属；语音播放 stale-failure；loadProfile / loadPersonalSpace / moment 四条 / composer draft stale；imageSelection 容器锁与上传 job cancel；草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、deleteMomentDraft 随机键（设计权衡）——均已交接或判定。
 
 下轮候选新面：`SessionController.currentSession()` 反序列化失败返回 null 后 `switchTo` 走重认证路径的调用方处理；`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否均按契约必填渲染。
+
+## 2026-11-29 D-A-403 完成：outbox 读取失败不再被当作空队列覆盖
+
+- **实现**：`ServerStateStore.kt` 增 `OutboxLoad`（Missing/Loaded/Unreadable）与 `inspect()`；`recoverOnStartup()` 对 Unreadable 不写盘并返回 `readError`，Missing 不造文件，Loaded 保持原纠正逻辑。`OutboxRecovery.kt` 的 `RecoveryOutcome` 增 `readError: String? = null`。`OpenchatServerService.handleStart` 在进入运行态前检查 `readError` → `enterFailed` + `START_NOT_STICKY`。
+- **判据**：`ServerStateStoreTest` +3（Missing 不造文件 / Unreadable 字节不变且无 tmp / load 兼容为空）。负向：Unreadable 分支退回旧 `save(emptyList())` → 1 FAILED；还原后绿。
+- **验证**：局部 SDK 子 shell `:server:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL，8 套件 / 68 tests / 0 失败；`dev check` ALL 13 STAGES GREEN / EXIT=0（dc403.log，unit 957/0、contract 23/0、CK-13 992 文件、CK-14 OK）。
+- **下一步**：commit → 合回 develop → 进度表补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

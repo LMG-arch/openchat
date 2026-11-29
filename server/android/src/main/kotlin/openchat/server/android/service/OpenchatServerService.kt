@@ -106,7 +106,9 @@ class OpenchatServerService : Service() {
         val restored = stateStore.load()
         // Recovery happens before any traffic is accepted: SENDING and unacknowledged
         // DELIVERED entries go back to PENDING and can only be re-reported after an ack.
-        outboxStore.recoverOnStartup()
+        // A read failure is carried along and refuses the start below; it must never be
+        // mistaken for an empty queue and overwritten (D-A-403).
+        val recovery = outboxStore.recoverOnStartup()
         if (restored.phase == ServerPhase.FAILED) {
             addressNotice = restored.lastError
         }
@@ -121,6 +123,13 @@ class OpenchatServerService : Service() {
         val change = lifecycle.start(address, userInitiated = true)
         if (change is LifecycleChange.Rejected) {
             enterFailed("当前状态不允许启动：${lifecycle.state.phase}")
+            return START_NOT_STICKY
+        }
+        // Refuse to accept traffic with a queue whose contents are unknown: starting
+        // anyway would let the phone report on top of data it cannot read, and any
+        // later save would erase it. STARTING -> FAILED keeps the failure visible.
+        recovery.readError?.let { reason ->
+            enterFailed("未确认队列无法读取，已停止启动以保护数据：$reason")
             return START_NOT_STICKY
         }
         persistState()
