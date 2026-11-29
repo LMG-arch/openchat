@@ -566,6 +566,31 @@ class AppViewModel(
     }
 
     /**
+     * D-A-413: navigating away from the chat abandons an in-flight recording.
+     * `openChat` / `resetTransientState` already release the microphone when the
+     * conversation or account changes, but `back()` / `go()` only swapped the
+     * screen: the tick job kept running and the recorder stayed open on a screen
+     * with no recording controls, then stored a take the user could not see.
+     */
+    private fun abandonVoiceCaptureIfLeavingChat(target: AppScreen) {
+        if (_state.value.screen != AppScreen.Chat || target == AppScreen.Chat) return
+        if (_state.value.voice !is VoiceRecordingState.Recording) return
+        voiceTickJob?.cancel()
+        voiceTickJob = null
+        voiceRecorder?.cancel()
+        voiceMachine.reset()
+        voiceTakeId = null
+        voiceTakeBytes = null
+        _state.update {
+            it.copy(
+                voice = VoiceRecordingState.Idle,
+                voiceUpload = null,
+                microphoneNotice = null,
+            )
+        }
+    }
+
+    /**
      * Drop everything tied to the account currently in use (D-A-343, code review
      * BLOCKER-1). Recording keeps the microphone open, the tick job keeps firing
      * after the switch, image outboxes and unpublished moment drafts are private
@@ -711,6 +736,7 @@ class AppViewModel(
             openProfileEditor()
             return
         }
+        abandonVoiceCaptureIfLeavingChat(screen)
         _state.update {
             it.copy(
                 screen = screen,
@@ -753,6 +779,7 @@ class AppViewModel(
         if (target == AppScreen.Home && _state.value.activeAccount == null) {
             return AppScreen.ServerSelection
         }
+        abandonVoiceCaptureIfLeavingChat(target)
         _state.update { it.copy(screen = target) }
         return target
     }

@@ -5492,3 +5492,9 @@
 - **判据**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/IssuedSessionValidityTest.kt` **4 项**——① 登录返回已过期 `expiresAt` → Auth、`Failure` 含「失效」、live=0、**未创建任何连接**；② 登录返回不可解析 `expiresAt` → 同上；③ 注册返回已过期 `deviceSession` → 同上；④ 可用会话登录回归 → Home、live=1、连接目标服务器。**负向验证**：以 `git show HEAD:...AppViewModel.kt` 还原旧实现 → ①②③ **3 FAILED**、④绿，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
 - **门禁证据**：定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.IssuedSessionValidityTest" --rerun-tasks` **4 / 0**（`D:/work/toolchain/tmp/da412-target2.log`，EXIT=0）；负向 `da412-negative.log`；全量 `:client:android:testDebugUnitTest --rerun-tasks` **50 套件 / 301 tests / 0 failures / 0 errors**（297 → +4，`D:/work/toolchain/tmp/da412-full.log`，EXIT=0）；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da412-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **999 文件**零命中；CK-14 OK）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 缺席状态与 B-004 登记。
+
+## D-A-413 离开聊天页不放弃进行中的录音
+
+- **问题**：`AppViewModel.back()` / `go()` 切换屏幕时只更新 `screen`；若用户正在 Chat 录音，离开后麦克风仍被占用、tick job 继续运行、录音机继续录制，而目标页面没有录音控件，最终可能保存一条用户不可见的语音，并残留 `voiceUpload` / `microphoneNotice`。
+- **决定**：新增 `abandonVoiceCaptureIfLeavingChat(target)`，仅在「当前为 Chat、目标非 Chat、且 `voice is Recording`」时取消 tick job、`voiceRecorder.cancel()`、`voiceMachine.reset()`、清空 take 缓存与 `voiceUpload` / `microphoneNotice`，回到 `Idle`；`go()` 与 `back()` 在切换屏幕前调用。账号切换 / 退出既有的 `resetTransientState` 路径保持不变。
+- **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1；离开录音所在页面后仍占用麦克风并产出不可见语音属可复现的隐私/可用性缺陷；修复为纯客户端状态清理，不改路由、字段、错误码、事件、迁移、`contracts/`、AC / CT。仅对 `Recording` 生效，避免误伤上传/发送等其它状态；同页 `go(Chat)` 不触发。

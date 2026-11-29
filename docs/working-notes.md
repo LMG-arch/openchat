@@ -10984,3 +10984,40 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### 链路健康
 - STATUS 01:04:16 新鲜；loop PID 16088=loop.ps1 -FullAuto、supervisor PID 11380=supervisor.ps1、claude PID 7500=claude.exe（deepseek-flash）经命令行核对真身。
 - 无 STOP.flag / QUOTA-EXHAUSTED.flag；loop.log 末行第 102 轮第 3 次尝试（00:56:56 起长跑，未达 30 分钟阈值），持续推进。历史 SURVEILLANCE-ALERT.txt 为 11-27 旧事件，本轮未新增告警、未重启。
+
+## 2026-11-30 D-A-413 开工：离开聊天页不放弃进行中的录音（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-voice`。
+
+### 已确认事实（读源码）
+- `openChat` / `resetTransientState` 会取消 tick job、`voiceRecorder.cancel()`、`voiceMachine.reset()`；但 `back()` 与 `go()` 只改 `screen`。
+- 用户在 Chat 录音中按返回键或 `go()` 到其它页后：麦克风保持占用、tick job 继续跑、录音机仍在录；界面上已没有录音控件，松手/停止发生在别的页面，最终可能保存一条用户看不到的语音。
+- `voiceUpload` / `microphoneNotice` 也可能残留。
+
+### 决定（最保守，纯客户端）
+- 新增私有 `abandonVoiceCaptureIfLeavingChat(target)`：仅当当前 `screen == Chat`、`target != Chat` 且 `voice is Recording` 时执行——取消失败 tick job、`voiceRecorder?.cancel()`、`voiceMachine.reset()`、清 `voiceTakeId` / `voiceTakeBytes`、`voice = Idle`、`voiceUpload = null`、`microphoneNotice = null`。
+- `go()` 在设置新 screen 前调用（`ProfileEdit` 早返回分支不受影响）；`back()` 在已确定 target 且非「无账号返回 ServerSelection」早返回后调用。
+- 不引入新状态、不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；账号切换 / 退出既有的完整清理路径不变。
+
+### 判据计划
+- 新增 `ChatLeaveVoiceTest`：① Chat 录音中 `back()` → 麦克风 cancel +1、`voice` Idle、`voiceUpload` null、screen Conversations；② Chat 录音中 `go(Home)` → 同上且 screen Home；③ `go(Chat)`（未离开）→ 不 cancel、仍 Recording；④ 离开后重新进 Chat 可再次录音（starts +1）。
+- 负向：临时移除两处调用点 → ①②④ FAILED，③ 绿，`cmp` 验证还原。
+
+### 下一步
+落盘笔记/决定 → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-413 实现与判据完成（2026-11-30）
+- 实现：`AppViewModel` 新增 `abandonVoiceCaptureIfLeavingChat(target)`；`go()`（ProfileEdit 早返回之后）与 `back()`（确定 target 之后）在切换屏幕前调用。仅「当前 Chat → 目标非 Chat 且 voice is Recording」时取消 tick job / recorder / 状态机，清 take 缓存、`voiceUpload`、`microphoneNotice`，回到 Idle。
+- 判据：新增 `ChatLeaveVoiceTest` **4 项**（back 离开 / go(Home) / 留在 Chat 不误伤 / 离开后可重新录音）。**踩坑**：`= runBlocking { … }` 末尾表达式返回非 Unit 的两个用例被 JUnit 5 忽略（XML 仅 2 项），补 `Unit` 后 4 项全部发现——后续 Kotlin 测试注意显式 Unit。
+- 定向 **4 / 0**（`da413-target.log`，EXIT=0）。
+- 负向：临时移除两处调用点 → **2 FAILED / 4**（back、go(Home) 失败；「留在 Chat」与「离开后重新录音」不依赖守卫仍绿，符合预期），`cmp` **RESTORED_IDENTICAL**（`da413-negative.log`）。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 305 tests / 0 failures / 0 errors**（301 → +4，`D:/work/toolchain/tmp/da413-full.log`，EXIT=0）。
+- 实现提交 `e1bed88`。
+- 下一步：`dev check` 13 阶段（`da413-dc.log`）→ 证据回填 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-413 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da413-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-413）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
