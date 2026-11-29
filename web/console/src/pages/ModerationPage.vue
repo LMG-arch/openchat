@@ -11,6 +11,7 @@
 // 管理员令牌只存本页内存 + sessionStorage（页面关闭即失效；令牌不落服务端、不进备份）。
 import { computed, onMounted, ref } from 'vue'
 import { request } from '../api/client.js'
+import { banWithResolution } from '../api/moderation.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
 const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
@@ -70,11 +71,15 @@ function ownsReportResponse(requestId, epoch, requestedFilter) {
  * `request()`，与总览 / 注册 / 设置三页同一套判据（D-A-392 / D-A-394）：
  * 超时不再永久挂起，传输失败标 `CLIENT-*`，不误用 `OCH-7002`（迁移失败码）。
  */
-async function adminRequest(path, { method = 'GET', body = null, idempotent = false } = {}) {
+async function adminRequest(
+  path,
+  { method = 'GET', body = null, idempotent = false, idempotentKey = null } = {},
+) {
+  const key = idempotentKey || (idempotent ? `console-${crypto.randomUUID()}` : null)
   return request(`/api/admin/v1${path}`, {
     method,
     authToken: token.value,
-    idempotentKey: idempotent ? `console-${crypto.randomUUID()}` : null,
+    idempotentKey: key,
     body: body === null ? undefined : body,
   })
 }
@@ -171,33 +176,31 @@ async function banTarget(report) {
   resolveError.value = null
   lastResult.value = null
   try {
-    // 封禁必须有已 resolved + action=ban 的举报依据：先处置为 ban，再封禁
-    await adminRequest(
-      `/moderation/reports/${report.report_id}/resolution`,
-      {
-        method: 'POST',
-        body: { decision: 'resolved', action: 'ban', reason: reason.value.trim() || '封禁处置' },
-        idempotent: true,
-      },
-    )
-    if (epoch !== sessionEpoch) return
-    const payload = await adminRequest(`/moderation/accounts/${report.target_account_id}/ban`, {
-      method: 'POST',
-      body: {
-        report_id: report.report_id,
-        reason: reason.value.trim() || '严重违规',
-      },
-      idempotent: true,
+    // 封禁必须有已 resolved + action=ban 的举报依据（D-A-395 编排为可重入两步）：
+    // 第一步若返回 OCH-4002（上次已处置成功、本次是重试），视为前置已达成继续封禁；
+    // 服务端 banAccount 会校验举报状态与 ban 流水，不满足时拒绝，不会误封。
+    const outcome = await banWithResolution({
+      request,
+      authToken: token.value,
+      reportId: report.report_id,
+      accountId: report.target_account_id,
+      reason: reason.value.trim() || '严重违规',
+      note: reason.value.trim() || '封禁处置',
     })
     if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'ban',
-      accountId: payload.data.account_id,
-      bannedAt: payload.data.banned_at,
+      accountId: outcome.payload.data.account_id,
+      bannedAt: outcome.payload.data.banned_at,
+      preconditionSatisfied: outcome.preconditionSatisfied,
     }
     await loadReports()
   } catch (exc) {
-    if (epoch === sessionEpoch) resolveError.value = exc
+    if (epoch === sessionEpoch) {
+      resolveError.value = exc && exc.preconditionSatisfied
+        ? Object.assign(exc, { message: `${exc.message}（处置已记录，请重试封禁执行）` })
+        : exc
+    }
   } finally {
     if (epoch === sessionEpoch) busy.value = false
   }

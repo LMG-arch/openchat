@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = REPO_ROOT / "contracts" / "routes.allowlist.yaml"
 CONSOLE_SRC = REPO_ROOT / "web" / "console" / "src"
 SUFFIXES = {".js", ".vue"}
-CALL = re.compile(r"\b(fetch|adminRequest)\s*\(")
+CALL = re.compile(r"\b(fetch|adminRequest|request)\s*\(")
 FIRST = re.compile(r"""^\s*[`'"]([^`'"\\]*)""")
 METHOD = re.compile(r"""method\s*:\s*['"`](\w+)['"`]""")
 ADMIN_BASE = "/api/admin/v1"
@@ -48,7 +48,13 @@ def registered_auth() -> dict[tuple[str, str], str]:
 def carries_credentials(arguments: str, helper: str) -> bool:
     if AUTHORIZATION in arguments:
         return True
-    return helper == INJECTING_HELPER
+    if helper == INJECTING_HELPER:
+        return True
+    # D-A-395：加固传输层 `request()` 以 `authToken:` 选项携带管理员令牌
+    # （实际 Bearer 头由 `api/client.js` 写入）。
+    if helper == "request":
+        return re.search(r"\bauthToken\b", arguments) is not None
+    return False
 
 
 def _args(text: str, open_index: int) -> str:
@@ -154,6 +160,8 @@ class ConsoleAuthGuardTest(unittest.TestCase):
         self.assertTrue(carries_credentials("('/x', {})", "adminRequest"))
         self.assertTrue(carries_credentials("('/x', { headers: { Authorization: t } })", "fetch"))
         self.assertFalse(carries_credentials("('/x', { method: 'POST' })", "fetch"))
+        self.assertTrue(carries_credentials("('/x', { method: 'POST', authToken })", "request"))
+        self.assertFalse(carries_credentials("('/x', { method: 'POST' })", "request"))
 
 
 if __name__ == "__main__":
