@@ -11350,3 +11350,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da420-dc.log`；13 段逐段 `[PASS]`；contract 144 生成文件逐字节复现；CK-07 135 路由齐；CK-10 135 路由 / 63 CLI 全覆盖；CK-08 684 代码文件无禁止能力；CK-13 扫描面 1000 文件零命中；CK-14 OK）。日志中的子命令 `FAILED` 行均为测试内部的负向断言（坏样例 / 只读生成物），非阶段失败。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-420）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-420 收口
+- D-A-420 已合回 `develop`（合并 `6b5fd97`：`def10c1` 开工笔记与决策 / `d2cc754` 实现+判据 / `75a791d` 门禁证据与进度）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续从存储层 / 生命周期审计找可复现缺陷，先证实再修。
