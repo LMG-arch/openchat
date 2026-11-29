@@ -10648,3 +10648,26 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - **判据**：`ServerStateStoreTest` +3（Missing 不造文件 / Unreadable 字节不变且无 tmp / load 兼容为空）。负向：Unreadable 分支退回旧 `save(emptyList())` → 1 FAILED；还原后绿。
 - **验证**：局部 SDK 子 shell `:server:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL，8 套件 / 68 tests / 0 失败；`dev check` ALL 13 STAGES GREEN / EXIT=0（dc403.log，unit 957/0、contract 23/0、CK-13 992 文件、CK-14 OK）。
 - **下一步**：commit → 合回 develop → 进度表补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 D-A-404：会话切换遇到损坏会话时的重认证去向
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-session-switch-reauth`。
+
+### 已读源码（现象）
+- `SessionController.currentSession()` 把「无存储会话」与「JSON 反序列化失败」都收敛为 `null`，调用方无法区分；损坏 blob 永远留在存储里。
+- `switchTo(key, baseUrl)` 先 `activate(key)`（关闭上一账号 live、切换命名空间、写 `registry.lastActive`），再 `currentSession()`；失败时返回 `false` 但副作用已落地。
+- `AppViewModel.switchAccount()` 在 `restored == false` 时仍 `screen = AppScreen.Home`，仅给 `Failure("该账号需要重新登录")`，不进入认证页；对比 `signOut()` 明确 `screen = AppScreen.Auth`。
+
+### 待确认（下一轮只读，最多 3 次）
+- `AppContainer.restoreSession()` 返回值在启动路径如何消费（是否进入 Auth）。
+- `AuthScreen` 登录是否复用已存在账号记录（决定回 Auth 后可否定向重登同一账号）。
+- `AccountScopedStore` 是否支持读取非活动命名空间（决定能否先校验后 activate）。
+
+### 候选决定（最保守，纯客户端）
+- `currentSession()` 区分 Missing / Corrupt；Corrupt 时清除损坏 blob 并保留原因，避免永久失败。
+- `switchTo` 返回可区分原因；调用方在无法恢复会话时进入 `AppScreen.Auth`（保留选中服务器），不再停在无会话的 Home。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / 契约。
+
+### 下一步
+读上述三处 → 定稿 → 实现 + 判据 → 先红后绿 / 负向 → 全量 Android 单测 → `dev check` → 决策 / 进度 → commit → 合回 develop。
