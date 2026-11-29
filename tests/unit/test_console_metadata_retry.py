@@ -44,11 +44,26 @@ const {
 } = mod
 
 const mk = (message, extra = {}) => Object.assign(new Error(message), extra)
+
+// D-A-405：控制器在 ready 前按 server.schema.json 校验 required 字段；
+// 状态机用例的数据必须是契约合法形态，否则会被判为 CLIENT-INVALID-RESPONSE。
+const valid = (extra = {}) => ({
+  server_id: 's1',
+  display_name: '测试服务器',
+  base_url: 'https://chat.example.test',
+  cert_fingerprint: 'a'.repeat(64),
+  server_version: '1.0.0',
+  contract_version: '1.0.0',
+  federation: { enabled: false, disabled_notice_enabled: true },
+  registration: { self_enabled: true },
+  media: { max_file_bytes: 1024, max_voice_seconds: 60, storage_bytes_per_account: 1048576 },
+  ...extra,
+})
 const out = []
 
 // 1. 正常成功
 {
-  const c = new MetadataLoadController(async () => ({ data: { server_id: 's1' } }))
+  const c = new MetadataLoadController(async () => ({ data: valid() }))
   const s = await c.load()
   out.push({
     name: 'success',
@@ -108,7 +123,7 @@ const out = []
   const c = new MetadataLoadController(async () => {
     calls += 1
     if (calls === 1) throw mk('无法连接服务器', { code: 'CLIENT-NETWORK', retryable: true })
-    return { data: { server_id: 'ok' } }
+    return { data: valid({ server_id: 'ok' }) }
   })
   const first = await c.load()
   const second = await c.load()
@@ -139,9 +154,9 @@ const out = []
   const c = new MetadataLoadController(() => queue.shift())
   const p1 = c.load()
   const p2 = c.load()
-  b.resolve({ data: { tag: 'B' } })
+  b.resolve({ data: valid({ tag: 'B' }) })
   const s2 = await p2
-  a.resolve({ data: { tag: 'A' } })
+  a.resolve({ data: valid({ tag: 'A' }) })
   const s1 = await p1
   out.push({
     name: 'stale_discarded',
@@ -250,7 +265,7 @@ class ConsoleMetadataLoadStateMachineTest(unittest.TestCase):
     def test_success_reaches_ready_with_data(self) -> None:
         result = self.result("success")
         self.assertEqual("ready", result["status"])
-        self.assertEqual({"server_id": "s1"}, result["data"])
+        self.assertEqual("s1", result["data"]["server_id"])
         self.assertIsNone(result["error"])
         self.assertEqual(1, result["attempt"])
 
@@ -286,7 +301,7 @@ class ConsoleMetadataLoadStateMachineTest(unittest.TestCase):
         self.assertEqual("CLIENT-NETWORK", result["first"]["code"])
         self.assertEqual(1, result["first"]["attempt"])
         self.assertEqual("ready", result["second"]["status"])
-        self.assertEqual({"server_id": "ok"}, result["second"]["data"])
+        self.assertEqual("ok", result["second"]["data"]["server_id"])
         self.assertIsNone(result["second"]["error"])
         self.assertEqual(2, result["second"]["attempt"])
 

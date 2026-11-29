@@ -10694,3 +10694,53 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc404c.log`；unit **957 / 0**、contract 23 / 0、CK-13 993 文件零命中、CK-14 OK）。
 - 入口修正备忘：dev check 需 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `GRADLE_USER_HOME` / JDK / Gradle 环境；C:\Python315 缺 yaml 不可用。
 - 下一步：commit → 合回 develop → 补记合并哈希；下一 T 仍为 T-P8-02（B-004 真机缺失），继续终态质量加固。
+
+## 2026-11-29 D-A-405：元信息页在 required 嵌套字段缺失时崩溃 / 静默显示错值
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-console-metadata-fields`。
+
+### 现象（已读源码确认）
+- `metadataLoad.js` 的 `MetadataLoadController.load()` 仅校验 `body.data` 是「非数组对象」；`{}`、缺 `federation` / `media` / `registration` 的响应仍被判为 `ready`。
+- `OverviewPage.vue:55` `metadata.federation.enabled`、`:62-64` `metadata.media.*` 在缺对象时模板渲染期解引用 `undefined` → Vue 渲染报错/白屏；`formatBytes(undefined)` 返回 `undefined B`（静默错值）。
+- `RegistrationConfigPage.vue:35` `registration.self_enabled ? '开启' : '关闭'`，缺字段时显示「关闭」——把「未知」谎报为「关闭」。
+- 契约 `contracts/schemas/server.schema.json:111-121` 明确这些为 required；缺字段是响应违约，不是合法降级。可选字段 `transcription` / `push` / `relay` / `registration.method` / `daily_quota_per_source` 应保持可选。
+
+### 决定（零契约、纯前端）
+- 在 `metadataLoad.js` 增 `validateMetadata(data)`：按 `ServerMetadata.required` 校验顶层必需键、`federation.enabled` / `federation.disabled_notice_enabled` / `registration.self_enabled` / `media.max_file_bytes` / `media.max_voice_seconds` / `media.storage_bytes_per_account` 的出现与基础类型（boolean / 非负整数）；缺或类型不符返回问题路径列表。
+- `load()` 在 data 为对象后调用校验；不通过 → `CLIENT-INVALID-RESPONSE`（不可重试，不臆造可重试），message 点名首个问题路径；页面走既有错误态，绝不用假值渲染。
+- 可选字段不校验存在性（仅当其存在时不对页面解引用造成崩溃——现模板均有 `v-if`）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 已完成
+- 方案落盘（本段）。
+
+### 下一步
+写 `validateMetadata` 并接入 `load()` → 新增 `tests/unit/test_console_metadata_shape.py`（node 真执行 + 源码守卫三页）→ 先红后绿 + 负向 → 定向 → `npm run build` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-405 门禁首轮（2026-11-29）
+- 首轮 `dev check`（`dc405.log`）**EXIT=4**：`dev test unit` 966 项中 1 失败，唯一失败为 `test_privacy_scan_surface_guard.ScanSurfaceTest.test_real_repo_surface_equals_all_tracked_text_files`——新增 `tests/unit/test_console_metadata_shape.py` 尚未被 `git ls-files` 跟踪，CK-13 扫描面含该文件而 tracked 集合不含，属表面守卫的预期差异，非代码缺陷。
+- 已实现+判据+决策提交 `1ef20b8`；复跑 `dev check`（`dc405b.log`）中。
+
+## 2026-11-29 D-A-406：test_history_content_guard 显式基线 seed SHA 未过卫生检查
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。工作树承接上一轮遗留：`tests/unit/test_history_content_guard.py` 的 `test_pre_baseline_content_is_out_of_scope` 已改为 `clean_seed_sha(self.repo)` 但未提交、未记录。
+
+### 现象与决定（已读源码确认）
+- D-A-393 的 13 夹具清单漏掉本文件第 14 个写基线入口（`_write_baseline(legacy_tip)`）；随机 SHA 约 0.25%/次撞手机号形态，基线文档在基线之后提交、会被历史内容闸扫描 → 对照判据随机假红。
+- 决定：改用既有 `_history_fixture.clean_seed_sha`；helper fail-closed；CK-13 / CK-14 生产规则零改动。
+
+### 已完成
+- 代码改动已在工作树（1 行调用 + 3 行注释）；定向 `test_history_content_guard` **10 / 0**。
+- 决策 D-A-406 已写入 `docs/decisions-auto.md`。
+
+### 下一步
+- 本分支同时承接 D-A-405（元信息必填字段守卫，已实现 1ef20b8）与本条 D-A-406；提交后跑一次完整 `dev check` 覆盖两者 → 合回 develop → 补记合并哈希 → 更新 01-progress。
+
+## 2026-11-29 D-A-406 收口进行中（本轮）
+
+- D-A-405 门禁证据已回填 `ea766ce`（dc406b：ALL 13 GREEN / unit 966 / 0）。
+- D-A-406 代码 `d7dd99b` 已在分支上；本轮跑完整 `dev check`（`D:/work/toolchain/tmp/dc406c.log`）覆盖 D-A-405 + D-A-406 同树。
+- 绿后：回填 D-A-406 门禁证据 → 01-progress 新增条目 → commit → 合回 develop → 补记合并哈希。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
