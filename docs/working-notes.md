@@ -11043,3 +11043,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决定 → 移动守卫 → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-414 实现与判据完成（2026-11-30）
+- 实现：`go()` 中 `abandonVoiceCaptureIfLeavingChat(screen)` 前移至 `ProfileEdit` 早返回之前（提交 `1d401c0`）。
+- 判据：`ChatLeaveVoiceTest` 增 1 项（`go(ProfileEdit)` 离开录音）。定向 **5 / 0**（`D:/work/toolchain/tmp/da414-target.log`，EXIT=0）。
+- 负向：把守卫移回早返回之后 → 新增项 **1 FAILED / 5**（`da414-negative.log`，EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 306 tests / 0 failures / 0 errors**（305 → +1，`D:/work/toolchain/tmp/da414-full.log`，EXIT=0）。
+- 下一步：`dev check` 13 阶段（`da414-dc.log`）→ 证据回填 → commit → 合回 develop → 补记合并哈希。
