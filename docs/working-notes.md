@@ -10363,3 +10363,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 写 ids.js → 改页面 → 新判据 + 负向 → 定向 → npm build → dev check（dc396.log）→ 决策/进度 → commit → 合回 develop。
+
+### D-A-396 实现记录（2026-11-29）
+- 新增 `web/console/src/api/ids.js`：`newRequestId(prefix='console-')` —— `randomUUID` 可用时优先；
+  否则 `getRandomValues`（非安全上下文亦可用）生成 16 字节并按 UUID v4 格式化；两者皆无时 Math.random 兜底。
+- `ModerationPage.vue`：导入 `newRequestId`，`adminRequest` 缺省键 `newRequestId('console-')`、
+  登录键 `newRequestId('console-login-')`；不再出现裸 `crypto.randomUUID`。
+- 新增 `tests/unit/test_console_id_generation_guard.py` 6 项（4 运行时 + 2 源码守卫）：安全上下文优先 randomUUID、
+  非安全上下文 200 次唯一合法 v4、无 crypto 兜底唯一合法、前缀行为、页面无裸调用、模块保留两条降级路径。
+- 定向：console 相关 7 模块 **43 / 0**；负向 A（页面还原裸调用）→ 1 FAILED；负向 B（ids.js 去掉随机填充）
+  → 2 FAILED；两次 `cmp` 均 RESTORED_IDENTICAL。`npm run build` **BUILD_EXIT=0**。
+- commit `0a86338`。完整 `dev check` 正在跑（`D:/work/toolchain/tmp/dc396.log`）。
