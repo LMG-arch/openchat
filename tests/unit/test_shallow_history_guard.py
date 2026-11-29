@@ -17,7 +17,6 @@ D-A-305 给 CK-14 加了历史禁名文件判据（`git log --all`），但浅�
 from __future__ import annotations
 
 import contextlib
-import json
 import io
 import os
 import shutil
@@ -31,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
 from openchatctl import privacy, release_check  # noqa: E402
+from _history_fixture import baseline_document, clean_seed_sha  # noqa: E402
 
 
 def _env() -> dict[str, str]:
@@ -81,28 +81,10 @@ class _FullRepoCase(unittest.TestCase):
         # D-A-317：CK-14 新增历史内容闸，完整仓夹具须登记基线后才算「干净」。
         baseline = self.repo / release_check.HISTORY_CONTENT_BASELINE
         baseline.parent.mkdir(parents=True, exist_ok=True)
-        rules = privacy.load_rules(self.repo)
-
-        def _baseline_document() -> str:
-            sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
-            return json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
-                               "known_pre_baseline_hits": 0})
-
-        # D-A-393：基线文件在 baseline 之后提交，历史内容闸会扫到其中的 seed SHA。
-        # 随机 40 位十六进制串含 `1[3-9]\d{9}` 的概率实测约 0.25%/次，会随机误报
-        # 手机号。amend seed 提交（换 committer date → 换 SHA）直到文档干净。
-        for attempt in range(20):
-            document = _baseline_document()
-            if not privacy.scan_text(document, rules):
-                break
-            amended = _git(
-                self.repo, "commit", "-q", "--amend", "--no-edit",
-                env={"GIT_COMMITTER_DATE": f"2026-11-19T00:00:{attempt:02d}+0800"},
-            )
-            self.assertEqual(amended.returncode, 0, f"seed amend 失败: {amended.stderr}")
-        else:
-            self.fail("20 次修正 seed SHA 仍撞隐私规则（D-A-393）")
-        baseline.write_text(document, encoding="utf-8")
+        # D-A-393：基线文件在 baseline 之后提交，历史内容闸会扫到其中的 seed SHA；
+        # 随机 SHA 约 0.25%/次含手机号形态片段。共用助手 amend 到文档干净。
+        sha = clean_seed_sha(self.repo)
+        baseline.write_text(baseline_document(sha), encoding="utf-8")
         _git(self.repo, "add", "-A")
         recorded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: record history baseline")
         self.assertEqual(recorded.returncode, 0, recorded.stderr)

@@ -10232,3 +10232,16 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
    定向跑 `tests.unit.test_shallow_history_guard` 多次（≥10 次循环确认无 flake），commit，合回 develop。
 2. 把 develop 合回 `feature/T-P8-08-console-client-transport`，重跑完整 `dev check`（新日志 `dc393.log`）。
 3. 绿后补 D-A-392 决策/进度条目与门禁证据 → commit → 合回 develop → 写回断点。
+
+### 2026-11-29 两次门禁复跑揭示系统性问题（已扩大修复面）
+- `dc392c.log` 红在 `test_shallow_history_guard`；修复后 `dc393.log` 又红在
+  `test_history_merge_content_guard.test_clean_merge_without_conflict_is_green`，命中内容同样是
+  `docs/privacy-history-content-baseline.json` 里的随机 seed SHA（`a210796f84fd…` 中的数字片段）。
+- 全仓排查：**13 个单元测试夹具**都写 `{"baseline_commit": <随机 SHA>}` 并在基线之后提交，
+  且都调用 `historical_content_hits` / `run_release_check` → 每次完整门禁有约 3% 的假红概率。
+- 改为共用助手 `tests/unit/_history_fixture.py`：`baseline_document(sha)` + `clean_seed_sha(repo)`
+  （自建 subprocess，不依赖各文件 `_git` 签名；amend 换 committer date 直到文档零命中，超 20 次抛错）。
+  13 个夹具全部接入；`shallow` / `merge` 两处再加「夹具基线文档必须干净」判据。
+- 定向：13 个模块 **110 / 0 通过**（263s）；**先红后绿**——把 `clean_seed_sha` 临时改为直接返回
+  含手机号形态的 SHA → `test_shallow_history_guard` **2 FAILED**（`_history_fixture.negbak` 备份，
+  `cmp` RESTORED_IDENTICAL）。下一步：commit → 完整 `dev check`（`dc393b.log`）→ 绿后补证据 → 合回 develop。

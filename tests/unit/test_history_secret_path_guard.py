@@ -24,7 +24,6 @@ CK-13 只扫当前工作区已跟踪文件——文件若随后被删除，历�
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -37,6 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
 from openchatctl import release_check  # noqa: E402
+from _history_fixture import baseline_document, clean_seed_sha  # noqa: E402
 
 PRE_COMMIT_HOOK = REPO_ROOT / ".githooks" / "pre-commit"
 
@@ -135,9 +135,8 @@ class Ck14EndToEndTest(_RepoCase):
         # D-A-317：CK-14 新增历史内容闸，干净仓夹具须登记基线后才算「干净」。
         baseline = self.repo / release_check.HISTORY_CONTENT_BASELINE
         baseline.parent.mkdir(parents=True, exist_ok=True)
-        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
-        baseline.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
-                                        "known_pre_baseline_hits": 0}), encoding="utf-8")
+        sha = clean_seed_sha(self.repo)
+        baseline.write_text(baseline_document(sha), encoding="utf-8")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-q", "-m", "T-P8-08: record history baseline")
         _git(self.repo, "config", "core.hooksPath", ".githooks")

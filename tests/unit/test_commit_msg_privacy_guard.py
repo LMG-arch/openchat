@@ -19,7 +19,6 @@ CK-14 历史判据只查路径名（D-A-305）与首行格式（R70）。提交�
 from __future__ import annotations
 
 import contextlib
-import json
 import io
 import os
 import shutil
@@ -33,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
 from openchatctl import privacy, release_check  # noqa: E402
+from _history_fixture import baseline_document, clean_seed_sha  # noqa: E402
 
 
 def _sample_hit() -> str:
@@ -114,9 +114,8 @@ class HistoricalMessageTest(_RepoCase):
         """D-A-317：CK-14 新增历史内容闸，干净仓夹具须登记基线后才算「干净」。"""
         path = self.repo / release_check.HISTORY_CONTENT_BASELINE
         path.parent.mkdir(parents=True, exist_ok=True)
-        sha = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
-        path.write_text(json.dumps({"baseline_commit": sha, "recorded_at": "2026-11-19",
-                                    "known_pre_baseline_hits": 0}), encoding="utf-8")
+        sha = clean_seed_sha(self.repo)
+        path.write_text(baseline_document(sha), encoding="utf-8")
         _git(self.repo, "add", path.relative_to(self.repo).as_posix())
         done = _git(self.repo, "commit", "-q", "--no-verify",
                     "-m", "T-P8-08: record history baseline")
