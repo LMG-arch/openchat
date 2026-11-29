@@ -10850,3 +10850,5 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 已实现：`RegistryRead` 三态 + `mutate` fail-closed（`Unreadable` 不写盘、原字节保留）+ `unreadableKeys()` 诊断；只读视图契约不变。
 - 判据：新增 `RegistryCorruptionTest` **8 / 0**；负向还原 `mutate` 旧分支 → **4 FAILED**，`cmp RESTORED_IDENTICAL`；全量 `:client:android:testDebugUnitTest --rerun-tasks` **47 套件 / 289 tests / 0 failures**（281 → +8，`D:/work/toolchain/tmp/da409-full.log`）。
 - 下一步：commit → `dev check` 13 阶段（da409-dc.log）→ 证据回填 → 合回 develop → 补记合并哈希。
+- **门禁证据（2026-11-29）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da409-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **996 文件**零命中、CK-14 OK）。
+- **下一步**：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造），继续终态质量加固。
