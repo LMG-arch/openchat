@@ -10325,3 +10325,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 实现模块 → 改页面 → 新判据 + 负向 → 定向 → npm build → dev check（新日志 dc395.log）→ 决策/进度 → commit → 合回 develop。
+
+### D-A-395 实现记录（2026-11-29，门禁运行中）
+- 新增 `web/console/src/api/moderation.js`：`banWithResolution` + `isAlreadyResolvedError`；第一步 OCH-4002 视为前置已达成，
+  第二步失败时在错误对象挂 `preconditionSatisfied=true`；幂等键 `console-ban-<reportId>-resolution|ban`；`authToken` 显式透传。
+  完整路径字面量（`/api/admin/v1/...`）以满足路由白名单扫描。
+- `ModerationPage.vue`：`adminRequest` 支持显式 `idempotentKey`；`banTarget` 改用 `banWithResolution`；
+  第二步失败提示「处置已记录，请重试封禁执行」。
+- 判据：新增 `test_console_moderation_ban_flow.py`（node 真执行 ESM，5 场景）；`test_console_moderation_guard.py`
+  增 banTarget 必须走编排 + 禁止内联第一步；`test_console_auth_guard.py` 的 CALL 纳入 `request(` 并以 `authToken` 判凭证。
+- 定向：全部 console 37 / 0；负向：去掉 OCH-4002 容忍 → ban flow 2 FAILED，`cmp` RESTORED_IDENTICAL；`npm run build` EXIT=0。
+- commit `97e136d`。完整 `dev check` 正在跑（`D:/work/toolchain/tmp/dc395.log`）。
