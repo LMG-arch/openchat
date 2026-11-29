@@ -10947,3 +10947,35 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 2. [x] `AppViewModel.login/register` 实现（先 save → 校验 → 再 openLive）
 3. [x] 定向 4 / 0（`da412-target2.log`）；负向 3 FAILED（`da412-negative.log`）
 4. [ ] 全量 Android → `dev check` 13 阶段 → 证据回填 → commit → 合回 develop
+
+## 审查交接 2026-11-30 01:09（火眼眼 · 定时增量审查 基线 e449868 → 审查 HEAD 42083cb）
+
+### 边界声明（本段为审查记录，无需修复项）
+- 本段不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；若发现需改契约的问题，停下登记待裁决，不在本段处置。
+- 本轮 0 条新缺陷、0 条交接修复项。以下为审查与交叉验证记录，供 agent 开工知悉，无需改动业务代码。
+
+### 审查范围（基线 e449868 → HEAD 42083cb，40 新提交）
+含业务源码改动 5 组，均属「会话可用性 / 持久化 fail-closed」终态加固链：
+- D-A-408（252fa27）：无设备会话注册落 Auth 而非 Home。
+- D-A-409（4ab00f9）：Registry.read 三态（Missing / Loaded / Unreadable），mutate 对损坏索引 fail-closed 不写盘。
+- D-A-410（d4796c8）：login / register 成功路径本地落地 runCatching + failLocalAuth。
+- D-A-411（c19ea20）：SessionController 注入 now，currentSession 过滤过期 / 不可解析 expiresAt。
+- D-A-412（42083cb）：签发会话 save 后 currentSession 校验 + openLive 失败分支，均走 failLocalAuth。
+其余 35 个提交为计划 / 决策 / 门禁 / 合并 / 台账证据文档。
+
+### 交叉验证结论（均无真实可复现缺陷）
+1. 跨端时间格式：服务端 UtcClock 输出 yyyy-MM-ddTHH:mm:ss.SSS'Z'（毫秒精度 UTC），客户端 Instant.parse 完全兼容；D-A-411 / 412 判过期无格式误伤风险。
+2. null 消费点：currentSession() 全部 4 处消费（switchTo ?: return false、login / register == null 校验、requireActiveToken ?.accessToken ?: run）均安全处理 null，无解引用空会话。
+3. Registry 返回值：addServer / removeServer / addAccount / removeAccount 的 List 返回值在调用方全部丢弃（refreshServers 重新读取），D-A-409 Unreadable 返回 emptyList 不会造成 UI 陈旧映射。
+4. saveSession / openLive 调用点：全仓 saveSession 仅 2 处（login / register），openLive 仅 3 处（switchTo + login / register），均已纳入 D-A-410 / 411 / 412 的 runCatching + 令牌守卫覆盖，无遗漏旁路。
+5. RestoreService.restore：预检全只读、空间估算、保护副本、暂存解包、切换失败回滚、新库打不开回滚，事务边界严谨，无数据丢失面。
+6. 上轮（21:01）交接 0 项、D-A-407 CLI 接线已审过，无回归。
+
+### 去重 / 候选面（供下轮参考，勿重复审计）
+- 已判定无缺陷勿重复：会话可用性家族（D-A-408~412）、跨端时间格式、Registry fail-closed、RestoreService 恢复路径、web / console 三只读页与 moderation.js 编排族、outbox 持久化、data/ 全存储 apply / commit、SessionController / LiveConnection 生命周期。
+- 待裁决 / 设计权衡勿报：clock skew 零容忍（D-A-411 明确设计取舍）、deleteMomentDraft fire-and-forget、discardMomentDraft、addServer UI busy 防重入。
+- 下轮候选新面：D-A-412 合回 develop 后，failLocalAuth 在「会话过期但账号已登记」场景是否残留无会话账号于账号列表（用户可从切换器看到却无法直接使用）——本轮未坐实为缺陷，仅登记观察；其它账号级异步只读缓存字段 stale-response 覆盖；server / governance 两步写操作跨请求竞态。
+
+### 链路健康
+- STATUS 01:04:16 新鲜；loop PID 16088=loop.ps1 -FullAuto、supervisor PID 11380=supervisor.ps1、claude PID 7500=claude.exe（deepseek-flash）经命令行核对真身。
+- 无 STOP.flag / QUOTA-EXHAUSTED.flag；loop.log 末行第 102 轮第 3 次尝试（00:56:56 起长跑，未达 30 分钟阈值），持续推进。历史 SURVEILLANCE-ALERT.txt 为 11-27 旧事件，本轮未新增告警、未重启。
