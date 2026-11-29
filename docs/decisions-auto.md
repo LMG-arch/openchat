@@ -5429,5 +5429,5 @@
 - **问题**：D-A-393 已为 13 个历史闸夹具统一接入 `_history_fixture.clean_seed_sha`，但 `tests/unit/test_history_content_guard.py` 的 `test_pre_baseline_content_is_out_of_scope` 是**第 14 个写入基线的位置**，仍直接用随机 `git rev-parse HEAD` 作为 `baseline_commit` 写进 `docs/privacy-history-content-baseline.json`。随机 40 位十六进制 SHA 约 0.25%/次含 `1[3-9]\d{9}` 手机号形态片段；基线文档本身在基线之后提交，其内容会被 CK-13 历史内容闸扫描，因此「基线前泄漏应出圈」的对照判据会随机假红（与 D-A-393 已修的系统性假红同型，只是漏了一个入口）。
 - **决定**：该处改用既有 `clean_seed_sha(self.repo)`，与其余 13 个夹具完全一致；不新增判据语义、不改 CK-13 / CK-14 生产扫描规则、不放宽任何 AC / CT。helper 本身 fail-closed（20 次修正仍撞规则即抛错），畸形态绝不落盘。
 - **依据**：规格 v1.1.3 硬约束 3（未脱密内容零进入历史）与 CK-13 判据不变；此改动只作用于**测试夹具的随机输入**，真实泄漏判据仍然逐字节扫描全部 tracked 文本文件。
-- **验证**：`test_history_content_guard` 定向 **10 / 0**（`D:/work/toolchain/tmp/` 本轮运行）；完整 `dev check` 与结果见 `docs/01-progress.md` 本轮条目。
+- **验证**：`test_history_content_guard` 定向 **10 / 0**；完整 `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc406c.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (966 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **994 文件**零命中；CK-14 OK），该次门禁同时覆盖 D-A-405 与 D-A-406 同树改动。详见 `docs/01-progress.md` 本轮条目。
 - **去重**：本条是 D-A-393 的遗漏入口收口，不是新一类问题；其余 13 个夹具已逐文件确认含 `clean_seed_sha`。
