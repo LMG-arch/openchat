@@ -11299,3 +11299,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 全量 Android server 模块：`:server:android:testDebugUnitTest --rerun-tasks` **8 套件 / 70 tests / 0 failures / 0 errors**（67 → +3，`da419-full.log` EXIT=0）。
 - 门禁：`dev check` 运行中（首次用系统 python 3.15 缺 PyYAML 失败，改用 `D:/work/toolchain/venv-contract` 3.13.7 重跑）。
 - 下一步：门禁绿 → 决策/进度证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-419 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da419-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。运行注意：`dev check` 的 Gradle 层需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`（Windows 下 PATH 中无扩展名的 `gradle` 脚本无法被 subprocess 启动，缺省会 FileNotFoundError）；Python 需 `D:\work\toolchain\venv-contract`（系统 Python 3.15 无 PyYAML）。
+- 已合回 `develop`，合并提交 **`edafb5d`**（分支提交 `ab718bd` / `364e322` / `2cf3c8e`）。工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：其它存储层「读取失败 / 局部损坏」判定面；账号级异步只读缓存已逐项核对无新缺口。先证实再修，不得放宽 AC / CT。
