@@ -11440,3 +11440,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da422-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-422）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-422 收口
+- D-A-422 已合回 `develop`（合并 `ae337a3`：`6e382b2` 计划 / `6e74931` 实现+判据 / `598e2d2` 实现与负向笔记 / `e034640` 门禁证据与决策）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续沿「空值 / 读取失败 / 边界」同类面审计：优先核对数据根派生只读值与备份/恢复路径的同类空值处理，先证实再修。
