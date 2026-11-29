@@ -10341,3 +10341,25 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - `dc395.log` 红在 JVM `AgentWebSocketRoutesTest > 在线期新事件按游标增量推送`（TimeoutCancellationException），同一工作树重跑 `dc395c.log` 全绿：**ALL 13 STAGES GREEN / EXIT=0**，`dev test unit: OK (905 test(s), 0 failed)`、contract 23 / 0、CK-13 983 文件零命中、CK-14 OK；判定为 JVM 时序 flake，非本次前端改动所致（改动仅 `web/console/` + 测试）。
 - 已补 `docs/decisions-auto.md` D-A-395 与 `docs/01-progress.md` D-A-394 / D-A-395 条目 → commit → 合回 `develop`。
 - **断点：下一任务编号 T-P8-02（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。**
+
+## 2026-11-29 D-A-396：审核页 ID 生成依赖 crypto.randomUUID（非安全上下文不可用）
+
+### 现象（已读源码 `ModerationPage.vue:78,99`）
+- `adminRequest()` 的幂等键与 `login()` 的幂等键均直接调用 `crypto.randomUUID()`。
+- `Crypto.randomUUID()` 仅在**安全上下文**（HTTPS / localhost）可用；管理控制台经服务端
+  普通 HTTP 在局域网访问（非 localhost）时为 undefined → 登录、处置、解封点击即抛
+  `TypeError: crypto.randomUUID is not a function`，审核页在真实部署形态下整体不可用。
+- 全仓 `grep randomUUID`：仅该页两处；`moderation.js` 的封禁编排用稳定字符串键，不受影响。
+
+### 决定（D-A-396）
+- 新增 `web/console/src/api/ids.js`：`newRequestId(prefix)`——`randomUUID` 可用时直接用；
+  否则用 `crypto.getRandomValues`（非安全上下文亦可用）生成 16 字节并按 UUID v4 格式化；
+  两者都缺失时用 Math.random 兜底（仅用于审计关联，非安全用途），保证控制台不因环境崩溃。
+- `ModerationPage.vue` 两处改用 `newRequestId('console-')` / `newRequestId('console-login-')`，
+  源码不再出现裸 `crypto.randomUUID`。
+- 判据：新增 node 真执行测试（有 randomUUID 用 UUID；无 randomUUID 走 getRandomValues 且格式/唯一性；
+  无 crypto 走兜底；空前缀/默认前缀）+ 源码守卫（页面必须调用 `newRequestId`、禁止裸 randomUUID）。
+- 不改契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / AC / CT。
+
+### 下一步
+写 ids.js → 改页面 → 新判据 + 负向 → 定向 → npm build → dev check（dc396.log）→ 决策/进度 → commit → 合回 develop。
