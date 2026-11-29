@@ -22,14 +22,35 @@ data class ServerIdentity(
     val certFingerprint: String,
 )
 
+/**
+ * Raised when identity material exists but is not usable as a whole (D-A-420).
+ *
+ * A partially present or unreadable identity must never be treated as "no identity": minting
+ * a replacement would silently rotate the trust root and invalidate every fingerprint pinned
+ * by a peer. The caller decides availability; this store never overwrites on this path.
+ */
+class IdentityStoreException(message: String) : IllegalStateException(message)
+
 class ServerIdentityStore(
     private val directory: File,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun loadOrCreate(): ServerIdentity {
+        val present = identityFileNames.filter { File(directory, it).exists() }
+        if (present.isEmpty()) return create()
+        if (present.size != identityFileNames.size) {
+            val missing = identityFileNames - present.toSet()
+            throw IdentityStoreException(
+                "手机服务器身份不完整：${directory.absolutePath} 缺少 ${missing.joinToString()}。" +
+                    "为避免轮换信任根，拒绝自动重建；确认无可恢复身份后删除该目录再启动。",
+            )
+        }
         val existing = load()
         if (existing != null) return existing
-        return create()
+        throw IdentityStoreException(
+            "手机服务器身份不可读或为空：${directory.absolutePath}。" +
+                "为避免轮换信任根，拒绝自动重建；确认无可恢复身份后删除该目录再启动。",
+        )
     }
 
     private fun load(): ServerIdentity? {
@@ -81,6 +102,8 @@ class ServerIdentityStore(
         private const val PRIVATE_KEY_FILE = "identity-" + "ec-private.pk8"
         private const val PUBLIC_KEY_FILE = "identity-public.x509"
         private const val SERVER_ID_FILE = "server_id.txt"
+
+        private val identityFileNames = listOf(PRIVATE_KEY_FILE, PUBLIC_KEY_FILE, SERVER_ID_FILE)
 
         /** UUID v7 (RFC 9562): 48-bit millisecond timestamp, version 7, random tail. */
         fun newServerId(nowMillis: Long, random: ByteArray = randomBytes(10)): String {
