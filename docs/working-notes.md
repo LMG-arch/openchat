@@ -10669,5 +10669,16 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `switchTo` 返回可区分原因；调用方在无法恢复会话时进入 `AppScreen.Auth`（保留选中服务器），不再停在无会话的 Home。
 - 不改路由 / 字段 / 错误码 / 事件 / 迁移 / 契约。
 
+### 结论（已读源码）
+- `AccountScopedStore.getFor` 只允许读取活动命名空间，无法「先校验后 activate」；`SessionController` 不持有 `baseUrl`，失败后也无法重开上一账号 live。因此不在 `switchTo` 内回滚。
+- `AppContainer.restoreSession()` 当前无调用方（启动路径不自动恢复），不影响本轮判断。
+- `login()` 成功后 `sessions.activate(key)` + `saveSession()` + `openLive()`，所以落到 Auth 后重新登录能正确覆盖目标账号会话；损坏 blob 也会被覆盖，无需读取时删除。
+
+### 实现（完成）
+- `AppViewModel.switchAccount()`：`screen = if (restored) AppScreen.Home else AppScreen.Auth`，失败时仍保留 `selectedServer = server`，认证页的 login/register 发往目标服务器。
+- 新增 `client/android/src/test/kotlin/openchat/client/android/ui/SessionSwitchReauthTest.kt` 3 项：无会话 → Auth（无 live）；损坏 JSON → Auth（无 live）；有效会话回归 → Home + live 1。
+- 定向 **3 / 0**；负向把 `screen` 改回恒 Home → ①② **2 FAILED**、③绿；还原后 **3 / 0**。
+- 全量 `gradle :client:android:testDebugUnitTest --rerun-tasks` **45 套件 / 278 tests / 0 failures**（275 → +3，`D:/work/toolchain/tmp/da404-full.log`）。
+
 ### 下一步
-读上述三处 → 定稿 → 实现 + 判据 → 先红后绿 / 负向 → 全量 Android 单测 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+`dev check` 13 阶段（`dc404b.log`）→ 进度表 / 决策补记 → commit → 合回 develop → 补记合并哈希。
