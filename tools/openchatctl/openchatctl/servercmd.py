@@ -2,7 +2,12 @@
 
 Both commands are read-only HTTP clients of the single registered server
 surface route `GET /api/server/v1/metadata` (routes.allowlist.yaml). No
-local state is read or written; the server URL comes from `--server`.
+local state is read or written.
+
+目标服务器与超时遵循附录 I（与业务命令同一口径，D-A-229 / D-A-231 / D-A-407）：
+`--server` 优先，未传时取 `OCH_CLI_DEFAULT_SERVER_URL`（空值仍要求显式参数）；
+`--timeout` 优先，未传时取 `OCH_CLI_COMMAND_TIMEOUT_SECONDS`（两者皆缺或非正整数
+即用法错误，禁止静默内置默认值）。
 
 - `server info`: print metadata / capability negotiation (human table, or
   the raw unified envelope with `--json`).
@@ -17,11 +22,10 @@ unavailable (connection failure, timeout, malformed response).
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
-
-DEFAULT_TIMEOUT_SECONDS = 10
 
 METADATA_PATH = "/api/server/v1/metadata"
 API_VERSION = "v1"
@@ -46,7 +50,7 @@ def _parse_args(argv: list[str]) -> tuple[str, bool, float] | None:
     """返回 (server_url, json_mode, timeout)；用法错误返回 None（exit 2）。"""
     server: str | None = None
     json_mode = False
-    timeout = DEFAULT_TIMEOUT_SECONDS
+    timeout: float | None = None
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -68,12 +72,43 @@ def _parse_args(argv: list[str]) -> tuple[str, bool, float] | None:
         else:
             print(f"openchatctl server: 未登记的参数 '{arg}'", file=sys.stderr)
             return None
+    # CFG-59：显式 --server 永远优先；未传时取环境默认值（空值仍要求显式参数）。
+    server_source = "--server"
     if server is None:
-        print("openchatctl server: 缺少必填参数 --server <url>", file=sys.stderr)
+        server_source = "OCH_CLI_DEFAULT_SERVER_URL"
+        server = os.environ.get("OCH_CLI_DEFAULT_SERVER_URL", "").strip() or None
+    if server is None:
+        print(
+            "openchatctl server: 缺少必填参数 --server <url>"
+            "（OCH_CLI_DEFAULT_SERVER_URL 未设置）",
+            file=sys.stderr,
+        )
         return None
     if not (server.startswith("http://") or server.startswith("https://")):
-        print(f"openchatctl server: --server 必须是 http(s) URL: {server}", file=sys.stderr)
+        print(
+            f"openchatctl server: {server_source} 必须是 http(s) URL: {server}",
+            file=sys.stderr,
+        )
         return None
+    # CFG-61：显式 --timeout 优先；未传时取环境值，缺失 / 非正整数即用法错误，
+    # 不保留任何静默内置默认值（D-A-231 同一口径，D-A-407 补齐 server 命令）。
+    if timeout is None:
+        raw_timeout = os.environ.get("OCH_CLI_COMMAND_TIMEOUT_SECONDS", "").strip() or None
+        if raw_timeout is None:
+            print(
+                "openchatctl server: 缺少超时：请用 --timeout <秒> 或设置 "
+                "OCH_CLI_COMMAND_TIMEOUT_SECONDS（禁止无限等待）",
+                file=sys.stderr,
+            )
+            return None
+        if not _positive_float(raw_timeout):
+            print(
+                f"openchatctl server: OCH_CLI_COMMAND_TIMEOUT_SECONDS 需要一个正数（秒）: "
+                f"{raw_timeout}",
+                file=sys.stderr,
+            )
+            return None
+        timeout = float(raw_timeout)
     return server.rstrip("/"), json_mode, timeout
 
 

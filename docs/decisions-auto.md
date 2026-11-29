@@ -5431,3 +5431,12 @@
 - **依据**：规格 v1.1.3 硬约束 3（未脱密内容零进入历史）与 CK-13 判据不变；此改动只作用于**测试夹具的随机输入**，真实泄漏判据仍然逐字节扫描全部 tracked 文本文件。
 - **验证**：`test_history_content_guard` 定向 **10 / 0**；完整 `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc406c.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (966 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **994 文件**零命中；CK-14 OK），该次门禁同时覆盖 D-A-405 与 D-A-406 同树改动。详见 `docs/01-progress.md` 本轮条目。
 - **去重**：本条是 D-A-393 的遗漏入口收口，不是新一类问题；其余 13 个夹具已逐文件确认含 `clean_seed_sha`。
+
+## D-A-407 `server info` / `server health` 静默忽略 CFG-59 / CFG-61，保留硬编码 10 秒超时（2026-11-29）
+
+- **问题**：D-A-229 / D-A-231 已把 CFG-59 `OCH_CLI_DEFAULT_SERVER_URL` 与 CFG-61 `OCH_CLI_COMMAND_TIMEOUT_SECONDS` 接进 `bizcmd._parse`，但别名命令 `openchatctl server info` / `server health` 走 `servercmd._parse_args`，仍是：① 无 `--server` 直接退出 2，从不读 CFG-59；② `timeout = DEFAULT_TIMEOUT_SECONDS`（硬编码 10 秒），从不读 CFG-61。后果与 KI-018 同族：运维按附录 I 设了默认目标或超时，这两条 FG-01 命令静默无效；且 CFG-61 明文「缺失或非正整数时命令报错」「禁止静默内置默认值」，`servercmd` 的 10 秒常量直接违反该条，D-A-231 已从 `bizcmd` 删除同类常量却漏了此入口。
+- **决定**：`servercmd._parse_args` 与业务命令统一口径——显式 `--server` / `--timeout` 永远优先；`--server` 缺失时读 CFG-59（空值仍要求显式参数，非法值退出 2 并点名变量）；`--timeout` 缺失时读 CFG-61（两者皆缺或非正整数退出 2，点名变量并提示禁止无限等待）；删除 `DEFAULT_TIMEOUT_SECONDS` 常量，避免「配置与常量并存、常量悄悄取胜」。模块 docstring 同步声明两项配置来源。
+- **依据**：规格附录 I CFG-59 / CFG-61 的生效与缺失行为对「CLI」整体成立，未限定命令族；硬约束 5（实现可运行、可验证）。显式参数优先保证多服务器切换时不会把凭证 / 探测发错目标。
+- **取舍**：① 不改变任何命令名、参数名、退出码或输出格式；② 不在 `server health` 上豁免 CFG-61——豁免会让同一份部署配置对两条命令表现不一致，且与「禁止无限等待」冲突；③ 不引入共享 helper 重构 `bizcmd`，避免扩大改动面与回归风险；④ 既有测试依赖内置 10 秒常量，改由 `setUpModule` 显式提供测试环境超时，生产语义不放宽。
+- **判据**：`tests/unit/test_server_cli.py` 新增 `ConfigWiringTest` **8 项**：环境超时参与解析 / 两者皆缺退出 2 点名变量 / 非正整数环境值退出 2 / 显式 `--timeout` 覆盖非法环境值 / 无 `--server` 时用 CFG-59 发真实 HTTP / 显式 `--server` 覆盖环境默认值 / 非法环境 URL 退出 2 点名变量 / 空环境值仍要求显式参数。**负向验证**：把 `servercmd.py` 还原为 HEAD 旧实现 → **5 项 FAILED**（含旧硬编码 10 秒直断），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，19 项全绿。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；KI-018 中 CFG-59 / CFG-61 原本已计价（读取点在 `bizcmd`），本条是补齐第二入口，不改变 `UNWIRED` 快照。

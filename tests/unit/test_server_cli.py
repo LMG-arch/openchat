@@ -11,16 +11,40 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 from pathlib import Path
 
 from openchatctl import commands  # noqa: E402
-from openchatctl.servercmd import run_health, run_info  # noqa: E402
+from openchatctl.servercmd import _parse_args, run_health, run_info  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_SAVED_ENV: dict[str, str | None] = {}
+_ENV_NAMES = ("OCH_CLI_DEFAULT_SERVER_URL", "OCH_CLI_COMMAND_TIMEOUT_SECONDS")
+
+
+def setUpModule():
+    """既有 HTTP 断言与配置接线断言分离：模块级提供合法超时，逐用例再覆盖。
+
+    D-A-407 起 server 命令与业务命令同口径（CFG-61 无静默默认值），既有用例
+    原本依赖内置 10 秒常量；这里显式给测试环境一个合法值，不改变生产语义。
+    """
+    for name in _ENV_NAMES:
+        _SAVED_ENV[name] = os.environ.pop(name, None)
+    os.environ["OCH_CLI_COMMAND_TIMEOUT_SECONDS"] = "30"
+
+
+def tearDownModule():
+    for name in _ENV_NAMES:
+        os.environ.pop(name, None)
+        saved = _SAVED_ENV.get(name)
+        if saved is not None:
+            os.environ[name] = saved
 
 
 def _quiet(call):
@@ -206,3 +230,114 @@ class UsageErrorsTest(unittest.TestCase):
         self.assertEqual(2, _quiet(lambda: run_info(["--server", "home.example.internal"])))
         self.assertEqual(2, _quiet(lambda: run_health(["--server", "http://x", "--timeout", "0"])))
         self.assertEqual(2, _quiet(lambda: run_info(["--server", "http://x", "--bogus"])))
+
+
+class ConfigWiringTest(unittest.TestCase):
+    """CFG-59 / CFG-61 对 server 命令真实生效（D-A-407，KI-018 同族静默缺口）。"""
+
+    def _errored(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run_info(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_parse_defaults_timeout_from_env(self):
+        with mock.patch.dict(
+            os.environ,
+            {"OCH_CLI_DEFAULT_SERVER_URL": "", "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "7"},
+            clear=False,
+        ):
+            self.assertEqual(("http://x", False, 7.0), _parse_args(["--server", "http://x"]))
+            self.assertEqual(("http://x", True, 7.0), _parse_args(["--server", "http://x", "--json"]))
+
+    def test_missing_timeout_and_env_is_exit_2_naming_variable(self):
+        with mock.patch.dict(
+            os.environ,
+            {"OCH_CLI_DEFAULT_SERVER_URL": "", "OCH_CLI_COMMAND_TIMEOUT_SECONDS": ""},
+            clear=False,
+        ):
+            code, _, err = self._errored(["--server", "http://127.0.0.1:1"])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_COMMAND_TIMEOUT_SECONDS", err)
+        self.assertIn("禁止无限等待", err)
+
+    def test_non_positive_timeout_env_is_exit_2(self):
+        with mock.patch.dict(
+            os.environ,
+            {"OCH_CLI_DEFAULT_SERVER_URL": "", "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "0"},
+            clear=False,
+        ):
+            code, _, err = self._errored(["--server", "http://127.0.0.1:1"])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_COMMAND_TIMEOUT_SECONDS", err)
+
+    def test_explicit_timeout_overrides_invalid_env(self):
+        server = _LoopbackServer(200, _fixture_envelope())
+        try:
+            with mock.patch.dict(
+                os.environ,
+                {"OCH_CLI_DEFAULT_SERVER_URL": "", "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "0"},
+                clear=False,
+            ):
+                self.assertEqual(
+                    0, _quiet(lambda: run_info(["--server", server.url, "--timeout", "5"]))
+                )
+        finally:
+            server.close()
+
+    def test_default_server_url_used_when_server_omitted(self):
+        server = _LoopbackServer(200, _fixture_envelope())
+        try:
+            out = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "OCH_CLI_DEFAULT_SERVER_URL": server.url,
+                    "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "5",
+                },
+                clear=False,
+            ):
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(0, run_info([]))
+            self.assertEqual("/api/server/v1/metadata", server.captured["path"])
+            self.assertIn("01948a2b-7c3d-7f21-9d4e-8f0a1b2c9999", out.getvalue())
+        finally:
+            server.close()
+
+    def test_explicit_server_overrides_default_url_env(self):
+        server = _LoopbackServer(200, _fixture_envelope())
+        try:
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "OCH_CLI_DEFAULT_SERVER_URL": "http://127.0.0.1:1",
+                    "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "5",
+                },
+                clear=False,
+            ):
+                self.assertEqual(0, _quiet(lambda: run_info(["--server", server.url])))
+        finally:
+            server.close()
+
+    def test_invalid_default_server_url_is_exit_2_naming_variable(self):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "OCH_CLI_DEFAULT_SERVER_URL": "home.example.internal",
+                "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "5",
+            },
+            clear=False,
+        ):
+            code, _, err = self._errored([])
+        self.assertEqual(2, code)
+        self.assertIn("OCH_CLI_DEFAULT_SERVER_URL", err)
+
+    def test_empty_default_url_still_requires_explicit_server(self):
+        with mock.patch.dict(
+            os.environ,
+            {"OCH_CLI_DEFAULT_SERVER_URL": "", "OCH_CLI_COMMAND_TIMEOUT_SECONDS": "5"},
+            clear=False,
+        ):
+            code, _, err = self._errored([])
+        self.assertEqual(2, code)
+        self.assertIn("缺少必填参数 --server", err)

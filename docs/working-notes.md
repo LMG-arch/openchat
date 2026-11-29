@@ -10768,3 +10768,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 勘察 `test_config_usage_guard.py` 快照 + `config_dict.json` 三项 `OCH_ACCOUNT_*` 的取值域与现有账号偏好默认值落点 → 选 1—2 项可完整接线者实现 → 判据 → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-407 实现完成（2026-11-29）
+- `servercmd.py`：删除 `DEFAULT_TIMEOUT_SECONDS=10`；`_parse_args` 接入 CFG-59（`--server` 缺失时读环境，空值仍必填、非法值点名变量）与 CFG-61（`--timeout` 缺失时读环境，皆缺 / 非正数退出 2，显式参数优先）。
+- `test_server_cli.py`：`setUpModule` 显式提供测试超时；新增 `ConfigWiringTest` 8 项，定向 **19 / 0**；负向还原旧实现 **5 FAILED**，已 `cmp` 确认逐字节还原。
+- 下一步：commit → `dev check`（dc407.log）→ 证据回填 → 合回 develop → 补记合并哈希。
