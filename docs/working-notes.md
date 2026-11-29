@@ -11021,3 +11021,37 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da413-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-413）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-414 开工：`go(ProfileEdit)` 早返回绕过录音清理守卫（无 T 编号，终态质量加固；D-A-413 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-voice-early-return`。
+
+### 已确认事实（读源码）
+- D-A-413 把 `abandonVoiceCaptureIfLeavingChat(screen)` 放在 `go()` 的 `ProfileEdit` 早返回**之后**；`go(AppScreen.ProfileEdit)` 走 `openProfileEditor()` 直接改 `screen`，不经过守卫。
+- 若在 Chat 录音中调用 `go(ProfileEdit)`（或直接 `openProfileEditor()`），麦克风、tick job 与录音机继续存活，界面已切到资料编辑页——与 D-A-413 修复的缺陷同形，只是入口在早返回分支。
+
+### 决定（最保守，纯客户端）
+- 把 `abandonVoiceCaptureIfLeavingChat(screen)` 前移到 `go()` 的 `ProfileEdit` 早返回**之前**，使所有 `go()` 目标（含经由 `openProfileEditor()` 的 ProfileEdit）统一先离开录音再切屏。
+- 守卫本身语义不变：仅「当前 Chat → 目标非 Chat 且 voice is Recording」触发。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划
+- `ChatLeaveVoiceTest` 增 1 项：Chat 录音中 `go(ProfileEdit)` → 麦克风 cancel +1、voice Idle、voiceUpload null、screen ProfileEdit。
+- 负向：把守卫移回早返回之后 → 新增项 FAILED，`cmp` 验证还原。
+
+### 下一步
+落盘笔记/决定 → 移动守卫 → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-414 实现与判据完成（2026-11-30）
+- 实现：`go()` 中 `abandonVoiceCaptureIfLeavingChat(screen)` 前移至 `ProfileEdit` 早返回之前（提交 `1d401c0`）。
+- 判据：`ChatLeaveVoiceTest` 增 1 项（`go(ProfileEdit)` 离开录音）。定向 **5 / 0**（`D:/work/toolchain/tmp/da414-target.log`，EXIT=0）。
+- 负向：把守卫移回早返回之后 → 新增项 **1 FAILED / 5**（`da414-negative.log`，EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 306 tests / 0 failures / 0 errors**（305 → +1，`D:/work/toolchain/tmp/da414-full.log`，EXIT=0）。
+- 下一步：`dev check` 13 阶段（`da414-dc.log`）→ 证据回填 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-414 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da414-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-414）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

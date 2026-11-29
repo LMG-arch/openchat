@@ -5498,3 +5498,12 @@
 - **问题**：`AppViewModel.back()` / `go()` 切换屏幕时只更新 `screen`；若用户正在 Chat 录音，离开后麦克风仍被占用、tick job 继续运行、录音机继续录制，而目标页面没有录音控件，最终可能保存一条用户不可见的语音，并残留 `voiceUpload` / `microphoneNotice`。
 - **决定**：新增 `abandonVoiceCaptureIfLeavingChat(target)`，仅在「当前为 Chat、目标非 Chat、且 `voice is Recording`」时取消 tick job、`voiceRecorder.cancel()`、`voiceMachine.reset()`、清空 take 缓存与 `voiceUpload` / `microphoneNotice`，回到 `Idle`；`go()` 与 `back()` 在切换屏幕前调用。账号切换 / 退出既有的 `resetTransientState` 路径保持不变。
 - **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1；离开录音所在页面后仍占用麦克风并产出不可见语音属可复现的隐私/可用性缺陷；修复为纯客户端状态清理，不改路由、字段、错误码、事件、迁移、`contracts/`、AC / CT。仅对 `Recording` 生效，避免误伤上传/发送等其它状态；同页 `go(Chat)` 不触发。
+
+## D-A-414 `go(ProfileEdit)` 早返回绕过离开聊天录音清理
+
+- **问题**：D-A-413 的 `abandonVoiceCaptureIfLeavingChat(screen)` 位于 `go()` 的 `if (screen == AppScreen.ProfileEdit) { openProfileEditor(); return }` 之后。`go(AppScreen.ProfileEdit)` 直接改 `screen`，录音中的麦克风、tick job 与录音机不会被释放，界面切到资料编辑页后仍可能保存用户不可见的语音——与 D-A-413 已修缺陷同形。
+- **决定**：把守卫调用前移到 `ProfileEdit` 早返回之前，让 `go()` 的所有目标（含 `openProfileEditor()` 路径）统一先执行离开聊天清理；守卫语义不变（仅「当前 Chat、目标非 Chat、`voice is Recording`」触发）。
+- **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1；守卫应覆盖 `go()` 的全部出口，早返回不应成为绕过路径；纯客户端状态清理，不改路由、字段、错误码、事件、迁移、`contracts/`、AC / CT。
+- **判据**：`ChatLeaveVoiceTest` 增 1 项——Chat 录音中 `go(AppScreen.ProfileEdit)` → `screen=ProfileEdit`、麦克风 cancel +1、`voice=Idle`、`voiceUpload=null`。定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.ChatLeaveVoiceTest" --rerun-tasks` **5 / 0**（`D:/work/toolchain/tmp/da414-target.log`，EXIT=0）；**负向验证**：把守卫移回 `ProfileEdit` 早返回之后 → 新增项 **1 FAILED / 5**（其原 4 项不依赖早返回路径仍绿，`da414-negative.log`，EXIT=1），`git checkout` 还原后 `cmp` **RESTORED_IDENTICAL**；全量 `:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 306 tests / 0 failures / 0 errors**（305 → +1，`D:/work/toolchain/tmp/da414-full.log`，EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da414-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **边界**：不改 T-P8-02 缺席状态与 B-004 登记。
