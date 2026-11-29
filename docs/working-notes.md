@@ -11304,3 +11304,35 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da419-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。运行注意：`dev check` 的 Gradle 层需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`（Windows 下 PATH 中无扩展名的 `gradle` 脚本无法被 subprocess 启动，缺省会 FileNotFoundError）；Python 需 `D:\work\toolchain\venv-contract`（系统 Python 3.15 无 PyYAML）。
 - 已合回 `develop`，合并提交 **`edafb5d`**（分支提交 `ab718bd` / `364e322` / `2cf3c8e`）。工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：其它存储层「读取失败 / 局部损坏」判定面；账号级异步只读缓存已逐项核对无新缺口。先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-420 开工：身份文件部分缺失 / 不可读时静默重构身份并覆盖原文件（无 T 编号，终态质量加固；D-A-419 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-identity-partial-fail-closed`。
+
+### 已确认事实（读源码）
+- `ServerIdentityStore.load()` 需要三件套（`server_id.txt` / `identity-public.x509` / `identity-ec-private.pk8`）全部可读且非空才返回身份；任一缺失、读取异常或为空即返回 `null`。
+- `loadOrCreate()` 见到 `null` 无条件 `create()`：生成全新 EC 密钥与 UUID v7 server_id，并 `writeAtomically` **覆盖**三份文件。旧 server_id / 公钥 / 指纹被永久销毁。
+- 触发面：单文件损坏（磁盘位翻转、被截断、权限变化）、写创建过程中进程被杀（三份文件依次原子写，中间态留 1～2 份）、目录被部分清理。此前只有「全新安装三件全无」才应创建。
+- 后果与 T-P7-03 / 规格 10.6「重启保持同一身份」冲突：对端按 certFingerprint 绑定后会全部失配；本机 server_id 变更也不可追溯。与 D-A-403 / D-A-419「读取失败不得当空、不得回写」同一原则的残留口。
+- 现有 `ServerIdentityStoreTest` 仅覆盖全新安装、稳定重启、两机不同身份、UUID v7 与指纹格式；未覆盖部分损坏。
+
+### 决定（最保守，纯 Android server 模块）
+- `loadOrCreate()` 改为：
+  - 三份文件**全部不存在** → 首次安装，`create()`（原语义）。
+  - 三份文件**全部存在**且逐份可读、非空 → 返回既有身份（原语义）。
+  - 其余状态（存在 1～2 份；或 3 份但任一份读取失败 / 空白）→ 抛 `IdentityStoreException`（继承 `IllegalStateException`，消息列出缺失 / 不可读的文件名与该身份目录），**绝不创建、绝不覆盖**。
+- 新增 `IdentityStoreException`；`create()` / `writeAtomically` / `newServerId` / `fingerprint` 不动；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- 恢复路径（写进异常消息）：确认无可用身份后由运维删除身份目录再启动；不得由程序自动重建。
+
+### 判据计划（`ServerIdentityStoreTest`）
+- ① 已有完整身份后删除私钥文件 → `loadOrCreate()` 抛 `IdentityStoreException`；server_id / 公钥文件逐字节不变；未生成新文件。
+- ② 已有完整身份后把 `server_id.txt` 清空 → 抛异常；三份文件逐字节不变。
+- ③ 已有完整身份后删除公钥文件 → 抛异常；其余两份逐字节不变。
+- ④ 首次安装（空目录）仍正常创建并使用（回归既有行为）。
+- 负向：把 `loadOrCreate()` 改回「null 即 create」→ ①②③ 红；还原后逐字节一致。
+- 定向 `:server:android:testDebugUnitTest --tests ...ServerIdentityStoreTest` → 全量 Android server 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决定 → 实现异常与三分支判定 → 改/增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
