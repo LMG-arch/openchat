@@ -11395,3 +11395,6 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### D-A-421 门禁完成（2026-11-30）
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da421-dc.log`）；Python 单元 974 tests / 0 failed / 710.893s（即首次 10 分钟后台时限被杀的原因）。下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02。
+
+## 2026-11-30 D-A-421 收口
+- D-A-421 已合回 `develop`（合并 `7738b00`）；工作树零未提交改动。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
