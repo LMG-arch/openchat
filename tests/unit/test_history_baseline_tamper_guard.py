@@ -35,6 +35,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
 from openchatctl import release_check  # noqa: E402
+from _history_fixture import clean_seed_sha  # noqa: E402
 
 # 运行时拼装，避免本测试文件自身被 CK-13 命中（D-A-295 同型）。
 PHONE = "1" + "39" + "-" + "1234" + "-" + "5678"
@@ -72,7 +73,7 @@ class _RepoCase(unittest.TestCase):
         seeded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: seed probe")
         self.assertEqual(seeded.returncode, 0, f"seed 提交失败: {seeded.stderr}")
         _git(self.repo, "branch", "-m", "develop")
-        self.seed = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.seed = clean_seed_sha(self.repo)
 
     def _commit(self, rel: str, content: str, message: str = "T-P8-08: probe") -> str:
         target = self.repo / rel

@@ -33,7 +33,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools" / "openchatctl"))
 
-from openchatctl import release_check  # noqa: E402
+from openchatctl import privacy, release_check  # noqa: E402
+from _history_fixture import baseline_document, clean_seed_sha  # noqa: E402
 
 # 运行时拼装，避免本测试文件自身被 CK-13 命中（D-A-295 同型）。
 PHONE = "1" + "39" + "-" + "1234" + "-" + "5678"
@@ -74,17 +75,21 @@ class _RepoCase(unittest.TestCase):
         seeded = _git(self.repo, "commit", "-q", "-m", "T-P8-08: seed probe")
         self.assertEqual(seeded.returncode, 0, f"seed 提交失败: {seeded.stderr}")
         _git(self.repo, "branch", "-m", "develop")
-        self.baseline = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.baseline = clean_seed_sha(self.repo)
         self._write_baseline()
+
+    @staticmethod
+    def _baseline_document(sha: str) -> str:
+        return json.dumps({
+            "baseline_commit": sha,
+            "recorded_at": "2026-11-19",
+            "known_pre_baseline_hits": 0,
+        })
 
     def _write_baseline(self, sha: str | None = None) -> None:
         path = self.repo / release_check.HISTORY_CONTENT_BASELINE
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({
-            "baseline_commit": sha or self.baseline,
-            "recorded_at": "2026-11-19",
-            "known_pre_baseline_hits": 0,
-        }), encoding="utf-8")
+        path.write_text(self._baseline_document(sha or self.baseline), encoding="utf-8")
         # D-A-318：基线值以「首次引入提交」为不可变锚点，夹具必须真实提交它。
         _git(self.repo, "add", path.relative_to(self.repo).as_posix())
         done = _git(self.repo, "commit", "-q", "--no-verify", "-m", "T-P8-08: record baseline")
@@ -130,6 +135,13 @@ class _RepoCase(unittest.TestCase):
 
 
 class EvilMergeContentTests(_RepoCase):
+    def test_fixture_baseline_is_privacy_clean(self):
+        """夹具不得把随机 seed SHA 变成手机号误报（D-A-393）。"""
+        rules = privacy.load_rules(self.repo)
+        document = (self.repo / release_check.HISTORY_CONTENT_BASELINE).read_text(
+            encoding="utf-8")
+        self.assertEqual(privacy.scan_text(document, rules), [])
+
     def test_conflict_resolution_leak_is_red_and_names_merge_commit(self):
         self._conflicting_branches()
         merge_sha = self._merge_with_resolution(f"消解后的正文\n联系 {PHONE}\n")

@@ -10167,3 +10167,81 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - **2026-11-29 复核发现**：`dc391.log` 只到阶段 4 头 + 一次 Gradle `BUILD SUCCESSFUL`，随后是 Python 测试点输出即中止（无 `ALL 13 STAGES GREEN` / 无 `EXIT=`），上一会话结束时进程被终止，**不能作为门禁证据**。已用同一 `.dc8.sh` 环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc391-final.log`；完成后据实改写 D-A-391 门禁证据再提交、合回。
 - **2026-11-29 D-A-391 收口**：`dc391-final.log` **ALL 13 STAGES GREEN / `EXIT=0`**（unit 886 / 0、contract 23 / 0、CK-13 扫描 979 文件零命中、CK-14 OK）。D-A-391 决策与进度条目已据实改写 → 提交 → 合回 `develop` → 记录合并哈希。
 - **2026-11-29 D-A-391 合并**：分支 `feature/T-P8-08-int-truncation-sweep` 合回 `develop`，合并提交 **`d84d9fd`**。工作树零未提交改动；下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下一步：选下一项终态质量加固（无 T 编号），优先 stale-response / 结构守卫同族。
+
+## 2026-11-29 终态加固 D-A-392：控制台 API 客户端传输层错误分类（无 T 编号）
+
+### 任务与边界
+- 无新增 T 编号；T-P8-02 仍受 B-004 真机阻塞，按纪律缺席。
+- 范围：`web/console/src/api/client.js`（三页共用的 `request()`）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 发现的缺陷（先确认再动手）
+1. HTTP 非 2xx 且响应体是合法 JSON 但没有 `error` 字段（如网关返回 `{}`、`{"detail":...}`）时，
+   `request()` 当作成功返回，页面随后读取 `metadata.display_name` 抛 TypeError，界面白屏。
+2. 响应体为 JSON `null`（或字符串/数组）时，`body.error` 直接抛 TypeError，且无错误码。
+3. 非 JSON 响应被错误标注为 `OCH-7002`——该码在 `contracts/errors.yaml` 的语义是「迁移失败」，
+   与前端传输层失败无关（错误码误用）。
+4. 无超时：服务端不响应时 `fetch` 永久挂起，页面永远停在「正在加载…」。
+
+### 决定
+- `request(path, { timeoutMs = 30000, fetchImpl = globalThis.fetch } = {})`，AbortController 超时；
+  仅用于可测注入，页面调用不变。
+- 客户端本地失败码（非 `OCH-` 契约码，不进入白名单）：`CLIENT-TIMEOUT` / `CLIENT-NETWORK` /
+  `CLIENT-INVALID-RESPONSE` / `CLIENT-HTTP-ERROR`；服务端 `body.error.code` 原样保留。
+- 负响应判定顺序：服务端结构化 `error` 优先（保留其 code/retryable/retryAfterSeconds）→ 传输/解析失败 → 非 2xx。
+- 判据：`tests/unit/test_console_client_transport_guard.py` 用 node 真实执行 ESM 模块 + 注入 fetch。
+
+### 下一步
+- 改 client.js → 写 node 判据 6 项 → 定向 → 负向 → `dev check`。
+
+### 2026-11-29 D-A-392 执行记录（本轮）
+- `client.js` 重写 `request()`：AbortController 30s 超时 + `clearTimeout`；服务端结构化 error 优先；
+  JSON null / 数组 / 非对象判 `CLIENT-INVALID-RESPONSE`；非 2xx 无 error 判 `CLIENT-HTTP-ERROR`；
+  超时 `CLIENT-TIMEOUT`、断网 `CLIENT-NETWORK`（均 retryable）；不再误用 OCH-7002（`a89e9d5`）。
+- 判据 `tests/unit/test_console_client_transport_guard.py` 8 项：node 真实执行 ESM + 注入 fetch，
+  定向 **8 / 0**；负向（还原旧 client.js）**8 FAILED**（`da392-neg.log`），`cmp` RESTORED_IDENTICAL。
+- `npm run build`（`console-build-392.log`）**BUILD_EXIT=0**。
+- `dev check` 后台运行中（`dc392.log`）；绿后补决策与进度条目 → commit → 合回 develop。
+- **2026-11-29 会话中断复核**：`dc392b.log` 停在 Python 测试阶段、无 `ALL 13 STAGES GREEN` / 无 `EXIT=`，为会话结束导致的进程终止，**不作门禁证据**；工作树干净。已用同一环境变量集重跑完整 `dev check`，日志 `/d/work/toolchain/tmp/dc392c.log`。
+
+## 2026-11-29 终态加固 D-A-393：CK-14 夹具随机 SHA 撞手机号规则（跨轮续跑笔记）
+
+### 现象
+- `dc392c.log`：894 项单元测试 1 失败 —— `test_ck14_passes_on_full_repository`，
+  断言输出点名 `d7e5e7f7aed8 docs/privacy-history-content-baseline.json [手机号]`。
+- 单测单独运行 4/4 通过 → 非确定性 flake，与环境无关。
+
+### 根因（已实测确认）
+- 夹具 `tests/unit/test_shallow_history_guard.py` 的 `_FullRepoCase.setUp` 先提交 seed，
+  再把 seed SHA 写进 `docs/privacy-history-content-baseline.json` 并在**下一个提交**里提交；
+  历史内容闸扫描 baseline 之后的 `+` 行，于是随机 SHA 进入 CK-13 手机号正则的输入。
+- 40 位十六进制串中出现 `1[3-9]\d{9}` 的概率实测 **5 / 2000 ≈ 0.25%/次**（`privacy.scan_text` 实测）。
+  随机 SHA 恰好含 11 位纯数字片段即误报。
+- 生产侧同风险：真实 baseline 文件也是 baseline 之后提交，但当前 SHA 干净；属低概率残余风险，
+  本次只修夹具（不削弱 CK-13 生产判据）。
+
+### 决定
+- 在 `setUp` 中循环修正 seed 提交：若 baseline JSON 行被 CK-13 命中，则用递增
+  `GIT_COMMITTER_DATE` `git commit --amend --no-edit` 换 SHA，直到干净（上限 20 次，超出 fail）。
+- 新增独立判据 `test_fixture_baseline_line_is_privacy_clean`：直接断言夹具写入的 baseline JSON
+  不含任何隐私命中，防止将来退回。
+- 不动 `contracts/` / 路由 / 错误码 / 事件 / 迁移 / AC / CT；不改 `release_check` 生产逻辑。
+
+### 下一步
+1. 基于 `develop` 开 `feature/T-P8-08-ck14-fixture-sha-flake`，实现夹具修正 + 判据 + 决策 D-A-393，
+   定向跑 `tests.unit.test_shallow_history_guard` 多次（≥10 次循环确认无 flake），commit，合回 develop。
+2. 把 develop 合回 `feature/T-P8-08-console-client-transport`，重跑完整 `dev check`（新日志 `dc393.log`）。
+3. 绿后补 D-A-392 决策/进度条目与门禁证据 → commit → 合回 develop → 写回断点。
+
+### 2026-11-29 两次门禁复跑揭示系统性问题（已扩大修复面）
+- `dc392c.log` 红在 `test_shallow_history_guard`；修复后 `dc393.log` 又红在
+  `test_history_merge_content_guard.test_clean_merge_without_conflict_is_green`，命中内容同样是
+  `docs/privacy-history-content-baseline.json` 里的随机 seed SHA（`a210796f84fd…` 中的数字片段）。
+- 全仓排查：**13 个单元测试夹具**都写 `{"baseline_commit": <随机 SHA>}` 并在基线之后提交，
+  且都调用 `historical_content_hits` / `run_release_check` → 每次完整门禁有约 3% 的假红概率。
+- 改为共用助手 `tests/unit/_history_fixture.py`：`baseline_document(sha)` + `clean_seed_sha(repo)`
+  （自建 subprocess，不依赖各文件 `_git` 签名；amend 换 committer date 直到文档零命中，超 20 次抛错）。
+  13 个夹具全部接入；`shallow` / `merge` 两处再加「夹具基线文档必须干净」判据。
+- 定向：13 个模块 **110 / 0 通过**（263s）；**先红后绿**——把 `clean_seed_sha` 临时改为直接返回
+  含手机号形态的 SHA → `test_shallow_history_guard` **2 FAILED**（`_history_fixture.negbak` 备份，
+  `cmp` RESTORED_IDENTICAL）。下一步：commit → 完整 `dev check`（`dc393b.log`）→ 绿后补证据 → 合回 develop。
