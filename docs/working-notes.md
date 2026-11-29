@@ -11380,3 +11380,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决策 → 实现 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-421 实现与判据完成（2026-11-30）
+- 实现（`2ab71fd`）：`clearTmp()` 以 `Files.isDirectory(tmp, NOFOLLOW_LINKS)` 判定；`deleteRecursively(target, boundary)` 仅在 `Files.isDirectory(target, NOFOLLOW_LINKS)` 时下钻，链接条目由 `deleteIfExists` 删除链接本身；新增 `normalize().startsWith(tmp)` 边界守卫。普通文件 / 目录清空语义不变。
+- 判据（`DataRootTest` 12 → **14**）：① `tmp/escape` 链接指向数据根外 `outside/keep.txt` → `ensureStructure()` 后外部文件仍在、链接条目已删；② `tmp/nested/deeper/upload.part` 普通嵌套内容 → 全部清空且 `tmp/` 目录保留。
+- 定向：`:server:persistence-sqlite:test --tests "openchat.persistence.DataRootTest" --rerun-tasks` **14 / 0 / 0 skipped**（`da421-target.log` EXIT=0；本机符号链接创建成功，未走 Assumption 跳过）。
+- 负向：`deleteRecursively` 改回 `Files.isDirectory(target)`（跟随链接）→ **1 FAILED / 14**（恰为 ①，`da421-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **7 套件 / 62 tests / 0 failures / 0 errors**（60 → +2，`da421-full.log` EXIT=0）。
+- 下一步：`dev check`（`da421-dc.log`）→ 决策与进度证据 → commit → 合回 develop → 补记合并哈希。
