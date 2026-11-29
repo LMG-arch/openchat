@@ -11219,3 +11219,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-417）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮首个候选（审查 SUGGESTION-1，已坐实）：D-A-416 离屏取消媒体批次后 `sendMessage` 在途的 `delivery=SENDING` 幽灵行——`AppViewModel.kt` 语音 :2257 / 图片 :2001 在 upload 后加入 pending 行，取消跳过 SUCCESS / Failure 收尾；`loadMessages` :1666 只清 `serverMessageId != null` 的行，`retryMessage` :1785 只认 FAILED，重新 `openChat` :1611 按 conversationId 保留同行 → 永久「发送中」不可重试。修复方向：取消收尾把本批次 pending 行置 FAILED（复用 idempotencyKey 重试安全）或移除；语音 / 图片两条路径对称；负向单测在 `sendMessage` 入口阻塞后 `back()`。
+
+## 2026-11-30 D-A-417 收口 / 下一轮入口
+- D-A-417 已合回 `develop`（合并 `441635d`：`bbf448b` 计划+治理竞态审计 / `2a78244` 实现+判据 / `e816265` 审查交接 / `d5b4cf7` 门禁证据与决策）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开 `feature/T-P8-08-chat-leave-sending-ghost` 修复审查 SUGGESTION-1（D-A-418）。
