@@ -10292,3 +10292,14 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 上轮 `markRead` 账号归属守卫（`AppViewModel.kt:1552/1595`）仍在，未被回退。
 
 链路健康：STATUS 更新时间 08:35:58 新鲜；PID 16088=loop.ps1、11380=supervisor.ps1 经命令行核对真身，claude.exe 18424 活跃；无 STOP/QUOTA flag；loop.log 末行 08:29:18 第 71 轮进行中。历史 SURVEILLANCE-ALERT.txt 仍在（11-27 旧事件），本轮未新增告警、未重启。
+
+### 2026-11-29 D-A-394 执行记录（续）
+- 改 `api/client.js` + `ModerationPage.vue`（两处裸 fetch 收敛），判据 `test_console_client_transport_guard` 扩至 11 项，
+  定向 11/0；负向还原旧页面 → 1 FAILED，`cmp` RESTORED_IDENTICAL；`npm run build` EXIT=0。提交 `a89e9d5` 之后的
+  `2 个 commit`（实现+决策）。
+- 首跑完整门禁 `dc394.log`：CK-09 红 —— `test_console_routes_guard.test_method_scan_is_not_trivial`
+  （方法维度扫描 4 < 5）。根因：`CALL_SITE` 只认 `fetch(` / `adminRequest(`，登录改走 `request()` 后
+  `POST /api/admin/v1/sessions` 从扫描面消失。**不是放宽判据**：把 `request` 加入 `CALL_SITE`（绝对路径），
+  并为 `request` 的 `idempotentKey:` 选项补幂等判定；定向 11/0；负向摘掉 `|request` → 1 FAILED，RESTORED_IDENTICAL。
+  已提交。
+- 正在重跑完整 `dev check`（`dc394b.log`）。
