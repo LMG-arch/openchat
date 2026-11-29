@@ -5423,3 +5423,11 @@
 - **判据**：新增 `tests/unit/test_console_metadata_shape.py` **9 项**（node 真执行 `validateMetadata` + `MetadataLoadController.load()`，用例由契约 required 清单数据驱动）：合法完整 / 无选填 / 含未知附加字段均就绪；逐个删除契约每一条 required 路径 → 该路径出现在问题列表且整体为 `CLIENT-INVALID-RESPONSE`、不可重试、`data` 为空；`{}` / 数组根被拒；六类错误类型被拒；错误消息点名问题路径；另含源码守卫（`load()` 调用校验器、必填字段覆盖、选填字段不得进入 required 清单）。**先红后绿**：把 `if (problems.length > 0)` 临时改为 `if (false)` → **20 subtest FAILED**；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。定向 `test_console_metadata_shape` + `test_console_metadata_retry` → **25 / 0**。`npm run build` **EXIT=0**（24 modules / 98.75 kB）。
 - **门禁证据**：（待 dev check 完成回填）
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；只读取契约 schema，不改契约。
+
+## D-A-406 显式基线夹具的 seed SHA 未过卫生检查（2026-11-29）
+
+- **问题**：D-A-393 已为 13 个历史闸夹具统一接入 `_history_fixture.clean_seed_sha`，但 `tests/unit/test_history_content_guard.py` 的 `test_pre_baseline_content_is_out_of_scope` 是**第 14 个写入基线的位置**，仍直接用随机 `git rev-parse HEAD` 作为 `baseline_commit` 写进 `docs/privacy-history-content-baseline.json`。随机 40 位十六进制 SHA 约 0.25%/次含 `1[3-9]\d{9}` 手机号形态片段；基线文档本身在基线之后提交，其内容会被 CK-13 历史内容闸扫描，因此「基线前泄漏应出圈」的对照判据会随机假红（与 D-A-393 已修的系统性假红同型，只是漏了一个入口）。
+- **决定**：该处改用既有 `clean_seed_sha(self.repo)`，与其余 13 个夹具完全一致；不新增判据语义、不改 CK-13 / CK-14 生产扫描规则、不放宽任何 AC / CT。helper 本身 fail-closed（20 次修正仍撞规则即抛错），畸形态绝不落盘。
+- **依据**：规格 v1.1.3 硬约束 3（未脱密内容零进入历史）与 CK-13 判据不变；此改动只作用于**测试夹具的随机输入**，真实泄漏判据仍然逐字节扫描全部 tracked 文本文件。
+- **验证**：`test_history_content_guard` 定向 **10 / 0**（`D:/work/toolchain/tmp/` 本轮运行）；完整 `dev check` 与结果见 `docs/01-progress.md` 本轮条目。
+- **去重**：本条是 D-A-393 的遗漏入口收口，不是新一类问题；其余 13 个夹具已逐文件确认含 `clean_seed_sha`。

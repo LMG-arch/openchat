@@ -132,7 +132,11 @@ class PostBaselineContentTests(_RepoCase):
     def test_pre_baseline_content_is_out_of_scope(self):
         # 基线登记语义：既有历史无法整体改写，只做前向零新增复核。
         self._commit("notes/legacy.md", f"历史遗留 {PHONE}\n")
-        legacy_tip = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        # D-A-406：显式基线同样要过 seed SHA 卫生。基线文档本身在基线之后提交，
+        # 其内容会被历史内容闸扫描；随机 40 位 SHA 约 0.25%/次含手机号形态片段，
+        # 会让「基线前泄漏应出圈」的对照判据随机假红。clean_seed_sha 用递增
+        # committer date amend HEAD，换来一个基线文档零命中的真实提交。
+        legacy_tip = clean_seed_sha(self.repo)
         self._write_baseline(legacy_tip)
         self._commit("notes/readme.md", "干净内容\n")
         self.assertEqual(release_check.historical_content_hits(self.repo), [])

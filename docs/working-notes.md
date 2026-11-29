@@ -10721,3 +10721,19 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### D-A-405 门禁首轮（2026-11-29）
 - 首轮 `dev check`（`dc405.log`）**EXIT=4**：`dev test unit` 966 项中 1 失败，唯一失败为 `test_privacy_scan_surface_guard.ScanSurfaceTest.test_real_repo_surface_equals_all_tracked_text_files`——新增 `tests/unit/test_console_metadata_shape.py` 尚未被 `git ls-files` 跟踪，CK-13 扫描面含该文件而 tracked 集合不含，属表面守卫的预期差异，非代码缺陷。
 - 已实现+判据+决策提交 `1ef20b8`；复跑 `dev check`（`dc405b.log`）中。
+
+## 2026-11-29 D-A-406：test_history_content_guard 显式基线 seed SHA 未过卫生检查
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。工作树承接上一轮遗留：`tests/unit/test_history_content_guard.py` 的 `test_pre_baseline_content_is_out_of_scope` 已改为 `clean_seed_sha(self.repo)` 但未提交、未记录。
+
+### 现象与决定（已读源码确认）
+- D-A-393 的 13 夹具清单漏掉本文件第 14 个写基线入口（`_write_baseline(legacy_tip)`）；随机 SHA 约 0.25%/次撞手机号形态，基线文档在基线之后提交、会被历史内容闸扫描 → 对照判据随机假红。
+- 决定：改用既有 `_history_fixture.clean_seed_sha`；helper fail-closed；CK-13 / CK-14 生产规则零改动。
+
+### 已完成
+- 代码改动已在工作树（1 行调用 + 3 行注释）；定向 `test_history_content_guard` **10 / 0**。
+- 决策 D-A-406 已写入 `docs/decisions-auto.md`。
+
+### 下一步
+- 本分支同时承接 D-A-405（元信息必填字段守卫，已实现 1ef20b8）与本条 D-A-406；提交后跑一次完整 `dev check` 覆盖两者 → 合回 develop → 补记合并哈希 → 更新 01-progress。
