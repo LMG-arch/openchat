@@ -24,21 +24,36 @@ function clientError(code, message, extra = {}) {
  * 发送已登记接口请求并按三段封装返回响应体。
  *
  * @param {string} path 已登记接口路径
- * @param {{timeoutMs?: number, fetchImpl?: typeof fetch}} [options]
- *   仅用于测试注入；业务页面一律使用缺省值。超时覆盖「连接 + 响应体读取」全程。
+ * @param {{
+ *   timeoutMs?: number,
+ *   fetchImpl?: typeof fetch,
+ *   method?: string,
+ *   headers?: Record<string, string>,
+ *   body?: unknown,
+ *   authToken?: string | null,
+ *   idempotentKey?: string | null,
+ * }} [options]
+ *   `timeoutMs` / `fetchImpl` 仅用于测试注入；业务页面一律使用缺省值。
+ *   超时覆盖「连接 + 响应体读取」全程，GET 与写请求同一套判据。
  */
 export async function request(path, options = {}) {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
+  const headers = { 'X-Openchat-Api-Version': API_VERSION, ...(options.headers ?? {}) }
+  const init = { method: options.method ?? 'GET', headers, signal: null }
+  if (options.authToken) headers.Authorization = `Bearer ${options.authToken}`
+  if (options.idempotentKey) headers['X-Openchat-Idempotency-Key'] = options.idempotentKey
+  if (options.body !== undefined) {
+    headers['Content-Type'] ??= 'application/json'
+    init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body)
+  }
   const controller = new AbortController()
+  init.signal = controller.signal
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   let response
   try {
     try {
-      response = await fetchImpl(path, {
-        headers: { 'X-Openchat-Api-Version': API_VERSION },
-        signal: controller.signal,
-      })
+      response = await fetchImpl(path, init)
     } catch (exc) {
       if (controller.signal.aborted || exc?.name === 'AbortError') {
         throw clientError(

@@ -10,6 +10,7 @@
 // 未登记接口一律不调用；页面不自造字段、不伪造数据（R75 禁止空接口）。
 // 管理员令牌只存本页内存 + sessionStorage（页面关闭即失效；令牌不落服务端、不进备份）。
 import { computed, onMounted, ref } from 'vue'
+import { request } from '../api/client.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
 const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
@@ -63,34 +64,19 @@ function ownsReportResponse(requestId, epoch, requestedFilter) {
     && requestedFilter === statusFilter.value
 }
 
-/** 管理面统一调用：管理员令牌走 Authorization: Bearer（H08 分离），统一三段封装解包。 */
+/**
+ * 管理面统一调用：管理员令牌走 Authorization: Bearer（H08 分离），统一三段封装解包。
+ * 传输层（超时 / 断网 / 非 JSON / 非 2xx 无 error）一律走 `api/client.js` 的加固
+ * `request()`，与总览 / 注册 / 设置三页同一套判据（D-A-392 / D-A-394）：
+ * 超时不再永久挂起，传输失败标 `CLIENT-*`，不误用 `OCH-7002`（迁移失败码）。
+ */
 async function adminRequest(path, { method = 'GET', body = null, idempotent = false } = {}) {
-  const headers = {
-    'X-Openchat-Api-Version': 'v1',
-    Authorization: `Bearer ${token.value}`,
-  }
-  if (idempotent) headers['X-Openchat-Idempotency-Key'] = `console-${crypto.randomUUID()}`
-  if (body !== null) headers['Content-Type'] = 'application/json'
-  const response = await fetch(`/api/admin/v1${path}`, {
+  return request(`/api/admin/v1${path}`, {
     method,
-    headers,
-    body: body === null ? undefined : JSON.stringify(body),
+    authToken: token.value,
+    idempotentKey: idempotent ? `console-${crypto.randomUUID()}` : null,
+    body: body === null ? undefined : body,
   })
-  let payload
-  try {
-    payload = await response.json()
-  } catch {
-    const err = new Error(`响应不是 JSON（HTTP ${response.status}）`)
-    err.code = 'OCH-7002'
-    throw err
-  }
-  if (payload.error) {
-    const err = new Error(payload.error.message || `请求失败（${payload.error.code}）`)
-    err.code = payload.error.code
-    err.retryable = payload.error.retryable === true
-    throw err
-  }
-  return payload
 }
 
 async function login() {
@@ -102,22 +88,12 @@ async function login() {
   busy.value = true
   loginError.value = null
   try {
-    // 登录路由不接受旧令牌，单独一次不带 Authorization 的调用
-    const response = await fetch('/api/admin/v1/sessions', {
+    // 登录路由不接受旧令牌，单独一次不带 Authorization 的调用（同上走加固传输层）
+    const payload = await request('/api/admin/v1/sessions', {
       method: 'POST',
-      headers: {
-        'X-Openchat-Api-Version': 'v1',
-        'X-Openchat-Idempotency-Key': `console-login-${crypto.randomUUID()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ username: username.value.trim(), password: password.value }),
+      idempotentKey: `console-login-${crypto.randomUUID()}`,
+      body: { username: username.value.trim(), password: password.value },
     })
-    const payload = await response.json()
-    if (payload.error) {
-      const err = new Error(payload.error.message || '登录失败')
-      err.code = payload.error.code
-      throw err
-    }
     if (epoch !== sessionEpoch) return
     setToken(payload.data.admin_token)
     password.value = ''
