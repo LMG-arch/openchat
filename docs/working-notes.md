@@ -10737,3 +10737,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 - 本分支同时承接 D-A-405（元信息必填字段守卫，已实现 1ef20b8）与本条 D-A-406；提交后跑一次完整 `dev check` 覆盖两者 → 合回 develop → 补记合并哈希 → 更新 01-progress。
+
+## 2026-11-29 D-A-406 收口进行中（本轮）
+
+- D-A-405 门禁证据已回填 `ea766ce`（dc406b：ALL 13 GREEN / unit 966 / 0）。
+- D-A-406 代码 `d7dd99b` 已在分支上；本轮跑完整 `dev check`（`D:/work/toolchain/tmp/dc406c.log`）覆盖 D-A-405 + D-A-406 同树。
+- 绿后：回填 D-A-406 门禁证据 → 01-progress 新增条目 → commit → 合回 develop → 补记合并哈希。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
