@@ -10843,3 +10843,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 读 `AppViewModel.init` 与 `AppContainer` 的恢复入口，确认 `registry.lastActive` 的恢复是否走 `switchTo`；随后按判据实现。
+
+### D-A-409 实现完成（2026-11-29）
+- 勘察结论修正：`AppContainer.restoreSession()` 全仓无调用点，冷启动恒为 `ModeSelection`，不存在「启动自动恢复死路」；该面不成立，未做无依据改动。
+- 实际缺陷：`Registry` 读失败与空表不可区分，变更方法以空表为基底写回 → 单字节损坏后下一次增删抹掉全部服务器 / 账号条目。
+- 已实现：`RegistryRead` 三态 + `mutate` fail-closed（`Unreadable` 不写盘、原字节保留）+ `unreadableKeys()` 诊断；只读视图契约不变。
+- 判据：新增 `RegistryCorruptionTest` **8 / 0**；负向还原 `mutate` 旧分支 → **4 FAILED**，`cmp RESTORED_IDENTICAL`；全量 `:client:android:testDebugUnitTest --rerun-tasks` **47 套件 / 289 tests / 0 failures**（281 → +8，`D:/work/toolchain/tmp/da409-full.log`）。
+- 下一步：commit → `dev check` 13 阶段（da409-dc.log）→ 证据回填 → 合回 develop → 补记合并哈希。
