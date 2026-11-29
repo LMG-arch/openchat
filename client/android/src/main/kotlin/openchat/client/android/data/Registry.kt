@@ -17,28 +17,40 @@ class Registry(
     private val serverSerializer = ListSerializer(ServerProfile.serializer())
     private val accountSerializer = ListSerializer(AccountSummary.serializer())
 
-    fun servers(): List<ServerProfile> = read(SERVERS_KEY, serverSerializer)
+    fun servers(): List<ServerProfile> = view(SERVERS_KEY, serverSerializer)
 
-    fun addServer(profile: ServerProfile): List<ServerProfile> {
-        val next = servers().filterNot { it.serverId == profile.serverId } + profile
-        write(SERVERS_KEY, serverSerializer, next)
-        return next
-    }
+    fun addServer(profile: ServerProfile): List<ServerProfile> =
+        mutate(SERVERS_KEY, serverSerializer) { current ->
+            current.filterNot { it.serverId == profile.serverId } + profile
+        }
 
     fun removeServer(serverId: String) {
-        write(SERVERS_KEY, serverSerializer, servers().filterNot { it.serverId == serverId })
+        mutate(SERVERS_KEY, serverSerializer) { current ->
+            current.filterNot { it.serverId == serverId }
+        }
     }
 
-    fun accounts(): List<AccountSummary> = read(ACCOUNTS_KEY, accountSerializer)
+    fun accounts(): List<AccountSummary> = view(ACCOUNTS_KEY, accountSerializer)
 
-    fun addAccount(account: AccountSummary): List<AccountSummary> {
-        val next = accounts().filterNot { it.key == account.key } + account
-        write(ACCOUNTS_KEY, accountSerializer, next)
-        return next
-    }
+    fun addAccount(account: AccountSummary): List<AccountSummary> =
+        mutate(ACCOUNTS_KEY, accountSerializer) { current ->
+            current.filterNot { it.key == account.key } + account
+        }
 
     fun removeAccount(key: ServerAccountKey) {
-        write(ACCOUNTS_KEY, accountSerializer, accounts().filterNot { it.key == key })
+        mutate(ACCOUNTS_KEY, accountSerializer) { current ->
+            current.filterNot { it.key == key }
+        }
+    }
+
+    /**
+     * Keys whose persisted JSON cannot be decoded right now. Diagnostics only:
+     * the views above still render an empty list so a corrupt index cannot
+     * crash the switcher.
+     */
+    fun unreadableKeys(): Set<String> = buildSet {
+        if (read(SERVERS_KEY, serverSerializer) is RegistryRead.Unreadable) add(SERVERS_KEY)
+        if (read(ACCOUNTS_KEY, accountSerializer) is RegistryRead.Unreadable) add(ACCOUNTS_KEY)
     }
 
     fun find(key: ServerAccountKey): AccountSummary? = accounts().firstOrNull { it.key == key }
@@ -62,9 +74,49 @@ class Registry(
         backing.removeBestEffort(appPrefix + LAST_ACTIVE_KEY)
     }
 
-    private fun <T> read(key: String, serializer: kotlinx.serialization.KSerializer<List<T>>): List<T> {
-        val raw = backing.getString(appPrefix + key) ?: return emptyList()
-        return runCatching { json.decodeFromString(serializer, raw) }.getOrElse { emptyList() }
+    /**
+     * Distinguish "no index yet" from "index is present but unreadable"
+     * (D-A-409, same family as D-A-350 / D-A-403). Collapsing the second case
+     * into an empty list used to make the next mutation write a list built on
+     * top of that emptiness, permanently erasing every other server/account
+     * entry after a single corrupt byte.
+     */
+    internal sealed interface RegistryRead<out T> {
+        data object Missing : RegistryRead<Nothing>
+        data class Loaded<T>(val value: List<T>) : RegistryRead<T>
+        data object Unreadable : RegistryRead<Nothing>
+    }
+
+    private fun <T> read(
+        key: String,
+        serializer: kotlinx.serialization.KSerializer<List<T>>,
+    ): RegistryRead<T> {
+        val raw = backing.getString(appPrefix + key) ?: return RegistryRead.Missing
+        return runCatching { RegistryRead.Loaded(json.decodeFromString(serializer, raw)) }
+            .getOrElse { RegistryRead.Unreadable }
+    }
+
+    private fun <T> view(
+        key: String,
+        serializer: kotlinx.serialization.KSerializer<List<T>>,
+    ): List<T> = when (val loaded = read(key, serializer)) {
+        is RegistryRead.Loaded -> loaded.value
+        RegistryRead.Missing, RegistryRead.Unreadable -> emptyList()
+    }
+
+    /**
+     * Apply [transform] and persist it. An unreadable index is left byte-for-byte
+     * untouched: overwriting it with a list derived from "empty" would destroy
+     * entries that are merely unparsable right now (D-A-409).
+     */
+    private fun <T> mutate(
+        key: String,
+        serializer: kotlinx.serialization.KSerializer<List<T>>,
+        transform: (List<T>) -> List<T>,
+    ): List<T> = when (val loaded = read(key, serializer)) {
+        is RegistryRead.Loaded -> transform(loaded.value).also { write(key, serializer, it) }
+        RegistryRead.Missing -> transform(emptyList()).also { write(key, serializer, it) }
+        RegistryRead.Unreadable -> emptyList()
     }
 
     private fun <T> write(

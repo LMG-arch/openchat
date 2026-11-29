@@ -10819,3 +10819,36 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 门禁 / 契约 / Python 单测必须用 `D:\work\toolchain\venv-contract\Scripts\python.exe`（3.13.7，含 PyYAML 6.0.3）；系统 `C:\Python315\python.exe`（3.15.2）无 `yaml` 模块，直接 `python -m openchatctl dev check` 会在 import 阶段 EXIT=1。
 - Gradle 无 wrapper，用 `D:\tools\gradle-8.14.2\bin\gradle`；Android 测试需本文前述局部 SDK 子 shell 变量。
 - `dev check` 阶段 7 用 `subprocess.run(["gradle", ...])`（无 `OPENCHATCTL_GRADLE_HOME` 时从 PATH 解析裸名）；Windows 下 PATH 里的 `gradle` 是无扩展脚本会 `FileNotFoundError`。必须设 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`（与 `OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`），阶段 7 才会走 `bin/gradle.bat`。
+
+## 2026-11-29 D-A-409 开工：冷启动 lastActive 账号的会话有效性（无 T 编号，终态质量加固；D-A-404 / D-A-408 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；本轮继续终态质量加固，不新增 T 编号、不改 AC / CT / 契约。
+- 分支（原 `feature/T-P8-08-account-pref-defaults` 无提交，已重命名）`feature/T-P8-08-startup-session-restore`。
+
+### 前置决定：CFG-20/21/22 不接线（KI-018 取舍）
+- 勘察结论：全仓 `.kt` / `.sql` / 契约中无 DND / 主动消息域实现面（`grep dnd|proactive|preference` 零命中），`config_dict.json` CFG-20/21/22 仅有登记。接线必须凭空造 DND 域与契约字段 → 违反白名单与「禁止桩实现」，**保持 `UNWIRED` 快照不动**，理由已在该快照内写明（v0.1.0 无实现面）。这与 KI-018 剩余项的既有处置一致，无需新增决策条目。
+
+### 设计决定（D-A-409）
+- 候选面（来自审查交接 2026-11-29 21:01）：登录页 / 冷启动路径的会话有效性。
+- 冷启动恢复 `lastActive` 账号时，若其存储会话缺失或 JSON 损坏，必须与 D-A-404（手动切号）同口径落到认证页，禁止进入无登录入口的 Home 死路；且不得打开 live 连接。
+- 无论缺陷是否存在，先写判据再验证：新增 `StartupSessionRestoreTest`（无会话 / 损坏 JSON / 有效会话回归），若现状已正确则以判据固化并记录「无缺陷」；若错误则修复 `AppViewModel` 初始化路径。
+
+### 已完成步骤
+1. [x] 读 working-notes / progress / 审查交接，定位候选面
+2. [x] 分支重命名 + 本笔记落盘提交
+3. [ ] 勘察 `AppViewModel` init（737 附近）冷启动恢复路径
+4. [ ] 新增判据 → 先红后绿（或固化正确行为）
+5. [ ] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
+
+### 下一步
+读 `AppViewModel.init` 与 `AppContainer` 的恢复入口，确认 `registry.lastActive` 的恢复是否走 `switchTo`；随后按判据实现。
+
+### D-A-409 实现完成（2026-11-29）
+- 勘察结论修正：`AppContainer.restoreSession()` 全仓无调用点，冷启动恒为 `ModeSelection`，不存在「启动自动恢复死路」；该面不成立，未做无依据改动。
+- 实际缺陷：`Registry` 读失败与空表不可区分，变更方法以空表为基底写回 → 单字节损坏后下一次增删抹掉全部服务器 / 账号条目。
+- 已实现：`RegistryRead` 三态 + `mutate` fail-closed（`Unreadable` 不写盘、原字节保留）+ `unreadableKeys()` 诊断；只读视图契约不变。
+- 判据：新增 `RegistryCorruptionTest` **8 / 0**；负向还原 `mutate` 旧分支 → **4 FAILED**，`cmp RESTORED_IDENTICAL`；全量 `:client:android:testDebugUnitTest --rerun-tasks` **47 套件 / 289 tests / 0 failures**（281 → +8，`D:/work/toolchain/tmp/da409-full.log`）。
+- 下一步：commit → `dev check` 13 阶段（da409-dc.log）→ 证据回填 → 合回 develop → 补记合并哈希。
+- **门禁证据（2026-11-29）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da409-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **996 文件**零命中、CK-14 OK）。
+- **下一步**：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造），继续终态质量加固。
