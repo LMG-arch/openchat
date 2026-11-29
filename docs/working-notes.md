@@ -11082,5 +11082,14 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `ChatLeaveVoiceTest` 增：① 播放中 `back()` → 平台 stop +1、`voicePlayback` Idle；② 播放中 `go(Home)` → 同上；③ `go(Chat)`（未离开）→ 播放不被打断；④ 播放中离开后进入其它聊天 `openChat` 回归不受影响。
 - 负向：移除守卫内播放停止分支 → ①② FAILED、③ 绿，`cmp` 验证还原。
 
-### 下一步
-改 `abandonVoiceCaptureIfLeavingChat` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+### D-A-415 实现与判据完成（2026-11-30）
+- 实现：`abandonVoiceCaptureIfLeavingChat` 在「当前 Chat → 目标非 Chat」确认后，先对 `voicePlayback` 为 Playing / Paused 调用既有 `stopVoicePlayback()`，再执行原录音清理（提交 `95c2ee9`）。
+- 判据：`ChatLeaveVoiceTest` 增至 **9 项**（播放中 back / 播放中 go(Home) / 留在 Chat 不误伤 / 录音与播放并存离开）。定向 **9 / 0**（`da415-target2.log`，EXIT=0）。
+- 负向：临时移除守卫内播放停止分支 → **3 FAILED / 9**（back、go(Home)、并存三例；留在 Chat 与录音用例仍绿），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**（`da415-negative2.log`，EXIT=1）。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 310 tests / 0 failures / 0 errors**（306 → +4，`D:/work/toolchain/tmp/da415-full2.log`，EXIT=0）。
+- 环境备注：`dev check` 须用 `D:/work/toolchain/venv-contract/Scripts/python.exe`（含 PyYAML；系统 Python 3.15 无 yaml）。
+
+### D-A-415 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da415-dc3.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**（`Ran 974 tests in 742.324s`）；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-415）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
