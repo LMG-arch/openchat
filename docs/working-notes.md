@@ -11257,3 +11257,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：注释两处 `markOutgoingFailed` → **2 FAILED / 11**（仅新增两例，`da418-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 319 tests / 0 failures / 0 errors**（317 → +2，`D:/work/toolchain/tmp/da418-full.log`，EXIT=0）。
 - 下一步：`dev check`（`da418-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-418 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da418-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-418）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
