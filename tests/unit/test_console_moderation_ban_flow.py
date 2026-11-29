@@ -14,7 +14,9 @@
 3. 第一步非 OCH-4002：原样抛出，第二步不得执行（不得把传输错误当成「已处置」）；
 4. 第一步 OCH-4002 + 第二步失败：错误照常抛出且携带 `preconditionSatisfied=true`，
    页面据此提示「处置已记录，请重试封禁执行」；
-5. 缺少 reason：调用前拒绝，不发起任何请求。
+5. 第一步成功 + 第二步失败：错误同样携带 `preconditionSatisfied=true`（真实主路径，
+   D-A-400）；
+6. 缺少 reason：调用前拒绝，不发起任何请求。
 
 零路由 / 字段 / 错误码 / 事件 / 迁移 / 契约改动。
 """
@@ -129,6 +131,26 @@ await run('second_failure_marks_precondition', async () => {
   }
 })
 
+await run('first_success_second_failure_marks_precondition', async () => {
+  const calls = []
+  const request = async (path) => {
+    calls.push(path)
+    if (path.includes('/resolution')) return { data: { action: 'ban' } }
+    throw mkError('CLIENT-TIMEOUT')
+  }
+  try {
+    await banWithResolution({ request, reportId: 'r1', accountId: 'a1', reason: 'serious-violation' })
+    return { calls, threw: false }
+  } catch (exc) {
+    return {
+      calls,
+      threw: true,
+      code: exc?.code ?? null,
+      preconditionSatisfied: exc?.preconditionSatisfied ?? null,
+    }
+  }
+})
+
 await run('missing_reason_rejected', async () => {
   let called = false
   const request = async () => { called = true; return { data: {} } }
@@ -224,6 +246,21 @@ class ConsoleModerationBanFlowTest(unittest.TestCase):
             "第二步失败必须标记前置已达成，页面才能提示「处置已记录，请重试封禁执行」",
         )
         self.assertEqual(2, len(result["calls"]))
+
+    def test_first_success_second_failure_also_marks_precondition(self) -> None:
+        """真实主路径：第一步成功落库、第二步失败，同样必须标记前置已达成。"""
+        result = self.case("first_success_second_failure_marks_precondition").get("result")
+        self.assertIsNotNone(result, self.case("first_success_second_failure_marks_precondition"))
+        self.assertTrue(result["threw"])
+        self.assertEqual("CLIENT-TIMEOUT", result["code"])
+        self.assertIs(
+            True,
+            result["preconditionSatisfied"],
+            "第一步成功、第二步失败时也必须标记，否则用户看不到「处置已记录」",
+        )
+        self.assertEqual(2, len(result["calls"]))
+        self.assertTrue(result["calls"][0].endswith("/moderation/reports/r1/resolution"))
+        self.assertTrue(result["calls"][1].endswith("/moderation/accounts/a1/ban"))
 
     def test_missing_reason_is_rejected_before_any_request(self) -> None:
         result = self.case("missing_reason_rejected").get("result")

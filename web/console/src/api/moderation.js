@@ -33,8 +33,9 @@ export function isAlreadyResolvedError(exc) {
  * @param {string} [options.note] 处置理由（第一步）
  * @param {string} [options.idempotentKey] 业务稳定幂等键前缀；缺省按举报派生
  * @returns {Promise<{preconditionSatisfied: boolean, payload: object}>}
- *        `preconditionSatisfied` 为 true 表示第一步因「已处置」被跳过，
- *        调用方应把第二步失败提示为「处置已记录，请重试封禁执行」。
+ *        成功返回时 `preconditionSatisfied=true` 表示第一步因「已处置」被跳过；
+ *        第二步失败时抛出的错误**始终**携带 `preconditionSatisfied=true`（执行到第二步
+ *        即说明前置处置已达成），调用方据此提示「处置已记录，请重试封禁执行」。
  */
 export async function banWithResolution({
   request,
@@ -78,7 +79,11 @@ export async function banWithResolution({
     })
     return { preconditionSatisfied, payload }
   } catch (exc) {
-    if (preconditionSatisfied && exc && typeof exc === 'object') {
+    // 执行到第二步即说明前置处置已达成：第一步成功落库，或第一步返回 OCH-4002
+    // 被判为「已处置」（置于上方 preconditionSatisfied=true）。两种情况都必须给
+    // 错误打标，页面才能提示「处置已记录，请重试封禁执行」；否则用户看到裸超时 /
+    // 令牌过期提示，误以为什么都没发生，而举报已 resolved、封禁入口也随之消失。
+    if (exc && typeof exc === 'object') {
       exc.preconditionSatisfied = true
     }
     throw exc

@@ -7,7 +7,8 @@
 
 本判据用 node 真实执行 `web/console/src/api/moderation.js` 的纯函数
 `classifyMutationFailure()`，覆盖：普通 2001 退回登录、2001 且前置处置已落库时保留
-「处置已记录」、其它前置已达成错误按 retryable 追加后缀、普通错误原样返回。
+「处置已记录」、其它前置已达成错误按 retryable 追加后缀、普通错误原样返回；
+并以真实 `banWithResolution` 链路（第一步成功、第二步 2001）验证标记不会丢失（D-A-400）。
 
 另含源码守卫：页面必须定义并调用 `applyMutationFailure`，三个写操作 catch 全部走该入口，
 退回登录时必须 `setToken('')` 并展示一次性提示，登录卡片必须渲染 `loginNotice`。
@@ -89,6 +90,30 @@ out.push({
   })
 }
 
+{
+  // 真实链路（D-A-400）：第一步成功落库、第二步遇 2001，而不是手工塞 preconditionSatisfied。
+  const { banWithResolution } = mod
+  let captured = null
+  const request = async (path) => {
+    if (path.includes('/resolution')) return { data: { action: 'ban' } }
+    throw mk('管理员凭据已过期', { code: 'OCH-2001' })
+  }
+  try {
+    await banWithResolution({ request, reportId: 'r1', accountId: 'a1', reason: 'serious-violation' })
+  } catch (exc) {
+    captured = exc
+  }
+  const outcome = classifyMutationFailure(captured)
+  out.push({
+    name: 'first_success_second_2001_real_chain',
+    result: {
+      logout: outcome.logout,
+      message: outcome.message,
+      preconditionSatisfied: captured?.preconditionSatisfied ?? null,
+    },
+  })
+}
+
 console.log(JSON.stringify(out))
 """
 
@@ -138,6 +163,15 @@ class ConsoleModerationSessionExpiryTest(unittest.TestCase):
         self.assertIn("管理员凭据已过期", message, "必须保留服务端原始原因")
         self.assertIn("处置已记录", message, "第一步已落库的信息不得因过期丢失")
         self.assertIn("重新登录", message)
+
+    def test_real_chain_first_success_second_2001_keeps_precondition_notice(self) -> None:
+        """真实主路径：第一步成功、第二步遇 2001，不得丢失「处置已记录」。"""
+        result = self.result("first_success_second_2001_real_chain")
+        self.assertTrue(result["logout"], "令牌过期必须退回登录态")
+        self.assertIs(True, result["preconditionSatisfied"], "第二步失败必须标记前置已达成")
+        self.assertIn("管理员凭据已过期", result["message"], "必须保留服务端原始原因")
+        self.assertIn("处置已记录", result["message"])
+        self.assertIn("重新登录", result["message"])
 
     def test_retryable_precondition_keeps_error_with_retry_hint(self) -> None:
         result = self.result("retryable_precondition")
