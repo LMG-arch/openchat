@@ -10593,3 +10593,58 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 定向 **16 / 0**；负向禁用晚到守卫 → **2 FAILED**，`cmp` RESTORED_IDENTICAL；`npm run build` **EXIT=0**（`da402-build.log`）。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`dc402.log`；unit **957 / 0**（941→+16）、contract 23 / 0、CK-13 992 文件零命中、CK-14 OK）。
 - 下一步：commit → 合回 develop → 补记合并哈希 → **下一任务编号 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
+
+## 2026-11-29 D-A-403：手机服务器启动恢复把「outbox 读取失败」当成「空队列」并立即覆盖 → 未确认队列被清空
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-outbox-read-guard`。
+
+### 现象（已读源码确认）
+- `server/android/.../store/ServerStateStore.kt` 的 `OutboxStore.load()` 用 `try { readAllLines } catch (IOException) { emptyList() }`，把「文件不存在」与「文件存在但读失败」混为一谈。
+- `recoverOnStartup()` 无条件 `save(outcome.entries)`：读失败 → entries 空 → 原子重写为空文件，**未确认队列（AC-24「未确认队列已保留」）被静默清空**；服务随后照常启动并接受流量。
+- 触发面真实：Android FBE 未解锁/存储瞬时故障、介质错误等都会让读取抛 IOException。
+
+### 决定
+- 新增 `OutboxLoad`（Missing / Loaded / Unreadable），读取失败保留原因，绝不视作空队列。
+- `recoverOnStartup()`：Unreadable → **不写盘**、返回 `RecoveryOutcome(readError=...)`；Missing/Loaded 行为不变（Loaded 照旧纠正 SENDING/无序号 DELIVERED 后落盘）。
+- `RecoveryOutcome` 增 `readError: String? = null`（默认值保持既有构造兼容）。
+- `OpenchatServerService.handleStart`：`readError != null` → `enterFailed("未确认队列无法读取…")` 并拒绝启动，保护文件不被覆盖。
+- 读取函数做成构造参数注入（文件 IO 边界），便于 JVM 判据注入 IOException。
+
+### 下一步
+改 `ServerStateStore.kt` / `OutboxRecovery.kt` / 服务接线 → 新增判据（读失败不覆盖、文件字节不变、无 tmp 残留、Missing 不造文件）→ 先红后绿 + 负向 → 定向 gradle test → dev check → 决策/进度 → commit → 合回 develop。
+
+## 审查交接 2026-11-29 16:52
+
+### 边界（必读）
+本段为只读增量审查的交接记录，不含源码缺陷修复项。**不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；凡需改契约的发现一律停下登记待裁决，本段无此类事项。**
+
+### 审查范围
+- 基线 `26ce014` → 审查 HEAD `7486873`，共 23 个新提交（审查期间 HEAD 稳定于此）。
+- 含源码改动：`06dc6f1`（D-A-400，上轮 banWithResolution precondition 交接修复）、`89f032a`（D-A-401，Android `HttpTimeout`）、`e526bb1`（D-A-402，元信息页可重试加载 + `metadataLoad.js` / `useMetadata.js`）。其余为计划 / 决策 / 门禁 / 合并哈希补记文档。
+- 工作区另有 agent 在办的 D-A-403（outbox 读失败防护，4 个 Kotlin 未提交）——本次只读观察其方向，未修改、未交接。
+
+### 交叉验证结论
+- **上轮交接已闭合**：D-A-400 `banWithResolution` 第二步 catch 无条件打 `preconditionSatisfied=true`（`web/console/src/api/moderation.js:81-89`），覆盖「第一步成功+第二步失败」主场景；`classifyMutationFailure`（:172-188）OCH-2001 优先、precondition 保留，语义一致，无回归。
+- **D-A-401 成立**：`defaultHttpClient()` 注入 `HttpTimeout`（connect 10s / socket 30s / request 不设），生产经 `AppContainer.kt:49` 接入；`ApiClientTimeoutTest` 用真实 ServerSocket 静默/拒连两例，注入 300ms 量级断言耗时与 `ApiFailure.Network` 归类，负向有效、无虚假保证。`requestTimeoutMillis` 不设为大文件传输的明确权衡，不判缺陷。
+- **D-A-402 成立**：`metadataLoad.js` 单调 attempt 序号丢弃晚到响应（:105-130）、`load()` 永不抛；`useMetadata.js` 用 `disposed` 防卸载后写 ref；三页错误态渲染 `metadataErrorView` 并提供重试。契约 `server.schema.json:111-121` 明示 `federation`/`registration`/`media` 必填，模板直接解引用不会因字段缺失崩溃；`transcription`/`push`/`relay` 可选且模板各有 `v-if` 守卫。`test_console_metadata_retry.py` 16 项含 stale / retry / retry_keeps_previous_data，负向禁用守卫 2 FAILED。
+
+### 深度审查的新面（前几轮未覆盖，均判无缺陷）
+- `SessionController.kt` / `LiveConnection.kt`：`activate → closeLive → scoped.activate → setLastActive` 顺序正确；`SyncPollingConnection.close()` 置 `job=null` 后 `open()` 可重开，`isOpen` 取 `job?.isActive`；`api.sync` 内部吞 Throwable 为 `ApiFailure`，协程不异常泄漏。「单账号单连接」契约成立。
+- Android `data/` 全存储面：`AndroidAdapters.kt:23-37` 严格 `commit()` + `requirePersisted`；`KeyValueStore.putStringBestEffort` 仅捕 PersistenceException；`DraftStore` / `MomentDraftStore` / `ModePreferences` / `ThemePreferences` / `Registry` 均已按前几轮加固，无 apply/commit 遗漏。
+- outbox 持久化：`ServerStateStore.save` / `OutboxStore.save` 均 tmp + `ATOMIC_MOVE`；`inspect()` 区分 Missing/Loaded/Unreadable，生产仅 `OpenchatServerService:111` 调 `recoverOnStartup()`，`load()` 只被测试调用——Unreadable 不落盘路径成立（D-A-403 在办方向正确）。
+
+### 本轮发现
+**0 条新缺陷、0 条交接修复项。** 上轮 banWithResolution precondition 缺口已闭合，无回归。
+
+### 去重提醒（勿重复报）
+banWithResolution precondition；serverCheckToken / selectServer 登录目标串号；modeProbeToken 失效点；markRead 账号归属；语音播放 stale-failure；loadProfile / loadPersonalSpace / moment 四条 / composer draft stale；imageSelection 容器锁与上传 job cancel；草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、deleteMomentDraft 随机键（设计权衡）——均已交接或判定。
+
+下轮候选新面：`SessionController.currentSession()` 反序列化失败返回 null 后 `switchTo` 走重认证路径的调用方处理；`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否均按契约必填渲染。
+
+## 2026-11-29 D-A-403 完成：outbox 读取失败不再被当作空队列覆盖
+
+- **实现**：`ServerStateStore.kt` 增 `OutboxLoad`（Missing/Loaded/Unreadable）与 `inspect()`；`recoverOnStartup()` 对 Unreadable 不写盘并返回 `readError`，Missing 不造文件，Loaded 保持原纠正逻辑。`OutboxRecovery.kt` 的 `RecoveryOutcome` 增 `readError: String? = null`。`OpenchatServerService.handleStart` 在进入运行态前检查 `readError` → `enterFailed` + `START_NOT_STICKY`。
+- **判据**：`ServerStateStoreTest` +3（Missing 不造文件 / Unreadable 字节不变且无 tmp / load 兼容为空）。负向：Unreadable 分支退回旧 `save(emptyList())` → 1 FAILED；还原后绿。
+- **验证**：局部 SDK 子 shell `:server:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL，8 套件 / 68 tests / 0 失败；`dev check` ALL 13 STAGES GREEN / EXIT=0（dc403.log，unit 957/0、contract 23/0、CK-13 992 文件、CK-14 OK）。
+- **下一步**：commit → 合回 develop → 进度表补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

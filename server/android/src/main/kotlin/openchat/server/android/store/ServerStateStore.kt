@@ -82,18 +82,43 @@ class ServerStateStore(private val dataRoot: DataRoot) {
 }
 
 /**
+ * What reading the durable outbox produced (D-A-403). "Does not exist yet" and
+ * "exists but cannot be read" must never collapse into the same empty queue: the
+ * caller is allowed to overwrite the former, never the latter.
+ */
+sealed interface OutboxLoad {
+    data object Missing : OutboxLoad
+    data class Loaded(val entries: List<OutboxEntry>) : OutboxLoad
+    data class Unreadable(val reason: String) : OutboxLoad
+}
+
+/**
  * Minimal durable outbox: `messageId|state|serverSequence` per line. Recovery runs before
  * the server accepts traffic again, so no entry can be reported delivered on a guess.
+ *
+ * [readLines] is the file-read boundary so the unreadable path can be exercised on the
+ * JVM; production keeps [Files.readAllLines].
  */
-class OutboxStore(private val dataRoot: DataRoot) {
-    fun load(): List<OutboxEntry> {
+class OutboxStore(
+    private val dataRoot: DataRoot,
+    private val readLines: (Path) -> List<String> = { Files.readAllLines(it) },
+) {
+    /** Distinguishes a missing outbox from one that exists but could not be read. */
+    fun inspect(): OutboxLoad {
         val file = dataRoot.outboxFile
-        if (!Files.isRegularFile(file)) return emptyList()
+        if (!Files.isRegularFile(file)) return OutboxLoad.Missing
         return try {
-            Files.readAllLines(file).mapNotNull(::parseLine)
-        } catch (_: IOException) {
-            emptyList()
+            OutboxLoad.Loaded(readLines(file).mapNotNull(::parseLine))
+        } catch (error: IOException) {
+            OutboxLoad.Unreadable(error.message ?: error.javaClass.simpleName)
+        } catch (error: SecurityException) {
+            OutboxLoad.Unreadable(error.message ?: error.javaClass.simpleName)
         }
+    }
+
+    fun load(): List<OutboxEntry> = when (val loaded = inspect()) {
+        is OutboxLoad.Loaded -> loaded.entries
+        OutboxLoad.Missing, is OutboxLoad.Unreadable -> emptyList()
     }
 
     fun save(entries: List<OutboxEntry>) {
@@ -108,11 +133,32 @@ class OutboxStore(private val dataRoot: DataRoot) {
         }
     }
 
-    /** Recovery after an abnormal stop; also re-persists the corrected entries. */
-    fun recoverOnStartup(): RecoveryOutcome {
-        val outcome = openchat.server.android.lifecycle.OutboxRecovery.recover(load())
-        save(outcome.entries)
-        return outcome
+    /**
+     * Recovery after an abnormal stop; also re-persists the corrected entries.
+     *
+     * An unreadable outbox is never re-persisted (D-A-403): returning an empty queue
+     * and saving it would erase every unconfirmed message on a transient read error.
+     * The outcome carries [RecoveryOutcome.readError] so the service can refuse to start.
+     */
+    fun recoverOnStartup(): RecoveryOutcome = when (val loaded = inspect()) {
+        is OutboxLoad.Unreadable -> RecoveryOutcome(
+            entries = emptyList(),
+            resetInFlight = 0,
+            downgradedUnacked = 0,
+            readError = loaded.reason,
+        )
+
+        OutboxLoad.Missing -> RecoveryOutcome(
+            entries = emptyList(),
+            resetInFlight = 0,
+            downgradedUnacked = 0,
+        )
+
+        is OutboxLoad.Loaded -> {
+            val outcome = openchat.server.android.lifecycle.OutboxRecovery.recover(loaded.entries)
+            save(outcome.entries)
+            outcome
+        }
     }
 
     fun parseLine(line: String): OutboxEntry? {

@@ -25,6 +25,14 @@ data class RecoveryOutcome(
     val entries: List<OutboxEntry>,
     val resetInFlight: Int,
     val downgradedUnacked: Int,
+    /**
+     * Non-null when the durable outbox existed but could not be read (D-A-403).
+     *
+     * [entries] is then empty **for safety only**: the on-disk file must not be
+     * overwritten and the server must refuse to start, otherwise a transient read
+     * failure would silently erase the unconfirmed queue (AC-24).
+     */
+    val readError: String? = null,
 ) {
     val confirmedDelivered: Int = entries.count { it.confirmedDelivered }
 }

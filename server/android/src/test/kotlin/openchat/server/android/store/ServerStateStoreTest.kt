@@ -5,12 +5,15 @@ import openchat.server.android.lifecycle.OutboxEntry
 import openchat.server.android.lifecycle.ServerAddress
 import openchat.server.android.lifecycle.ServerLifecycleState
 import openchat.server.android.lifecycle.ServerPhase
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -144,6 +147,48 @@ class ServerStateStoreTest {
         assertEquals(0, outcome.entries.count { it.state == DeliveryState.SENDING })
         assertEquals(0, outcome.entries.count { it.state == DeliveryState.DELIVERED && it.serverSequence == null })
         assertEquals(outcome.entries, store.load())
+    }
+
+    @Test
+    fun `missing outbox is not mistaken for a file to rewrite`() {
+        val outcome = OutboxStore(root()).recoverOnStartup()
+
+        assertNull(outcome.readError)
+        assertTrue(outcome.entries.isEmpty())
+        assertFalse(Files.exists(root().outboxFile), "a fresh start must not fabricate an outbox file")
+    }
+
+    @Test
+    fun `unreadable outbox is never overwritten and reports a read error`() {
+        val store = OutboxStore(root())
+        store.save(
+            listOf(
+                OutboxEntry("msg-1", DeliveryState.SENDING),
+                OutboxEntry("msg-2", DeliveryState.PENDING),
+            ),
+        )
+        val before = Files.readAllBytes(root().outboxFile)
+
+        val failing = OutboxStore(root(), readLines = { throw IOException("storage temporarily unavailable") })
+        val outcome = failing.recoverOnStartup()
+
+        assertNotNull(outcome.readError, "an unreadable outbox must be reported, not treated as empty")
+        assertTrue(outcome.entries.isEmpty())
+        assertArrayEquals(before, Files.readAllBytes(root().outboxFile), "the unreadable outbox must be left byte-identical")
+        val leftovers = Files.list(root().serverDirectory).use { stream ->
+            stream.filter { it.fileName.toString().endsWith(".tmp") }.toList()
+        }
+        assertTrue(leftovers.isEmpty(), "no recovery write may happen: $leftovers")
+    }
+
+    @Test
+    fun `unreadable outbox still reads as empty for callers that ignore the diagnosis`() {
+        val store = OutboxStore(root())
+        store.save(listOf(OutboxEntry("msg-1", DeliveryState.PENDING)))
+        val failing = OutboxStore(root(), readLines = { throw IOException("io") })
+
+        assertTrue(failing.inspect() is OutboxLoad.Unreadable)
+        assertTrue(failing.load().isEmpty())
     }
 
     @Test
