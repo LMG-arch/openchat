@@ -10813,3 +10813,4 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### 环境备忘（2026-11-29 本轮实测）
 - 门禁 / 契约 / Python 单测必须用 `D:\work\toolchain\venv-contract\Scripts\python.exe`（3.13.7，含 PyYAML 6.0.3）；系统 `C:\Python315\python.exe`（3.15.2）无 `yaml` 模块，直接 `python -m openchatctl dev check` 会在 import 阶段 EXIT=1。
 - Gradle 无 wrapper，用 `D:\tools\gradle-8.14.2\bin\gradle`；Android 测试需本文前述局部 SDK 子 shell 变量。
+- `dev check` 阶段 7 用 `subprocess.run(["gradle", ...])`（无 `OPENCHATCTL_GRADLE_HOME` 时从 PATH 解析裸名）；Windows 下 PATH 里的 `gradle` 是无扩展脚本会 `FileNotFoundError`。必须设 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`（与 `OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`），阶段 7 才会走 `bin/gradle.bat`。
