@@ -10593,3 +10593,23 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 定向 **16 / 0**；负向禁用晚到守卫 → **2 FAILED**，`cmp` RESTORED_IDENTICAL；`npm run build` **EXIT=0**（`da402-build.log`）。
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`dc402.log`；unit **957 / 0**（941→+16）、contract 23 / 0、CK-13 992 文件零命中、CK-14 OK）。
 - 下一步：commit → 合回 develop → 补记合并哈希 → **下一任务编号 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
+
+## 2026-11-29 D-A-403：手机服务器启动恢复把「outbox 读取失败」当成「空队列」并立即覆盖 → 未确认队列被清空
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-outbox-read-guard`。
+
+### 现象（已读源码确认）
+- `server/android/.../store/ServerStateStore.kt` 的 `OutboxStore.load()` 用 `try { readAllLines } catch (IOException) { emptyList() }`，把「文件不存在」与「文件存在但读失败」混为一谈。
+- `recoverOnStartup()` 无条件 `save(outcome.entries)`：读失败 → entries 空 → 原子重写为空文件，**未确认队列（AC-24「未确认队列已保留」）被静默清空**；服务随后照常启动并接受流量。
+- 触发面真实：Android FBE 未解锁/存储瞬时故障、介质错误等都会让读取抛 IOException。
+
+### 决定
+- 新增 `OutboxLoad`（Missing / Loaded / Unreadable），读取失败保留原因，绝不视作空队列。
+- `recoverOnStartup()`：Unreadable → **不写盘**、返回 `RecoveryOutcome(readError=...)`；Missing/Loaded 行为不变（Loaded 照旧纠正 SENDING/无序号 DELIVERED 后落盘）。
+- `RecoveryOutcome` 增 `readError: String? = null`（默认值保持既有构造兼容）。
+- `OpenchatServerService.handleStart`：`readError != null` → `enterFailed("未确认队列无法读取…")` 并拒绝启动，保护文件不被覆盖。
+- 读取函数做成构造参数注入（文件 IO 边界），便于 JVM 判据注入 IOException。
+
+### 下一步
+改 `ServerStateStore.kt` / `OutboxRecovery.kt` / 服务接线 → 新增判据（读失败不覆盖、文件字节不变、无 tmp 残留、Missing 不造文件）→ 先红后绿 + 负向 → 定向 gradle test → dev check → 决策/进度 → commit → 合回 develop。
