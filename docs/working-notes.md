@@ -10613,3 +10613,31 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 改 `ServerStateStore.kt` / `OutboxRecovery.kt` / 服务接线 → 新增判据（读失败不覆盖、文件字节不变、无 tmp 残留、Missing 不造文件）→ 先红后绿 + 负向 → 定向 gradle test → dev check → 决策/进度 → commit → 合回 develop。
+
+## 审查交接 2026-11-29 16:52
+
+### 边界（必读）
+本段为只读增量审查的交接记录，不含源码缺陷修复项。**不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；凡需改契约的发现一律停下登记待裁决，本段无此类事项。**
+
+### 审查范围
+- 基线 `26ce014` → 审查 HEAD `7486873`，共 23 个新提交（审查期间 HEAD 稳定于此）。
+- 含源码改动：`06dc6f1`（D-A-400，上轮 banWithResolution precondition 交接修复）、`89f032a`（D-A-401，Android `HttpTimeout`）、`e526bb1`（D-A-402，元信息页可重试加载 + `metadataLoad.js` / `useMetadata.js`）。其余为计划 / 决策 / 门禁 / 合并哈希补记文档。
+- 工作区另有 agent 在办的 D-A-403（outbox 读失败防护，4 个 Kotlin 未提交）——本次只读观察其方向，未修改、未交接。
+
+### 交叉验证结论
+- **上轮交接已闭合**：D-A-400 `banWithResolution` 第二步 catch 无条件打 `preconditionSatisfied=true`（`web/console/src/api/moderation.js:81-89`），覆盖「第一步成功+第二步失败」主场景；`classifyMutationFailure`（:172-188）OCH-2001 优先、precondition 保留，语义一致，无回归。
+- **D-A-401 成立**：`defaultHttpClient()` 注入 `HttpTimeout`（connect 10s / socket 30s / request 不设），生产经 `AppContainer.kt:49` 接入；`ApiClientTimeoutTest` 用真实 ServerSocket 静默/拒连两例，注入 300ms 量级断言耗时与 `ApiFailure.Network` 归类，负向有效、无虚假保证。`requestTimeoutMillis` 不设为大文件传输的明确权衡，不判缺陷。
+- **D-A-402 成立**：`metadataLoad.js` 单调 attempt 序号丢弃晚到响应（:105-130）、`load()` 永不抛；`useMetadata.js` 用 `disposed` 防卸载后写 ref；三页错误态渲染 `metadataErrorView` 并提供重试。契约 `server.schema.json:111-121` 明示 `federation`/`registration`/`media` 必填，模板直接解引用不会因字段缺失崩溃；`transcription`/`push`/`relay` 可选且模板各有 `v-if` 守卫。`test_console_metadata_retry.py` 16 项含 stale / retry / retry_keeps_previous_data，负向禁用守卫 2 FAILED。
+
+### 深度审查的新面（前几轮未覆盖，均判无缺陷）
+- `SessionController.kt` / `LiveConnection.kt`：`activate → closeLive → scoped.activate → setLastActive` 顺序正确；`SyncPollingConnection.close()` 置 `job=null` 后 `open()` 可重开，`isOpen` 取 `job?.isActive`；`api.sync` 内部吞 Throwable 为 `ApiFailure`，协程不异常泄漏。「单账号单连接」契约成立。
+- Android `data/` 全存储面：`AndroidAdapters.kt:23-37` 严格 `commit()` + `requirePersisted`；`KeyValueStore.putStringBestEffort` 仅捕 PersistenceException；`DraftStore` / `MomentDraftStore` / `ModePreferences` / `ThemePreferences` / `Registry` 均已按前几轮加固，无 apply/commit 遗漏。
+- outbox 持久化：`ServerStateStore.save` / `OutboxStore.save` 均 tmp + `ATOMIC_MOVE`；`inspect()` 区分 Missing/Loaded/Unreadable，生产仅 `OpenchatServerService:111` 调 `recoverOnStartup()`，`load()` 只被测试调用——Unreadable 不落盘路径成立（D-A-403 在办方向正确）。
+
+### 本轮发现
+**0 条新缺陷、0 条交接修复项。** 上轮 banWithResolution precondition 缺口已闭合，无回归。
+
+### 去重提醒（勿重复报）
+banWithResolution precondition；serverCheckToken / selectServer 登录目标串号；modeProbeToken 失效点；markRead 账号归属；语音播放 stale-failure；loadProfile / loadPersonalSpace / moment 四条 / composer draft stale；imageSelection 容器锁与上传 job cancel；草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、deleteMomentDraft 随机键（设计权衡）——均已交接或判定。
+
+下轮候选新面：`SessionController.currentSession()` 反序列化失败返回 null 后 `switchTo` 走重认证路径的调用方处理；`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否均按契约必填渲染。
