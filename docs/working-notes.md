@@ -11398,3 +11398,32 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ## 2026-11-30 D-A-421 收口
 - D-A-421 已合回 `develop`（合并 `7738b00`）；工作树零未提交改动。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-422 开工：空字符串默认目录环境变量未视为「未设置」（无 T 编号，终态质量加固；D-A-389 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-dataroot-blank-env`。
+
+### 已确认事实（读源码）
+- `DataRoot.defaultPath()`：`Platform.LINUX` 用 `env["XDG_DATA_HOME"] ?: env["HOME"]...`，`Platform.WINDOWS` 用 `env["LOCALAPPDATA"]?.let`——空字符串（`""`）不是 null，直接参与 `Path.of`。
+- Linux：`XDG_DATA_HOME=""` 时 `Path.of("", "openchat", "data")` 得到相对路径 `openchat/data`，`DataRoot.of` 以「必须是绝对路径」拒绝，**不会回退 `HOME/.local/share`**。XDG Base Directory 规范明确「未设置**或为空**」都按默认处理；systemd `EnvironmentFile` / shell `export XDG_DATA_HOME=` 会产生空值。
+- Windows：`LOCALAPPDATA=""` 同样得到相对路径并以误导性「相对路径」报错，而非「无法确定默认目录（CFG-64）」。
+- 与 D-A-389 已确立的「空值等同未设置」口径不一致（该决策只修了派生变量守卫，未修默认路径解析）。
+
+### 决定（最保守，纯持久化层）
+- `defaultPath()` 对 `XDG_DATA_HOME` / `HOME` / `LOCALAPPDATA` 统一 `takeIf { it.isNotBlank() }` 后再使用：空 / 空白值等同未设置。
+- Linux 空 `XDG_DATA_HOME` 回退 `HOME`（规范语义）；两者皆空 → 返回 null，由调用方按 CFG-64 报「无法确定平台默认数据目录」。
+- Windows 空 `LOCALAPPDATA` → 返回 null，报 CFG-64，不再误报相对路径。
+- 非空值与既有解析语义一律不动；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`DataRootTest`）
+- ① Linux `XDG_DATA_HOME=""` + 有效 `HOME` → 解析到 `$HOME/.local/share/openchat/data`。
+- ② Linux `XDG_DATA_HOME` / `HOME` 均为空 → `PersistenceException` 且消息含 `OCH_DATA_DIR` / CFG-64。
+- ③ Windows `LOCALAPPDATA=""` → `PersistenceException` 且消息含 CFG-64（不是「相对路径」）。
+- ④ 回归：非空 XDG / HOME 优先级不变（既有用例已覆盖）。
+- 负向：还原 `?:` 直取 → ①②③ 红；还原后逐字节一致。
+- 定向 `:server:persistence-sqlite:test --tests ...DataRootTest` → 全量 persistence 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+实现 takeIf 守卫 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
