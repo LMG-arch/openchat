@@ -10773,3 +10773,21 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `servercmd.py`：删除 `DEFAULT_TIMEOUT_SECONDS=10`；`_parse_args` 接入 CFG-59（`--server` 缺失时读环境，空值仍必填、非法值点名变量）与 CFG-61（`--timeout` 缺失时读环境，皆缺 / 非正数退出 2，显式参数优先）。
 - `test_server_cli.py`：`setUpModule` 显式提供测试超时；新增 `ConfigWiringTest` 8 项，定向 **19 / 0**；负向还原旧实现 **5 FAILED**，已 `cmp` 确认逐字节还原。
 - 下一步：commit → `dev check`（dc407.log）→ 证据回填 → 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-11-29 21:01（火眼眼增量审查 / 0 条新缺陷）
+
+**边界**：本次审查不新增 T 任务、不改三件套文档版本、不放宽任何 AC / CT / 契约；需改契约的事项一律停下登记待裁决，不在本段授权。以下结论均为只读交叉验证，不构成业务代码改动。
+
+**范围**：基线 `7486873` → 审查 HEAD `e449868`，26 个新提交；含源码改动 4 组（D-A-403 / 404 / 405 / 407），其余为计划 / 决策 / 门禁 / 合并 / 证据文档。审查期间 HEAD 稳定为 `e449868`，工作区干净。
+
+**上轮及本轮交接闭合验证（均无回归）**：
+- D-A-403（`dd20f45`，outbox 读失败防护）：全仓 outbox 运行期写入点仅 `recoverOnStartup()` 一处（grep 核实）；`inspect()` 将 Missing / Loaded / Unreadable 三分，Unreadable 分支不写盘且回带 `readError`，`OpenchatServerService.handleStart` 在 socket 打开前 `enterFailed` + `START_NOT_STICKY`，`restart` 复用 `handleStart` 同路径受保护；3 项负向测试（缺失不造文件 / 读失败字节不变无 tmp / 兼容调用方读空）真红成立。
+- D-A-404（`fe7598d`，切号失败落认证页）：`switchAccount()` 用 `screen = if (restored) Home else Auth`，失败保留 `selectedServer = 目标服务器`，`resetTransientState()` 已先清空上一账号全部局部状态；`SessionController.switchTo()` 在 `currentSession()` 为 null 时返回 false 且已 `activate(目标key)`，故 Auth 页 login 发往目标服务器、无跨账号残留；3 项测试（无会话 / 损坏 JSON / 有效会话回归）成立。
+- D-A-405（`1ef20b8`，console 元信息必填字段守卫）：`validateMetadata()` 的 required 清单与 `server.schema.json` 逐项一致（6 顶层字符串 + federation 2 布尔 + registration.self_enabled + media 3 整数 minimum=1），不因未知附加字段失败、可选字段（transcription / push / relay / registration.method / daily_quota_per_source）保持可选。逐行核对三页面解引用：`OverviewPage.vue`（display_name / base_url / server_id / cert_fingerprint / server_version / contract_version / federation.enabled / media.*）、`ServerSettingsPage.vue`（* / federation.disabled_notice_enabled）、`RegistrationConfigPage.vue`（registration.self_enabled，method / quota 均有 v-if 守卫）——全部被守卫覆盖，无「页面解引用但校验漏检」的虚假保证；9 项 node 真执行判据成立。
+- D-A-407（`e449868`，CLI 配置接线）：`servercmd.py` 删除 `DEFAULT_TIMEOUT_SECONDS=10`，`_parse_args` 接入 CFG-59（`--server` 优先、env 兜底、空值仍必填、非法值点名变量）与 CFG-61（`--timeout` 优先、env 兜底、皆缺 / 非正整数退出 2、禁止无限等待），`_positive_float` 正确拒非正 / 非数；8 项 `ConfigWiringTest` 含显式覆盖非法 env、默认 URL 生效、非法 URL 点名变量，成立。
+
+**本轮结论**：4 组源码改动主路径与负向判据均交叉验证闭合，未发现真实、可复现缺陷。**0 条新缺陷、0 条交接修复项**。本段为审查记录性质，供 agent 开工核对，无需补单测或修复。
+
+**去重提醒（勿重复报）**：D-A-403 outbox 读失败防护、D-A-404 切号失败落 Auth、D-A-405 元信息形态校验、D-A-407 CLI 超时 / server 接线均已判定无缺陷；此前各轮交接项（markRead 账号守卫、banWithResolution precondition、modeProbeToken 失效点、serverCheckToken、语音播放 stale-failure、imageSelection 并发、sendPickedImages job 取消、草稿 / 设备 ID best-effort、web/console 三只读页 + AdminAuthService、SessionController/LiveConnection 生命周期、Android data/ 全存储面 apply/commit、outbox tmp+ATOMIC_MOVE、Int 溢出四处守卫）均已闭合或判定，勿重复交接。
+
+**下轮候选面**：`SessionController.currentSession()` 反序列化失败返回 null 后，D-A-404 已让切号落 Auth，但登录页自身的 `switchTo` 成功分支是否会重新校验会话有效性；D-A-407 之后 KI-018 剩余 7 项变量的接线取舍（金额 / 超时类需先补契约登记者不造桩）；其它账号级异步只读字段的 stale-response 覆盖完整性。若 agent 在 D-A-408+ 已修上述面，下轮先验证闭合再找新面。
