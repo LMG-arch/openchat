@@ -11262,3 +11262,31 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da418-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-418）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-419 开工：OutboxStore 可读但含不可解析行时静默丢弃并回写（无 T 编号，终态质量加固；D-A-403 同族残留）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-readonly-cache-stale`（本轮先勘察后改题，分支名沿用；不改历史分支）。
+
+### 已确认事实（读源码）
+- `OutboxStore.inspect()` 用 `readLines(file).mapNotNull(::parseLine)`：可读文件里任何一行不可解析（未知状态、字段数不符、序号非正）都被**静默丢弃**，`inspect()` 仍返回 `Loaded`。
+- `recoverOnStartup()` 对 `Loaded` 分支调用 `save(outcome.entries)`：把丢弃后的队列**原子回写**，损坏行的原始字节被永久抹掉。
+- D-A-403 已确立原则：读取失败不得当空队列、不得回写、必须 `readError` 拒绝启动（`OpenchatServerService.handleStart` 已有消费点）。本轮缺陷是同一原则的残留口：**可读但局部不可解码 ≠ 全部有效**。
+- 现有测试 `outbox ignores malformed lines` 只覆盖了「丢弃」行为本身，未覆盖「随后回写抹掉证据」，也未与 AC-24 未确认队列的不可静默丢失对齐。
+
+### 决定（最保守，纯 Android server 模块）
+- `inspect()`：读取成功后逐行解析；**空白行忽略**（无害、编辑器常见），**非空且不可解析的行** → `OutboxLoad.Unreadable("未确认队列存在 N 行无法解析（首个第 X 行）")`。
+- Unreadable 语义不变：`load()` 返回空、`recoverOnStartup()` 返回 `readError` 且**不写盘**，`handleStart` 因既有逻辑拒绝启动；文件字节保持原样，供运维修复。
+- `parseLine` 公共语义、`formatLine`、`save`、恢复算法（`OutboxRecovery`）一律不动；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- 现有测试 `outbox ignores malformed lines` 改为断言 fail-closed（属行为修正，不删除失败用例）。
+
+### 判据计划（`ServerStateStoreTest`）
+- ① 合法行 + `broken-line` → `inspect()` Unreadable、`load()` 空、`recoverOnStartup().readError` 非空、文件逐字节不变、无 `.tmp` 残留。
+- ② 合法行 + `msg-2|UNKNOWN|-`（未知状态）→ 同上。
+- ③ 合法行 + 末尾空白行 → 仍 `Loaded` 且恢复成功（空白行不误伤）。
+- 负向：把 inspect 的新分支改回 mapNotNull → ①② 红；还原后逐字节一致。
+- 定向 `:server:android:testDebugUnitTest` → 全量 Android server 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决定 → 实现 inspect → 改/增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
