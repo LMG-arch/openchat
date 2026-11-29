@@ -1,22 +1,17 @@
 <script setup>
 // 总览页：服务器元信息状态页（规格 2001 行：元信息接口服务于统一 Web 平台状态页）。
 // 数据来源仅为已登记接口 GET /api/server/v1/metadata（T-P1-07）；字段缺失时省略显示，不填假值。
-import { onMounted, ref } from 'vue'
-import { fetchServerMetadata } from '../api/client.js'
+// D-A-402：加载失败后提供「重试」，传输层瞬断（服务器重启 / 升级 / 网络抖动）不再要求整页刷新；
+// 晚到响应由 metadataLoad.js 的单调 attempt 序号丢弃，重试不会把旧结果写回。
+import { computed, onMounted } from 'vue'
+import { metadataErrorView } from '../api/metadataLoad.js'
+import { useMetadata } from '../composables/useMetadata.js'
 
-const loading = ref(true)
-const error = ref(null)
-const metadata = ref(null)
+const { state, load } = useMetadata()
+const errorView = computed(() => metadataErrorView(state.value))
+const metadata = computed(() => state.value.data)
 
-onMounted(async () => {
-  try {
-    metadata.value = (await fetchServerMetadata()).data
-  } catch (exc) {
-    error.value = exc
-  } finally {
-    loading.value = false
-  }
-})
+onMounted(load)
 
 function formatBytes(bytes) {
   const units = [['GB', 1073741824], ['MB', 1048576], ['KB', 1024]]
@@ -30,11 +25,15 @@ function formatBytes(bytes) {
 <template>
   <h2>总览</h2>
 
-  <p v-if="loading">正在加载服务器元信息…</p>
+  <p v-if="state.status === 'idle' || state.status === 'loading'">正在加载服务器元信息…</p>
 
-  <div v-else-if="error" class="state-error">
-    元信息获取失败 <code>{{ error.code }}</code>：{{ error.message }}
-    <template v-if="error.retryable">（可重试）</template>
+  <div v-else-if="state.status === 'error'" class="state-error">
+    元信息获取失败 <code>{{ errorView.code }}</code>：{{ errorView.message }}
+    <template v-if="errorView.retryable">（可重试）</template>
+    <div class="retry-row">
+      <button type="button" @click="load">重试</button>
+      <span class="retry-hint">{{ errorView.hint }}</span>
+    </div>
   </div>
 
   <template v-else>

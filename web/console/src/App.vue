@@ -68,4 +68,8 @@ h2 { font-size: 20px; margin: 0 0 16px; }
 .state-pending { border-left: 4px solid #b8860b; padding: 10px 14px; background: #fdf9ec; font-size: 14px; line-height: 1.7; }
 .state-ok { border-left: 4px solid #2e8b57; padding: 10px 14px; background: #eef8f2; font-size: 14px; }
 code { background: #eef1f5; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+.retry-row { margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.retry-row button { background: #3b82c4; color: #fff; border: 0; border-radius: 6px; padding: 7px 18px; font-size: 14px; cursor: pointer; }
+.retry-row button:hover { background: #2f6ea6; }
+.retry-hint { font-size: 12px; color: #5a6b7f; }
 </style>

@@ -1,31 +1,30 @@
 <script setup>
 // 自助注册配置页：展示元信息中已登记的注册政策只读字段（RegistrationPolicy，T-P1-07 登记）。
 // 注册政策的修改属 /api/admin/v1 管理接口，尚未登记；页面只呈现已公布政策，不提供未登记操作。
-import { onMounted, ref } from 'vue'
-import { fetchServerMetadata } from '../api/client.js'
+// D-A-402：加载失败后提供「重试」，传输层瞬断不再要求整页刷新；晚到响应按 attempt 序号丢弃。
+import { computed, onMounted } from 'vue'
+import { metadataErrorView } from '../api/metadataLoad.js'
+import { useMetadata } from '../composables/useMetadata.js'
 
-const loading = ref(true)
-const error = ref(null)
-const registration = ref(null)
+const { state, load } = useMetadata()
+const errorView = computed(() => metadataErrorView(state.value))
+const registration = computed(() => state.value.data?.registration ?? {})
 
-onMounted(async () => {
-  try {
-    registration.value = (await fetchServerMetadata()).data.registration
-  } catch (exc) {
-    error.value = exc
-  } finally {
-    loading.value = false
-  }
-})
+onMounted(load)
 </script>
 
 <template>
   <h2>自助注册配置</h2>
 
-  <p v-if="loading">正在加载注册政策…</p>
+  <p v-if="state.status === 'idle' || state.status === 'loading'">正在加载注册政策…</p>
 
-  <div v-else-if="error" class="state-error">
-    注册政策获取失败 <code>{{ error.code }}</code>：{{ error.message }}
+  <div v-else-if="state.status === 'error'" class="state-error">
+    注册政策获取失败 <code>{{ errorView.code }}</code>：{{ errorView.message }}
+    <template v-if="errorView.retryable">（可重试）</template>
+    <div class="retry-row">
+      <button type="button" @click="load">重试</button>
+      <span class="retry-hint">{{ errorView.hint }}</span>
+    </div>
   </div>
 
   <template v-else>

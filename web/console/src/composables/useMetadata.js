@@ -1,0 +1,30 @@
+// 只读元信息页共用的加载 composable（D-A-402）。
+//
+// 把 [MetadataLoadController] 的快照绑定到 Vue ref，供总览 / 注册配置 /
+// 服务器设置三页共用；重试与晚到响应判定都在纯 ESM 控制器里完成，本文件只做
+// 「快照 → ref」的桥接，便于 node 判据直接测控制器而无需渲染组件。
+import { ref } from 'vue'
+import { fetchServerMetadata } from '../api/client.js'
+import { MetadataLoadController } from '../api/metadataLoad.js'
+
+/**
+ * @param {() => Promise<unknown>} [fetchMetadata] 缺省走已登记接口
+ *   `GET /api/server/v1/metadata`；仅测试可注入。
+ */
+export function useMetadata(fetchMetadata = () => fetchServerMetadata()) {
+  const controller = new MetadataLoadController(fetchMetadata)
+  const state = ref(controller.snapshot)
+  let disposed = false
+
+  /** 发起一次加载（首次进入与「重试」按钮共用）；组件卸载后不再写 ref。 */
+  async function load() {
+    const snapshot = await controller.load()
+    if (!disposed) state.value = snapshot
+  }
+
+  function dispose() {
+    disposed = true
+  }
+
+  return { state, load, dispose }
+}
