@@ -11177,3 +11177,39 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：移除非 Recording 清理分支 → **2 FAILED / 12**（back / go(Home)，`go(Chat)` 与既有 9 项仍绿，`da417-negative.log` EXIT=1）；还原后与 HEAD 差异仅为预期新增块。
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 317 tests / 0 failures / 0 errors**（314 → +3，`da417-full.log` EXIT=0）。
 - 下一步：`dev check`（后台 `da417-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-11-30 05:12（火眼眼 / 定时增量审查 基线 42083cb → 审查 HEAD 2a78244）
+
+### 边界（先读）
+- 本轮不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约。
+- 若修复需改契约 / 错误码 / 事件 / 路由 / 迁移，停下登记待裁决，不要自行改动。
+- 本节排在 agent 当前 D-A-417 之后补做；去重见文末。
+
+### 本轮审查范围与验证结论
+- 基线 42083cb → 审查 HEAD 2a78244，共 41 个新提交；源码改动 5 组全部在 AppViewModel.kt：D-A-413 录音离屏清理、D-A-414 go(ProfileEdit) 早返回前移守卫、D-A-415 离屏停止语音播放、D-A-416 离屏取消媒体发送 job、D-A-417 离屏丢弃 Ready/Failure/TooShort 未发送 take。其余为计划/决策/门禁/合并/证据文档。
+- 交叉验证：录音清理链、播放停止链（ownsVoicePlayback 三态守卫）、媒体 job 取消链、unsent take 清理链均闭合；ChatLeaveVoiceTest（12 项）/ MediaSendJobCancellationTest（9 项）使用阻塞式 fake gateway + 真实延时 + 负向先红后绿，无 throw 模拟 commit 之类的虚假保证。D-A-413~415、D-A-417 主路径无回归。
+
+### 新发现（1 条，SUGGESTION，可裁定升 BLOCKER）
+
+#### SUGGESTION-1：D-A-416 离屏取消媒体发送 job，sendMessage 在途被取消后留下不可重试、不可清除的 SENDING 幽灵行
+- **file:line**
+  - AppViewModel.kt:590（D-A-416 在 abandonVoiceCaptureIfLeavingChat 内调用 cancelMediaSendJobs）
+  - AppViewModel.kt:591-598（离屏状态更新只清 uploadingImages / sending / voiceSending / voiceUpload，未清 outgoing）
+  - AppViewModel.kt:2257-2264（语音：outgoing 先加入 delivery=SENDING 的 pending 行，随后 api.sendMessage）
+  - AppViewModel.kt:2001-2011（图片：同样的 pending 行 + api.sendMessage）
+  - AppViewModel.kt:2266-2321 / 2019-2048（SUCCESS / Failure 收尾写回被取消跳过）
+  - AppViewModel.kt:1666-1670（loadMessages 只清 serverMessageId != null 的行，幽灵行清不掉）
+  - AppViewModel.kt:1785-1787（retryMessage 只认 FAILED，SENDING 无法重试）
+- **现象**：在 Chat 发送语音/图片，当消息进入 api.sendMessage 在途时点「返回会话列表」(back) 或 go(Home)/go(ProfileEdit) 离开聊天。D-A-416 取消 voiceUploadJob / imageUploadJob → Ktor suspend 抛 CancellationException → SUCCESS/Failure 分支被跳过 → outgoing 中该行停留在 delivery=SENDING、serverMessageId=null。重新进入同一会话（openChat 的 :1611 只按 conversationId 过滤，保留同会话行）后，该行作为「发送中」幽灵消息常驻：loadMessages 不清除（无 serverMessageId），retryMessage 不接受（非 FAILED），用户既看不到成功也无法重试/移除。
+- **为何是真 bug（非设计权衡）**
+  1. D-A-360 的既有取消路径都有 outgoing 兜底：换会话时 openChat :1611 按 conversationId 过滤掉旧会话行；切号时 resetTransientState :2516/:2557 把 outgoing 清空。D-A-416 新增的 back/go 取消路径是唯一没有 outgoing 清理兜底的取消点，属实现遗漏，而非「允许离屏取消」的权衡。
+  2. 客户端拿不到 sendMessage 响应（取消先于响应），serverMessageId 永远为 null：若请求未在服务端落库，该消息静默丢失却显示「发送中」；若服务端已落库，则与 loadMessages 拉回的真实消息重复显示。两种都可复现且伤害用户。
+  3. 现有 MediaSendJobCancellationTest 的 BlockingGateway 在 requestUpload 阶段阻塞，此时 outgoing 尚未加入（:2257/:2001 在 upload 成功之后），因此只验证了「upload 阶段取消无残留」，完全未覆盖 sendMessage 在途取消这一窗口——是测试缺口，不是「已证明安全」。
+- **具体修复（纯客户端，不动契约）**：在被取消批次协程的取消收尾（try/finally 或 catch CancellationException）里，把本批次加入的 pending 行从 SENDING 改为 FAILED（或移除），让 retryMessage 可重试并复用同一 idempotencyKey（服务端幂等去重，重试安全）；或在 abandonVoiceCaptureIfLeavingChat 的状态更新中，将当前会话 delivery=SENDING 且 serverMessageId=null 的行统一置 FAILED。runVoiceSendBatch 与 runImageUploadBatch 两条路径需对称处理。不改 idempotencyKey 语义、不改路由/字段/错误码/事件/迁移/contracts/AC/CT。
+- **建议负向单测**：在 MediaSendJobCancellationTest 新增「back() 在 sendMessage 在途取消语音/图片批次」两例——用可阻塞 sendMessage 的 fake api（在 api.sendMessage 入口 awaitCancellation 并置 cancelled），先 openChat → 发起发送 → 等 sendMessage entered → vm.back() → 断言 batch 被取消且 state.outgoing 中不再有 delivery=SENDING 的幽灵行（或已变为 FAILED 且 retryMessage 可消费）；移除修复分支后应立刻 FAILED。
+
+### 去重提醒（勿重复交接）
+- 本轮 5 组 D-A-413~417 主路径均已验证闭合，勿重复。
+- 历史已交接并闭合的：voiceClips / imageSelection 并发、sendPickedImages job 取消（D-A-360）、stale-response 家族（loadProfile / loadPersonalSpace / loadMomentDetail / updateMomentAudience / publishMoment / deleteMoment / openMomentComposer / startVoicePlayback / failPlayback / markRead / serverCheck / modeProbe / selectServer）、markRead 账号守卫、banTarget / banWithResolution 两步、草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、Registry fail-closed、outbox 读失败、SessionController 过期、Auth 本地持久化。
+- 设计权衡勿报：clock skew 零容忍、deleteMomentDraft / discardMomentDraft 随机键、addServer UI busy、审核页下一页无 busy。
+- 下轮候选新面：governance 两步写跨请求竞态；其它账号级异步只读缓存 stale-response；D-A-412 会话过期但账号已登记残留于切换器（未坐实，仅登记观察）。
