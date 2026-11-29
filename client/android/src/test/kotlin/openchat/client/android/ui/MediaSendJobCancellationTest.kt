@@ -156,6 +156,86 @@ class MediaSendJobCancellationTest {
         vm.state.value.outgoing shouldBe emptyList()
     }
 
+    /**
+     * D-A-416: leaving the chat is leaving the conversation, so the batch that
+     * belongs to it (D-A-360) must stop with the screen. `back()` is the plain
+     * navigation path and previously only released the microphone.
+     */
+    @Test
+    fun `backing out of the chat cancels the in-flight voice send`(): Unit = runBlocking {
+        val gateway = BlockingGateway()
+        val vm = viewModel(gateway)
+        vm.openChat(conversation)
+        startReadyVoice(vm)
+        vm.sendRecordedVoice()
+        withTimeout(5_000) { gateway.entered.await() }
+
+        vm.back() shouldBe AppScreen.Conversations
+
+        withTimeout(5_000) { while (!gateway.cancelled) delay(10) }
+        gateway.calls shouldBe 1
+        vm.state.value.voiceSending shouldBe false
+        vm.state.value.voiceUpload shouldBe null
+        vm.state.value.outgoing shouldBe emptyList()
+    }
+
+    @Test
+    fun `navigating home from the chat cancels the in-flight image upload`(): Unit = runBlocking {
+        val gateway = BlockingGateway()
+        val vm = viewModel(gateway)
+        vm.openChat(conversation)
+        vm.applyImagePick(ImagePickOutcome.Picked(listOf(picked("img-1"))))
+        vm.sendPickedImages()
+        withTimeout(5_000) { gateway.entered.await() }
+
+        vm.go(AppScreen.Home)
+
+        withTimeout(5_000) { while (!gateway.cancelled) delay(10) }
+        gateway.calls shouldBe 1
+        vm.state.value.uploadingImages shouldBe false
+        vm.state.value.sending shouldBe false
+        vm.state.value.outgoing shouldBe emptyList()
+    }
+
+    /**
+     * `go(ProfileEdit)` leaves through the early-return branch (D-A-414), so it
+     * needs the same cancellation as every other exit.
+     */
+    @Test
+    fun `opening the profile editor from the chat cancels the in-flight image upload`(): Unit = runBlocking {
+        val gateway = BlockingGateway()
+        val vm = viewModel(gateway)
+        vm.openChat(conversation)
+        vm.applyImagePick(ImagePickOutcome.Picked(listOf(picked("img-1"))))
+        vm.sendPickedImages()
+        withTimeout(5_000) { gateway.entered.await() }
+
+        vm.go(AppScreen.ProfileEdit)
+
+        withTimeout(5_000) { while (!gateway.cancelled) delay(10) }
+        gateway.calls shouldBe 1
+        vm.state.value.uploadingImages shouldBe false
+        vm.state.value.outgoing shouldBe emptyList()
+    }
+
+    /** Re-targeting the chat itself does not leave it, so the batch keeps going. */
+    @Test
+    fun `going to the chat already open keeps the in-flight image upload`(): Unit = runBlocking {
+        val gateway = BlockingGateway()
+        val vm = viewModel(gateway)
+        vm.openChat(conversation)
+        vm.applyImagePick(ImagePickOutcome.Picked(listOf(picked("img-1"))))
+        vm.sendPickedImages()
+        withTimeout(5_000) { gateway.entered.await() }
+
+        vm.go(AppScreen.Chat)
+        delay(300)
+
+        gateway.cancelled shouldBe false
+        gateway.calls shouldBe 1
+        vm.state.value.uploadingImages shouldBe true
+    }
+
     @Test
     fun `switching accounts cancels an in-flight image upload`(): Unit = runBlocking {
         val gateway = BlockingGateway()
@@ -174,6 +254,16 @@ class MediaSendJobCancellationTest {
         vm.state.value.sending shouldBe false
         vm.state.value.outgoing shouldBe emptyList()
         vm.state.value.activeAccount?.displayName shouldNotBe null
+    }
+
+    private suspend fun startReadyVoice(vm: AppViewModel) {
+        vm.startVoiceRecording()
+        // The machine only turns Ready on stop (or at the 60 s cap), so record
+        // past the 1 s minimum and then stop.
+        delay(1_200)
+        vm.stopVoiceRecording()
+        withTimeout(5_000) { while (vm.state.value.voice !is VoiceRecordingState.Ready) delay(10) }
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Ready>()
     }
 
     private fun picked(id: String) = PickedImage(

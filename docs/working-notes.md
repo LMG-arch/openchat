@@ -11123,3 +11123,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - ④ `go(Chat)`（目标仍是 Chat）→ 批次不被打断（负向自证守卫边界）。
 - 负向：移除守卫内 `cancelMediaSendJobs()` → ①②③ FAILED、④ 绿，`cmp` 验证还原。
 - 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-416 实现与判据完成（2026-11-30）
+- 实现：`abandonVoiceCaptureIfLeavingChat` 在「当前 Chat → 目标非 Chat」确认后，先停播放（D-A-415），再 `cancelMediaSendJobs()`（D-A-360 同一取消口径）并复位 `uploadingImages` / `sending` / `voiceSending` / `voiceUpload`，最后执行原录音清理。
+- 判据：`MediaSendJobCancellationTest` 由 5 项增至 **9 项** 新增 4 项——① `back()` 离开 Chat → 在途语音批次取消（calls 1、voiceSending=false、voiceUpload=null、outgoing 空）；② `go(Home)` → 在途图片批次取消；③ `go(ProfileEdit)` 早返回分支同样取消；④ `go(Chat)` 目标仍是 Chat → 批次不中断（负向边界）。
+- 定向：`:client:android:testDebugUnitTest --tests "openchat.client.android.ui.MediaSendJobCancellationTest" --rerun-tasks` **9 / 0**。
+- 负向：注释守卫内 `cancelMediaSendJobs()` → **3 FAILED / 9**（back / go(Home) / go(ProfileEdit)，`go(Chat)` 与既有 5 项仍绿），`D:/work/toolchain/tmp/da416-negative.log` EXIT=1；还原后与 HEAD 差异仅为预期新增块。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 314 tests / 0 failures / 0 errors**（310 → +4，`D:/work/toolchain/tmp/da416-full.log`，EXIT=0）。
+- 下一步：`dev check`（后台 `da416-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
