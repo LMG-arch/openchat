@@ -11290,3 +11290,12 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决定 → 实现 inspect → 改/增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-419 实现与判据完成（2026-11-30）
+- 实现：`OutboxStore.inspect()` 逐行解析——空白行忽略；非空不可解析行计数并记录首个行号（1 基），任一存在即返回 `OutboxLoad.Unreadable("未确认队列存在 N 行无法解析（首个第 X 行）；拒绝按部分队列恢复并保持文件原样")`，不再 `mapNotNull` 静默丢弃；`load()` / `recoverOnStartup()` / `save` / `parseLine` / `formatLine` 语义不变（Unreadable 不写盘，既有 `handleStart` 拒绝启动）。
+- 判据（`ServerStateStoreTest`，12 → **15**）：① 合法 + `broken-line` → Unreadable、load 空、recover `readError` 非空、文件逐字节不变、无 `.tmp`；② `msg-2|UNKNOWN|-` → Unreadable 且诊断含「第 2 行」；③ 合法 + 末尾空白行 → Loaded 且恢复成功（空白行不误伤）。原 `outbox ignores malformed lines` 改为 fail-closed 断言（行为修正，未删除用例）。
+- 定向：`:server:android:testDebugUnitTest --tests "openchat.server.android.store.ServerStateStoreTest" --rerun-tasks` **15 / 0**（`D:/work/toolchain/tmp/da419-target.log` EXIT=0，局部 SDK 子 shell）。
+- 负向：`if (malformed > 0)` 改 `if (malformed < 0)`（等价回退到丢弃）→ **2 FAILED / 15**（①②；③ 空白行仍绿，`da419-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 Android server 模块：`:server:android:testDebugUnitTest --rerun-tasks` **8 套件 / 70 tests / 0 failures / 0 errors**（67 → +3，`da419-full.log` EXIT=0）。
+- 门禁：`dev check` 运行中（首次用系统 python 3.15 缺 PyYAML 失败，改用 `D:/work/toolchain/venv-contract` 3.13.7 重跑）。
+- 下一步：门禁绿 → 决策/进度证据 → commit → 合回 develop → 补记合并哈希。
