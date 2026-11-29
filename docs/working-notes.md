@@ -11249,3 +11249,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决定 → 实现（helper + 两处 catch + gateway seam）→ 新增判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-418 实现与判据完成（2026-11-30）
+- 实现（`7ba040b`）：新增 `markOutgoingFailed(localId)`；`runVoiceSendBatch` 与 `runImageUploadBatch` 的 `api.sendMessage` 改走既有 `messageSender` seam 并包 `try { } catch (CancellationException) { markOutgoingFailed(pending.localId); throw }`；成功 / 失败既有收尾不变。
+- 判据：`MediaSendJobCancellationTest` 由 9 项增至 **11 项**——① 语音发送在 `sendMessage` 入口阻塞，`back()` → 批次取消、该行 FAILED、`serverMessageId=null`、`sending=false`、`retryMessage` 可消费；② 图片发送在 `sendMessage` 入口阻塞，`go(Home)` → 同上。
+- 定向：`:client:android:testDebugUnitTest --tests "openchat.client.android.ui.MediaSendJobCancellationTest" --rerun-tasks` **11 / 0**（`D:/work/toolchain/tmp/da418-target.log`，EXIT=0）。
+- 负向：注释两处 `markOutgoingFailed` → **2 FAILED / 11**（仅新增两例，`da418-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 319 tests / 0 failures / 0 errors**（317 → +2，`D:/work/toolchain/tmp/da418-full.log`，EXIT=0）。
+- 下一步：`dev check`（`da418-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
