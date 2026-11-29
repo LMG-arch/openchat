@@ -10552,5 +10552,13 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 超时异常由既有 `catch (failure: Throwable)` 收敛为 `ApiFailure.Network`，分类语义不变。
 - 参数带生产默认值并可由判据注入小值（避免测试等 30s），生产调用点 `AppContainer` 不变。
 
-### 下一步
-改 `ApiClient.kt` → 新增 `ApiClientTimeoutTest`（真实 loopback `ServerSocket`：接受后不响应 → `ApiFailure.Network` 且在界内返回；连接被拒 → 仍为 `Network`）→ 定向 Android 单测 → 负向（移除 `HttpTimeout` → 卡死用例超时失败）→ 全量 Android 单测 → 决策/进度 → commit → 合回 develop。
+### D-A-401 执行记录（2026-11-29）
+- `ApiClient.kt` 已安装 `HttpTimeout`（connect 10s / socket 30s / 无总超时），新增 `ApiClientTimeoutTest` 2 项，
+  commit `89f032a`；定向 XML 2 / 0（`client/android/build/test-results/.../ApiClientTimeoutTest.xml`）。
+- **负向实测**：把 `this.socketTimeoutMillis = socketTimeoutMillis` 临时改为 `null` →
+  `ApiClientTimeoutTest > stalledServerSurfacesNetworkFailureInsteadOfHanging() FAILED`
+  （`TimeoutCancellationException`，`D:/work/toolchain/tmp/da401-neg.log`，EXIT=1）；`git checkout` 还原，工作树干净。
+  （首次负向尝试改为 `HttpTimeout.INFINITE_TIMEOUT_MS` 因该 Ktor 版本无此常量而编译失败，不作负向证据。）
+- 全量 `:client:android:testDebugUnitTest --rerun-tasks` 运行中（`D:/work/toolchain/tmp/da401-full.log`）。
+- 待全量结果后：补 D-A-401 决策与进度条目 → commit → `--no-ff` 合回 `develop` → 补记合并哈希 → 下一项终态加固
+  （下一 T 仍为受 B-004 阻塞的 T-P8-02）。
