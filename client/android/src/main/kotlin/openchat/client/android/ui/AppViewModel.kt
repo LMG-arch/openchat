@@ -1054,17 +1054,29 @@ class AppViewModel(
                     if (!ownsAuth(attemptToken, targetServerId)) return@launch
                     val view = result.value
                     val key = ServerAccountKey(server.serverId, view.accountId)
-                    registry.addAccount(AccountSummary(key, view.accountId, username))
-                    sessions.activate(key)
-                    sessions.saveSession(
-                        StoredDeviceSession(
-                            sessionId = view.sessionId,
-                            accessToken = view.accessToken,
-                            refreshToken = view.refreshToken,
-                            expiresAt = view.expiresAt,
-                        ),
-                    )
-                    sessions.openLive(server.baseUrl, view.accessToken)
+                    // The registry write is best effort (D-A-350) and fail-closed
+                    // on a corrupt index (D-A-409), so the entry may be missing
+                    // after addAccount; saveSession is strict (D-A-347) and
+                    // throws when the commit fails. Neither may escape the
+                    // coroutine and kill the process (D-A-410).
+                    val persisted = runCatching {
+                        registry.addAccount(AccountSummary(key, view.accountId, username))
+                        check(registry.find(key) != null) { "account index unavailable" }
+                        sessions.activate(key)
+                        sessions.saveSession(
+                            StoredDeviceSession(
+                                sessionId = view.sessionId,
+                                accessToken = view.accessToken,
+                                refreshToken = view.refreshToken,
+                                expiresAt = view.expiresAt,
+                            ),
+                        )
+                        sessions.openLive(server.baseUrl, view.accessToken)
+                    }.isSuccess
+                    if (!persisted) {
+                        failLocalAuth("登录成功，但本地会话保存失败，请检查存储空间后重试")
+                        return@launch
+                    }
                     _state.update {
                         it.copy(
                             auth = UiState.Content(sessions.activeAccount!!),
@@ -1093,6 +1105,25 @@ class AppViewModel(
     private fun ownsAuth(attemptToken: Int, serverId: String): Boolean =
         attemptToken == authToken && currentServer()?.serverId == serverId
 
+    /**
+     * The server-side login / registration succeeded but the local session
+     * could not be persisted (full disk, read-only storage, corrupt index).
+     * Never claim success or leave the UI on [UiState.Loading] (D-A-410).
+     * `signOut()` is deliberately not used: its atomic wipe goes through the
+     * same failing storage and could throw before clearing the session.
+     */
+    private fun failLocalAuth(message: String) {
+        runCatching { sessions.closeLive() }
+        _state.update {
+            it.copy(
+                auth = UiState.Failure(message),
+                accounts = registry.accounts(),
+                activeAccount = sessions.activeAccount,
+                screen = AppScreen.Auth,
+            )
+        }
+    }
+
     fun register(displayName: String, username: String, password: String) {
         val server = currentServer() ?: run {
             _state.update { it.copy(auth = UiState.Failure("请先选择服务器")) }
@@ -1117,19 +1148,35 @@ class AppViewModel(
                     if (!ownsAuth(attemptToken, targetServerId)) return@launch
                     val view = result.value
                     val key = ServerAccountKey(server.serverId, view.accountId)
-                    registry.addAccount(AccountSummary(key, view.displayName, username))
-                    sessions.activate(key)
+                    // Same local-persistence guard as login (D-A-410): the
+                    // registry may fail closed and activate() throws when the
+                    // entry is absent; saveSession is strict and may throw.
+                    val activated = runCatching {
+                        registry.addAccount(AccountSummary(key, view.displayName, username))
+                        check(registry.find(key) != null) { "account index unavailable" }
+                        sessions.activate(key)
+                    }.isSuccess
+                    if (!activated) {
+                        failLocalAuth("注册成功，但本地账号索引保存失败，请检查存储空间后重试")
+                        return@launch
+                    }
                     val session = view.deviceSession
                     if (session != null) {
-                        sessions.saveSession(
-                            StoredDeviceSession(
-                                sessionId = session.sessionId,
-                                accessToken = session.accessToken,
-                                refreshToken = session.refreshToken,
-                                expiresAt = session.expiresAt,
-                            ),
-                        )
-                        sessions.openLive(server.baseUrl, session.accessToken)
+                        val stored = runCatching {
+                            sessions.saveSession(
+                                StoredDeviceSession(
+                                    sessionId = session.sessionId,
+                                    accessToken = session.accessToken,
+                                    refreshToken = session.refreshToken,
+                                    expiresAt = session.expiresAt,
+                                ),
+                            )
+                            sessions.openLive(server.baseUrl, session.accessToken)
+                        }.isSuccess
+                        if (!stored) {
+                            failLocalAuth("注册成功，但本地会话保存失败，请检查存储空间后重试")
+                            return@launch
+                        }
                     }
                     // The contract allows device_session to be null (D-A-408).
                     // Without a session every business call would fail, and Home
