@@ -10791,3 +10791,21 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 **去重提醒（勿重复报）**：D-A-403 outbox 读失败防护、D-A-404 切号失败落 Auth、D-A-405 元信息形态校验、D-A-407 CLI 超时 / server 接线均已判定无缺陷；此前各轮交接项（markRead 账号守卫、banWithResolution precondition、modeProbeToken 失效点、serverCheckToken、语音播放 stale-failure、imageSelection 并发、sendPickedImages job 取消、草稿 / 设备 ID best-effort、web/console 三只读页 + AdminAuthService、SessionController/LiveConnection 生命周期、Android data/ 全存储面 apply/commit、outbox tmp+ATOMIC_MOVE、Int 溢出四处守卫）均已闭合或判定，勿重复交接。
 
 **下轮候选面**：`SessionController.currentSession()` 反序列化失败返回 null 后，D-A-404 已让切号落 Auth，但登录页自身的 `switchTo` 成功分支是否会重新校验会话有效性；D-A-407 之后 KI-018 剩余 7 项变量的接线取舍（金额 / 超时类需先补契约登记者不造桩）；其它账号级异步只读字段的 stale-response 覆盖完整性。若 agent 在 D-A-408+ 已修上述面，下轮先验证闭合再找新面。
+
+## 轮次 2026-11-29（D-A-408）：注册成功但契约允许的 device_session=null 仍跳 Home 造成死路（无 T 编号，终态质量加固；D-A-404 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；本轮继续终态质量加固，不新增 T 编号、不改 AC / CT / 契约。
+- 候选面来自审查交接 2026-11-29 21:01 的下轮候选：切号 / 认证路径的会话有效性。
+
+### 设计决定（D-A-408）
+- `AccountRegistrationView.device_session` 契约明文「不传 device_id 时为 null」；客户端 `register()` 当前在 `session == null` 时仍 `screen = Home`，且不做任何提示。此时 `activeAccount != null` 而 `HomeScreen` 只在 `activeAccount == null` 时显示「去登录」，所有业务操作以会话失效失败 → 与 D-A-404 相同的死路。
+- 修复口径：注册本身成功（账号已在服务端创建，仍加入 registry 并 activate 保留账号上下文 / lastActive），但**无设备会话时留在认证页**，`auth = UiState.Failure("服务器未签发设备会话，请登录后继续")`、`actionMessage = "注册成功，请登录"`、不打开 live 连接、不进入 Home。
+- 不改 `login()`（`HumanLoginView` 全字段必填，无同型空洞）、不改 `switchTo` 语义、不改契约。
+
+### 已完成步骤
+1. [x] 读 working-notes / progress / 审查交接，定位候选面
+2. [x] 分支 `feature/T-P8-08-register-null-session` + 本笔记落盘提交
+3. [ ] `AppViewModel.register()` 空会话分支修复
+4. [ ] 新增 `RegisterWithoutSessionTest`（空会话 → Auth / 无 live / 明确提示 / 账号已登记；有会话回归 → Home / live）
+5. [ ] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
