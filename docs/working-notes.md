@@ -10809,3 +10809,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 3. [ ] `AppViewModel.register()` 空会话分支修复
 4. [ ] 新增 `RegisterWithoutSessionTest`（空会话 → Auth / 无 live / 明确提示 / 账号已登记；有会话回归 → Home / live）
 5. [ ] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
+
+### 环境备忘（2026-11-29 本轮实测）
+- 门禁 / 契约 / Python 单测必须用 `D:\work\toolchain\venv-contract\Scripts\python.exe`（3.13.7，含 PyYAML 6.0.3）；系统 `C:\Python315\python.exe`（3.15.2）无 `yaml` 模块，直接 `python -m openchatctl dev check` 会在 import 阶段 EXIT=1。
+- Gradle 无 wrapper，用 `D:\tools\gradle-8.14.2\bin\gradle`；Android 测试需本文前述局部 SDK 子 shell 变量。
