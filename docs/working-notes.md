@@ -10689,3 +10689,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 正在跑 `openchatctl dev check` 13 阶段（日志 `D:/work/toolchain/tmp/dc404c.log`）。
 - 门禁绿后：补 01-progress 断点卡 + 决策门禁证据 → commit → 合回 develop → 补记合并哈希。
 - 下一候选加固面（审查交接遗留）：`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否按 `server.schema.json` 必填/可选渲染，避免缺字段崩溃或静默显示错误值。
+
+### D-A-404 完成收口（2026-11-29）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc404c.log`；unit **957 / 0**、contract 23 / 0、CK-13 993 文件零命中、CK-14 OK）。
+- 入口修正备忘：dev check 需 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `GRADLE_USER_HOME` / JDK / Gradle 环境；C:\Python315 缺 yaml 不可用。
+- 下一步：commit → 合回 develop → 补记合并哈希；下一 T 仍为 T-P8-02（B-004 真机缺失），继续终态质量加固。
