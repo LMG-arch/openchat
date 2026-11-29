@@ -11136,3 +11136,9 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da416-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-416）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-416 收口 / 下一轮入口
+- D-A-416 已合回 `develop`（合并 `c239323`）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
+- 候选（须先用源码坐实缺陷，不猜测式改）：① server / governance 两步写操作的跨请求竞态；② 离开聊天时未发送的已就绪录音 take 与在途批次的生命周期收口。
+- 纪律提醒：`dev check` 用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:\work\toolchain\pylib;D:\work\openchat\tools\openchatctl` + `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`，约 12–14 分钟，建议后台跑；Kotlin `runBlocking` 用例末尾显式 `Unit`。
