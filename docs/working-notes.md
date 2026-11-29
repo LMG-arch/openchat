@@ -10886,3 +10886,5 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：`git show HEAD^:...AppViewModel.kt` 还原旧裸链式调用 → **3 FAILED / 4**（正常登录回归仍绿，证明失败来自缺陷本身），`cmp` **RESTORED_IDENTICAL**（`da410-negative.log`）。
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **48 套件 / 293 tests / 0 failures / 0 errors**（289 → +4，`da410-full.log`）。
 - 下一步：`dev check` 13 阶段 → 证据回填 → commit → 合回 develop → 补记合并哈希。
+- **门禁证据（2026-11-29）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da410-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **997 文件**零命中、CK-14 OK）。
+- **下一步**：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造），继续终态质量加固。
