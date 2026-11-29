@@ -1,6 +1,7 @@
 package openchat.client.android.data
 
 import kotlinx.serialization.json.Json
+import java.time.Instant
 
 /**
  * Owns "which account is active" and "which single connection is live".
@@ -16,6 +17,7 @@ class SessionController(
     private val registry: Registry,
     private val connectionFactory: (ServerAccountKey, String, String) -> LiveConnection,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val now: () -> Instant = Instant::now,
 ) {
     private var live: LiveConnection? = null
 
@@ -40,14 +42,26 @@ class SessionController(
         scoped.put(SESSION_KEY, json.encodeToString(StoredDeviceSession.serializer(), session))
     }
 
+    /**
+     * The usable stored session, or null when there is none, it cannot be
+     * decoded, or it has expired. An expired token cannot authenticate any
+     * request, so treating it as usable would open a live channel whose every
+     * call fails with 401 while the home screen offers no login entry
+     * (D-A-411). A session whose `expiresAt` cannot be parsed is treated the
+     * same way (fail closed).
+     */
     fun currentSession(): StoredDeviceSession? {
         val raw = scoped.get(SESSION_KEY) ?: return null
-        return runCatching { json.decodeFromString(StoredDeviceSession.serializer(), raw) }.getOrNull()
+        val session = runCatching {
+            json.decodeFromString(StoredDeviceSession.serializer(), raw)
+        }.getOrNull() ?: return null
+        return session.takeIf(::isUnexpired)
     }
 
     /**
      * Switch to [key] and restore its live channel. Returns false when that
-     * account has no stored session yet (the caller must re-authenticate).
+     * account has no usable stored session (missing, undecodable, or expired);
+     * the caller must re-authenticate.
      */
     fun switchTo(key: ServerAccountKey, baseUrl: String): Boolean {
         activate(key)
@@ -74,6 +88,14 @@ class SessionController(
         scoped.deactivate()
         registry.clearLastActive()
         activeAccount = null
+    }
+
+    private fun isUnexpired(session: StoredDeviceSession): Boolean {
+        val expiresAt = runCatching { Instant.parse(session.expiresAt) }.getOrNull() ?: return false
+        // Exactly at `expiresAt` the credential is already invalid; no skew
+        // allowance is applied so the client never sends a token the server
+        // may already consider expired.
+        return expiresAt.isAfter(now())
     }
 
     private companion object {

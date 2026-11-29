@@ -10919,3 +10919,9 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 改 `SessionController` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### D-A-411 实现与判据完成（2026-11-30）
+- 实现：`SessionController` 注入 `now: () -> Instant`；`currentSession()` 对已过期 / `expiresAt` 不可解析的会话返回 null（fail-closed，恰好等于 now 视为过期）。`switchTo` 因此对过期会话返回 false，沿用 D-A-404 落 Auth；`requireActiveToken` 提示重新登录。
+- 判据：新增 `SessionExpiryRestoreTest` **4 / 0**（`da411-target.log`，EXIT=0）；负向还原 `currentSession` → **3 FAILED / 4**（`da411-negative.log`），`cmp RESTORED_IDENTICAL`。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **49 套件 / 297 tests / 0 failures / 0 errors**（293 → +4，`da411-full.log`）。
+- 下一步：commit → `dev check` 13 阶段 → 证据回填 → 合回 develop → 补记合并哈希。
