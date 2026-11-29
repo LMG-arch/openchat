@@ -10682,3 +10682,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 `dev check` 13 阶段（`dc404b.log`）→ 进度表 / 决策补记 → commit → 合回 develop → 补记合并哈希。
+
+## 2026-11-29 D-A-404 门禁运行中
+
+- 实现与判据已提交 `fe7598d`；全量 Android 回归 278/0 已记录。
+- 正在跑 `openchatctl dev check` 13 阶段（日志 `D:/work/toolchain/tmp/dc404c.log`）。
+- 门禁绿后：补 01-progress 断点卡 + 决策门禁证据 → commit → 合回 develop → 补记合并哈希。
+- 下一候选加固面（审查交接遗留）：`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否按 `server.schema.json` 必填/可选渲染，避免缺字段崩溃或静默显示错误值。
