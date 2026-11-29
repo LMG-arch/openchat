@@ -11392,3 +11392,6 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### D-A-421 门禁重跑（2026-11-30）
 - 首次 `dev check` 在 [7/13] CK-09 崩溃：`FileNotFoundError`——本 shell 未提供 gradle 解析路径（`devcmd` 在未设 `OPENCHATCTL_GRADLE_HOME` 时回退 PATH 的 `gradle`，PATH 中无 gradle）。
 - 修正（仅本命令子 shell 局部 env，不写环境/脚本）：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`，重跑 `dev check` → `D:/work/toolchain/tmp/da421-dc.log`。
+
+### D-A-421 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da421-dc.log`）；Python 单元 974 tests / 0 failed / 710.893s（即首次 10 分钟后台时限被杀的原因）。下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02。
