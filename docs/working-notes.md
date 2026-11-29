@@ -10889,3 +10889,14 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - **门禁证据（2026-11-29）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da410-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **997 文件**零命中、CK-14 OK）。
 - **下一步**：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造），继续终态质量加固。
 - **D-A-410 合并哈希补记（2026-11-29）**：`feature/T-P8-08-auth-local-persist` 合并提交 **`338b95d`**；工作树零未提交改动。
+
+## 下一轮候选（2026-11-29 交接待做）：存量会话到期时间从不校验（D-A-411 候选）
+
+### 已确认事实（只读勘察，未改动任何源码）
+- `SessionController.switchTo(key, baseUrl)` 只判断 `currentSession() != null` 即 `openLive` 并返回 true；`saveSession` 写入的 `expiresAt`（ISO-8601）**全仓无任何读取 / 校验点**（`grep expiresAt client/android/src/main` 仅赋值 / 展示）。
+- 因此切号到已过期会话的账号时，D-A-404 的「无会话 / 损坏会话 → Auth」不覆盖「会话结构合法但已过期」：仍进 Home 并打开 live，随后全部业务请求以服务端 401 失败。
+- 判据夹具中已有 `expiresAt = "2026-11-20T00:05:00Z"`（相对 2026-11-29 已过期）等历史时间，落地时需先确认对应用例语义，必要时仅更新夹具时间，**不放宽任何判据**。
+- 待定口径（下轮先写决定再实现）：`expiresAt` 不可解析或 `Instant.parse` 失败时同样按不可恢复处理（fail-closed → Auth），时钟通过可注入 `now` 保证判据稳定；不改契约 / 路由 / 字段 / 错误码。
+
+### 下一步
+按 D-A-411 开工：先落盘设计决定与判据计划，再 `switchTo` 实现 + `SessionExpiryRestoreTest`，定向 → 负向 → 全量 Android → `dev check` → 决策 / 进度 → 合回 develop。
