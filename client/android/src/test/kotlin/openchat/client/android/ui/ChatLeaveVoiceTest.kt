@@ -216,6 +216,56 @@ class ChatLeaveVoiceTest {
         Unit
     }
 
+    @Test
+    fun `back from the chat drops an unsent ready take`() = runBlocking {
+        val vm = activeViewModel()
+        vm.openChat(conversation)
+        recordReadyTake(vm)
+
+        vm.back()
+
+        vm.state.value.screen shouldBe AppScreen.Conversations
+        vm.state.value.voice shouldBe VoiceRecordingState.Idle
+        // The cached audio must be gone, so the send entry point cannot start.
+        vm.sendRecordedVoice()
+        vm.state.value.voiceSending shouldBe false
+        Unit
+    }
+
+    @Test
+    fun `navigating home drops an unsent ready take`() = runBlocking {
+        val vm = activeViewModel()
+        vm.openChat(conversation)
+        recordReadyTake(vm)
+
+        vm.go(AppScreen.Home)
+
+        vm.state.value.voice shouldBe VoiceRecordingState.Idle
+        vm.sendRecordedVoice()
+        vm.state.value.voiceSending shouldBe false
+        Unit
+    }
+
+    @Test
+    fun `staying on the chat keeps an unsent ready take`() = runBlocking {
+        val vm = activeViewModel()
+        vm.openChat(conversation)
+        recordReadyTake(vm)
+
+        vm.go(AppScreen.Chat)
+
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Ready>()
+        Unit
+    }
+
+    private suspend fun recordReadyTake(vm: AppViewModel) {
+        vm.startVoiceRecording()
+        // Ready only appears after stop (or the 60 s cap); stop past 1 s.
+        delay(1_200)
+        vm.stopVoiceRecording()
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Ready>()
+    }
+
     private fun activeViewModel(player: FakePlayer = FakePlayer()): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)

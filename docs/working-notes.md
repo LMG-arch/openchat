@@ -11169,3 +11169,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - ③ `go(Chat)`（未离开）→ Ready take 保留（边界自证）。
 - 负向：移除非 Recording 清理分支 → ①② FAILED、③ 绿，`cmp` 验证还原。
 - 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-417 实现与判据完成（2026-11-30）
+- 实现：`abandonVoiceCaptureIfLeavingChat` 的 `Recording` 分支保持不变；新增非 `Recording` 且非 `Idle`（Ready / Failure / TooShort）分支——`voiceMachine.reset()`、清空 `voiceTakeId` / `voiceTakeBytes`、置 `voice = Idle`，再返回。
+- 判据：`ChatLeaveVoiceTest` 由 9 项增至 **12 项** 新增 3 项——① Ready 后 `back()` → Idle 且 `sendRecordedVoice()` 不启动；② Ready 后 `go(Home)` → 同上；③ `go(Chat)` → Ready take 保留（边界）。
+- 定向：`--tests "openchat.client.android.ui.ChatLeaveVoiceTest" --rerun-tasks` **12 / 0**（`da417-target.log` EXIT=0）。
+- 负向：移除非 Recording 清理分支 → **2 FAILED / 12**（back / go(Home)，`go(Chat)` 与既有 9 项仍绿，`da417-negative.log` EXIT=1）；还原后与 HEAD 差异仅为预期新增块。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 317 tests / 0 failures / 0 errors**（314 → +3，`da417-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da417-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
