@@ -10717,3 +10717,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 写 `validateMetadata` 并接入 `load()` → 新增 `tests/unit/test_console_metadata_shape.py`（node 真执行 + 源码守卫三页）→ 先红后绿 + 负向 → 定向 → `npm run build` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-405 门禁首轮（2026-11-29）
+- 首轮 `dev check`（`dc405.log`）**EXIT=4**：`dev test unit` 966 项中 1 失败，唯一失败为 `test_privacy_scan_surface_guard.ScanSurfaceTest.test_real_repo_surface_equals_all_tracked_text_files`——新增 `tests/unit/test_console_metadata_shape.py` 尚未被 `git ls-files` 跟踪，CK-13 扫描面含该文件而 tracked 集合不含，属表面守卫的预期差异，非代码缺陷。
+- 已实现+判据+决策提交 `1ef20b8`；复跑 `dev check`（`dc405b.log`）中。
