@@ -11223,3 +11223,29 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-417 收口 / 下一轮入口
 - D-A-417 已合回 `develop`（合并 `441635d`：`bbf448b` 计划+治理竞态审计 / `2a78244` 实现+判据 / `e816265` 审查交接 / `d5b4cf7` 门禁证据与决策）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开 `feature/T-P8-08-chat-leave-sending-ghost` 修复审查 SUGGESTION-1（D-A-418）。
+
+## 2026-11-30 D-A-418 开工：离屏取消媒体批次后 `sendMessage` 在途行停留 SENDING（无 T 编号，终态质量加固；D-A-416 同族，审查 SUGGESTION-1）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-sending-ghost`。
+
+### 已确认事实（读源码）
+- 语音 `runVoiceSendBatch` :2248 先加 `OutgoingDelivery.SENDING` 的 pending 行（`serverMessageId=null`），再 `api.sendMessage` :2264；图片 `runImageUploadBatch` :2001 同样的 pending 行 + `api.sendMessage` :2011。
+- D-A-416 的 `cancelMediaSendJobs()` 在 `abandonVoiceCaptureIfLeavingChat` :590 取消 job；Ktor suspend 抛 `CancellationException`，跳过 SUCCESS / Failure 两个收尾分支 → pending 行停留 SENDING。
+- 重新 `openChat` :1611 按 conversationId 保留同行；`loadMessages` :1666 只清 `serverMessageId != null` 的行；`retryMessage` :1785 只接受 FAILED → 幽灵行永久「发送中」，既不能确认也不能重试。
+- 换会话 / 切号路径有兜底（openChat 过滤旧会话行、resetTransientState 清空），只有 D-A-416 新增的离开路径没有。
+
+### 决定（最保守，纯客户端）
+- 媒体批次统一改走既有 `messageSender: MessageSendGateway`（生产实现 `HttpMessageSendGateway` 逐字委托 `api.sendMessage`，行为不变；deliver() 已用此 seam），使测试可注入阻塞式发送而不依赖真实网络。
+- 两条路径在 `sendMessage` 外 `catch (CancellationException)`：把本批次 pending 行置 `FAILED` 后原样 rethrow。FAILED 行携带原 `idempotencyKey` / `mediaId`，`retryMessage` 可复用同一键安全重试；若服务端已落库，幂等键返回同一条消息，不会重复插入。
+- 不动成功 / 失败既有收尾、`sending` 标志（离开路径已复位）、`outgoing` 过滤规则、`retryMessage` / `deliver` 语义；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`MediaSendJobCancellationTest` 增项）
+- ① 语音发送在 `sendMessage` 入口阻塞，`back()` 离开 Chat → 批次取消且该会话 pending 行由 SENDING 变 FAILED、`serverMessageId=null`、`sending=false`。
+- ② 图片发送在 `sendMessage` 入口阻塞，`go(Home)` 离开 Chat → 同上（FAILED、无 SENDING 残留）。
+- 负向：移除两处 catch 中的 `markOutgoingFailed` → ①② FAILED，`cmp` 验证还原。
+- 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决定 → 实现（helper + 两处 catch + gateway seam）→ 新增判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
