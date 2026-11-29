@@ -10423,3 +10423,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 写模块 → 改页面 → 新判据 `tests/unit/test_console_moderation_unban_flow.py`（node 真执行 + 源码守卫）
 → 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
+
+### D-A-398 完成收口
+- 模块 + 页面 + 模板改造；新增 `tests/unit/test_console_moderation_unban_flow.py` 10 项；定向 10/0。
+- 负向 A（去掉 OCH-4002 容忍）→ 1 FAILED；负向 B（去掉 `await loadReports()`）→ 1 FAILED；两次 `cmp` RESTORED_IDENTICAL。
+- `npm run build` BUILD_EXIT=0；完整 `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/dc398.log`，unit 929/0、CK-13 987 文件零命中）。
+- 决策已写入 `docs/decisions-auto.md`。下一步：合回 develop 并补记合并哈希；随后**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
