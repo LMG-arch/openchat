@@ -5569,3 +5569,10 @@
 - **问题**：`DataRoot.ensureStructure()` 的 `clearTmp()` 经 `deleteRecursively` 清空 `tmp/`，后者用默认跟随链接的 `Files.isDirectory` 判断下钻。`tmp/` 内的符号链接（指向数据根外目录或数据根自身）会让启动清理递归删除外部文件或形成环，违反「数据根边界」硬约束与规格 10.16 的清空范围。
 - **决定**：改用 `Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)` 判断下钻，链接条目仅删除链接本身；再加 `normalize().startsWith(tmp)` 边界守卫。普通文件 / 目录仍照常清空，`tmp/` 启动清空语义与其余行为不变。
 - **依据**：规格 v1.1.3 10.16「tmp/ 启动时清空」限定在数据根内，未授权越界删除；工程硬约束禁止对工程与数据根之外路径做递归删除。不跟随链接是删除递归的最小安全语义，不改变任何 AC / CT / 契约。
+
+## D-A-422 空字符串默认目录环境变量视为「未设置」（2026-11-30）
+
+- **问题**：`DataRoot.defaultPath()` 对 `XDG_DATA_HOME` / `HOME` / `LOCALAPPDATA` 直接取值，空字符串（`""`）不是 null 而参与 `Path.of`。Linux 下 `XDG_DATA_HOME=""` 得到相对路径 `openchat/data`，被 `DataRoot.of` 以「必须是绝对路径」拒绝，**不会按 XDG 规范回退 `HOME/.local/share`**；Windows 下 `LOCALAPPDATA=""` 同样误报「相对路径」而非 CFG-64。systemd `EnvironmentFile` 与 `export XDG_DATA_HOME=` 都会产生空值。
+- **决定**：三个变量统一 `takeIf { it.isNotBlank() }` 后再使用，空 / 空白等同未设置。Linux 空 XDG 回退 HOME，两者皆空 → CFG-64「无法确定平台默认数据目录」；Windows 空 LOCALAPPDATA → CFG-64。非空值解析语义不变。
+- **依据**：XDG Base Directory 规范明确「未设置或为空」都按默认处理；与 D-A-389 已确立的「空值等同未设置」口径一致。不改 AC / CT / 契约。
+- **证据（2026-11-30）**：`DataRootTest` 14 → **17**（Linux 空 XDG 回退 HOME / 两者皆空报 CFG-64 / Windows 空 LOCALAPPDATA 报 CFG-64）；定向 17/0（`da422-target.log`）；负向还原旧实现 → 3 FAILED / 17（`da422-negative.log`），Edit 还原后全量 65 tests / 0 failures（`da422-full.log`）；`dev check` ALL 13 STAGES GREEN（`da422-dc.log`，unit 974/0、contract 23/0、CK-13 1000 文件零命中、CK-14 OK）。

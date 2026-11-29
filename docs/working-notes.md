@@ -11435,3 +11435,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：`defaultPath()` 还原为直接 `?:` 取值 → **3 FAILED / 17**（恰为①②③，`da422-negative.log` EXIT=1）；Edit 还原实现后重跑全量。
 - 全量 `:server:persistence-sqlite:test --rerun-tasks` **65 tests / 0 failures**（62 → +3，`da422-full.log` EXIT=0）。
 - 下一步：`dev check`（`da422-dc.log`）→ 决策与进度证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-422 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da422-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-422）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
