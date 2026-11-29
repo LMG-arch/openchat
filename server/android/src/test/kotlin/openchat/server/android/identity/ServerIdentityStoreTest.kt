@@ -4,6 +4,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldMatch
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 
@@ -40,6 +42,54 @@ class ServerIdentityStoreTest {
         a.serverId shouldNotBe b.serverId
         a.certFingerprint shouldNotBe b.certFingerprint
     }
+
+    @Test
+    fun `missing private key fails closed instead of minting a new identity`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        val serverIdBefore = File(directory, "server_id.txt").readBytes()
+        val publicKeyBefore = File(directory, "identity-public.x509").readBytes()
+        File(directory, "identity-ec-private.pk8").delete() shouldBe true
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        File(directory, "identity-ec-private.pk8").exists() shouldBe false
+        File(directory, "server_id.txt").readBytes() shouldBe serverIdBefore
+        File(directory, "identity-public.x509").readBytes() shouldBe publicKeyBefore
+        directory.list()?.size shouldBe 2
+    }
+
+    @Test
+    fun `blank server id fails closed and leaves every file untouched`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        File(directory, "server_id.txt").writeText("")
+        val before = snapshot(directory)
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        snapshot(directory) shouldBe before
+        directory.list()?.size shouldBe 3
+    }
+
+    @Test
+    fun `missing public key fails closed and leaves every file untouched`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        val serverIdBefore = File(directory, "server_id.txt").readBytes()
+        val privateKeyBefore = File(directory, "identity-ec-private.pk8").readBytes()
+        File(directory, "identity-public.x509").delete() shouldBe true
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        File(directory, "identity-public.x509").exists() shouldBe false
+        File(directory, "server_id.txt").readBytes() shouldBe serverIdBefore
+        File(directory, "identity-ec-private.pk8").readBytes() shouldBe privateKeyBefore
+        directory.list()?.size shouldBe 2
+    }
+
+    private fun snapshot(directory: File): Map<String, List<Byte>> =
+        directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
 
     @Test
     fun `server id helper produces uuid version 7 and rfc variant`() {
