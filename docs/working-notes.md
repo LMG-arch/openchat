@@ -11131,3 +11131,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：注释守卫内 `cancelMediaSendJobs()` → **3 FAILED / 9**（back / go(Home) / go(ProfileEdit)，`go(Chat)` 与既有 5 项仍绿），`D:/work/toolchain/tmp/da416-negative.log` EXIT=1；还原后与 HEAD 差异仅为预期新增块。
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 314 tests / 0 failures / 0 errors**（310 → +4，`D:/work/toolchain/tmp/da416-full.log`，EXIT=0）。
 - 下一步：`dev check`（后台 `da416-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-416 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da416-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-416）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
