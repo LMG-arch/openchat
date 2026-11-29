@@ -10648,3 +10648,49 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - **判据**：`ServerStateStoreTest` +3（Missing 不造文件 / Unreadable 字节不变且无 tmp / load 兼容为空）。负向：Unreadable 分支退回旧 `save(emptyList())` → 1 FAILED；还原后绿。
 - **验证**：局部 SDK 子 shell `:server:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL，8 套件 / 68 tests / 0 失败；`dev check` ALL 13 STAGES GREEN / EXIT=0（dc403.log，unit 957/0、contract 23/0、CK-13 992 文件、CK-14 OK）。
 - **下一步**：commit → 合回 develop → 进度表补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-29 D-A-404：会话切换遇到损坏会话时的重认证去向
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-session-switch-reauth`。
+
+### 已读源码（现象）
+- `SessionController.currentSession()` 把「无存储会话」与「JSON 反序列化失败」都收敛为 `null`，调用方无法区分；损坏 blob 永远留在存储里。
+- `switchTo(key, baseUrl)` 先 `activate(key)`（关闭上一账号 live、切换命名空间、写 `registry.lastActive`），再 `currentSession()`；失败时返回 `false` 但副作用已落地。
+- `AppViewModel.switchAccount()` 在 `restored == false` 时仍 `screen = AppScreen.Home`，仅给 `Failure("该账号需要重新登录")`，不进入认证页；对比 `signOut()` 明确 `screen = AppScreen.Auth`。
+
+### 待确认（下一轮只读，最多 3 次）
+- `AppContainer.restoreSession()` 返回值在启动路径如何消费（是否进入 Auth）。
+- `AuthScreen` 登录是否复用已存在账号记录（决定回 Auth 后可否定向重登同一账号）。
+- `AccountScopedStore` 是否支持读取非活动命名空间（决定能否先校验后 activate）。
+
+### 候选决定（最保守，纯客户端）
+- `currentSession()` 区分 Missing / Corrupt；Corrupt 时清除损坏 blob 并保留原因，避免永久失败。
+- `switchTo` 返回可区分原因；调用方在无法恢复会话时进入 `AppScreen.Auth`（保留选中服务器），不再停在无会话的 Home。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / 契约。
+
+### 结论（已读源码）
+- `AccountScopedStore.getFor` 只允许读取活动命名空间，无法「先校验后 activate」；`SessionController` 不持有 `baseUrl`，失败后也无法重开上一账号 live。因此不在 `switchTo` 内回滚。
+- `AppContainer.restoreSession()` 当前无调用方（启动路径不自动恢复），不影响本轮判断。
+- `login()` 成功后 `sessions.activate(key)` + `saveSession()` + `openLive()`，所以落到 Auth 后重新登录能正确覆盖目标账号会话；损坏 blob 也会被覆盖，无需读取时删除。
+
+### 实现（完成）
+- `AppViewModel.switchAccount()`：`screen = if (restored) AppScreen.Home else AppScreen.Auth`，失败时仍保留 `selectedServer = server`，认证页的 login/register 发往目标服务器。
+- 新增 `client/android/src/test/kotlin/openchat/client/android/ui/SessionSwitchReauthTest.kt` 3 项：无会话 → Auth（无 live）；损坏 JSON → Auth（无 live）；有效会话回归 → Home + live 1。
+- 定向 **3 / 0**；负向把 `screen` 改回恒 Home → ①② **2 FAILED**、③绿；还原后 **3 / 0**。
+- 全量 `gradle :client:android:testDebugUnitTest --rerun-tasks` **45 套件 / 278 tests / 0 failures**（275 → +3，`D:/work/toolchain/tmp/da404-full.log`）。
+
+### 下一步
+`dev check` 13 阶段（`dc404b.log`）→ 进度表 / 决策补记 → commit → 合回 develop → 补记合并哈希。
+
+## 2026-11-29 D-A-404 门禁运行中
+
+- 实现与判据已提交 `fe7598d`；全量 Android 回归 278/0 已记录。
+- 正在跑 `openchatctl dev check` 13 阶段（日志 `D:/work/toolchain/tmp/dc404c.log`）。
+- 门禁绿后：补 01-progress 断点卡 + 决策门禁证据 → commit → 合回 develop → 补记合并哈希。
+- 下一候选加固面（审查交接遗留）：`RegistrationConfigPage` / `ServerSettingsPage` 的 metadata 嵌套字段是否按 `server.schema.json` 必填/可选渲染，避免缺字段崩溃或静默显示错误值。
+
+### D-A-404 完成收口（2026-11-29）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc404c.log`；unit **957 / 0**、contract 23 / 0、CK-13 993 文件零命中、CK-14 OK）。
+- 入口修正备忘：dev check 需 `D:/tools/python313/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `GRADLE_USER_HOME` / JDK / Gradle 环境；C:\Python315 缺 yaml 不可用。
+- 下一步：commit → 合回 develop → 补记合并哈希；下一 T 仍为 T-P8-02（B-004 真机缺失），继续终态质量加固。

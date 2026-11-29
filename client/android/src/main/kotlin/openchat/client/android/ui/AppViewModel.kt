@@ -2345,7 +2345,12 @@ class AppViewModel(
                 submitting = false,
                 selectedServer = server,
                 activeAccount = sessions.activeAccount,
-                screen = AppScreen.Home,
+                // An account whose stored session is missing or unreadable
+                // cannot work: every later request would fail with "please log
+                // in again" while the home screen offers no way to do so
+                // (D-A-404). Land on the auth page for the same server instead
+                // of a dead home screen.
+                screen = if (restored) AppScreen.Home else AppScreen.Auth,
                 profile = null,
                 relations = null,
                 credential = null,
