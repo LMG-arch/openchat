@@ -5364,3 +5364,12 @@
 - **判据**：新增 `tests/unit/test_console_moderation_session_expiry.py` **10 项**（node 真执行 5 场景 + 5 源码守卫）：普通 2001 退回登录；2001 且前置处置已落库时保留「处置已记录」；可重试 / 不可重试前置错误后缀；普通错误原样返回；页面定义并调用 `applyMutationFailure`、三个写操作 catch 全走该入口、退回登录时必须 `setToken('')` 且展示一次性提示、登录卡片渲染 `loginNotice`。**先红后绿**：把 2001 分支短路 → **2 FAILED**（EXIT=1）；还原后 `git checkout` **RESTORED_IDENTICAL**，重跑 **OK**。`npm run build` **BUILD_EXIT=0**（`D:/work/toolchain/tmp/npm399.log`）。
 - **边界**：零路由 / 字段 / 错误码新增 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改服务端。
 - **门禁证据（D-A-399）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc399d.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (939 test(s), 0 failed)`，929 → **939**；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **988 文件**零命中；CK-14 OK，分支 `feature/T-P8-08-moderation-session-expiry`）。前两次 `dc399b.log` / `dc399c.log` 在上下文切换时被截断，工作树零改动状态下原命令重跑 `dc399d.log` 收尾。
+
+## D-A-400 封禁两步编排「第一步成功、第二步失败」丢失「处置已记录」（2026-11-29）
+
+- **问题**（D-A-395 / D-A-399 的遗漏路径，审查交接 SUGGESTION-1）：`banWithResolution` 第二步 catch 只在 `preconditionSatisfied === true` 时给错误打标，而该变量仅在**第一步返回 OCH-4002** 时置真。真实主场景「第一步 resolution 成功落库、第二步 ban 因超时 / 断网 / 令牌过期失败」时变量仍为 false，抛出的错误不带标记；`classifyMutationFailure` 于是输出裸 `CLIENT-TIMEOUT` 或仅「管理员登录已过期」，用户误以为什么都没发生、不重试。此时举报已 `resolved` 并在 `open` 视图消失，封禁入口（`report_status === 'open'`）随之消失，AC-13「封禁即时生效」被架空（凭证 / 会话 / 推送令牌未吊销）。
+- **决定**：第二步 catch **无条件**给错误对象置 `preconditionSatisfied = true`——执行到第二步即证明前置处置已达成（第一步成功落库，或第一步 OCH-4002 被判为已处置）。成功返回时的 `preconditionSatisfied` 语义保持不变（表示「第一步因已处置被跳过」）。
+- **依据**：D-A-399 自身注释已要求「第一步已落库时必须保留『处置已记录』」；只覆盖 OCH-4002 重入路径与该意图矛盾。硬约束 5（实现可运行、可验证）与 AC-13。
+- **取舍**：① 不改服务端写操作语义；② 不把第二步失败包装成成功——仍然抛出，仅补充事实标记；③ 不放宽 `classifyMutationFailure` 对非前置错误的处理。
+- **判据**：`tests/unit/test_console_moderation_ban_flow.py` 新增 `first_success_second_failure_marks_precondition`（第一步成功 + 第二步 `CLIENT-TIMEOUT` → 错误带 `preconditionSatisfied=true`、两次调用）；`tests/unit/test_console_moderation_session_expiry.py` 新增真实链路 `first_success_second_2001_real_chain`（第一步成功 + 第二步 `OCH-2001` → 退回登录且 message 含「处置已记录」）。定向 17 / 0；负向（恢复旧的条件式打标）两文件 **2 FAILED** 并点名，还原后 `cmp` RESTORED_IDENTICAL；`npm run build` BUILD_EXIT=0。
+- **边界**：零路由 / 字段 / 错误码新增 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

@@ -10506,3 +10506,20 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 门禁 `dc399d.log` **ALL 13 STAGES GREEN / EXIT=0**：unit **939 / 0**、contract 23 / 0、CK-13 988 文件零命中、CK-14 OK。
 - 分支 `feature/T-P8-08-moderation-session-expiry`（`db49c40` / `0590e02` / `b780551` / `26ce014` / `a4844c1`）合回 `develop`，合并提交 **`0d54a6c`**。
 - **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得放宽 AC / CT。
+
+## 2026-11-29 D-A-400：封禁编排第一步成功 / 第二步失败丢失前置标记
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。
+
+### 现象与决定（承接审查交接 SUGGESTION-1）
+- `banWithResolution` 第二步 catch 旧守卫为 `if (preconditionSatisfied && ...)`，只覆盖「第一步 OCH-4002」重入；第一步成功 + 第二步失败的真实主路径不打标，用户看不到「处置已记录」，举报已 resolved 后封禁入口消失。
+- 改为第二步 catch 无条件置 `exc.preconditionSatisfied = true`；成功返回语义不变。
+
+### 已完成
+- `api/moderation.js` 修复 + 注释/doc 更新。
+- `test_console_moderation_ban_flow.py` +1 场景 +1 用例；`test_console_moderation_session_expiry.py` +1 真实链路 +1 用例。
+- 定向 17 / 0；负向 2 FAILED 且 RESTORED_IDENTICAL；`npm run build` EXIT=0；commit `06dc6f1`。
+
+### 下一步
+- 完整 `dev check`（`dc400.log`）→ 门禁证据 → 合回 develop → 进度表/合并哈希 → 下一项终态加固。
