@@ -1,5 +1,6 @@
 package openchat.client.android.ui
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -563,6 +564,24 @@ class AppViewModel(
         imageUploadJob = null
         voiceUploadJob?.cancel()
         voiceUploadJob = null
+    }
+
+    /**
+     * D-A-418: a media batch adds its SENDING row before awaiting sendMessage.
+     * Cancelling the batch at that suspension point skips both the success and
+     * failure branches, leaving a row that no path can confirm, retry or clear
+     * (`loadMessages` only drops confirmed rows, `retryMessage` only accepts
+     * FAILED). Mark it FAILED so the existing retry can resend it under the
+     * same idempotency key.
+     */
+    private fun markOutgoingFailed(localId: String) {
+        _state.update { current ->
+            current.copy(
+                outgoing = current.outgoing.map { row ->
+                    if (row.localId == localId) row.copy(delivery = OutgoingDelivery.FAILED) else row
+                },
+            )
+        }
     }
 
     /**
@@ -2007,15 +2026,19 @@ class AppViewModel(
                     mediaId = step.mediaId,
                 )
                 _state.update { it.copy(outgoing = it.outgoing + pending, sending = true) }
-                when (
-                    val sent = api.sendMessage(
+                val sent = try {
+                    messageSender.sendMessage(
                         server.baseUrl,
                         token,
                         conversation.conversationId,
                         step.toRequest(),
                         pending.idempotencyKey,
                     )
-                ) {
+                } catch (cancelled: CancellationException) {
+                    markOutgoingFailed(pending.localId)
+                    throw cancelled
+                }
+                when (sent) {
                     is ApiResult.Success -> _state.update { current ->
                         current.copy(
                             sending = false,
@@ -2261,13 +2284,18 @@ class AppViewModel(
                             voiceDurations = it.voiceDurations + (outcome.mediaId to outcome.durationMs),
                         )
                     }
-                    val sent = api.sendMessage(
-                        server.baseUrl,
-                        token,
-                        conversation.conversationId,
-                        ConversationSendMessageRequest(mediaId = outcome.mediaId),
-                        pending.idempotencyKey,
-                    )
+                    val sent = try {
+                        messageSender.sendMessage(
+                            server.baseUrl,
+                            token,
+                            conversation.conversationId,
+                            ConversationSendMessageRequest(mediaId = outcome.mediaId),
+                            pending.idempotencyKey,
+                        )
+                    } catch (cancelled: CancellationException) {
+                        markOutgoingFailed(pending.localId)
+                        throw cancelled
+                    }
                     when (sent) {
                         is ApiResult.Success -> {
                             voiceTakeId = null

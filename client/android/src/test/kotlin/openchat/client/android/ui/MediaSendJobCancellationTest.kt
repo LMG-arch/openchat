@@ -22,8 +22,10 @@ import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
+import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.InMemoryKeyValueStore
 import openchat.client.android.data.LiveConnection
+import openchat.client.android.data.MessageSendGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
@@ -38,9 +40,14 @@ import openchat.client.android.media.PickedImage
 import openchat.client.android.media.VoicePlayerPort
 import openchat.client.android.media.VoiceRecorderPort
 import openchat.client.android.media.VoiceRecordingState
+import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.MediaAssetView
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaStatus
+import openchat.contracts.model.MediaType
 import openchat.contracts.model.MediaUploadRequest
+import openchat.contracts.model.MessageView
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -256,6 +263,54 @@ class MediaSendJobCancellationTest {
         vm.state.value.activeAccount?.displayName shouldNotBe null
     }
 
+    /**
+     * D-A-418: the SENDING row is added before sendMessage awaits. Cancelling
+     * the batch at that point used to skip both result branches and leave the
+     * row "sending" forever — loadMessages only drops confirmed rows and
+     * retryMessage only accepts FAILED, so it could neither settle nor retry.
+     */
+    @Test
+    fun `backing out while the voice message is being sent leaves a retryable failed row`(): Unit = runBlocking {
+        val sender = BlockingSendGateway()
+        val vm = viewModel(InstantSuccessGateway(), sender)
+        vm.openChat(conversation)
+        startReadyVoice(vm)
+        vm.sendRecordedVoice()
+        withTimeout(5_000) { sender.entered.await() }
+        vm.state.value.outgoing.single().delivery shouldBe OutgoingDelivery.SENDING
+
+        vm.back() shouldBe AppScreen.Conversations
+
+        withTimeout(5_000) { while (!sender.cancelled) delay(10) }
+        val rows = vm.state.value.outgoing.filter { it.conversationId == conversation.conversationId }
+        rows.size shouldBe 1
+        rows.single().delivery shouldBe OutgoingDelivery.FAILED
+        rows.single().serverMessageId shouldBe null
+        vm.state.value.outgoing.none { it.delivery == OutgoingDelivery.SENDING } shouldBe true
+        vm.state.value.sending shouldBe false
+    }
+
+    @Test
+    fun `going home while the image message is being sent leaves a retryable failed row`(): Unit = runBlocking {
+        val sender = BlockingSendGateway()
+        val vm = viewModel(InstantSuccessGateway(), sender)
+        vm.openChat(conversation)
+        vm.applyImagePick(ImagePickOutcome.Picked(listOf(picked("img-1"))))
+        vm.sendPickedImages()
+        withTimeout(5_000) { sender.entered.await() }
+        vm.state.value.outgoing.single().delivery shouldBe OutgoingDelivery.SENDING
+
+        vm.go(AppScreen.Home)
+
+        withTimeout(5_000) { while (!sender.cancelled) delay(10) }
+        val rows = vm.state.value.outgoing.filter { it.conversationId == conversation.conversationId }
+        rows.size shouldBe 1
+        rows.single().delivery shouldBe OutgoingDelivery.FAILED
+        rows.single().serverMessageId shouldBe null
+        vm.state.value.outgoing.none { it.delivery == OutgoingDelivery.SENDING } shouldBe true
+        vm.state.value.sending shouldBe false
+    }
+
     private suspend fun startReadyVoice(vm: AppViewModel) {
         vm.startVoiceRecording()
         // The machine only turns Ready on stop (or at the 60 s cap), so record
@@ -274,7 +329,10 @@ class MediaSendJobCancellationTest {
         height = 600,
     )
 
-    private fun viewModel(factory: MediaGateway): AppViewModel {
+    private fun viewModel(
+        factory: MediaGateway,
+        sender: MessageSendGateway? = null,
+    ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
@@ -284,8 +342,9 @@ class MediaSendJobCancellationTest {
         val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> CancellationConnection(key) })
         sessions.activate(alice.key)
         sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
+        val api = OpenchatApiClient(HttpClient(CIO))
         val vm = AppViewModel(
-            api = OpenchatApiClient(HttpClient(CIO)),
+            api = api,
             sessions = sessions,
             registry = registry,
             drafts = DraftStore(scoped),
@@ -301,6 +360,7 @@ class MediaSendJobCancellationTest {
             voiceRecorder = recorder,
             voicePlayer = FakePlayer(),
             mediaGatewayFactory = { _, _ -> factory },
+            messageSender = sender ?: HttpMessageSendGateway(api),
         )
         // The state's active account is populated by a switch/restore, not by
         // constructing the session controller; without it context() refuses to
@@ -340,6 +400,67 @@ class MediaSendJobCancellationTest {
         ): ApiResult<MediaAssetView> {
             calls += 1
             return ApiResult.Failure(ApiFailure.Network("unexpected content upload"))
+        }
+    }
+
+    /**
+     * D-A-418: uploads succeed at once, so the batch reaches sendMessage and
+     * the test can cancel exactly there.
+     */
+    private class InstantSuccessGateway : MediaGateway {
+        override suspend fun requestUpload(
+            request: MediaUploadRequest,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(
+            MediaAssetView(
+                mediaId = "media-1",
+                mediaType = request.mediaType,
+                format = request.format,
+                byteSize = request.byteSize,
+                status = MediaStatus.AVAILABLE,
+                createdAt = "2026-11-20T00:00:00.000Z",
+                updatedAt = "2026-11-20T00:00:00.000Z",
+            ),
+        )
+
+        override suspend fun uploadContent(
+            mediaId: String,
+            bytes: ByteArray,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(
+            MediaAssetView(
+                mediaId = mediaId,
+                mediaType = MediaType.IMAGE,
+                format = MediaFormat.JPEG,
+                byteSize = bytes.size.toLong(),
+                status = MediaStatus.AVAILABLE,
+                createdAt = "2026-11-20T00:00:00.000Z",
+                updatedAt = "2026-11-20T00:00:00.000Z",
+            ),
+        )
+    }
+
+    /** Blocks inside sendMessage so cancellation happens after the row exists. */
+    private class BlockingSendGateway : MessageSendGateway {
+        val entered = CompletableDeferred<Unit>()
+
+        @Volatile
+        var cancelled = false
+
+        override suspend fun sendMessage(
+            baseUrl: String,
+            token: String,
+            conversationId: String,
+            request: ConversationSendMessageRequest,
+            idempotencyKey: String,
+        ): ApiResult<MessageView> {
+            entered.complete(Unit)
+            try {
+                awaitCancellation()
+            } catch (error: CancellationException) {
+                cancelled = true
+                throw error
+            }
         }
     }
 
