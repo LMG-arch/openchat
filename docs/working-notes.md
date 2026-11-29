@@ -10984,3 +10984,26 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### 链路健康
 - STATUS 01:04:16 新鲜；loop PID 16088=loop.ps1 -FullAuto、supervisor PID 11380=supervisor.ps1、claude PID 7500=claude.exe（deepseek-flash）经命令行核对真身。
 - 无 STOP.flag / QUOTA-EXHAUSTED.flag；loop.log 末行第 102 轮第 3 次尝试（00:56:56 起长跑，未达 30 分钟阈值），持续推进。历史 SURVEILLANCE-ALERT.txt 为 11-27 旧事件，本轮未新增告警、未重启。
+
+## 2026-11-30 D-A-413 开工：离开聊天页不放弃进行中的录音（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-voice`。
+
+### 已确认事实（读源码）
+- `openChat` / `resetTransientState` 会取消 tick job、`voiceRecorder.cancel()`、`voiceMachine.reset()`；但 `back()` 与 `go()` 只改 `screen`。
+- 用户在 Chat 录音中按返回键或 `go()` 到其它页后：麦克风保持占用、tick job 继续跑、录音机仍在录；界面上已没有录音控件，松手/停止发生在别的页面，最终可能保存一条用户看不到的语音。
+- `voiceUpload` / `microphoneNotice` 也可能残留。
+
+### 决定（最保守，纯客户端）
+- 新增私有 `abandonVoiceCaptureIfLeavingChat(target)`：仅当当前 `screen == Chat`、`target != Chat` 且 `voice is Recording` 时执行——取消失败 tick job、`voiceRecorder?.cancel()`、`voiceMachine.reset()`、清 `voiceTakeId` / `voiceTakeBytes`、`voice = Idle`、`voiceUpload = null`、`microphoneNotice = null`。
+- `go()` 在设置新 screen 前调用（`ProfileEdit` 早返回分支不受影响）；`back()` 在已确定 target 且非「无账号返回 ServerSelection」早返回后调用。
+- 不引入新状态、不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；账号切换 / 退出既有的完整清理路径不变。
+
+### 判据计划
+- 新增 `ChatLeaveVoiceTest`：① Chat 录音中 `back()` → 麦克风 cancel +1、`voice` Idle、`voiceUpload` null、screen Conversations；② Chat 录音中 `go(Home)` → 同上且 screen Home；③ `go(Chat)`（未离开）→ 不 cancel、仍 Recording；④ 离开后重新进 Chat 可再次录音（starts +1）。
+- 负向：临时移除两处调用点 → ①②④ FAILED，③ 绿，`cmp` 验证还原。
+
+### 下一步
+落盘笔记/决定 → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
