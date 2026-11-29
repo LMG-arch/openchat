@@ -10566,3 +10566,24 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 分支 `feature/T-P8-08-android-http-timeout` 以 `163a32b` / `89f032a` / `e888c2d` 合回 `develop`，
   合并提交 **`2b592f4`**；工作树干净。
 - **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
+
+## 2026-11-29 D-A-402：控制台只读页元信息一次性加载失败后永久停留错误态、无重试且无晚到响应守卫
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-console-metadata-retry`。
+
+### 现象（已读源码确认）
+- `OverviewPage.vue` / `ServerSettingsPage.vue` / `RegistrationConfigPage.vue` 均只在 `onMounted` 里 `await fetchServerMetadata()` 一次；失败后只写 `error`，模板无任何重试入口。D-A-392 之后传输层错误（`CLIENT-TIMEOUT` / `CLIENT-NETWORK`）会被如实显示，但服务器重启 / 升级 / 网络瞬断后页面永久停在错误态，只能靠切换路由或整页刷新——而管理页往往是运维故障现场唯一打开的页面。
+- 三页各自重复 `loading/error/metadata` 状态，无「晚到响应」代次守卫：若用户点重试（本次新增）或未来加刷新，旧请求晚到可能覆盖新请求结果。
+
+### 决定（零契约、纯前端）
+- 新增纯 ESM `web/console/src/api/metadataLoad.js`：`createLoadState()` / `beginAttempt()` / `succeeded()` / `failed()` / `metadataErrorView()` + `MetadataLoadController`（内部单调 attempt 序号，晚到的旧请求结果整体丢弃，`load()` 永不抛）。全部可在 node 里真执行判据。
+- 新增 `web/console/src/composables/useMetadata.js`：把 controller 快照绑定到 Vue ref，暴露 `state` / `load()`。
+- 三页改用该 composable，错误态渲染 `metadataErrorView`（码 / 消息 / 可重试提示）并加「重试」按钮调用 `load()`；可重试错误才提示可重试（不臆造）。
+- 判据：新增 `tests/unit/test_console_metadata_retry.py`（node 真执行 controller 六场景 + 源码守卫三页）。先红后绿 + 负向变异；`npm run build`；完整 `dev check`。
+
+### 已完成
+- 方案落盘（本段）。
+
+### 下一步
+写 `metadataLoad.js` → composable → 三页 → 判据 → 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
