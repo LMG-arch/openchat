@@ -11142,3 +11142,30 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
 - 候选（须先用源码坐实缺陷，不猜测式改）：① server / governance 两步写操作的跨请求竞态；② 离开聊天时未发送的已就绪录音 take 与在途批次的生命周期收口。
 - 纪律提醒：`dev check` 用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:\work\toolchain\pylib;D:\work\openchat\tools\openchatctl` + `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`，约 12–14 分钟，建议后台跑；Kotlin `runBlocking` 用例末尾显式 `Unit`。
+
+## 2026-11-30 D-A-417 开工：离开聊天页不清理已就绪 / 已失败的未发送录音 take（无 T 编号，终态质量加固；D-A-413 / D-A-416 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-take-cleanup`。
+
+### 先审候选 ①（server / governance 两步写跨请求竞态）结论：无可复现缺陷，不改代码
+- `SqliteDatabase.transaction()` 持有公平可重入 `writeLock` 且单连接 autoCommit 切换，治理面全部写请求（提交 / 撤回举报、屏蔽、解封、处置、封禁、解封禁）在 `WritePipeline` / `db.transaction` 内串行；`resolve` / `withdraw` / `liftBan` 均用条件 UPDATE（`WHERE status='open'` / `lifted_at IS NULL`）并在 0 行时抛 OCH-4002；`banAccount` 在同一事务内校验 report=resolved + action=ban 后写 M033 并吊销凭证。
+- 控制台两步（resolve → ban）为独立请求属既有设计：第一步 OCH-4002 由 `banWithResolution` 视为前置达成，第二步由服务端重新校验（不漏封、不误封）；D-A-395 / 397 / 398 / 399 已覆盖重入与令牌过期。
+- 结论：不存在可复现的跨请求状态损坏；按「先证实再修」不制造无依据改动，结论记入 `docs/decisions-auto.md`。
+
+### 已确认事实（读源码，候选 ②）
+- `finalizeVoiceTake()` 在停止录音 / 60 秒上限后把 take 写入 `voiceTakeId` / `voiceTakeBytes` 并置 `voice = Ready`。
+- `abandonVoiceCaptureIfLeavingChat`（D-A-413 / 415 / 416）只在 `voice is Recording` 时清理；`Ready` / `Failure` / `TooShort` 状态与 `voiceTakeId` / `voiceTakeBytes` 在 `go()` / `back()` 离开 Chat 后原样保留。
+- Chat 只能经 `openChat()` 进入（`go(AppScreen.Chat)` 无 UI 调用点，`back()` 无 Chat 目标），而 `openChat()` 会无条件重置 `voice=Idle` 并清空 take 缓存——因此离屏的 Ready take 永远不可能被发送，只会在内存中保留原始录音字节直到切号 / 重进会话，属 D-A-413 未收口的同族生命周期残留（隐私面：不再可达的录音字节）。
+
+### 决定（最保守，纯客户端）
+- 离开 Chat 时：`Recording` 走既有清理（不变）；非 `Idle` 的 `Ready` / `Failure` / `TooShort` 状态一并 `voiceMachine.reset()`、清空 `voiceTakeId` / `voiceTakeBytes`、置 `voice = Idle`。
+- 不改变 `cancelVoiceRecording()` / `resetVoiceResult()` / `sendRecordedVoice()` 语义；不动 `Recording` 分支；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`ChatLeaveVoiceTest` 增项）
+- ① 停止录音到 Ready 后 `back()` → `voice=Idle`，随后 `sendRecordedVoice()` 不启动发送（`voiceSending` 仍 false）。
+- ② Ready 后 `go(Home)` → 同上。
+- ③ `go(Chat)`（未离开）→ Ready take 保留（边界自证）。
+- 负向：移除非 Recording 清理分支 → ①② FAILED、③ 绿，`cmp` 验证还原。
+- 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
