@@ -1071,10 +1071,27 @@ class AppViewModel(
                                 expiresAt = view.expiresAt,
                             ),
                         )
-                        sessions.openLive(server.baseUrl, view.accessToken)
                     }.isSuccess
                     if (!persisted) {
                         failLocalAuth("登录成功，但本地会话保存失败，请检查存储空间后重试")
+                        return@launch
+                    }
+                    // The server-issued session can still be unusable — e.g.
+                    // clock skew or a past `expiresAt` — and D-A-411 makes
+                    // currentSession() treat it as absent. Entering Home would
+                    // then open a dead end that no business call survives and
+                    // Home offers no login entry (D-A-404 family, D-A-412).
+                    // Check before opening the live channel so no doomed
+                    // connection is ever created.
+                    if (sessions.currentSession() == null) {
+                        failLocalAuth("登录成功，但服务器签发的会话已失效，请重新登录")
+                        return@launch
+                    }
+                    val connected = runCatching {
+                        sessions.openLive(server.baseUrl, view.accessToken)
+                    }.isSuccess
+                    if (!connected) {
+                        failLocalAuth("登录成功，但实时连接建立失败，请检查存储空间后重试")
                         return@launch
                     }
                     _state.update {
@@ -1171,10 +1188,23 @@ class AppViewModel(
                                     expiresAt = session.expiresAt,
                                 ),
                             )
-                            sessions.openLive(server.baseUrl, session.accessToken)
                         }.isSuccess
                         if (!stored) {
                             failLocalAuth("注册成功，但本地会话保存失败，请检查存储空间后重试")
+                            return@launch
+                        }
+                        // Same unusable-session guard as login (D-A-412); no
+                        // live channel is opened for a session that is already
+                        // unusable.
+                        if (sessions.currentSession() == null) {
+                            failLocalAuth("注册成功，但服务器签发的会话已失效，请登录后继续")
+                            return@launch
+                        }
+                        val connected = runCatching {
+                            sessions.openLive(server.baseUrl, session.accessToken)
+                        }.isSuccess
+                        if (!connected) {
+                            failLocalAuth("注册成功，但实时连接建立失败，请检查存储空间后重试")
                             return@launch
                         }
                     }
