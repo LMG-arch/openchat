@@ -10448,3 +10448,11 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 写模块 → 改页面 → 新增 `tests/unit/test_console_moderation_session_expiry.py`（node 真执行纯函数 + 源码守卫）→ 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
+
+
+### D-A-399 实现与定向判据（2026-11-29）
+- `api/moderation.js`：新增 `classifyMutationFailure(exc)`（OCH-2001 → 退回登录；带 preconditionSatisfied 时保留「处置已记录」；其它前置错误按 retryable 后缀；其余原样）。
+- `ModerationPage.vue`：新增 `loginNotice` + `applyMutationFailure(exc, epoch)`；三个写操作 catch 统一改调；退回登录时 `setToken('')`、提示渲染在登录卡片。
+- 新增 `tests/unit/test_console_moderation_session_expiry.py` 10 项（5 node 真执行 + 5 源码守卫）。
+- 定向 8 模块 **56 / 0**；负向（2001 分支短路）**2 FAILED**，`git checkout` 还原后重跑 OK；`npm run build` EXIT=0。
+- 决策 D-A-399 已写入 `docs/decisions-auto.md`。完整 `dev check` 运行中（`D:/work/toolchain/tmp/dc399b.log`）。
