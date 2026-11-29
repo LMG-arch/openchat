@@ -10946,7 +10946,12 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 1. [x] 分支 + 决定/判据落盘
 2. [x] `AppViewModel.login/register` 实现（先 save → 校验 → 再 openLive）
 3. [x] 定向 4 / 0（`da412-target2.log`）；负向 3 FAILED（`da412-negative.log`）
-4. [ ] 全量 Android → `dev check` 13 阶段 → 证据回填 → commit → 合回 develop
+4. [x] 全量 Android `:client:android:testDebugUnitTest --rerun-tasks` **50 套件 / 301 tests / 0 failures / 0 errors**（297 → +4，`D:/work/toolchain/tmp/da412-full.log`，EXIT=0）
+5. [x] `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da412-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **999 文件**零命中、CK-14 OK）
+6. [ ] 证据回填 → commit → 合回 develop → 补记合并哈希
+
+### 下一步（本轮）
+提交 D-A-412 证据（decisions-auto / 01-progress / working-notes），合回 `develop`，补记合并哈希；下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 
 ## 审查交接 2026-11-30 01:09（火眼眼 · 定时增量审查 基线 e449868 → 审查 HEAD 42083cb）
 
