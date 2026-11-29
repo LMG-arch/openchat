@@ -11213,3 +11213,9 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 历史已交接并闭合的：voiceClips / imageSelection 并发、sendPickedImages job 取消（D-A-360）、stale-response 家族（loadProfile / loadPersonalSpace / loadMomentDetail / updateMomentAudience / publishMoment / deleteMoment / openMomentComposer / startVoicePlayback / failPlayback / markRead / serverCheck / modeProbe / selectServer）、markRead 账号守卫、banTarget / banWithResolution 两步、草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、Registry fail-closed、outbox 读失败、SessionController 过期、Auth 本地持久化。
 - 设计权衡勿报：clock skew 零容忍、deleteMomentDraft / discardMomentDraft 随机键、addServer UI busy、审核页下一页无 busy。
 - 下轮候选新面：governance 两步写跨请求竞态；其它账号级异步只读缓存 stale-response；D-A-412 会话过期但账号已登记残留于切换器（未坐实，仅登记观察）。
+
+## 2026-11-30 D-A-417 门禁与收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da417-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。前一轮 `da417-dc.log` 在 Python 单测段被会话中断截断，弃用，以 `da417-dc2.log` 为准。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-417）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮首个候选（审查 SUGGESTION-1，已坐实）：D-A-416 离屏取消媒体批次后 `sendMessage` 在途的 `delivery=SENDING` 幽灵行——`AppViewModel.kt` 语音 :2257 / 图片 :2001 在 upload 后加入 pending 行，取消跳过 SUCCESS / Failure 收尾；`loadMessages` :1666 只清 `serverMessageId != null` 的行，`retryMessage` :1785 只认 FAILED，重新 `openChat` :1611 按 conversationId 保留同行 → 永久「发送中」不可重试。修复方向：取消收尾把本批次 pending 行置 FAILED（复用 idempotencyKey 重试安全）或移除；语音 / 图片两条路径对称；负向单测在 `sendMessage` 入口阻塞后 `back()`。
