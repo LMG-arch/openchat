@@ -120,9 +120,14 @@ class DataRoot private constructor(
 
         private fun defaultPath(platform: Platform, env: Map<String, String>, androidBase: Path?): Path? =
             when (platform) {
-                Platform.WINDOWS -> env["LOCALAPPDATA"]?.let { Path.of(it, "openchat", "data") }
+                // 空 / 空白值等同未设置（D-A-422）：XDG 规范与 systemd EnvironmentFile 都允许
+                // `XDG_DATA_HOME=` 这类空值；直接 Path.of("") 会得到相对路径并被误报为配置错误。
+                Platform.WINDOWS -> env["LOCALAPPDATA"]?.takeIf { it.isNotBlank() }
+                    ?.let { Path.of(it, "openchat", "data") }
                 Platform.LINUX -> {
-                    val base = env["XDG_DATA_HOME"] ?: env["HOME"]?.let { Path.of(it, ".local", "share").toString() }
+                    val base = env["XDG_DATA_HOME"]?.takeIf { it.isNotBlank() }
+                        ?: env["HOME"]?.takeIf { it.isNotBlank() }
+                            ?.let { Path.of(it, ".local", "share").toString() }
                     base?.let { Path.of(it, "openchat", "data") }
                 }
                 Platform.ANDROID -> androidBase?.resolve("openchat/data")
