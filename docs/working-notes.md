@@ -10396,3 +10396,36 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 写 D-A-397 决策（已追加）→ commit → 合回 develop → `dev check`（`dc397.log`）→ 进度表收口。
 - **门禁证据（D-A-397）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc397.log`）；unit **919 / 0**（911→919）、contract 23 / 0、CK-13 **986 文件**零命中、CK-14 OK。
 - **合并收口（D-A-397）**：`feature/T-P8-08-console-resolve-retry` → `787987f` → 合并 **`bc8c689`**；工作树干净。**下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得放宽 AC / CT。
+
+## 2026-11-29 D-A-398：审核页解封的陈旧界面与重试不可幂等（D-A-395/397 同族收口）
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。
+
+### 现象（已读源码确认）
+- `ModerationPage.vue` 的 `unbanTarget()` 成功后**不刷新队列**（`resolveReport` / `banTarget` 均刷新），
+  且每次 `adminRequest(..., idempotent: true)` 都生成**新的随机幂等键**；
+  「解封」按钮对任意 `target_account_id` 行常显（举报视图无封禁状态字段）。
+- 服务端 `ModerationService.liftBan`：已解封 → `GovernanceStateException` = **OCH-4002**；
+  从未封禁 → `GovernanceNotFoundException` = OCH-3001。
+- 后果：① 解封成功后界面不更新、按钮仍在，重复点击得到 OCH-4002 硬失败；
+  ② 服务端已解封但响应在传输层丢失时，用户按 retryable 提示重试同样命中 OCH-4002，
+  旧实现显示失败——与 D-A-395/D-A-397 完全同根因，但解封面此前未覆盖。
+
+### 决定
+- `api/moderation.js` 新增 `liftBanOrAlreadyLifted`：单次 DELETE；OCH-4002 → `alreadyLifted=true`
+  （中性语义「账号当前不在封禁中」，不宣称是本次操作达成）；其它错误（含 OCH-3001 从未封禁、
+  传输层错误）照抛；幂等键按业务稳定 `console-unban-<accountId>`。
+- 页面 `unbanTarget()` 改调编排，`lastResult.alreadyLifted`，成功后与中性结果均 `await loadReports()`
+  （与其他两个处置动作一致）；模板区分「已解封」与「当前不在封禁中」两种中性/成功提示。
+- 不改契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / AC / CT。
+
+### 下一步
+写模块 → 改页面 → 新判据 `tests/unit/test_console_moderation_unban_flow.py`（node 真执行 + 源码守卫）
+→ 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
+
+### D-A-398 完成收口
+- 模块 + 页面 + 模板改造；新增 `tests/unit/test_console_moderation_unban_flow.py` 10 项；定向 10/0。
+- 负向 A（去掉 OCH-4002 容忍）→ 1 FAILED；负向 B（去掉 `await loadReports()`）→ 1 FAILED；两次 `cmp` RESTORED_IDENTICAL。
+- `npm run build` BUILD_EXIT=0；完整 `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/dc398.log`，unit 929/0、CK-13 987 文件零命中）。
+- 决策已写入 `docs/decisions-auto.md`。下一步：合回 develop 并补记合并哈希；随后**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。

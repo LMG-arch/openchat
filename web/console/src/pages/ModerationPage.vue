@@ -12,7 +12,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { request } from '../api/client.js'
 import { newRequestId } from '../api/ids.js'
-import { banWithResolution, resolveReportOrAlreadyHandled } from '../api/moderation.js'
+import {
+  banWithResolution,
+  liftBanOrAlreadyLifted,
+  resolveReportOrAlreadyHandled,
+} from '../api/moderation.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
 const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
@@ -229,17 +233,23 @@ async function unbanTarget(accountId) {
   resolveError.value = null
   lastResult.value = null
   try {
-    const payload = await adminRequest(`/moderation/accounts/${accountId}/ban`, {
-      method: 'DELETE',
-      body: { reason: reason.value.trim() || '申诉通过' },
-      idempotent: true,
+    // D-A-398：解封与 ban / resolve 同族可重入——响应丢失后重试、或对已解封账号再次
+    // 点击时，服务端返回 OCH-4002；编排层识别为「账号当前不在封禁中」，中性提示并刷新。
+    const outcome = await liftBanOrAlreadyLifted({
+      request,
+      authToken: token.value,
+      accountId,
+      reason: reason.value.trim() || '申诉通过',
     })
     if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'unban',
-      accountId: payload.data.account_id,
-      liftedAt: payload.data.lifted_at,
+      accountId: outcome.alreadyLifted ? accountId : outcome.payload.data.account_id,
+      liftedAt: outcome.alreadyLifted ? null : outcome.payload.data.lifted_at,
+      alreadyLifted: outcome.alreadyLifted,
     }
+    // 与其他处置动作一致：成功后刷新队列，避免界面继续展示陈旧快照。
+    await loadReports()
   } catch (exc) {
     if (epoch === sessionEpoch) resolveError.value = exc
   } finally {
@@ -338,9 +348,14 @@ onMounted(() => {
           账号 <code>{{ lastResult.accountId }}</code> 已封禁（{{ lastResult.bannedAt }}）；
           该账号全部 Agent 凭证与设备会话已同事务吊销，即时生效。
         </template>
-        <template v-else>
-          账号 <code>{{ lastResult.accountId }}</code> 已解封（{{ lastResult.liftedAt }}）；
-          已吊销的凭证不会自动恢复，需账号侧重新签发。
+        <template v-else-if="lastResult.kind === 'unban'">
+          <template v-if="lastResult.alreadyLifted">
+            账号 <code>{{ lastResult.accountId }}</code> 当前不在封禁中，本次未重复解封；队列已刷新。
+          </template>
+          <template v-else>
+            账号 <code>{{ lastResult.accountId }}</code> 已解封（{{ lastResult.liftedAt }}）；
+            已吊销的凭证不会自动恢复，需账号侧重新签发。
+          </template>
         </template>
       </div>
     </div>
