@@ -11056,3 +11056,9 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-414）。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - D-A-414 已以合并提交 **`aeab7ed`** 合回 `develop`；工作树零未提交改动。
+
+## 2026-11-30 D-A-414 收口 / 下一轮入口
+- D-A-414 已合回 `develop`（合并 `aeab7ed`，合并哈希补记 `fc9ee5c`）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
+- 候选（须先用源码坐实缺陷，不猜测式改）：① 离开 Chat 时语音播放未停止（`abandonVoiceCaptureIfLeavingChat` 只处理 Recording）；② 语音上传 / 发送在离开聊天后的落点；③ server / governance 两步写竞态。
+- 纪律提醒：定向测试 Kotlin `runBlocking` 用例末尾显式 `Unit`（D-A-413 踩坑）；`dev check` 需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`，约 10 分钟，建议后台跑。
