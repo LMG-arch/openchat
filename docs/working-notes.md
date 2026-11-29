@@ -10268,3 +10268,27 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 改 client.js → 改 ModerationPage → 扩判据 → 定向 + 负向 → `dev check` → 决策/进度 → commit → 合回 develop。
+
+## 审查交接 2026-11-29 08:41（火眼眼 / 定时增量审查 基线 4244bab → 审查 HEAD 52e3e33，当前 7e6f7c6）
+
+边界：本交接不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；需改契约的停下登记待裁决。排在 agent 当前在办项之后，不抢占工作区。
+
+审查范围：基线 `4244bab` → 审查 HEAD `52e3e33` 共 54 提交（D-A-388~394）。源码改动集中在：D-A-394/392 `web/console/src/api/client.js` + `ModerationPage.vue`（传输层加固）；D-A-389/390/391 JVM 配置（DataRoot / OchRuntimeConfig / Main / ServerRuntime）+ relay 两端配置解析（Int 溢出与数据根接线）；D-A-388/393 为 Python 守卫与夹具修复。审查期间 agent 追加 `7e6f7c6`（仅 decisions-auto.md 决策记录，无源码）。已交叉验证上轮及 D-A-383~393 交接全部闭合，无回归。
+
+### SUGGESTION-1：封禁操作两步非原子 + 幂等键每次随机，管理面幂等键仅审计不参与去重 → 重试必然被 OCH-4002 挡死，账号无法封禁
+
+- **file:line**：`web/console/src/pages/ModerationPage.vue:167-200`（`banTarget`）、`adminRequest` 幂等键 `:73-79`；服务端 `GovernanceRoutes.kt:407-462`（resolution 路由）、`:464-507`（ban 路由）、`:298`（管理面不经 WritePipeline 注释）；领域层 `ModerationService.kt:80-81`（重复处置抛 OCH-4002）、`:253-256`（已封禁返回现状）。
+- **现象**：`banTarget()` 顺序发两个独立请求：① `POST .../reports/{id}/resolution`（body `decision=resolved, action=ban`）；② `POST .../accounts/{id}/ban`。每步经 `adminRequest(..., { idempotent: true })`，而幂等键是 `console-${crypto.randomUUID()}`——**每次调用都换新键**。D-A-392 的 `client.js` 把超时/断网明确标为 `retryable: true`，即 UI 层语义鼓励重试。
+- **为何是真 bug**：两步各自独立事务、无共享幂等键、无补偿。若第①步成功（举报置 resolved、写入 ban 处置流水）、第②步因超时/断网/网关 502 失败，D-A-394 新加固的 `request()` 抛 `CLIENT-TIMEOUT`/`CLIENT-NETWORK` 并标 retryable。用户按提示重试「封禁并吊销」→ 第①步重发，但举报已是 resolved，`ModerationService.resolve()` 命中 `status != OPEN` 抛 OCH-4002「不可重复处置」→ `banTarget` 的 `catch` 走 `resolveError`，**永远到不了第②步**。后果：该账号已被判 ban 却始终未执行 `banAccount()`，其 Agent 凭证 / 设备会话 / 推送令牌全部未吊销（AC-13「封禁即时生效」被架空），且列表按钮在 `report_status=resolved` 后消失（`:354/:358`），UI 上再无入口可完成封禁。这不是设计权衡——管理面写操作「不经 WritePipeline」只说明幂等键目前仅写审计（`:436-441/:488-495`），并未提供任何「已处置则视为幂等成功」的语义，前端随机键使服务端即便想去重也无键可依。
+- **具体修复**（不改契约、不加字段）：前端把两步合并为**可重入**：① `banTarget` 对第①步的 OCH-4002 不做失败处理，而是识别为「前置处置已达成」后直接继续第②步（`banAccount` 在 `ModerationService.kt:253` 对已封禁账号幂等返回现状，天然可安全重放）；② 或让 `adminRequest` 对同一业务操作在重试间复用**稳定幂等键**（如 `console-ban-<report_id>`）并由服务端管理面把幂等键从「仅审计」升级为「去重判据」——此项若需服务端按幂等键返回首次结果，则涉及写操作语义，停下登记待裁决，不在本轮擅自改。优先做①，纯前端、零契约改动。同时给第②步失败补一条可见提示（如「处置已记录，请重试封禁执行」），避免用户误以为整体失败。
+- **建议的负向验证单测**：扩展 `tests/unit/test_console_moderation_guard.py`（或新增 node harness 用例）：注入 `fetchImpl`，使第①步返回 200、`payload.data.action=ban`，第②步抛 `AbortError`→`CLIENT-TIMEOUT`；断言重试路径里 `banTarget` 收到第①步 OCH-4002 错误时**不进入 `resolveError` 终态**、仍发起第②步请求，且最终 `lastResult.kind==='ban'`。负向：删掉「OCH-4002 视为前置达成」分支 → 该用例 FAILED 并点名 `banTarget`。
+- **去重说明**：与 D-A-385/386 的 `sessionEpoch` 会话代次守卫、D-A-392/394 的传输层错误分类均不同面；本条是「跨请求业务原子性 + 幂等键稳定性」，历史交接未覆盖。
+
+### 已核实无缺陷（不重复交接）
+
+- D-A-394 `request()` 的错误分类（超时/断网/非 JSON/非 2xx 无 error）与字段透传（code/retryable/retryAfterSeconds）逻辑自洽，node harness 11 项含 GET/POST 头体断言、负向真红；`payload.data.admin_token` 与契约 `AdminSessionIssued` 的 `admin_token` 字段名一致。
+- D-A-390/391 的 `requirePositiveInt` / `positiveInt` / `positiveIntOrNull` / `envPositiveInt` 四处溢出守卫均显式拒绝 `> Int.MAX_VALUE` 并点名变量；全仓 grep 剩余 `.toInt()`（`ImageCompression` 图形尺寸、`TunnelFrame.writeByte`、`ServerLifecycle` 端口回退）均为有界/有兜底语境，非配置静默截断。
+- D-A-389 `DataRoot.fromEnvironment` 派生只读变量只拒绝非空值（兼容 example 空行）、默认路径平台分派、绝对路径校验均正确；`clearTmp()` 仅清理固定 `tmp/` 子目录。
+- 上轮 `markRead` 账号归属守卫（`AppViewModel.kt:1552/1595`）仍在，未被回退。
+
+链路健康：STATUS 更新时间 08:35:58 新鲜；PID 16088=loop.ps1、11380=supervisor.ps1 经命令行核对真身，claude.exe 18424 活跃；无 STOP/QUOTA flag；loop.log 末行 08:29:18 第 71 轮进行中。历史 SURVEILLANCE-ALERT.txt 仍在（11-27 旧事件），本轮未新增告警、未重启。
