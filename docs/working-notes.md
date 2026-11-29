@@ -10852,3 +10852,30 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 下一步：commit → `dev check` 13 阶段（da409-dc.log）→ 证据回填 → 合回 develop → 补记合并哈希。
 - **门禁证据（2026-11-29）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da409-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **996 文件**零命中、CK-14 OK）。
 - **下一步**：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造），继续终态质量加固。
+
+## 2026-11-29 D-A-410 开工：登录 / 注册成功后的本地持久化失败会崩溃进程（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不新增 T 编号、不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-auth-local-persist`。
+
+### 现象（已读源码确认）
+- `login()` / `register()` 成功分支直接链式调用 `registry.addAccount` → `sessions.activate(key)` → `sessions.saveSession(...)` → `sessions.openLive(...)`，整个协程无 try/catch；`AppViewModel` 的 scope 无 `CoroutineExceptionHandler`。
+- `Registry` 写盘为 best effort（D-A-350）且索引 Unreadable 时 fail-closed 不写（D-A-409）→ `addAccount` 可能「成功返回但条目不存在」；`SessionController.activate()` 用 `registry.find(key) ?: throw IllegalArgumentException`，登录 / 注册随即在协程里抛出未捕获异常 → Android 进程崩溃。
+- `SessionController.saveSession()` 走严格 `putString`（D-A-347），磁盘满 / 只读时抛 `PersistenceException`，同样未被协程捕获 → 崩溃；且 `auth` 停在 `Loading`、界面无反馈。
+- `register()` 的无会话分支（D-A-408）也先 `addAccount + activate`，同样受索引不可用影响。
+
+### 决定（最保守，纯客户端）
+- 成功分支的本地落地（索引登记 + 激活 + 会话保存 + 打开 live）纳入 `runCatching`：
+  - 索引登记或激活失败 → 不宣称登录 / 注册成功，`auth = Failure("…本地数据保存失败…")`、`screen = Auth`、不开 live；
+  - 会话保存失败 → 同样留在 Auth 并明确提示，关闭可能已打开的 live；账号若已登记则保留供重试登录。
+- 失败清理只用 `runCatching { sessions.closeLive() }`，不调用 `signOut()`——磁盘失败时 `signOut()` 内部的原子清空本身会抛，可能留下半清理状态。
+- 无会话注册（D-A-408）语义不变：索引可用时仍登记 + 激活并留 Auth。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划
+- 新增 `AuthLocalPersistFailureTest`：① 会话写失败（仅 `.session.device` 键失败）登录 → 不崩溃、Auth、Failure、live 0；② 同型注册 → 同上；③ 索引 `registry.accounts` 损坏（Unreadable）登录 → 不崩溃、Auth、Failure、live 0；④ 正常登录回归 → Home + live 1。
+- 负向：还原成功分支的裸链式调用 → 用例应 FAILED（未捕获异常逃逸 / 状态停在 Loading）。
+
+### 下一步
+改 `AppViewModel.login/register` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 决策/进度 → commit → 合回 develop。
