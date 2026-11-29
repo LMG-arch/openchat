@@ -10395,3 +10395,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### 下一步
 - 写 D-A-397 决策（已追加）→ commit → 合回 develop → `dev check`（`dc397.log`）→ 进度表收口。
 - **门禁证据（D-A-397）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc397.log`）；unit **919 / 0**（911→919）、contract 23 / 0、CK-13 **986 文件**零命中、CK-14 OK。
+- **合并收口（D-A-397）**：`feature/T-P8-08-console-resolve-retry` → `787987f` → 合并 **`bc8c689`**；工作树干净。**下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得放宽 AC / CT。
