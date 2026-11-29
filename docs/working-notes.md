@@ -10379,3 +10379,18 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 门禁 `dc396.log` **ALL 13 STAGES GREEN / EXIT=0**：unit **911 / 0**、contract 23 / 0、CK-13 985 文件零命中、CK-14 OK。
 - 分支 `feature/T-P8-08-console-id-uuid` 以 `0a86338` / `fa84a0e` / `2cd1f34` 合回 `develop`，合并提交 **`53ffcd9`**；工作树干净。
 - **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得擅自放宽 AC / CT。
+
+## 2026-11-29 D-A-397：单步举报处置的重试幂等（D-A-395 同族收口）
+
+### 任务
+无 T 编号（终态质量加固）。承接 D-A-395 同根因遗漏面：`resolveReport()` 单步处置在「服务端已成功、响应丢失」后重试命中 OCH-4002，旧页面当硬失败、不刷新、不提示，陈旧 open 行反复点击永远失败。
+
+### 决定
+- `api/moderation.js` 新增 `resolveReportOrAlreadyHandled`：单次 POST；OCH-4002 → `alreadyHandled=true`（中性，不宣称本次决策生效）；其它错误照抛；稳定键 `console-resolve-<reportId>-<decision>[-action]`；resolved 必须带 action、dismissed 必须不带。
+- 页面 `resolveReport()` 改调编排，`lastResult.alreadyHandled`，模板中性提示「此前已被处置…队列已刷新」。
+
+### 已完成
+- 模块 + 页面 + 模板改造；新增 `tests/unit/test_console_moderation_resolve_flow.py` 8 项；定向 22/0；两项负向各自 1 FAILED 且 RESTORED_IDENTICAL；`npm run build` EXIT=0。
+
+### 下一步
+- 写 D-A-397 决策（已追加）→ commit → 合回 develop → `dev check`（`dc397.log`）→ 进度表收口。

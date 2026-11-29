@@ -12,7 +12,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { request } from '../api/client.js'
 import { newRequestId } from '../api/ids.js'
-import { banWithResolution } from '../api/moderation.js'
+import { banWithResolution, resolveReportOrAlreadyHandled } from '../api/moderation.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
 const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
@@ -150,19 +150,25 @@ async function resolveReport(report) {
   lastResult.value = null
   try {
     const decision = actionKind.value === 'dismiss' ? 'dismissed' : 'resolved'
-    const body = { decision, reason: reason.value.trim() }
-    if (decision === 'resolved') body.action = actionKind.value
-    // dismissed 不得携带 action（契约面封闭），此处显式不写
-    const payload = await adminRequest(
-      `/moderation/reports/${report.report_id}/resolution`,
-      { method: 'POST', body, idempotent: true },
-    )
+    const action = decision === 'resolved' ? actionKind.value : null
+    // D-A-397：单步处置同样可重入——上次响应丢失但服务端已处置时，重试会收到
+    // OCH-4002；编排层把它识别为「该举报已被处置」，本页刷新队列并给中性提示，
+    // 不再把陈旧行上的重复点击显示成永远失败的硬错误。
+    const outcome = await resolveReportOrAlreadyHandled({
+      request,
+      authToken: token.value,
+      reportId: report.report_id,
+      decision,
+      action,
+      reason: reason.value.trim(),
+    })
     if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'resolve',
       reportId: report.report_id,
       decision,
-      action: payload.data.action || null,
+      action: outcome.alreadyHandled ? null : (outcome.payload?.data?.action || null),
+      alreadyHandled: outcome.alreadyHandled,
     }
     await loadReports()
   } catch (exc) {
@@ -319,9 +325,14 @@ onMounted(() => {
       </div>
       <div v-if="lastResult" class="state-ok">
         <template v-if="lastResult.kind === 'resolve'">
-          举报 <code>{{ lastResult.reportId }}</code> 已{{ lastResult.decision === 'resolved' ? '处置' : '判定不违规' }}<template
-            v-if="lastResult.action"
-          >（动作 {{ lastResult.action }}）</template>。
+          <template v-if="lastResult.alreadyHandled">
+            举报 <code>{{ lastResult.reportId }}</code> 此前已被处置，本次未重复处置；队列已刷新。
+          </template>
+          <template v-else>
+            举报 <code>{{ lastResult.reportId }}</code> 已{{ lastResult.decision === 'resolved' ? '处置' : '判定不违规' }}<template
+              v-if="lastResult.action"
+            >（动作 {{ lastResult.action }}）</template>。
+          </template>
         </template>
         <template v-else-if="lastResult.kind === 'ban'">
           账号 <code>{{ lastResult.accountId }}</code> 已封禁（{{ lastResult.bannedAt }}）；
