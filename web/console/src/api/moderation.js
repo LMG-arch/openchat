@@ -151,6 +151,38 @@ export async function resolveReportOrAlreadyHandled({
 }
 
 /**
+ * 管理面写操作失败分类（D-A-399）。
+ *
+ * 管理员令牌 900 秒过期后，服务端 `AdminAuthService.verifyToken` 对任何写操作都返回
+ * OCH-2001；队列加载 `loadReports()` 已按该码退回登录，但三个写操作此前只把错误写进
+ * `resolveError`，页面保持「已登录」，用户只能手动退出。这里把判定收敛为纯函数，
+ * 供页面统一执行「退回登录态」或「展示处置错误」。
+ *
+ * 边界：OCH-2001 优先于 `preconditionSatisfied`——令牌已失效就不能继续操作；但封禁
+ * 编排第一步已落库时必须保留「处置已记录」的信息，避免重新登录后误以为什么都没发生。
+ *
+ * @param {Error & {code?: string, preconditionSatisfied?: boolean, retryable?: boolean}} exc
+ * @returns {{logout: true, message: string} | {logout: false, error: object}}
+ */
+export function classifyMutationFailure(exc) {
+  if (exc && exc.code === 'OCH-2001') {
+    const message = exc.preconditionSatisfied
+      ? `${exc.message}（处置已记录；管理员登录已过期，请重新登录后重试封禁执行）`
+      : '管理员登录已过期，请重新登录'
+    return { logout: true, message }
+  }
+  if (exc && exc.preconditionSatisfied) {
+    // 处置已落库：可重试的传输失败提示重试封禁；服务端明确拒绝（如处置动作不是
+    // ban / 举报状态不符）则如实说明，不用「请重试」掩盖不可重试的拒绝。
+    const suffix = exc.retryable
+      ? '（处置已记录，请重试封禁执行）'
+      : '（处置已记录；封禁执行未完成）'
+    return { logout: false, error: Object.assign(exc, { message: `${exc.message}${suffix}` }) }
+  }
+  return { logout: false, error: exc }
+}
+
+/**
  * 解封账号，并把「账号当前不在封禁中」识别为中性成功（D-A-398，与 D-A-395 / D-A-397 同族）。
  *
  * 背景：`unbanTarget()` 成功后不刷新队列，且「解封」按钮对任意目标账号常显；服务端

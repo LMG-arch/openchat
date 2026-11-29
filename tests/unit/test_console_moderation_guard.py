@@ -80,10 +80,12 @@ REQUIRED: dict[str, tuple[str, ...]] = {
         "if (epoch === sessionEpoch) busy.value = false",
     ),
     # D-A-395：封禁两步必须走可重入编排，不得再内联第一步处置。
+    # D-A-399：失败分类（含「处置已记录」后缀与令牌过期）收敛到 moderation.js
+    # 的 classifyMutationFailure，页面写操作统一走 applyMutationFailure。
     "banTarget": (
         "banWithResolution({",
         "preconditionSatisfied: outcome.preconditionSatisfied",
-        "处置已记录，请重试封禁执行",
+        "applyMutationFailure(exc, epoch)",
     ),
 }
 
@@ -350,9 +352,7 @@ class ConsoleModerationGuardTest(unittest.TestCase):
           })
           if (epoch !== sessionEpoch) return
           lastResult.value = { kind: 'ban', preconditionSatisfied: outcome.preconditionSatisfied }
-          resolveError.value = exc && exc.preconditionSatisfied
-            ? Object.assign(exc, { message: '处置已记录，请重试封禁执行' })
-            : exc
+          applyMutationFailure(exc, epoch)
         }
         async function unbanTarget(accountId) {
           const epoch = sessionEpoch
