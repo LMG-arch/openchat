@@ -5576,3 +5576,10 @@
 - **决定**：三个变量统一 `takeIf { it.isNotBlank() }` 后再使用，空 / 空白等同未设置。Linux 空 XDG 回退 HOME，两者皆空 → CFG-64「无法确定平台默认数据目录」；Windows 空 LOCALAPPDATA → CFG-64。非空值解析语义不变。
 - **依据**：XDG Base Directory 规范明确「未设置或为空」都按默认处理；与 D-A-389 已确立的「空值等同未设置」口径一致。不改 AC / CT / 契约。
 - **证据（2026-11-30）**：`DataRootTest` 14 → **17**（Linux 空 XDG 回退 HOME / 两者皆空报 CFG-64 / Windows 空 LOCALAPPDATA 报 CFG-64）；定向 17/0（`da422-target.log`）；负向还原旧实现 → 3 FAILED / 17（`da422-negative.log`），Edit 还原后全量 65 tests / 0 failures（`da422-full.log`）；`dev check` ALL 13 STAGES GREEN（`da422-dc.log`，unit 974/0、contract 23/0、CK-13 1000 文件零命中、CK-14 OK）。
+
+## D-A-423 数据根不得为文件系统根（2026-11-30）
+
+- **问题**：`DataRoot.of()` 仅校验绝对路径，接受 `/`（Linux）/ `C:\`（Windows）作为数据根。该配置下 `path.parent == null`，`backupDefaultDir` 直接 `.resolve` 抛 **NPE**；`ensureStructure()` 还会在系统根创建 `/db`、`/media`、`/logs`、`/settings` 等固定子目录；CFG-10 / 规格 10.16.5 要求备份输出目录在数据根之外，文件系统根没有父目录，该要求不可满足。
+- **决定**（最保守）：`of()` 在绝对路径校验后增加 `normalized.parent == null` 判据，抛 `PersistenceException(OCH_1007)`，消息含 `OCH_DATA_DIR` / `CFG-64` / `CFG-10` / 「不能是文件系统根目录」。非根路径、默认路径解析、固定子目录、tmp 清理、`isInsideRoot` 全部不动。
+- **依据**：规格 v1.1.3 10.16（数据根与固定子目录）与 CFG-10（备份在根外）；计划书对输入错误要求显式错误码而非运行时异常；OCH-1007 为既有配置输入错误码。零新增路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据**：`DataRootTest` 17 → 18（文件系统根被拒且消息点名 CFG-64 / 根目录）。定向 18 / 0（`da423-target.log`）；负向守卫置否 → 1 FAILED / 18（恰为新用例，`da423-negative.log`）；全量 persistence **66 tests / 0 failures**（`da423-full.log`）。

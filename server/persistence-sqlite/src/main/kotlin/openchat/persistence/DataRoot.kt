@@ -141,7 +141,19 @@ class DataRoot private constructor(
                     "$DATA_DIR_VAR 必须是绝对路径，收到相对路径：$path",
                 )
             }
-            return DataRoot(path.toAbsolutePath().normalize(), resolvedFrom)
+            val normalized = path.toAbsolutePath().normalize()
+            // 文件系统根不是可用数据根（D-A-423）：它没有父目录，CFG-10 / 规格 10.16.5 要求
+            // 备份输出目录位于数据根之外，这在根目录上不可能满足；并且 ensureStructure() 会在
+            // 系统根上创建 db/ media/ logs/ settings/ 等固定子目录，污染系统盘。此前
+            // backupDefaultDir = path.parent.resolve(...) 还会在运行时抛 NPE。按输入错误明确拒绝。
+            if (normalized.parent == null) {
+                throw PersistenceException(
+                    OchErrorCode.OCH_1007,
+                    "$DATA_DIR_VAR 不能是文件系统根目录（CFG-64 / CFG-10）：$normalized；" +
+                        "数据根必须位于某个父目录之下，备份输出目录需落在数据根之外",
+                )
+            }
+            return DataRoot(normalized, resolvedFrom)
         }
     }
 }

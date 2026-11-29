@@ -11470,3 +11470,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘决策 → 实现 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-423 实现与判据完成（2026-11-30）
+- 实现：`DataRoot.of()` 在绝对路径校验后增加 `normalized.parent == null` → `PersistenceException(OCH_1007)`（消息含 `OCH_DATA_DIR` / `CFG-64` / `CFG-10` / 「不能是文件系统根目录」）。
+- 判据（`DataRootTest` 17 → **18**）：`filesystem root is rejected as data root`——取 `base().root`，断言 parent==null，`DataRoot.of(root)` 抛 OCH_1007 且消息含三项关键字。
+- 定向：`:server:persistence-sqlite:test --tests "...DataRootTest" --rerun-tasks` **18 / 0**（`da423-target.log` EXIT=0，含全部既有用例）。
+- 负向：守卫 `normalized.parent == null` 改为 `false` → **1 FAILED / 18**（恰为新用例，`da423-negative.log` EXIT=1）；Edit 还原后 `git diff --stat` 只含预期两文件改动。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **66 tests / 0 failures**（65 → +1，`da423-full.log` EXIT=0）。
+- 下一步：`dev check`（`da423-dc.log`，后台）→ 证据与进度 → commit → 合回 develop → 补记合并哈希。
