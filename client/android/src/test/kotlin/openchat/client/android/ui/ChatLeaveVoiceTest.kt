@@ -13,9 +13,11 @@ import kotlinx.coroutines.runBlocking
 import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
+import openchat.client.android.core.ApiResult
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.InMemoryKeyValueStore
 import openchat.client.android.data.LiveConnection
+import openchat.client.android.data.MediaReadGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
@@ -24,10 +26,15 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
+import openchat.client.android.media.VoicePlaybackState
 import openchat.client.android.media.VoicePlayerPort
 import openchat.client.android.media.VoiceRecorderPort
 import openchat.client.android.media.VoiceRecordingState
 import openchat.contracts.model.ConversationSummary
+import openchat.contracts.model.MediaAssetView
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaStatus
+import openchat.contracts.model.MediaType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -142,7 +149,74 @@ class ChatLeaveVoiceTest {
         delay(150)
     }
 
-    private fun activeViewModel(): AppViewModel {
+    @Test
+    fun `back from the chat stops voice playback instead of leaving it running`() = runBlocking {
+        val player = FakePlayer()
+        val vm = activeViewModel(player)
+        vm.openChat(conversation)
+        vm.toggleVoicePlayback("media-1")
+        (vm.state.value.voicePlayback as VoicePlaybackState.Playing).mediaId shouldBe "media-1"
+        val stopsBefore = player.stops
+
+        vm.back()
+
+        vm.state.value.screen shouldBe AppScreen.Conversations
+        vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+        player.stops shouldBe stopsBefore + 1
+        Unit
+    }
+
+    @Test
+    fun `navigating home stops voice playback instead of leaving it running`() = runBlocking {
+        val player = FakePlayer()
+        val vm = activeViewModel(player)
+        vm.openChat(conversation)
+        vm.toggleVoicePlayback("media-1")
+        val stopsBefore = player.stops
+
+        vm.go(AppScreen.Home)
+
+        vm.state.value.screen shouldBe AppScreen.Home
+        vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+        player.stops shouldBe stopsBefore + 1
+        Unit
+    }
+
+    @Test
+    fun `staying on the chat keeps voice playback running`() = runBlocking {
+        val player = FakePlayer()
+        val vm = activeViewModel(player)
+        vm.openChat(conversation)
+        vm.toggleVoicePlayback("media-1")
+        val stopsBefore = player.stops
+
+        vm.go(AppScreen.Chat)
+
+        (vm.state.value.voicePlayback as VoicePlaybackState.Playing).mediaId shouldBe "media-1"
+        player.stops shouldBe stopsBefore
+        Unit
+    }
+
+    @Test
+    fun `leaving the chat stops playback and an in-flight recording together`() = runBlocking {
+        val player = FakePlayer()
+        val vm = activeViewModel(player)
+        vm.openChat(conversation)
+        vm.startVoiceRecording()
+        vm.toggleVoicePlayback("media-1")
+
+        val cancelsBefore = recorder.cancels
+        val stopsBefore = player.stops
+        vm.back()
+
+        recorder.cancels shouldBe cancelsBefore + 1
+        vm.state.value.voice shouldBe VoiceRecordingState.Idle
+        vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+        player.stops shouldBe stopsBefore + 1
+        Unit
+    }
+
+    private fun activeViewModel(player: FakePlayer = FakePlayer()): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
@@ -151,21 +225,24 @@ class ChatLeaveVoiceTest {
         val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> ChatLeaveInertConnection(key) })
         sessions.activate(alice.key)
         sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
-        return AppViewModel(
+        val vm = AppViewModel(
             api = OpenchatApiClient(HttpClient(CIO)),
             sessions = sessions,
             registry = registry,
             drafts = DraftStore(scoped),
             credentials = AgentCredentialStore(scoped),
             network = object : NetworkMonitor {
-                override fun isOnline(): Boolean = false
+                override fun isOnline(): Boolean = true
             },
             store = store,
             momentDrafts = MomentDraftStore(scoped),
             scope = scope,
             voiceRecorder = recorder,
-            voicePlayer = FakePlayer(),
+            voicePlayer = player,
+            mediaReader = ImmediateMediaReader,
         )
+        vm.switchAccount(alice)
+        return vm
     }
 
     private class FakeRecorder : VoiceRecorderPort {
@@ -187,16 +264,45 @@ class ChatLeaveVoiceTest {
     }
 
     private class FakePlayer : VoicePlayerPort {
+        var stops = 0
+            private set
+
         override fun play(
             bytes: ByteArray,
             onProgress: (Long, Long) -> Unit,
             onCompleted: () -> Unit,
             onError: (String) -> Unit,
-        ): Boolean = false
+        ): Boolean = true
 
         override fun pause() = Unit
         override fun resume() = Unit
-        override fun stop() = Unit
+        override fun stop() {
+            stops++
+        }
+    }
+
+    private object ImmediateMediaReader : MediaReadGateway {
+        override suspend fun getMedia(
+            baseUrl: String,
+            token: String,
+            mediaId: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(
+            MediaAssetView(
+                mediaId = mediaId,
+                mediaType = MediaType.VOICE,
+                format = MediaFormat.MP4,
+                byteSize = 1,
+                status = MediaStatus.AVAILABLE,
+                createdAt = "2026-11-20T00:00:00.000Z",
+                updatedAt = "2026-11-20T00:00:00.000Z",
+            ),
+        )
+
+        override suspend fun downloadMediaContent(
+            baseUrl: String,
+            token: String,
+            mediaId: String,
+        ): ApiResult<ByteArray> = ApiResult.Success(byteArrayOf(1))
     }
 }
 
