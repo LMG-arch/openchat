@@ -10429,3 +10429,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 负向 A（去掉 OCH-4002 容忍）→ 1 FAILED；负向 B（去掉 `await loadReports()`）→ 1 FAILED；两次 `cmp` RESTORED_IDENTICAL。
 - `npm run build` BUILD_EXIT=0；完整 `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/dc398.log`，unit 929/0、CK-13 987 文件零命中）。
 - 决策已写入 `docs/decisions-auto.md`。下一步：合回 develop 并补记合并哈希；随后**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
+- **合并收口（D-A-398）**：合并提交 **`923e177`**；工作树干净。**下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；继续终态质量加固，不得放宽 AC / CT。
