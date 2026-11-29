@@ -14,6 +14,7 @@ import { request } from '../api/client.js'
 import { newRequestId } from '../api/ids.js'
 import {
   banWithResolution,
+  classifyMutationFailure,
   liftBanOrAlreadyLifted,
   resolveReportOrAlreadyHandled,
 } from '../api/moderation.js'
@@ -23,6 +24,8 @@ const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
 const username = ref('')
 const password = ref('')
 const loginError = ref(null)
+// 写操作发现管理员令牌过期后退回登录态时展示的一次性提示（D-A-399）。
+const loginNotice = ref(null)
 const busy = ref(false)
 
 const statusFilter = ref('open')
@@ -45,6 +48,7 @@ let reportRequestSeq = 0
 
 function resetSessionState() {
   loginError.value = null
+  loginNotice.value = null
   reports.value = []
   nextCursor.value = null
   lastResult.value = null
@@ -61,6 +65,23 @@ function setToken(value) {
   if (value) sessionStorage.setItem(TOKEN_KEY, value)
   else sessionStorage.removeItem(TOKEN_KEY)
   resetSessionState()
+}
+
+/**
+ * 写操作失败的统一落点（D-A-399）：管理员令牌过期（OCH-2001）时与 loadReports 一致
+ * 退回登录态，并用一次性提示说明原因；普通失败仍写进处置错误区。分类逻辑在
+ * `classifyMutationFailure()` 纯函数中，由 node 判据真实执行。
+ */
+function applyMutationFailure(exc, epoch) {
+  if (epoch !== sessionEpoch) return
+  const outcome = classifyMutationFailure(exc)
+  if (outcome.logout) {
+    setToken('')
+    // setToken 会清空瞬时状态，提示必须在退回登录态之后写入。
+    loginNotice.value = outcome.message
+    return
+  }
+  resolveError.value = outcome.error
 }
 
 /** 举报队列响应只有「请求代次最新 + 会话代次未变 + 过滤条件未变」时才允许写入。 */
@@ -176,7 +197,7 @@ async function resolveReport(report) {
     }
     await loadReports()
   } catch (exc) {
-    if (epoch === sessionEpoch) resolveError.value = exc
+    applyMutationFailure(exc, epoch)
   } finally {
     if (epoch === sessionEpoch) busy.value = false
   }
@@ -209,18 +230,8 @@ async function banTarget(report) {
     }
     await loadReports()
   } catch (exc) {
-    if (epoch === sessionEpoch) {
-      if (exc && exc.preconditionSatisfied) {
-        // 处置已落库：可重试的传输失败提示重试封禁；服务端明确拒绝（如处置动作不是
-        // ban / 举报状态不符）则如实说明，不用「请重试」掩盖不可重试的拒绝。
-        const suffix = exc.retryable
-          ? '（处置已记录，请重试封禁执行）'
-          : '（处置已记录；封禁执行未完成）'
-        resolveError.value = Object.assign(exc, { message: `${exc.message}${suffix}` })
-      } else {
-        resolveError.value = exc
-      }
-    }
+    // D-A-399：令牌过期（含第二步遇 2001）由统一分类处理，保留「处置已记录」信息。
+    applyMutationFailure(exc, epoch)
   } finally {
     if (epoch === sessionEpoch) busy.value = false
   }
@@ -251,7 +262,7 @@ async function unbanTarget(accountId) {
     // 与其他处置动作一致：成功后刷新队列，避免界面继续展示陈旧快照。
     await loadReports()
   } catch (exc) {
-    if (epoch === sessionEpoch) resolveError.value = exc
+    applyMutationFailure(exc, epoch)
   } finally {
     if (epoch === sessionEpoch) busy.value = false
   }
@@ -277,6 +288,7 @@ onMounted(() => {
       <label>口令<input v-model="password" type="password" autocomplete="current-password" required /></label>
       <button type="submit" :disabled="busy">登录</button>
     </form>
+    <div v-if="loginNotice" class="state-error">{{ loginNotice }}</div>
     <div v-if="loginError" class="state-error">
       登录失败 <code>{{ loginError.code }}</code>：{{ loginError.message }}
       <template v-if="loginError.code === 'OCH-2001'">
