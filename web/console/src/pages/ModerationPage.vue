@@ -197,9 +197,16 @@ async function banTarget(report) {
     await loadReports()
   } catch (exc) {
     if (epoch === sessionEpoch) {
-      resolveError.value = exc && exc.preconditionSatisfied
-        ? Object.assign(exc, { message: `${exc.message}（处置已记录，请重试封禁执行）` })
-        : exc
+      if (exc && exc.preconditionSatisfied) {
+        // 处置已落库：可重试的传输失败提示重试封禁；服务端明确拒绝（如处置动作不是
+        // ban / 举报状态不符）则如实说明，不用「请重试」掩盖不可重试的拒绝。
+        const suffix = exc.retryable
+          ? '（处置已记录，请重试封禁执行）'
+          : '（处置已记录；封禁执行未完成）'
+        resolveError.value = Object.assign(exc, { message: `${exc.message}${suffix}` })
+      } else {
+        resolveError.value = exc
+      }
     }
   } finally {
     if (epoch === sessionEpoch) busy.value = false
