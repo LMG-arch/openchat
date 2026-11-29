@@ -67,6 +67,41 @@ class DataRootTest {
     }
 
     @Test
+    fun `blank XDG_DATA_HOME is treated as unset and falls back to HOME`() {
+        val home = base()
+        val root = DataRoot.fromEnvironment(
+            env = mapOf("XDG_DATA_HOME" to "", "HOME" to home.toString()),
+            platform = Platform.LINUX,
+        )
+        root.path shouldBeEqual home.resolve(".local").resolve("share").resolve("openchat").resolve("data")
+    }
+
+    @Test
+    fun `blank XDG_DATA_HOME and HOME fail naming CFG-64 not relative path`() {
+        val failure = shouldThrow<PersistenceException> {
+            DataRoot.fromEnvironment(
+                env = mapOf("XDG_DATA_HOME" to "   ", "HOME" to ""),
+                platform = Platform.LINUX,
+            )
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+        failure.message!! shouldContain "CFG-64"
+        failure.message!! shouldContain "OCH_DATA_DIR"
+    }
+
+    @Test
+    fun `blank LOCALAPPDATA fails naming CFG-64 on windows`() {
+        val failure = shouldThrow<PersistenceException> {
+            DataRoot.fromEnvironment(
+                env = mapOf("LOCALAPPDATA" to ""),
+                platform = Platform.WINDOWS,
+            )
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+        failure.message!! shouldContain "CFG-64"
+    }
+
+    @Test
     fun `android default derives from app private files dir`() {
         val appFiles = base()
         val root = DataRoot.fromEnvironment(
