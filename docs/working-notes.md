@@ -10394,3 +10394,4 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 - 写 D-A-397 决策（已追加）→ commit → 合回 develop → `dev check`（`dc397.log`）→ 进度表收口。
+- **门禁证据（D-A-397）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/dc397.log`）；unit **919 / 0**（911→919）、contract 23 / 0、CK-13 **986 文件**零命中、CK-14 OK。
