@@ -10533,3 +10533,24 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 ### D-A-400 门禁结果与收口（2026-11-29）
 - `dc400d.log`：**ALL 13 STAGES GREEN / EXIT=0**；unit **941 / 0**、contract 23 / 0 / 144 生成物逐字节复现、CK-13 988 文件零命中、CK-14 OK。
 - 进度表已插入 D-A-400 条目（含三次失败尝试的环境原因）。下一步：合回 develop → 补记合并哈希 → 继续终态质量加固（下一 T 仍为受 B-004 阻塞的 T-P8-02）。
+
+## 2026-11-29 D-A-401：Android HTTP 客户端无任何超时（弱网 / 卡死服务端永久挂起）
+
+### 任务
+无 T 编号（终态质量加固；下一 T 仍为受 B-004 阻塞的 T-P8-02）。分支 `feature/T-P8-08-android-http-timeout`。
+
+### 现象（已读源码确认）
+- `client/android/.../data/ApiClient.kt:796` 的 `defaultHttpClient()` 只装 `ContentNegotiation` 与 `expectSuccess = false`，**未装 `HttpTimeout`**；全模块 `grep Timeout` 仅命中 `ApiFailure` 注释。
+- 后果：服务端接受连接后不再响应（弱网 / 后端卡死 / 中间设备黑洞）时，所有 REST 调用（登录、消息、媒体上传下载、群、动态、状态）永久挂起；`ApiResult` 永远不返回，UI 停在加载态，无法重试或退出。`downloadMediaContent` 与 `callEnvelope` 都直接 `http.request`，同一缺陷面。
+- 这正是 T-P8-02「弱网」指标中**无需真机即可在 JVM 覆盖**的一段（KI-010 允许先覆盖可覆盖部分）；不改 T-P8-02 的缺席状态、不伪造真机报告。
+
+### 决定
+- `defaultHttpClient(connectTimeoutMillis, socketTimeoutMillis, requestTimeoutMillis)` 安装 Ktor `HttpTimeout`：
+  - 连接超时 10s（DNS / TCP 建连失败快速可见）；
+  - **socket 空闲超时 30s**（按「无字节流动」判定卡死，弱网慢速但持续传输的大文件不误杀）；
+  - 不设总请求超时（`requestTimeoutMillis = null`，避免弱网下大媒体传输被整段取消）。
+- 超时异常由既有 `catch (failure: Throwable)` 收敛为 `ApiFailure.Network`，分类语义不变。
+- 参数带生产默认值并可由判据注入小值（避免测试等 30s），生产调用点 `AppContainer` 不变。
+
+### 下一步
+改 `ApiClient.kt` → 新增 `ApiClientTimeoutTest`（真实 loopback `ServerSocket`：接受后不响应 → `ApiFailure.Network` 且在界内返回；连接被拒 → 仍为 `Network`）→ 定向 Android 单测 → 负向（移除 `HttpTimeout` → 卡死用例超时失败）→ 全量 Android 单测 → 决策/进度 → commit → 合回 develop。
