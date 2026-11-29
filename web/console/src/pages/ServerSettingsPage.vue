@@ -2,31 +2,30 @@
 // 服务器设置页：展示元信息已登记的部署读数（基础地址 / 版本 / 联邦声明 / 中继端点）。
 // 数据目录路径与存储用量展示（规格 887 行）依赖管理接口，该接口尚未登记；修改类设置一律不提供，
 // 避免未登记接口与伪实现（不存在「命令行绕道」——CLI 命令同样必须走已登记接口）。
-import { onMounted, ref } from 'vue'
-import { fetchServerMetadata } from '../api/client.js'
+// D-A-402：加载失败后提供「重试」，传输层瞬断不再要求整页刷新；晚到响应按 attempt 序号丢弃。
+import { computed, onMounted } from 'vue'
+import { metadataErrorView } from '../api/metadataLoad.js'
+import { useMetadata } from '../composables/useMetadata.js'
 
-const loading = ref(true)
-const error = ref(null)
-const metadata = ref(null)
+const { state, load } = useMetadata()
+const errorView = computed(() => metadataErrorView(state.value))
+const metadata = computed(() => state.value.data)
 
-onMounted(async () => {
-  try {
-    metadata.value = (await fetchServerMetadata()).data
-  } catch (exc) {
-    error.value = exc
-  } finally {
-    loading.value = false
-  }
-})
+onMounted(load)
 </script>
 
 <template>
   <h2>服务器设置</h2>
 
-  <p v-if="loading">正在加载部署读数…</p>
+  <p v-if="state.status === 'idle' || state.status === 'loading'">正在加载部署读数…</p>
 
-  <div v-else-if="error" class="state-error">
-    部署读数获取失败 <code>{{ error.code }}</code>：{{ error.message }}
+  <div v-else-if="state.status === 'error'" class="state-error">
+    部署读数获取失败 <code>{{ errorView.code }}</code>：{{ errorView.message }}
+    <template v-if="errorView.retryable">（可重试）</template>
+    <div class="retry-row">
+      <button type="button" @click="load">重试</button>
+      <span class="retry-hint">{{ errorView.hint }}</span>
+    </div>
   </div>
 
   <template v-else>

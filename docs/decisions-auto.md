@@ -5383,3 +5383,12 @@
 - **判据**：新增 `client/android/src/test/.../ApiClientTimeoutTest.kt` **2 项**：① 真实 loopback `ServerSocket` 接受连接后不读不答（黑holing 中继 / 卡死后端）→ 注入 `socketTimeoutMillis=300`，断言返回 `ApiResult.Failure` 且错误为 `ApiFailure.Network`、耗时 < 5s（`withTimeout(10s)` 兜底，证明不是测试自身超时）；② 连接被拒端口 → 仍为 `ApiFailure.Network`。定向 XML **2 tests / 0 failures / 0 errors**。**负向实测**：把 `this.socketTimeoutMillis = socketTimeoutMillis` 临时改为 `null` → `stalledServerSurfacesNetworkFailureInsteadOfHanging()` **FAILED**（`TimeoutCancellationException`，`D:/work/toolchain/tmp/da401-neg.log`，EXIT=1）；`git checkout` 还原后工作树干净。（首次负向尝试改 `HttpTimeout.INFINITE_TIMEOUT_MS` 因该 Ktor 版本无此常量而编译失败，不作负向证据，也不据此改判据。）
 - **全量回归**：`:client:android:testDebugUnitTest --rerun-tasks` **44 套件 / 275 tests / 0 failures / 0 errors / 0 skipped**（273 → +2，`D:/work/toolchain/tmp/da401-full.log`，EXIT=0）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 状态与 B-004 阻塞登记。
+
+## D-A-402 控制台只读元信息页一次性加载失败后永久错误态、无重试且无晚到响应守卫（2026-11-29）
+
+- **问题**：`OverviewPage.vue` / `ServerSettingsPage.vue` / `RegistrationConfigPage.vue` 均只在 `onMounted` 里 `await fetchServerMetadata()` 一次；失败后只写 `error`，模板没有任何重试入口。D-A-392 之后传输层错误（`CLIENT-TIMEOUT` / `CLIENT-NETWORK`）会被如实显示，但服务器重启 / 升级 / 网络瞬断后页面永久停在错误态，只能切换路由或整页刷新；而管理页往往正是运维在故障现场唯一打开的页面。三页各自重复状态且无「晚到响应」代次守卫，一旦加入重试 / 刷新，旧请求晚到可能覆盖新结果。
+- **决定**：新增纯 ESM `web/console/src/api/metadataLoad.js`——`createLoadState` / `beginAttempt` / `succeeded` / `failed` / `normalizeError` / `metadataErrorView` 与 `MetadataLoadController`（单调 attempt 序号，只有最新尝试可写回状态；`load()` 永不抛出；响应缺对象形态 `data` 段按不可重试的 `CLIENT-INVALID-RESPONSE` 处理）。新增 `composables/useMetadata.js` 把快照桥接到 Vue ref 并在卸载后停止写 ref。三页改用该 composable，错误态渲染码 / 消息 / 可重试提示并加「重试」按钮；可重试与否只按错误自身 `retryable`，不臆造。
+- **依据**：`GET /api/server/v1/metadata` 已登记，失败是瞬态传输问题，重试是恢复可用性的最小手段；硬约束 5（实现可运行、可验证）。晚到响应守卫沿用 D-A-385 / D-A-399 的会话代次口径，避免旧结果覆盖新结果。
+- **取舍**：① 不自动无限重试 / 不做定时轮询——只在用户点击时重试，避免对故障服务端放大请求；② 不新增接口、不改错误码，传输层沿用 D-A-392 的 `CLIENT-*`；③ 重试期间保留上次数据但状态为 loading，失败时清空数据，绝不把旧数据冒充成功；④ 不引入第三方状态库。
+- **判据**：新增 `tests/unit/test_console_metadata_retry.py` **16 项**（node 真执行状态机 10 场景 + 6 项源码守卫）：成功、可重试错误、不可重试错误、四种缺 `data` 形态、失败后重试成功且 attempt 递增、并发重试晚到旧响应被丢弃、非 Error 抛出物归一化、非错误态无错误视图、重试期间保留上次数据、构造函数类型校验；三页必须用共享加载器并渲染「重试」按钮，不得退回 `onMounted(async ...)` 一次性请求。**先红后绿**：删除 `if (attempt !== this._seq) return this._state` → **2 FAILED**（行为 + 源码守卫）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，16 项全绿。`npm run build` **BUILD_EXIT=0**（`D:/work/toolchain/tmp/npm402.log`，24 modules / 97.64 kB）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改服务端。
