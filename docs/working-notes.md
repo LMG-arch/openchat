@@ -11427,3 +11427,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 实现 takeIf 守卫 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-422 实现与判据完成（2026-11-30）
+- 实现（`6e74931`）：`DataRoot.defaultPath()` 对 `XDG_DATA_HOME` / `HOME` / `LOCALAPPDATA` 统一 `takeIf { it.isNotBlank() }`；空 / 空白值等同未设置。Linux 空 XDG 回退 HOME；两者皆空返回 null → CFG-64 报错；Windows 空 LOCALAPPDATA → CFG-64 报错（不再误报相对路径）。
+- 判据（`DataRootTest` 14 → **17**）：① Linux `XDG_DATA_HOME=""` + 有效 HOME → `$HOME/.local/share/openchat/data`；② Linux XDG 空白 + HOME 空 → `PersistenceException` 含 CFG-64 / `OCH_DATA_DIR`；③ Windows `LOCALAPPDATA=""` → `PersistenceException` 含 CFG-64。
+- 定向：`:server:persistence-sqlite:test --tests "...DataRootTest" --rerun-tasks` **17 / 0**（`da422-target.log` EXIT=0）。
+- 负向：`defaultPath()` 还原为直接 `?:` 取值 → **3 FAILED / 17**（恰为①②③，`da422-negative.log` EXIT=1）；Edit 还原实现后重跑全量。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **65 tests / 0 failures**（62 → +3，`da422-full.log` EXIT=0）。
+- 下一步：`dev check`（`da422-dc.log`）→ 决策与进度证据 → commit → 合回 develop → 补记合并哈希。
