@@ -596,7 +596,20 @@ class AppViewModel(
                 voiceUpload = null,
             )
         }
-        if (_state.value.voice !is VoiceRecordingState.Recording) return
+        val voiceState = _state.value.voice
+        if (voiceState !is VoiceRecordingState.Recording) {
+            // D-A-417: a stopped but unsent take (Ready / Failure / TooShort) is
+            // unreachable once the chat screen is gone — Chat is only entered
+            // through openChat, which discards it. Drop the cached audio bytes
+            // now instead of holding private recording data until the next
+            // conversation or account change (D-A-413 left this half open).
+            if (voiceState is VoiceRecordingState.Idle) return
+            voiceMachine.reset()
+            voiceTakeId = null
+            voiceTakeBytes = null
+            _state.update { it.copy(voice = VoiceRecordingState.Idle) }
+            return
+        }
         voiceTickJob?.cancel()
         voiceTickJob = null
         voiceRecorder?.cancel()

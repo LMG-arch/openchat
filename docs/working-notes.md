@@ -11142,3 +11142,80 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
 - 候选（须先用源码坐实缺陷，不猜测式改）：① server / governance 两步写操作的跨请求竞态；② 离开聊天时未发送的已就绪录音 take 与在途批次的生命周期收口。
 - 纪律提醒：`dev check` 用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:\work\toolchain\pylib;D:\work\openchat\tools\openchatctl` + `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME`，约 12–14 分钟，建议后台跑；Kotlin `runBlocking` 用例末尾显式 `Unit`。
+
+## 2026-11-30 D-A-417 开工：离开聊天页不清理已就绪 / 已失败的未发送录音 take（无 T 编号，终态质量加固；D-A-413 / D-A-416 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-take-cleanup`。
+
+### 先审候选 ①（server / governance 两步写跨请求竞态）结论：无可复现缺陷，不改代码
+- `SqliteDatabase.transaction()` 持有公平可重入 `writeLock` 且单连接 autoCommit 切换，治理面全部写请求（提交 / 撤回举报、屏蔽、解封、处置、封禁、解封禁）在 `WritePipeline` / `db.transaction` 内串行；`resolve` / `withdraw` / `liftBan` 均用条件 UPDATE（`WHERE status='open'` / `lifted_at IS NULL`）并在 0 行时抛 OCH-4002；`banAccount` 在同一事务内校验 report=resolved + action=ban 后写 M033 并吊销凭证。
+- 控制台两步（resolve → ban）为独立请求属既有设计：第一步 OCH-4002 由 `banWithResolution` 视为前置达成，第二步由服务端重新校验（不漏封、不误封）；D-A-395 / 397 / 398 / 399 已覆盖重入与令牌过期。
+- 结论：不存在可复现的跨请求状态损坏；按「先证实再修」不制造无依据改动，结论记入 `docs/decisions-auto.md`。
+
+### 已确认事实（读源码，候选 ②）
+- `finalizeVoiceTake()` 在停止录音 / 60 秒上限后把 take 写入 `voiceTakeId` / `voiceTakeBytes` 并置 `voice = Ready`。
+- `abandonVoiceCaptureIfLeavingChat`（D-A-413 / 415 / 416）只在 `voice is Recording` 时清理；`Ready` / `Failure` / `TooShort` 状态与 `voiceTakeId` / `voiceTakeBytes` 在 `go()` / `back()` 离开 Chat 后原样保留。
+- Chat 只能经 `openChat()` 进入（`go(AppScreen.Chat)` 无 UI 调用点，`back()` 无 Chat 目标），而 `openChat()` 会无条件重置 `voice=Idle` 并清空 take 缓存——因此离屏的 Ready take 永远不可能被发送，只会在内存中保留原始录音字节直到切号 / 重进会话，属 D-A-413 未收口的同族生命周期残留（隐私面：不再可达的录音字节）。
+
+### 决定（最保守，纯客户端）
+- 离开 Chat 时：`Recording` 走既有清理（不变）；非 `Idle` 的 `Ready` / `Failure` / `TooShort` 状态一并 `voiceMachine.reset()`、清空 `voiceTakeId` / `voiceTakeBytes`、置 `voice = Idle`。
+- 不改变 `cancelVoiceRecording()` / `resetVoiceResult()` / `sendRecordedVoice()` 语义；不动 `Recording` 分支；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`ChatLeaveVoiceTest` 增项）
+- ① 停止录音到 Ready 后 `back()` → `voice=Idle`，随后 `sendRecordedVoice()` 不启动发送（`voiceSending` 仍 false）。
+- ② Ready 后 `go(Home)` → 同上。
+- ③ `go(Chat)`（未离开）→ Ready take 保留（边界自证）。
+- 负向：移除非 Recording 清理分支 → ①② FAILED、③ 绿，`cmp` 验证还原。
+- 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-417 实现与判据完成（2026-11-30）
+- 实现：`abandonVoiceCaptureIfLeavingChat` 的 `Recording` 分支保持不变；新增非 `Recording` 且非 `Idle`（Ready / Failure / TooShort）分支——`voiceMachine.reset()`、清空 `voiceTakeId` / `voiceTakeBytes`、置 `voice = Idle`，再返回。
+- 判据：`ChatLeaveVoiceTest` 由 9 项增至 **12 项** 新增 3 项——① Ready 后 `back()` → Idle 且 `sendRecordedVoice()` 不启动；② Ready 后 `go(Home)` → 同上；③ `go(Chat)` → Ready take 保留（边界）。
+- 定向：`--tests "openchat.client.android.ui.ChatLeaveVoiceTest" --rerun-tasks` **12 / 0**（`da417-target.log` EXIT=0）。
+- 负向：移除非 Recording 清理分支 → **2 FAILED / 12**（back / go(Home)，`go(Chat)` 与既有 9 项仍绿，`da417-negative.log` EXIT=1）；还原后与 HEAD 差异仅为预期新增块。
+- 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 317 tests / 0 failures / 0 errors**（314 → +3，`da417-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da417-dc.log`）→ 决策与证据回填 → commit → 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-11-30 05:12（火眼眼 / 定时增量审查 基线 42083cb → 审查 HEAD 2a78244）
+
+### 边界（先读）
+- 本轮不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约。
+- 若修复需改契约 / 错误码 / 事件 / 路由 / 迁移，停下登记待裁决，不要自行改动。
+- 本节排在 agent 当前 D-A-417 之后补做；去重见文末。
+
+### 本轮审查范围与验证结论
+- 基线 42083cb → 审查 HEAD 2a78244，共 41 个新提交；源码改动 5 组全部在 AppViewModel.kt：D-A-413 录音离屏清理、D-A-414 go(ProfileEdit) 早返回前移守卫、D-A-415 离屏停止语音播放、D-A-416 离屏取消媒体发送 job、D-A-417 离屏丢弃 Ready/Failure/TooShort 未发送 take。其余为计划/决策/门禁/合并/证据文档。
+- 交叉验证：录音清理链、播放停止链（ownsVoicePlayback 三态守卫）、媒体 job 取消链、unsent take 清理链均闭合；ChatLeaveVoiceTest（12 项）/ MediaSendJobCancellationTest（9 项）使用阻塞式 fake gateway + 真实延时 + 负向先红后绿，无 throw 模拟 commit 之类的虚假保证。D-A-413~415、D-A-417 主路径无回归。
+
+### 新发现（1 条，SUGGESTION，可裁定升 BLOCKER）
+
+#### SUGGESTION-1：D-A-416 离屏取消媒体发送 job，sendMessage 在途被取消后留下不可重试、不可清除的 SENDING 幽灵行
+- **file:line**
+  - AppViewModel.kt:590（D-A-416 在 abandonVoiceCaptureIfLeavingChat 内调用 cancelMediaSendJobs）
+  - AppViewModel.kt:591-598（离屏状态更新只清 uploadingImages / sending / voiceSending / voiceUpload，未清 outgoing）
+  - AppViewModel.kt:2257-2264（语音：outgoing 先加入 delivery=SENDING 的 pending 行，随后 api.sendMessage）
+  - AppViewModel.kt:2001-2011（图片：同样的 pending 行 + api.sendMessage）
+  - AppViewModel.kt:2266-2321 / 2019-2048（SUCCESS / Failure 收尾写回被取消跳过）
+  - AppViewModel.kt:1666-1670（loadMessages 只清 serverMessageId != null 的行，幽灵行清不掉）
+  - AppViewModel.kt:1785-1787（retryMessage 只认 FAILED，SENDING 无法重试）
+- **现象**：在 Chat 发送语音/图片，当消息进入 api.sendMessage 在途时点「返回会话列表」(back) 或 go(Home)/go(ProfileEdit) 离开聊天。D-A-416 取消 voiceUploadJob / imageUploadJob → Ktor suspend 抛 CancellationException → SUCCESS/Failure 分支被跳过 → outgoing 中该行停留在 delivery=SENDING、serverMessageId=null。重新进入同一会话（openChat 的 :1611 只按 conversationId 过滤，保留同会话行）后，该行作为「发送中」幽灵消息常驻：loadMessages 不清除（无 serverMessageId），retryMessage 不接受（非 FAILED），用户既看不到成功也无法重试/移除。
+- **为何是真 bug（非设计权衡）**
+  1. D-A-360 的既有取消路径都有 outgoing 兜底：换会话时 openChat :1611 按 conversationId 过滤掉旧会话行；切号时 resetTransientState :2516/:2557 把 outgoing 清空。D-A-416 新增的 back/go 取消路径是唯一没有 outgoing 清理兜底的取消点，属实现遗漏，而非「允许离屏取消」的权衡。
+  2. 客户端拿不到 sendMessage 响应（取消先于响应），serverMessageId 永远为 null：若请求未在服务端落库，该消息静默丢失却显示「发送中」；若服务端已落库，则与 loadMessages 拉回的真实消息重复显示。两种都可复现且伤害用户。
+  3. 现有 MediaSendJobCancellationTest 的 BlockingGateway 在 requestUpload 阶段阻塞，此时 outgoing 尚未加入（:2257/:2001 在 upload 成功之后），因此只验证了「upload 阶段取消无残留」，完全未覆盖 sendMessage 在途取消这一窗口——是测试缺口，不是「已证明安全」。
+- **具体修复（纯客户端，不动契约）**：在被取消批次协程的取消收尾（try/finally 或 catch CancellationException）里，把本批次加入的 pending 行从 SENDING 改为 FAILED（或移除），让 retryMessage 可重试并复用同一 idempotencyKey（服务端幂等去重，重试安全）；或在 abandonVoiceCaptureIfLeavingChat 的状态更新中，将当前会话 delivery=SENDING 且 serverMessageId=null 的行统一置 FAILED。runVoiceSendBatch 与 runImageUploadBatch 两条路径需对称处理。不改 idempotencyKey 语义、不改路由/字段/错误码/事件/迁移/contracts/AC/CT。
+- **建议负向单测**：在 MediaSendJobCancellationTest 新增「back() 在 sendMessage 在途取消语音/图片批次」两例——用可阻塞 sendMessage 的 fake api（在 api.sendMessage 入口 awaitCancellation 并置 cancelled），先 openChat → 发起发送 → 等 sendMessage entered → vm.back() → 断言 batch 被取消且 state.outgoing 中不再有 delivery=SENDING 的幽灵行（或已变为 FAILED 且 retryMessage 可消费）；移除修复分支后应立刻 FAILED。
+
+### 去重提醒（勿重复交接）
+- 本轮 5 组 D-A-413~417 主路径均已验证闭合，勿重复。
+- 历史已交接并闭合的：voiceClips / imageSelection 并发、sendPickedImages job 取消（D-A-360）、stale-response 家族（loadProfile / loadPersonalSpace / loadMomentDetail / updateMomentAudience / publishMoment / deleteMoment / openMomentComposer / startVoicePlayback / failPlayback / markRead / serverCheck / modeProbe / selectServer）、markRead 账号守卫、banTarget / banWithResolution 两步、草稿 best-effort、deviceId、ThemePreferences / ModePreferences / Registry、Registry fail-closed、outbox 读失败、SessionController 过期、Auth 本地持久化。
+- 设计权衡勿报：clock skew 零容忍、deleteMomentDraft / discardMomentDraft 随机键、addServer UI busy、审核页下一页无 busy。
+- 下轮候选新面：governance 两步写跨请求竞态；其它账号级异步只读缓存 stale-response；D-A-412 会话过期但账号已登记残留于切换器（未坐实，仅登记观察）。
+
+## 2026-11-30 D-A-417 门禁与收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da417-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。前一轮 `da417-dc.log` 在 Python 单测段被会话中断截断，弃用，以 `da417-dc2.log` 为准。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。证据写入 `docs/01-progress.md`、`docs/decisions-auto.md`（D-A-417）。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮首个候选（审查 SUGGESTION-1，已坐实）：D-A-416 离屏取消媒体批次后 `sendMessage` 在途的 `delivery=SENDING` 幽灵行——`AppViewModel.kt` 语音 :2257 / 图片 :2001 在 upload 后加入 pending 行，取消跳过 SUCCESS / Failure 收尾；`loadMessages` :1666 只清 `serverMessageId != null` 的行，`retryMessage` :1785 只认 FAILED，重新 `openChat` :1611 按 conversationId 保留同行 → 永久「发送中」不可重试。修复方向：取消收尾把本批次 pending 行置 FAILED（复用 idempotencyKey 重试安全）或移除；语音 / 图片两条路径对称；负向单测在 `sendMessage` 入口阻塞后 `back()`。
