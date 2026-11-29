@@ -5507,3 +5507,12 @@
 - **判据**：`ChatLeaveVoiceTest` 增 1 项——Chat 录音中 `go(AppScreen.ProfileEdit)` → `screen=ProfileEdit`、麦克风 cancel +1、`voice=Idle`、`voiceUpload=null`。定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.ChatLeaveVoiceTest" --rerun-tasks` **5 / 0**（`D:/work/toolchain/tmp/da414-target.log`，EXIT=0）；**负向验证**：把守卫移回 `ProfileEdit` 早返回之后 → 新增项 **1 FAILED / 5**（其原 4 项不依赖早返回路径仍绿，`da414-negative.log`，EXIT=1），`git checkout` 还原后 `cmp` **RESTORED_IDENTICAL**；全量 `:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 306 tests / 0 failures / 0 errors**（305 → +1，`D:/work/toolchain/tmp/da414-full.log`，EXIT=0）。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da414-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **边界**：不改 T-P8-02 缺席状态与 B-004 登记。
+
+## D-A-415 离开聊天页不停止语音播放（2026-11-30，无 T 编号，终态质量加固）
+
+- **问题**：`abandonVoiceCaptureIfLeavingChat` 只处理 `voice is Recording`，`voicePlayback` 为 Playing / Paused 时 `go()` / `back()` 离开聊天页不断开平台播放器，音频在无控件的其它页面继续播放且状态残留 Playing。
+- **决定**：守卫在「当前 Chat → 目标非 Chat」时先对 Playing / Paused 调用既有 `stopVoicePlayback()`（停止平台播放器并把状态机置 Idle），再执行原有录音清理；其余语义与调用点（D-A-413 / D-A-414 已前移）不变。
+- **依据**：`openChat` / `resetTransientState` 已采用同一停止口径，本次仅补齐离开路径；纯客户端状态清理，不涉及路由 / 字段 / 错误码 / 事件 / 迁移 / 契约 / AC / CT，属最小改动。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da415-dc3.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1000 文件**零命中、CK-14 OK）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据**：`ChatLeaveVoiceTest` 由 5 项增至 **9 项**，新增 4 项——① 播放中 `back()` → `screen=Conversations`、`voicePlayback=Idle`、平台 `stop` +1；② 播放中 `go(Home)` → 同上且 `screen=Home`；③ `go(Chat)`（未离开）→ 播放保持 `Playing`、平台 `stop` 不增加；④ 录音与播放并存时 `back()` → 麦克风 cancel +1、录音与播放均回 `Idle`、平台 `stop` +1。定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.ChatLeaveVoiceTest" --rerun-tasks` **9 / 0**（`D:/work/toolchain/tmp/da415-target2.log`，EXIT=0）；**负向验证**：临时移除守卫内播放停止分支 → ①②④ **3 FAILED / 9**、③及其余录音用例仍绿（`da415-negative2.log`，EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全量 `:client:android:testDebugUnitTest --rerun-tasks` **51 套件 / 310 tests / 0 failures / 0 errors**（306 → +4，`D:/work/toolchain/tmp/da415-full2.log`，EXIT=0）。
+- **边界**：不改 T-P8-02 缺席状态与 B-004 登记。

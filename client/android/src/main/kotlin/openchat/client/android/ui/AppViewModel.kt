@@ -574,6 +574,13 @@ class AppViewModel(
      */
     private fun abandonVoiceCaptureIfLeavingChat(target: AppScreen) {
         if (_state.value.screen != AppScreen.Chat || target == AppScreen.Chat) return
+        // D-A-415: playback belongs to the chat screen as well. Leaving it with
+        // the player still running would keep audio going on a page that has no
+        // pause / stop control, so stop it before the screen changes.
+        val playback = _state.value.voicePlayback
+        if (playback is VoicePlaybackState.Playing || playback is VoicePlaybackState.Paused) {
+            stopVoicePlayback()
+        }
         if (_state.value.voice !is VoiceRecordingState.Recording) return
         voiceTickJob?.cancel()
         voiceTickJob = null
