@@ -5441,3 +5441,13 @@
 - **判据**：`tests/unit/test_server_cli.py` 新增 `ConfigWiringTest` **8 项**：环境超时参与解析 / 两者皆缺退出 2 点名变量 / 非正整数环境值退出 2 / 显式 `--timeout` 覆盖非法环境值 / 无 `--server` 时用 CFG-59 发真实 HTTP / 显式 `--server` 覆盖环境默认值 / 非法环境 URL 退出 2 点名变量 / 空环境值仍要求显式参数。**负向验证**：把 `servercmd.py` 还原为 HEAD 旧实现 → **5 项 FAILED**（含旧硬编码 10 秒直断），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，19 项全绿。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；KI-018 中 CFG-59 / CFG-61 原本已计价（读取点在 `bizcmd`），本条是补齐第二入口，不改变 `UNWIRED` 快照。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc407.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`，966 → **974 项 / 0 失败**；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **994 文件**零命中；CK-14 OK）。
+
+## D-A-408 注册成功但 `device_session=null` 仍跳 Home 造成无登录入口死路（2026-11-29，无 T 编号，终态质量加固；D-A-404 同族）
+
+- **问题**：契约 `AccountRegistrationView.device_session` 明确定义「真人注册并传 device_id 时签发；不传 device_id 时为 null」（`contracts/schemas/auth.schema.json`）。`AppViewModel.register()` 的 `if (session != null)` 只包住保存会话与 openLive，随后**无条件** `screen = AppScreen.Home`。一旦收到契约允许的 `null`，`activeAccount` 已置位而 `HomeScreen` 只在 `activeAccount == null` 时显示「去登录」（D-A-404 已确认为无入口死路），全部业务操作以会话失效失败，用户无法登录也无法退出。
+- **决定**：注册本身成功（账号已在服务端创建，仍 `registry.addAccount` + `sessions.activate` 保留账号上下文与 lastActive），但无设备会话时**留在认证页**：`screen = Auth`、`auth = UiState.Failure("服务器未签发设备会话，请登录后继续")`、`actionMessage = "注册成功，请登录"`、不打开 live 连接。签发会话的正常响应路径完全不变（Home + live + 「注册成功」）。
+- **依据**：契约允许的响应必须全部可处理（硬约束 5「实现可运行、可验证」）；D-A-404 已确立「无会话不得落 Home」的同族口径；认证页是唯一能重新登录的入口。
+- **取舍**：① 不把无会话注册判为整体失败——账号确实已创建，丢弃它会导致用户重复注册；② 不新增「注册后自动登录」调用（契约未登记该语义，且会增加一次未登记请求）；③ 不改 `login()`（`HumanLoginView` 全字段必填，无同型空洞）与 `switchTo` 语义；④ 零契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / 配置改动。
+- **判据**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/RegisterWithoutSessionTest.kt` **3 项**：① 空会话注册 → `screen == Auth`、`auth is Failure` 且消息含「设备会话」、`liveConnectionCount == 0`、无 open 调用、账号已加入 registry 并激活；② 空会话注册后正常 `login()` → Home 且 live=1（证明不是死路）；③ 签发会话的注册回归 → Home + live=1。**负向验证**：把状态分支条件改为 `if (true)`（空会话也走 Home）→ ①② FAILED、③ 绿，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，3 / 0 全绿。
+- **门禁证据**：定向 `:client:android:testDebugUnitTest --tests RegisterWithoutSessionTest --rerun-tasks` **3 / 0**（`D:/work/toolchain/tmp/da408-target.log`，EXIT=0）；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da408-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **995 文件**零命中；CK-14 OK）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 状态与 B-004 阻塞登记。

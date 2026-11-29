@@ -1131,14 +1131,28 @@ class AppViewModel(
                         )
                         sessions.openLive(server.baseUrl, session.accessToken)
                     }
+                    // The contract allows device_session to be null (D-A-408).
+                    // Without a session every business call would fail, and Home
+                    // has no login entry once activeAccount is set (D-A-404), so
+                    // stay on the auth page and ask the user to sign in instead.
                     _state.update {
-                        it.copy(
-                            auth = UiState.Content(sessions.activeAccount!!),
-                            accounts = registry.accounts(),
-                            activeAccount = sessions.activeAccount,
-                            screen = AppScreen.Home,
-                            actionMessage = UiState.Content("注册成功"),
-                        )
+                        if (session != null) {
+                            it.copy(
+                                auth = UiState.Content(sessions.activeAccount!!),
+                                accounts = registry.accounts(),
+                                activeAccount = sessions.activeAccount,
+                                screen = AppScreen.Home,
+                                actionMessage = UiState.Content("注册成功"),
+                            )
+                        } else {
+                            it.copy(
+                                auth = UiState.Failure("服务器未签发设备会话，请登录后继续"),
+                                accounts = registry.accounts(),
+                                activeAccount = sessions.activeAccount,
+                                screen = AppScreen.Auth,
+                                actionMessage = UiState.Content("注册成功，请登录"),
+                            )
+                        }
                     }
                 }
                 is ApiResult.Failure -> {

@@ -10791,3 +10791,31 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 **去重提醒（勿重复报）**：D-A-403 outbox 读失败防护、D-A-404 切号失败落 Auth、D-A-405 元信息形态校验、D-A-407 CLI 超时 / server 接线均已判定无缺陷；此前各轮交接项（markRead 账号守卫、banWithResolution precondition、modeProbeToken 失效点、serverCheckToken、语音播放 stale-failure、imageSelection 并发、sendPickedImages job 取消、草稿 / 设备 ID best-effort、web/console 三只读页 + AdminAuthService、SessionController/LiveConnection 生命周期、Android data/ 全存储面 apply/commit、outbox tmp+ATOMIC_MOVE、Int 溢出四处守卫）均已闭合或判定，勿重复交接。
 
 **下轮候选面**：`SessionController.currentSession()` 反序列化失败返回 null 后，D-A-404 已让切号落 Auth，但登录页自身的 `switchTo` 成功分支是否会重新校验会话有效性；D-A-407 之后 KI-018 剩余 7 项变量的接线取舍（金额 / 超时类需先补契约登记者不造桩）；其它账号级异步只读字段的 stale-response 覆盖完整性。若 agent 在 D-A-408+ 已修上述面，下轮先验证闭合再找新面。
+
+## 轮次 2026-11-29（D-A-408）：注册成功但契约允许的 device_session=null 仍跳 Home 造成死路（无 T 编号，终态质量加固；D-A-404 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；本轮继续终态质量加固，不新增 T 编号、不改 AC / CT / 契约。
+- 候选面来自审查交接 2026-11-29 21:01 的下轮候选：切号 / 认证路径的会话有效性。
+
+### 设计决定（D-A-408）
+- `AccountRegistrationView.device_session` 契约明文「不传 device_id 时为 null」；客户端 `register()` 当前在 `session == null` 时仍 `screen = Home`，且不做任何提示。此时 `activeAccount != null` 而 `HomeScreen` 只在 `activeAccount == null` 时显示「去登录」，所有业务操作以会话失效失败 → 与 D-A-404 相同的死路。
+- 修复口径：注册本身成功（账号已在服务端创建，仍加入 registry 并 activate 保留账号上下文 / lastActive），但**无设备会话时留在认证页**，`auth = UiState.Failure("服务器未签发设备会话，请登录后继续")`、`actionMessage = "注册成功，请登录"`、不打开 live 连接、不进入 Home。
+- 不改 `login()`（`HumanLoginView` 全字段必填，无同型空洞）、不改 `switchTo` 语义、不改契约。
+
+### 已完成步骤
+1. [x] 读 working-notes / progress / 审查交接，定位候选面
+2. [x] 分支 `feature/T-P8-08-register-null-session` + 本笔记落盘提交
+3. [x] `AppViewModel.register()` 空会话分支修复（252fa27）
+4. [x] 新增 `RegisterWithoutSessionTest`（空会话 → Auth / 无 live / 明确提示 / 账号已登记；有会话回归 → Home / live），定向 **3 / 0**
+5. [x] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
+
+### D-A-408 门禁证据（2026-11-29）
+- 定向 `:client:android:testDebugUnitTest --tests RegisterWithoutSessionTest --rerun-tasks`：**3 tests / 0 failed / 0 errors**（`D:/work/toolchain/tmp/da408-target.log`，EXIT=0）。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da408-dc.log`；13 段 `[PASS]`、0 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **995 文件**零命中；CK-14 OK）。
+- `dev check` 调用注意：`PYTHONPATH=D:\work\openchat\tools\openchatctl`（`-m openchatctl` 的包父目录），否则 `No module named openchatctl`（`tools` 下同名目录是命名空间包，无 `__main__`）。
+
+### 环境备忘（2026-11-29 本轮实测）
+- 门禁 / 契约 / Python 单测必须用 `D:\work\toolchain\venv-contract\Scripts\python.exe`（3.13.7，含 PyYAML 6.0.3）；系统 `C:\Python315\python.exe`（3.15.2）无 `yaml` 模块，直接 `python -m openchatctl dev check` 会在 import 阶段 EXIT=1。
+- Gradle 无 wrapper，用 `D:\tools\gradle-8.14.2\bin\gradle`；Android 测试需本文前述局部 SDK 子 shell 变量。
+- `dev check` 阶段 7 用 `subprocess.run(["gradle", ...])`（无 `OPENCHATCTL_GRADLE_HOME` 时从 PATH 解析裸名）；Windows 下 PATH 里的 `gradle` 是无扩展脚本会 `FileNotFoundError`。必须设 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`（与 `OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`），阶段 7 才会走 `bin/gradle.bat`。
