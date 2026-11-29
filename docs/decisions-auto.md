@@ -5421,7 +5421,7 @@
 - **依据**：契约已明确这些字段 required，缺字段属响应违约而非合法降级；硬约束 5（实现可运行、可验证）。最保守做法是如实报错，既不崩溃也不把未知谎报为「关闭」。
 - **取舍**：① 不在三页各自加兜底默认值——默认值会把违约静默化；② 不校验 `additionalProperties`——拒绝未知字段会使新版本服务端向后不兼容；③ 不校验证书指纹十六进制长度等模式——页面只展示，不影响解引用安全，避免过度收紧；④ 错误码沿用 D-A-402 已用的 `CLIENT-INVALID-RESPONSE`，不新增错误码 / 路由 / 字段 / 事件 / 迁移；⑤ 同步把 D-A-402 状态机用例的最小占位数据改为契约合法形态（状态机断言不变，属收紧而非放宽）。
 - **判据**：新增 `tests/unit/test_console_metadata_shape.py` **9 项**（node 真执行 `validateMetadata` + `MetadataLoadController.load()`，用例由契约 required 清单数据驱动）：合法完整 / 无选填 / 含未知附加字段均就绪；逐个删除契约每一条 required 路径 → 该路径出现在问题列表且整体为 `CLIENT-INVALID-RESPONSE`、不可重试、`data` 为空；`{}` / 数组根被拒；六类错误类型被拒；错误消息点名问题路径；另含源码守卫（`load()` 调用校验器、必填字段覆盖、选填字段不得进入 required 清单）。**先红后绿**：把 `if (problems.length > 0)` 临时改为 `if (false)` → **20 subtest FAILED**；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。定向 `test_console_metadata_shape` + `test_console_metadata_retry` → **25 / 0**。`npm run build` **EXIT=0**（24 modules / 98.75 kB）。
-- **门禁证据**：（待 dev check 完成回填）
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc406b.log`；`dev test unit: OK (966 test(s), 0 failed)`，957 → **966 项 / 0 失败**；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **994 文件**零命中；CK-14 OK）。前序失败均非判据缺陷：`dc405` / `dc405c` 在新增判据文件尚未被 git 跟踪时命中表面守卫（EXIT=4，提交 `1ef20b8` 后消除）；`dc405b` / `dc405d` 日志被中断未收尾；`dc406` 因缺 `OPENCHATCTL_GRADLE_HOME` 在 stage 7 报 `FileNotFoundError`（环境），补变量后 `dc406b` 全绿。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；只读取契约 schema，不改契约。
 
 ## D-A-406 显式基线夹具的 seed SHA 未过卫生检查（2026-11-29）
