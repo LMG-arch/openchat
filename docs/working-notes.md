@@ -10374,3 +10374,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 定向：console 相关 7 模块 **43 / 0**；负向 A（页面还原裸调用）→ 1 FAILED；负向 B（ids.js 去掉随机填充）
   → 2 FAILED；两次 `cmp` 均 RESTORED_IDENTICAL。`npm run build` **BUILD_EXIT=0**。
 - commit `0a86338`。完整 `dev check` 正在跑（`D:/work/toolchain/tmp/dc396.log`）。
+
+### D-A-396 合并哈希补记（2026-11-29）
+- 门禁 `dc396.log` **ALL 13 STAGES GREEN / EXIT=0**：unit **911 / 0**、contract 23 / 0、CK-13 985 文件零命中、CK-14 OK。
+- 分支 `feature/T-P8-08-console-id-uuid` 以 `0a86338` / `fa84a0e` / `2cd1f34` 合回 `develop`，合并提交 **`53ffcd9`**；工作树干净。
+- **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得擅自放宽 AC / CT。
