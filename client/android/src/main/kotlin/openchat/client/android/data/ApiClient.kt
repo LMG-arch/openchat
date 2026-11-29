@@ -3,6 +3,7 @@ package openchat.client.android.data
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.accept
 import io.ktor.client.request.header
@@ -793,9 +794,45 @@ class OpenchatApiClient(
         /** Registered version-gate code for an API version mismatch. */
         private const val VERSION_GATE_CODE = "OCH-4003"
 
-        fun defaultHttpClient(): HttpClient = HttpClient(CIO) {
+        /** TCP / TLS connection establishment budget (D-A-401). */
+        const val CONNECT_TIMEOUT_MS = 10_000L
+
+        /**
+         * Idle budget while waiting for the next byte (D-A-401). Measured as
+         * inactivity rather than total duration so a slow-but-progressing
+         * upload / download on a weak network is not aborted midway.
+         */
+        const val SOCKET_TIMEOUT_MS = 30_000L
+
+        /**
+         * Production HTTP client (D-A-401).
+         *
+         * Weak networks and stalled backends are the T-P8-02 conditions that can
+         * be covered on the JVM: without `HttpTimeout` the CIO engine waits
+         * forever once the connection is accepted, so every screen stays in a
+         * loading state and no retry is possible. Timeouts surface through the
+         * existing `catch (failure: Throwable)` as [ApiFailure.Network].
+         *
+         * A total `requestTimeoutMillis` is deliberately left unset: it bounds
+         * the whole exchange and would cancel legitimate large media transfers
+         * on slow links. `socketTimeoutMillis` (no bytes flowing) is the
+         * correct liveness signal here.
+         *
+         * Values are parameters so tests can inject a short budget instead of
+         * waiting 30 seconds; production call sites keep the defaults.
+         */
+        fun defaultHttpClient(
+            connectTimeoutMillis: Long = CONNECT_TIMEOUT_MS,
+            socketTimeoutMillis: Long = SOCKET_TIMEOUT_MS,
+            requestTimeoutMillis: Long? = null,
+        ): HttpClient = HttpClient(CIO) {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
+            }
+            install(HttpTimeout) {
+                this.connectTimeoutMillis = connectTimeoutMillis
+                this.socketTimeoutMillis = socketTimeoutMillis
+                this.requestTimeoutMillis = requestTimeoutMillis
             }
             expectSuccess = false
         }

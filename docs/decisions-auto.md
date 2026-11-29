@@ -5373,3 +5373,13 @@
 - **取舍**：① 不改服务端写操作语义；② 不把第二步失败包装成成功——仍然抛出，仅补充事实标记；③ 不放宽 `classifyMutationFailure` 对非前置错误的处理。
 - **判据**：`tests/unit/test_console_moderation_ban_flow.py` 新增 `first_success_second_failure_marks_precondition`（第一步成功 + 第二步 `CLIENT-TIMEOUT` → 错误带 `preconditionSatisfied=true`、两次调用）；`tests/unit/test_console_moderation_session_expiry.py` 新增真实链路 `first_success_second_2001_real_chain`（第一步成功 + 第二步 `OCH-2001` → 退回登录且 message 含「处置已记录」）。定向 17 / 0；负向（恢复旧的条件式打标）两文件 **2 FAILED** 并点名，还原后 `cmp` RESTORED_IDENTICAL；`npm run build` BUILD_EXIT=0。
 - **边界**：零路由 / 字段 / 错误码新增 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-401 Android HTTP 客户端无任何超时（2026-11-29）
+
+- **问题**：`client/android/.../data/ApiClient.kt` 的 `defaultHttpClient()` 只装 `ContentNegotiation` 与 `expectSuccess = false`，未装 Ktor `HttpTimeout`。服务端接受连接后不再响应（弱网 / 后端卡死 / 中间设备黑洞）时，所有 REST 调用（登录、消息、媒体上传下载、群、动态、状态）永久挂起，`ApiResult` 永不返回，UI 停在加载态且无法重试或退出；`downloadMediaContent` 与 `callEnvelope` 直接 `http.request`，同一缺陷面。这是 T-P8-02「弱网」指标中无需真机即可在 JVM 覆盖的一段（KI-010 允许先覆盖可覆盖部分），不改变 T-P8-02 的缺席状态、不伪造真机报告。
+- **决定**：`defaultHttpClient(connectTimeoutMillis, socketTimeoutMillis, requestTimeoutMillis)` 安装 `HttpTimeout`：连接超时 10s（DNS / TCP 建连失败快速可见）；**socket 空闲超时 30s**（按「无字节流动」判定卡死，弱网慢速但持续推进的大文件不误杀）；不设总请求超时（`requestTimeoutMillis = null`，避免弱网下大媒体传输被整段取消）。超时异常由既有 `catch (failure: Throwable)` 收敛为 `ApiFailure.Network`，分类语义不变；参数带生产默认值并允许判据注入小值，生产调用点 `AppContainer` 不变。
+- **依据**：T-P8-02 的弱网 DoD 包含「网络不可用 / 超时不得永久挂起」；硬约束 5（实现可运行、可验证）。总超时会以整体时长而非活性判定，按最保守方案只设空闲（socket）与建连预算。
+- **取舍**：① 不新增 `OCH_*` 配置项——超时属客户端内部网络韧性常量，登记新配置需白名单变更，超出本轮终态加固边界；② 不改 `ApiFailure` 分类与 UI 文案，复用既有 `Network` 可重试路径；③ 不把超时值暴露给用户设置，避免无契约的偏好面；④ 不伪造 T-P8-02 真机 / 模拟器证据，KI-010 仍按「可覆盖部分已覆盖」记录。
+- **判据**：新增 `client/android/src/test/.../ApiClientTimeoutTest.kt` **2 项**：① 真实 loopback `ServerSocket` 接受连接后不读不答（黑holing 中继 / 卡死后端）→ 注入 `socketTimeoutMillis=300`，断言返回 `ApiResult.Failure` 且错误为 `ApiFailure.Network`、耗时 < 5s（`withTimeout(10s)` 兜底，证明不是测试自身超时）；② 连接被拒端口 → 仍为 `ApiFailure.Network`。定向 XML **2 tests / 0 failures / 0 errors**。**负向实测**：把 `this.socketTimeoutMillis = socketTimeoutMillis` 临时改为 `null` → `stalledServerSurfacesNetworkFailureInsteadOfHanging()` **FAILED**（`TimeoutCancellationException`，`D:/work/toolchain/tmp/da401-neg.log`，EXIT=1）；`git checkout` 还原后工作树干净。（首次负向尝试改 `HttpTimeout.INFINITE_TIMEOUT_MS` 因该 Ktor 版本无此常量而编译失败，不作负向证据，也不据此改判据。）
+- **全量回归**：`:client:android:testDebugUnitTest --rerun-tasks` **44 套件 / 275 tests / 0 failures / 0 errors / 0 skipped**（273 → +2，`D:/work/toolchain/tmp/da401-full.log`，EXIT=0）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 状态与 B-004 阻塞登记。
