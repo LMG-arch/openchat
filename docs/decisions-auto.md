@@ -5449,3 +5449,5 @@
 - **依据**：契约允许的响应必须全部可处理（硬约束 5「实现可运行、可验证」）；D-A-404 已确立「无会话不得落 Home」的同族口径；认证页是唯一能重新登录的入口。
 - **取舍**：① 不把无会话注册判为整体失败——账号确实已创建，丢弃它会导致用户重复注册；② 不新增「注册后自动登录」调用（契约未登记该语义，且会增加一次未登记请求）；③ 不改 `login()`（`HumanLoginView` 全字段必填，无同型空洞）与 `switchTo` 语义；④ 零契约 / 路由 / 字段 / 错误码 / 事件 / 迁移 / 配置改动。
 - **判据**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/RegisterWithoutSessionTest.kt` **3 项**：① 空会话注册 → `screen == Auth`、`auth is Failure` 且消息含「设备会话」、`liveConnectionCount == 0`、无 open 调用、账号已加入 registry 并激活；② 空会话注册后正常 `login()` → Home 且 live=1（证明不是死路）；③ 签发会话的注册回归 → Home + live=1。**负向验证**：把状态分支条件改为 `if (true)`（空会话也走 Home）→ ①② FAILED、③ 绿，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，3 / 0 全绿。
+- **门禁证据**：定向 `:client:android:testDebugUnitTest --tests RegisterWithoutSessionTest --rerun-tasks` **3 / 0**（`D:/work/toolchain/tmp/da408-target.log`，EXIT=0）；`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da408-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **995 文件**零命中；CK-14 OK）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 状态与 B-004 阻塞登记。

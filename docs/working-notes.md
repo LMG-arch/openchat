@@ -10806,9 +10806,14 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ### 已完成步骤
 1. [x] 读 working-notes / progress / 审查交接，定位候选面
 2. [x] 分支 `feature/T-P8-08-register-null-session` + 本笔记落盘提交
-3. [ ] `AppViewModel.register()` 空会话分支修复
-4. [ ] 新增 `RegisterWithoutSessionTest`（空会话 → Auth / 无 live / 明确提示 / 账号已登记；有会话回归 → Home / live）
-5. [ ] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
+3. [x] `AppViewModel.register()` 空会话分支修复（252fa27）
+4. [x] 新增 `RegisterWithoutSessionTest`（空会话 → Auth / 无 live / 明确提示 / 账号已登记；有会话回归 → Home / live），定向 **3 / 0**
+5. [x] 定向 Android 测试 + `dev check` 13 阶段 + 合回 develop
+
+### D-A-408 门禁证据（2026-11-29）
+- 定向 `:client:android:testDebugUnitTest --tests RegisterWithoutSessionTest --rerun-tasks`：**3 tests / 0 failed / 0 errors**（`D:/work/toolchain/tmp/da408-target.log`，EXIT=0）。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da408-dc.log`；13 段 `[PASS]`、0 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **995 文件**零命中；CK-14 OK）。
+- `dev check` 调用注意：`PYTHONPATH=D:\work\openchat\tools\openchatctl`（`-m openchatctl` 的包父目录），否则 `No module named openchatctl`（`tools` 下同名目录是命名空间包，无 `__main__`）。
 
 ### 环境备忘（2026-11-29 本轮实测）
 - 门禁 / 契约 / Python 单测必须用 `D:\work\toolchain\venv-contract\Scripts\python.exe`（3.13.7，含 PyYAML 6.0.3）；系统 `C:\Python315\python.exe`（3.15.2）无 `yaml` 模块，直接 `python -m openchatctl dev check` 会在 import 阶段 EXIT=1。
