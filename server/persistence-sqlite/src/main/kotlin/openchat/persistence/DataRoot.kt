@@ -2,6 +2,7 @@ package openchat.persistence
 
 import openchat.contracts.error.OchErrorCode
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 
 /**
@@ -55,18 +56,28 @@ class DataRoot private constructor(
 
     private fun clearTmp() {
         val tmp = path.resolve("tmp")
-        if (!Files.isDirectory(tmp)) return
+        if (!Files.isDirectory(tmp, LinkOption.NOFOLLOW_LINKS)) return
         Files.list(tmp).use { stream ->
             for (entry in stream.toList()) {
-                deleteRecursively(entry)
+                deleteRecursively(entry, tmp)
             }
         }
     }
 
-    private fun deleteRecursively(target: Path) {
-        if (Files.isDirectory(target)) {
+    /**
+     * Delete [target] without ever following symbolic links (D-A-421).
+     *
+     * `tmp/` is cleared on every startup (spec 10.16.3), but a link placed there must not
+     * turn that cleanup into a recursive delete outside the data root. Links are removed as
+     * links; only real directories are descended into, and the [boundary] guard rejects any
+     * path that is not lexically inside `tmp/`.
+     */
+    private fun deleteRecursively(target: Path, boundary: Path) {
+        val normalized = target.toAbsolutePath().normalize()
+        if (!normalized.startsWith(boundary.toAbsolutePath().normalize())) return
+        if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             Files.list(target).use { stream ->
-                for (child in stream.toList()) deleteRecursively(child)
+                for (child in stream.toList()) deleteRecursively(child, boundary)
             }
         }
         Files.deleteIfExists(target)

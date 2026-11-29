@@ -11354,3 +11354,44 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-420 收口
 - D-A-420 已合回 `develop`（合并 `6b5fd97`：`def10c1` 开工笔记与决策 / `d2cc754` 实现+判据 / `75a791d` 门禁证据与进度）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续从存储层 / 生命周期审计找可复现缺陷，先证实再修。
+
+## 2026-11-30 D-A-421 开工：启动清空 tmp/ 时递归删除跟随符号链接，可越出数据根销毁外部文件（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-tmp-symlink-cleanup`。
+
+### 已确认事实（读源码与规格）
+- `DataRoot.ensureStructure()` 每次启动调用 `clearTmp()`；`clearTmp()` 对 `tmp/` 下每个条目调用 `deleteRecursively`。
+- `deleteRecursively` 以 `Files.isDirectory(target)` 判断是否继续下钻——该 API **默认跟随符号链接**。`tmp/` 内若存在指向外部的目录链接，启动清理会递归删除链接目标内的文件（数据根之外）；指向数据根自身的链接还会形成环，导致删除数据根内文件或路径过长异常。
+- 规格 10.16 只规定「`tmp/` 启动时清空，不得把未完成上传当正式数据」，并未授权越过数据根边界删除；工程硬约束亦明确数据根边界。tmp/ 中普通文件与目录仍应照常清空，符号链接本身也应删除（只删链接，不进入目标）。
+
+### 决定（最保守，纯持久化层）
+- `clearTmp()` / `deleteRecursively` 改为**不跟随符号链接**：`Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)` 才下钻；链接条目由 `Files.deleteIfExists` 删除链接本身。
+- 增加 `normalize().startsWith(tmp)` 边界守卫作为第二道防线（不被链接绕过，因为不跟随；纯防御）。
+- tmp 普通内容清空语义、`ensureStructure` 其余行为、固定子目录、禁入目录、路径解析一律不动；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`DataRootTest`）
+- ① `tmp/` 内建目录链接指向数据根外目录（含 `keep.txt`）→ `ensureStructure()` 后外部文件仍在、链接条目已删。
+- ② `tmp/` 内普通嵌套目录 + 文件 → `ensureStructure()` 后全部清空（回归既有语义）。
+- 符号链接创建受平台权限限制：仅当 `Files.createSymbolicLink` 成功才断言，否则 JUnit Assumption 跳过（不伪造通过）。
+- 负向：`deleteRecursively` 改回跟随链接 → ① 红（外部文件被删）；还原后逐字节一致。
+- 定向 `:server:persistence-sqlite:test --tests ...DataRootTest` → 全量 persistence 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决策 → 实现 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-421 实现与判据完成（2026-11-30）
+- 实现（`2ab71fd`）：`clearTmp()` 以 `Files.isDirectory(tmp, NOFOLLOW_LINKS)` 判定；`deleteRecursively(target, boundary)` 仅在 `Files.isDirectory(target, NOFOLLOW_LINKS)` 时下钻，链接条目由 `deleteIfExists` 删除链接本身；新增 `normalize().startsWith(tmp)` 边界守卫。普通文件 / 目录清空语义不变。
+- 判据（`DataRootTest` 12 → **14**）：① `tmp/escape` 链接指向数据根外 `outside/keep.txt` → `ensureStructure()` 后外部文件仍在、链接条目已删；② `tmp/nested/deeper/upload.part` 普通嵌套内容 → 全部清空且 `tmp/` 目录保留。
+- 定向：`:server:persistence-sqlite:test --tests "openchat.persistence.DataRootTest" --rerun-tasks` **14 / 0 / 0 skipped**（`da421-target.log` EXIT=0；本机符号链接创建成功，未走 Assumption 跳过）。
+- 负向：`deleteRecursively` 改回 `Files.isDirectory(target)`（跟随链接）→ **1 FAILED / 14**（恰为 ①，`da421-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **7 套件 / 62 tests / 0 failures / 0 errors**（60 → +2，`da421-full.log` EXIT=0）。
+- 下一步：`dev check`（`da421-dc.log`）→ 决策与进度证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-421 门禁重跑（2026-11-30）
+- 首次 `dev check` 在 [7/13] CK-09 崩溃：`FileNotFoundError`——本 shell 未提供 gradle 解析路径（`devcmd` 在未设 `OPENCHATCTL_GRADLE_HOME` 时回退 PATH 的 `gradle`，PATH 中无 gradle）。
+- 修正（仅本命令子 shell 局部 env，不写环境/脚本）：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`，重跑 `dev check` → `D:/work/toolchain/tmp/da421-dc.log`。
+
+### D-A-421 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da421-dc.log`）；Python 单元 974 tests / 0 failed / 710.893s（即首次 10 分钟后台时限被杀的原因）。下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02。
