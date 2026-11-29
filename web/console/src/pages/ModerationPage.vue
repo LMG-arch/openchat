@@ -11,6 +11,7 @@
 // 管理员令牌只存本页内存 + sessionStorage（页面关闭即失效；令牌不落服务端、不进备份）。
 import { computed, onMounted, ref } from 'vue'
 import { request } from '../api/client.js'
+import { newRequestId } from '../api/ids.js'
 import { banWithResolution } from '../api/moderation.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
@@ -75,7 +76,9 @@ async function adminRequest(
   path,
   { method = 'GET', body = null, idempotent = false, idempotentKey = null } = {},
 ) {
-  const key = idempotentKey || (idempotent ? `console-${crypto.randomUUID()}` : null)
+  // 幂等键走 `ids.js`（D-A-396）：普通 HTTP 局域网访问时 `Crypto.randomUUID` 不存在，
+  // 直接调用会让审核页在发请求前崩溃；该模块在非安全上下文用 getRandomValues 生成。
+  const key = idempotentKey || (idempotent ? newRequestId('console-') : null)
   return request(`/api/admin/v1${path}`, {
     method,
     authToken: token.value,
@@ -96,7 +99,7 @@ async function login() {
     // 登录路由不接受旧令牌，单独一次不带 Authorization 的调用（同上走加固传输层）
     const payload = await request('/api/admin/v1/sessions', {
       method: 'POST',
-      idempotentKey: `console-login-${crypto.randomUUID()}`,
+      idempotentKey: newRequestId('console-login-'),
       body: { username: username.value.trim(), password: password.value },
     })
     if (epoch !== sessionEpoch) return
