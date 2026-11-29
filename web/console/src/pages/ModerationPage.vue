@@ -10,6 +10,8 @@
 // 未登记接口一律不调用；页面不自造字段、不伪造数据（R75 禁止空接口）。
 // 管理员令牌只存本页内存 + sessionStorage（页面关闭即失效；令牌不落服务端、不进备份）。
 import { computed, onMounted, ref } from 'vue'
+import { request } from '../api/client.js'
+import { banWithResolution } from '../api/moderation.js'
 
 const TOKEN_KEY = 'openchat.admin.token'
 const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')
@@ -63,34 +65,23 @@ function ownsReportResponse(requestId, epoch, requestedFilter) {
     && requestedFilter === statusFilter.value
 }
 
-/** 管理面统一调用：管理员令牌走 Authorization: Bearer（H08 分离），统一三段封装解包。 */
-async function adminRequest(path, { method = 'GET', body = null, idempotent = false } = {}) {
-  const headers = {
-    'X-Openchat-Api-Version': 'v1',
-    Authorization: `Bearer ${token.value}`,
-  }
-  if (idempotent) headers['X-Openchat-Idempotency-Key'] = `console-${crypto.randomUUID()}`
-  if (body !== null) headers['Content-Type'] = 'application/json'
-  const response = await fetch(`/api/admin/v1${path}`, {
+/**
+ * 管理面统一调用：管理员令牌走 Authorization: Bearer（H08 分离），统一三段封装解包。
+ * 传输层（超时 / 断网 / 非 JSON / 非 2xx 无 error）一律走 `api/client.js` 的加固
+ * `request()`，与总览 / 注册 / 设置三页同一套判据（D-A-392 / D-A-394）：
+ * 超时不再永久挂起，传输失败标 `CLIENT-*`，不误用 `OCH-7002`（迁移失败码）。
+ */
+async function adminRequest(
+  path,
+  { method = 'GET', body = null, idempotent = false, idempotentKey = null } = {},
+) {
+  const key = idempotentKey || (idempotent ? `console-${crypto.randomUUID()}` : null)
+  return request(`/api/admin/v1${path}`, {
     method,
-    headers,
-    body: body === null ? undefined : JSON.stringify(body),
+    authToken: token.value,
+    idempotentKey: key,
+    body: body === null ? undefined : body,
   })
-  let payload
-  try {
-    payload = await response.json()
-  } catch {
-    const err = new Error(`响应不是 JSON（HTTP ${response.status}）`)
-    err.code = 'OCH-7002'
-    throw err
-  }
-  if (payload.error) {
-    const err = new Error(payload.error.message || `请求失败（${payload.error.code}）`)
-    err.code = payload.error.code
-    err.retryable = payload.error.retryable === true
-    throw err
-  }
-  return payload
 }
 
 async function login() {
@@ -102,22 +93,12 @@ async function login() {
   busy.value = true
   loginError.value = null
   try {
-    // 登录路由不接受旧令牌，单独一次不带 Authorization 的调用
-    const response = await fetch('/api/admin/v1/sessions', {
+    // 登录路由不接受旧令牌，单独一次不带 Authorization 的调用（同上走加固传输层）
+    const payload = await request('/api/admin/v1/sessions', {
       method: 'POST',
-      headers: {
-        'X-Openchat-Api-Version': 'v1',
-        'X-Openchat-Idempotency-Key': `console-login-${crypto.randomUUID()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ username: username.value.trim(), password: password.value }),
+      idempotentKey: `console-login-${crypto.randomUUID()}`,
+      body: { username: username.value.trim(), password: password.value },
     })
-    const payload = await response.json()
-    if (payload.error) {
-      const err = new Error(payload.error.message || '登录失败')
-      err.code = payload.error.code
-      throw err
-    }
     if (epoch !== sessionEpoch) return
     setToken(payload.data.admin_token)
     password.value = ''
@@ -195,33 +176,38 @@ async function banTarget(report) {
   resolveError.value = null
   lastResult.value = null
   try {
-    // 封禁必须有已 resolved + action=ban 的举报依据：先处置为 ban，再封禁
-    await adminRequest(
-      `/moderation/reports/${report.report_id}/resolution`,
-      {
-        method: 'POST',
-        body: { decision: 'resolved', action: 'ban', reason: reason.value.trim() || '封禁处置' },
-        idempotent: true,
-      },
-    )
-    if (epoch !== sessionEpoch) return
-    const payload = await adminRequest(`/moderation/accounts/${report.target_account_id}/ban`, {
-      method: 'POST',
-      body: {
-        report_id: report.report_id,
-        reason: reason.value.trim() || '严重违规',
-      },
-      idempotent: true,
+    // 封禁必须有已 resolved + action=ban 的举报依据（D-A-395 编排为可重入两步）：
+    // 第一步若返回 OCH-4002（上次已处置成功、本次是重试），视为前置已达成继续封禁；
+    // 服务端 banAccount 会校验举报状态与 ban 流水，不满足时拒绝，不会误封。
+    const outcome = await banWithResolution({
+      request,
+      authToken: token.value,
+      reportId: report.report_id,
+      accountId: report.target_account_id,
+      reason: reason.value.trim() || '严重违规',
+      note: reason.value.trim() || '封禁处置',
     })
     if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'ban',
-      accountId: payload.data.account_id,
-      bannedAt: payload.data.banned_at,
+      accountId: outcome.payload.data.account_id,
+      bannedAt: outcome.payload.data.banned_at,
+      preconditionSatisfied: outcome.preconditionSatisfied,
     }
     await loadReports()
   } catch (exc) {
-    if (epoch === sessionEpoch) resolveError.value = exc
+    if (epoch === sessionEpoch) {
+      if (exc && exc.preconditionSatisfied) {
+        // 处置已落库：可重试的传输失败提示重试封禁；服务端明确拒绝（如处置动作不是
+        // ban / 举报状态不符）则如实说明，不用「请重试」掩盖不可重试的拒绝。
+        const suffix = exc.retryable
+          ? '（处置已记录，请重试封禁执行）'
+          : '（处置已记录；封禁执行未完成）'
+        resolveError.value = Object.assign(exc, { message: `${exc.message}${suffix}` })
+      } else {
+        resolveError.value = exc
+      }
+    }
   } finally {
     if (epoch === sessionEpoch) busy.value = false
   }

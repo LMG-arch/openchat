@@ -25,6 +25,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLIENT = REPO_ROOT / "web" / "console" / "src" / "api" / "client.js"
+MODERATION_PAGE = REPO_ROOT / "web" / "console" / "src" / "pages" / "ModerationPage.vue"
 
 NODE_HARNESS = r"""
 import { pathToFileURL } from 'node:url'
@@ -65,6 +66,39 @@ await run('success', async () => {
     },
   })
   return { value: body.data.value, path: seen.path, version: seen.version }
+})
+
+await run('get-no-auth', async () => {
+  let seen = null
+  await mod.request('/x', {
+    fetchImpl: async (path, init) => {
+      seen = { method: init.method, headers: init.headers, hasBody: 'body' in init }
+      return jsonResponse({ data: {} })
+    },
+  })
+  return seen
+})
+
+await run('post', async () => {
+  let seen = null
+  const body = await mod.request('/api/admin/v1/sessions', {
+    method: 'POST',
+    authToken: 'tok-1',
+    idempotentKey: 'idem-1',
+    body: { username: 'u' },
+    fetchImpl: async (path, init) => {
+      seen = {
+        path,
+        method: init.method,
+        auth: init.headers.Authorization,
+        idem: init.headers['X-Openchat-Idempotency-Key'],
+        contentType: init.headers['Content-Type'],
+        body: init.body,
+      }
+      return jsonResponse({ data: { ok: true } })
+    },
+  })
+  return { ...seen, ok: body.data.ok }
 })
 
 await run('server-error', async () => {
@@ -158,6 +192,26 @@ class ConsoleClientTransportGuardTest(unittest.TestCase):
             {"value": 7, "path": "/x", "version": "v1"},
         )
 
+    def test_get_default_sends_no_auth_header_and_no_body(self) -> None:
+        row = self.observed["get-no-auth"]
+        self.assertIn("result", row, f"GET 成功路径不应抛错: {row}")
+        self.assertEqual(row["result"]["method"], "GET")
+        self.assertNotIn("Authorization", row["result"]["headers"])
+        self.assertNotIn("Content-Type", row["result"]["headers"])
+        self.assertIs(row["result"]["hasBody"], False)
+
+    def test_post_forwards_method_auth_idempotency_and_json_body(self) -> None:
+        row = self.observed["post"]
+        self.assertIn("result", row, f"POST 成功路径不应抛错: {row}")
+        result = row["result"]
+        self.assertEqual(result["path"], "/api/admin/v1/sessions")
+        self.assertEqual(result["method"], "POST")
+        self.assertEqual(result["auth"], "Bearer tok-1")
+        self.assertEqual(result["idem"], "idem-1")
+        self.assertEqual(result["contentType"], "application/json")
+        self.assertEqual(json.loads(result["body"]), {"username": "u"})
+        self.assertIs(result["ok"], True)
+
     def test_server_structured_error_keeps_code_and_retry_metadata(self) -> None:
         error = self._error("server-error")
         self.assertEqual(error["code"], "OCH-5001")
@@ -187,6 +241,22 @@ class ConsoleClientTransportGuardTest(unittest.TestCase):
         error = self._error("network")
         self.assertEqual(error["code"], "CLIENT-NETWORK")
         self.assertIs(error["retryable"], True)
+
+    def test_moderation_page_bypasses_no_transport_hardening(self) -> None:
+        """审核页是管理面唯一自写传输层的页面，必须全部走加固 `request()`（D-A-394）。"""
+        source = MODERATION_PAGE.read_text(encoding="utf-8")
+        self.assertIn("import { request } from '../api/client.js'", source)
+        self.assertNotIn(
+            "fetch(",
+            source,
+            "审核页不得直接调用 fetch：绕过超时 / CLIENT-* 错误分类 / 三段封装校验",
+        )
+        # 页面模板可以按服务端返回码做展示分支，但不得在本地把传输失败标成 OCH-7002
+        self.assertNotIn(
+            "err.code = 'OCH-7002'",
+            source,
+            "OCH-7002 是迁移失败码，不得用于前端传输层失败",
+        )
 
     def test_source_wires_timeout_and_does_not_misuse_migration_error_code(self) -> None:
         source = CLIENT.read_text(encoding="utf-8")

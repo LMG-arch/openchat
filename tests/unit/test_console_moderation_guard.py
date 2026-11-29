@@ -79,6 +79,12 @@ REQUIRED: dict[str, tuple[str, ...]] = {
         "if (epoch === sessionEpoch) loginError.value = exc",
         "if (epoch === sessionEpoch) busy.value = false",
     ),
+    # D-A-395：封禁两步必须走可重入编排，不得再内联第一步处置。
+    "banTarget": (
+        "banWithResolution({",
+        "preconditionSatisfied: outcome.preconditionSatisfied",
+        "处置已记录，请重试封禁执行",
+    ),
 }
 
 MUTATIONS = ("resolveReport", "banTarget", "unbanTarget")
@@ -88,6 +94,8 @@ OWN_CHECK_COUNT = 2
 # 旧实现的并发丢弃：切换过滤条件时静默返回，必须禁止。
 FORBIDDEN = {
     "loadReports": ("if (listLoading.value) return",),
+    # 第一步处置只能出现在 banWithResolution 编排里（D-A-395）。
+    "banTarget": ("/moderation/reports/${report.report_id}/resolution",),
 }
 
 
@@ -141,6 +149,13 @@ def missing_console_guard(source: str) -> list[str]:
         for fragment in FORBIDDEN["loadReports"]:
             if normalize(fragment) in normalized_load:
                 missing.append(f"loadReports:禁止出现 {fragment}")
+
+    ban_body = function_body(source, "banTarget")
+    if ban_body is not None:
+        normalized_ban = normalize(ban_body)
+        for fragment in FORBIDDEN["banTarget"]:
+            if normalize(fragment) in normalized_ban:
+                missing.append(f"banTarget:禁止出现 {fragment}")
 
     for name in MUTATIONS:
         body = function_body(source, name)
@@ -240,6 +255,7 @@ class ConsoleModerationGuardTest(unittest.TestCase):
         )
         self.assertIn("resolveReport:if (epoch !== sessionEpoch) return", missing)
         self.assertIn("banTarget:const epoch = sessionEpoch", missing)
+        self.assertIn("banTarget:banWithResolution({", missing)
         self.assertIn("unbanTarget:if (epoch !== sessionEpoch) return", missing)
         self.assertIn("login:const epoch = sessionEpoch", missing)
         self.assertIn("login:if (epoch === sessionEpoch) loginError.value = exc", missing)
@@ -275,7 +291,12 @@ class ConsoleModerationGuardTest(unittest.TestCase):
         )
 
         absent = "const token = ref('')"
-        self.assertEqual(len(SIGNATURES), len(missing_console_guard(absent)))
+        # 每个函数都必须被点名（banTarget 同时受 REQUIRED 与 MUTATIONS 两处检查，
+        # 因此按「函数名集合」断言，而不是按条目计数）。
+        self.assertEqual(
+            set(SIGNATURES),
+            {item.split(":", 1)[0] for item in missing_console_guard(absent)},
+        )
 
         complete = """
         let sessionEpoch = 0
@@ -321,11 +342,17 @@ class ConsoleModerationGuardTest(unittest.TestCase):
         }
         async function banTarget(report) {
           const epoch = sessionEpoch
-          await adminRequest('/resolution')
+          const outcome = await banWithResolution({
+            request: (path, options) => request(path, options),
+            reportId: report.report_id,
+            accountId: report.target_account_id,
+            reason: 'x',
+          })
           if (epoch !== sessionEpoch) return
-          const payload = await adminRequest('/ban')
-          if (epoch !== sessionEpoch) return
-          lastResult.value = { kind: 'ban' }
+          lastResult.value = { kind: 'ban', preconditionSatisfied: outcome.preconditionSatisfied }
+          resolveError.value = exc && exc.preconditionSatisfied
+            ? Object.assign(exc, { message: '处置已记录，请重试封禁执行' })
+            : exc
         }
         async function unbanTarget(accountId) {
           const epoch = sessionEpoch

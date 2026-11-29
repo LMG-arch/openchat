@@ -36,8 +36,11 @@ TEMPLATE_EXPR = re.compile(r"\$\{[^}]*\}")
 # 只有前缀、没有具体资源的字符串是 base 声明（`fetch(`/api/admin/v1${path}`)`），不是一次调用
 BASE_ONLY = re.compile(r"/api/(server|app|agent|group|relay|admin)/v1(/\{\})?")
 
-# 请求调用点：浏览器 `fetch(` 与控制台的本地辅助器 `adminRequest(`（D-A-238）
-CALL_SITE = re.compile(r"\b(fetch|adminRequest)\s*\(")
+# 请求调用点：浏览器 `fetch(`、控制台本地辅助器 `adminRequest(`（D-A-238），
+# 以及 D-A-394 起统一收敛的加固传输层 `request(`（`api/client.js`）。
+CALL_SITE = re.compile(r"\b(fetch|adminRequest|request)\s*\(")
+# `request()` 用 `idempotentKey:` 选项表达幂等键（实际头由 client.js 写入）
+IDEMPOTENT_OPTION = re.compile(r"\bidempotentKey\s*:")
 # 调用点选项里的方法字面量：`{ method: 'POST', … }`
 METHOD_LITERAL = re.compile(r"""method\s*:\s*['"`](\w+)['"`]""")
 # 调用点的第一个实参（字符串 / 模板字面量；变量实参不算调用点）
@@ -176,11 +179,14 @@ def missing_idempotency(arguments: str, helper: str) -> bool:
     """写请求是否漏了幂等键（手册 2.7：写请求必带 `X-Openchat-Idempotency-Key`）。
 
     `adminRequest` 把幂等键收在辅助器内部，调用点以 `idempotent: true` 开关表达；
-    `fetch` 直接调用时必须在调用点写头。两种形态任一满即视为已带。
+    `request` 以 `idempotentKey:` 选项表达（实际头由 `client.js` 写入）；
+    `fetch` 直接调用时必须在调用点写头。任一形态满足即视为已带。
     """
     if IDEMPOTENCY_HEADER in arguments:
         return False
     if helper == "adminRequest" and IDEMPOTENT_FLAG.search(arguments):
+        return False
+    if helper == "request" and IDEMPOTENT_OPTION.search(arguments):
         return False
     return True
 
