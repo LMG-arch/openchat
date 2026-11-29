@@ -11062,3 +11062,25 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮从 `develop` 开新 `feature/T-P8-08-*` 分支继续终态质量加固。
 - 候选（须先用源码坐实缺陷，不猜测式改）：① 离开 Chat 时语音播放未停止（`abandonVoiceCaptureIfLeavingChat` 只处理 Recording）；② 语音上传 / 发送在离开聊天后的落点；③ server / governance 两步写竞态。
 - 纪律提醒：定向测试 Kotlin `runBlocking` 用例末尾显式 `Unit`（D-A-413 踩坑）；`dev check` 需 `OPENCHATCTL_GRADLE_HOME=D:\tools\gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:\tools\jdk21\jdk-21.0.13+9`，约 10 分钟，建议后台跑。
+
+## 2026-11-30 D-A-415 开工：离开聊天页不停止语音播放（无 T 编号，终态质量加固；D-A-413 / D-A-414 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-chat-leave-playback`。
+
+### 已确认事实（读源码）
+- `abandonVoiceCaptureIfLeavingChat(target)` 仅在 `screen == Chat && target != Chat && voice is Recording` 时行动，只清理录音（tick job / recorder / 状态机 / take 缓存 / voiceUpload / microphoneNotice）。
+- `voicePlayback`（Playing / Paused）与平台 `voicePlayer` 完全不受 `go()` / `back()` 影响；离开聊天页后音频继续播放，界面已无暂停 / 停止控件，状态残留为 Playing。
+- `openChat` 与 `resetTransientState` 已有完整停止逻辑（`voicePlayer?.stop()` + `voicePlayback.stop()`），仅离开路径缺失。
+
+### 决定（最保守，纯客户端）
+- 守卫在确认「当前 Chat → 目标非 Chat」后，先判断 `voicePlayback is Playing / Paused`，成立则调用既有 `stopVoicePlayback()`（平台停止 + 状态机 stop + 置 Idle），再按原逻辑处理录音；录音与播放可同时存在时两者都清理。
+- 不触碰 `toggleVoicePlayback` / `startVoicePlayback` / 播放 token 语义；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划
+- `ChatLeaveVoiceTest` 增：① 播放中 `back()` → 平台 stop +1、`voicePlayback` Idle；② 播放中 `go(Home)` → 同上；③ `go(Chat)`（未离开）→ 播放不被打断；④ 播放中离开后进入其它聊天 `openChat` 回归不受影响。
+- 负向：移除守卫内播放停止分支 → ①② FAILED、③ 绿，`cmp` 验证还原。
+
+### 下一步
+改 `abandonVoiceCaptureIfLeavingChat` → 新增判据 → 定向 → 负向 → 全量 Android → `dev check` → 证据 → commit → 合回 develop。
