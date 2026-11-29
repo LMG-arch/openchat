@@ -10926,3 +10926,24 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 全量 Android：`:client:android:testDebugUnitTest --rerun-tasks` **49 套件 / 297 tests / 0 failures / 0 errors**（293 → +4，`da411-full.log`）。
 - **门禁证据（2026-11-30）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da411-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **998 文件**零命中、CK-14 OK）；实现提交 `c19ea20`（`SessionController.kt` + `SessionExpiryRestoreTest.kt` + 决策/笔记）。
 - 下一步：证据回填 → 合回 develop → 补记合并哈希。
+
+## 2026-11-30 D-A-412 开工：登录 / 注册成功后未校验签发会话可用性（无 T 编号，终态质量加固；D-A-404 / D-A-411 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-issued-session-guard`。
+
+### 决定（最保守，纯客户端）
+- 成功分支顺序改为：登记 + 激活 + `saveSession`（runCatching）→ `sessions.currentSession() != null` 校验 → `runCatching { openLive }`。
+- 不可用（已过期 / `expiresAt` 不可解析）→ `failLocalAuth`「服务器签发的会话已失效，请重新登录」，**不创建 live 连接**；登录与注册（有会话分支）同口径，D-A-408 无会话分支不变。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据
+- 新增 `IssuedSessionValidityTest` 4 项：过期登录 / 不可解析登录 / 过期注册 → Auth + 无连接；可用会话回归 → Home + live 1。
+- 负向：`git show HEAD:...AppViewModel.kt` 还原 → 3 FAILED，`cmp RESTORED_IDENTICAL`。
+
+### 已完成步骤
+1. [x] 分支 + 决定/判据落盘
+2. [x] `AppViewModel.login/register` 实现（先 save → 校验 → 再 openLive）
+3. [x] 定向 4 / 0（`da412-target2.log`）；负向 3 FAILED（`da412-negative.log`）
+4. [ ] 全量 Android → `dev check` 13 阶段 → 证据回填 → commit → 合回 develop

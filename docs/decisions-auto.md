@@ -5482,3 +5482,13 @@
 - **判据**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/SessionExpiryRestoreTest.kt` **4 项**——① 过期会话切号 → Auth、`selectedServer` 正确、`Failure` 含「重新登录」、live=0；② `expiresAt` 恰好等于当前时刻 → Auth、live=0；③ `expiresAt` 不可解析 → Auth、live=0；④ 未过期会话回归 → Home、live=1。**负向验证**：把 `currentSession()` 的 `takeIf(::isUnexpired)` 还原为直接返回 → ①②③ **3 FAILED**、④绿，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
 - **门禁证据**：定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.SessionExpiryRestoreTest" --rerun-tasks` **4 / 0**（`D:/work/toolchain/tmp/da411-target.log`，EXIT=0）；全量 `:client:android:testDebugUnitTest --rerun-tasks` **49 套件 / 297 tests / 0 failures / 0 errors**（293 → +4，`da411-full.log`）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 缺席状态与 B-004 登记。
+
+## D-A-412 登录 / 注册成功后未校验服务器签发的会话可用性，仍进死路 Home（2026-11-30，无 T 编号，终态质量加固；D-A-404 / D-A-411 同族）
+
+- **问题**：D-A-411 让 `SessionController.currentSession()` 对「已过期 / `expiresAt` 不可解析」的会话返回 `null`，但 `AppViewModel.login()` / `register()` 的成功分支把 `view.expiresAt` / `session.expiresAt` 原样写入后即 `openLive` 并置 `screen = Home`，从未检查刚存下的会话是否可用。服务端时钟偏差、签发即过期或返回不可解析时间时：`activeAccount` 已设置、Home 无登录入口（D-A-404 同型死路），所有业务调用被 `requireActiveToken` 以「会话已失效，请重新登录」拒绝，用户无法自行恢复。
+- **决定**：成功分支拆为三步——① `addAccount` + 存在性检查 + `activate` + `saveSession` 纳入 `runCatching`（沿用 D-A-410）；② **打开 live 之前**用 `sessions.currentSession() != null` 校验刚持久化的会话，不可用（已过期 / 不可解析）则 `failLocalAuth` 并明确提示「服务器签发的会话已失效，请重新登录」；③ 校验通过后再 `runCatching { openLive(...) }`，失败同样 `failLocalAuth`。登录与注册（`device_session != null` 分支）同口径；D-A-408 的无会话注册分支语义不变。
+- **依据**：与 D-A-404 / D-A-408 / D-A-411 同一最保守原则——不可用会话绝不进入无登录入口的 Home，且**不打开注定失败的 live 连接**。校验只读本地刚写入的值，不新增网络请求，不改变服务端裁决。
+- **取舍**：① 校验放在 `saveSession` 之后、`openLive` 之前，避免先建连再关闭；② 已登记的账号保留（`accounts` 刷新可见），供用户直接在认证页重试；③ `failLocalAuth` 仍只 `runCatching { closeLive() }`，不调用 `signOut()`（D-A-410 既有理由）；④ 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据**：新增 `client/android/src/test/kotlin/openchat/client/android/ui/IssuedSessionValidityTest.kt` **4 项**——① 登录返回已过期 `expiresAt` → Auth、`Failure` 含「失效」、live=0、**未创建任何连接**；② 登录返回不可解析 `expiresAt` → 同上；③ 注册返回已过期 `deviceSession` → 同上；④ 可用会话登录回归 → Home、live=1、连接目标服务器。**负向验证**：以 `git show HEAD:...AppViewModel.kt` 还原旧实现 → ①②③ **3 FAILED**、④绿，`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- **门禁证据**：定向 `:client:android:testDebugUnitTest --tests "openchat.client.android.ui.IssuedSessionValidityTest" --rerun-tasks` **4 / 0**（`D:/work/toolchain/tmp/da412-target2.log`，EXIT=0）；负向 `da412-negative.log`；全量 Android 与 `dev check` 见本轮收口记录。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 T-P8-02 缺席状态与 B-004 登记。
