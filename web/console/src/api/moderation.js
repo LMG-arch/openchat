@@ -12,7 +12,10 @@
 // 本模块不依赖 Vue，路径一律写完整的管理面前缀（路由白名单为唯一真相源），
 // 传输层由调用方注入，便于 node 判据真实执行。
 
-/** 重复处置：服务端对非 open 举报再次 resolve 时返回的错误码。 */
+/**
+ * OCH-4002：服务端状态不允许该动作。resolve / ban 的语义是「举报已非 open」（重复处置），
+ * 解封（D-A-398）的语义是「账号当前不在封禁中」——同一错误码，按调用点解释。
+ */
 export function isAlreadyResolvedError(exc) {
   return Boolean(exc && exc.code === 'OCH-4002')
 }
@@ -143,6 +146,56 @@ export async function resolveReportOrAlreadyHandled({
     return { alreadyHandled: false, payload }
   } catch (exc) {
     if (isAlreadyResolvedError(exc)) return { alreadyHandled: true, payload: null }
+    throw exc
+  }
+}
+
+/**
+ * 解封账号，并把「账号当前不在封禁中」识别为中性成功（D-A-398，与 D-A-395 / D-A-397 同族）。
+ *
+ * 背景：`unbanTarget()` 成功后不刷新队列，且「解封」按钮对任意目标账号常显；服务端
+ * `ModerationService.liftBan` 对已解封账号返回 OCH-4002。响应丢失后重试、或对已解封 /
+ * 从未封禁的账号再次点击，旧实现显示成硬失败，与 ban / resolve 两条路径的可重入语义不一致。
+ *
+ * 语义边界：OCH-4002 只说明「账号当前不在封禁中」，不能证明是本次请求达成的解封，
+ * 因此返回 `alreadyLifted=true` 供调用方给中性提示并刷新队列，**不**宣称本次操作生效。
+ * 其余错误照常抛出：从未封禁（OCH-3001）与传输层失败都不是「已处于目标状态」的证明，
+ * 也不能互相掩盖。
+ *
+ * @param {object} options
+ * @param {(path: string, options?: object) => Promise<object>} options.request
+ * @param {string} [options.authToken]
+ * @param {string} options.accountId
+ * @param {string} options.reason 解封理由（服务端必填）
+ * @param {string} [options.idempotentKey] 业务稳定幂等键；缺省按账号派生
+ * @returns {Promise<{alreadyLifted: boolean, payload: object|null}>}
+ */
+export async function liftBanOrAlreadyLifted({
+  request,
+  authToken = null,
+  accountId,
+  reason,
+  idempotentKey = null,
+} = {}) {
+  if (typeof request !== 'function') throw new TypeError('liftBanOrAlreadyLifted 需要 request 传输函数')
+  if (!accountId) throw new TypeError('liftBanOrAlreadyLifted 缺少 accountId')
+  if (typeof reason !== 'string' || reason.trim() === '') {
+    throw new TypeError('liftBanOrAlreadyLifted 缺少 reason')
+  }
+
+  // 幂等键按业务稳定（同一账号的重复重试同键），管理面当前只用幂等键写审计。
+  const key = idempotentKey || `console-unban-${accountId}`
+
+  try {
+    const payload = await request(`/api/admin/v1/moderation/accounts/${accountId}/ban`, {
+      method: 'DELETE',
+      authToken,
+      idempotentKey: key,
+      body: { reason },
+    })
+    return { alreadyLifted: false, payload }
+  } catch (exc) {
+    if (isAlreadyResolvedError(exc)) return { alreadyLifted: true, payload: null }
     throw exc
   }
 }
