@@ -10501,3 +10501,8 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 上轮交接的 `banTarget` 两步原子性/幂等键稳定性（`ModerationPage.vue:73-79/167-200`）、D-A-395（OCH-4002 重入）、D-A-397（resolve 单步重入）、D-A-398（解封单步重入）、D-A-399（写操作令牌过期退登录）均已实现并交叉验证；本条是 D-A-395/D-A-399 的**遗漏路径**，不重复。
 - `ids.js` 的 `newRequestId` 用 `Math.random` 兜底仅用于幂等键/请求标识、不参与鉴权——属设计权衡，不报。
 - `classifyMutationFailure` 原地 `Object.assign(exc, {message})` 每异常只 classify 一次，非缺陷，不报。
+
+### D-A-399 合并收口（2026-11-29）
+- 门禁 `dc399d.log` **ALL 13 STAGES GREEN / EXIT=0**：unit **939 / 0**、contract 23 / 0、CK-13 988 文件零命中、CK-14 OK。
+- 分支 `feature/T-P8-08-moderation-session-expiry`（`db49c40` / `0590e02` / `b780551` / `26ce014` / `a4844c1`）合回 `develop`，合并提交 **`0d54a6c`**。
+- **下一任务编号：T-P8-02**（B-004 真机缺失，缺席不伪造）；无其它未解决阻塞。后续继续终态质量加固，不得放宽 AC / CT。
