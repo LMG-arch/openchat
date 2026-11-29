@@ -10245,3 +10245,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 - 定向：13 个模块 **110 / 0 通过**（263s）；**先红后绿**——把 `clean_seed_sha` 临时改为直接返回
   含手机号形态的 SHA → `test_shallow_history_guard` **2 FAILED**（`_history_fixture.negbak` 备份，
   `cmp` RESTORED_IDENTICAL）。下一步：commit → 完整 `dev check`（`dc393b.log`）→ 绿后补证据 → 合回 develop。
+
+## 2026-11-29 断点（D-A-392 / D-A-393 已合回 develop）
+- 合并提交 `6d71f6f`；门禁 `dc393b.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 897 / 0、contract 23 / 0、CK-13 981 文件零命中、CK-14 OK）。
+- 当前分支：`develop`；工作树干净。
+- **下一任务编号：T-P8-02** —— 仍受 B-004 真机缺失阻塞，按纪律缺席不伪造；无其它未解决阻塞。
+- 后续若无新增阻塞，继续做终态质量加固（无 T 编号）或按计划书复核剩余 DoD；不得擅自放宽 AC / CT。
