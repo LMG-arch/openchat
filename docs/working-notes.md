@@ -10587,3 +10587,9 @@ D-A-360 / 361 / 362 / 363 已在本轮交叉验证闭合，勿重复返工。
 
 ### 下一步
 写 `metadataLoad.js` → composable → 三页 → 判据 → 定向 → 负向 → npm build → dev check → 决策/进度 → commit → 合回 develop。
+
+### D-A-402 完成收口（2026-11-29）
+- 已落盘：`api/metadataLoad.js`、`composables/useMetadata.js`、三页改造、`tests/unit/test_console_metadata_retry.py` 16 项、决策 D-A-402。
+- 定向 **16 / 0**；负向禁用晚到守卫 → **2 FAILED**，`cmp` RESTORED_IDENTICAL；`npm run build` **EXIT=0**（`da402-build.log`）。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`dc402.log`；unit **957 / 0**（941→+16）、contract 23 / 0、CK-13 992 文件零命中、CK-14 OK）。
+- 下一步：commit → 合回 develop → 补记合并哈希 → **下一任务编号 T-P8-02**（B-004 真机缺失，缺席不伪造），继续终态质量加固。
