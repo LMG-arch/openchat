@@ -110,22 +110,77 @@ class ServerStateStoreTest {
     }
 
     @Test
-    fun `outbox ignores malformed lines`() {
+    fun `malformed outbox lines are fail-closed and never rewritten`() {
+        val store = OutboxStore(root())
+        store.save(
+            listOf(
+                OutboxEntry("msg-1", DeliveryState.PENDING),
+                OutboxEntry("msg-4", DeliveryState.DELIVERED, serverSequence = 5),
+            ),
+        )
+        // Corrupt one middle line while keeping the rest valid: a partial parse
+        // must not be mistaken for a complete queue (D-A-419).
+        Files.write(
+            root().outboxFile,
+            (
+                "msg-1|PENDING|-\n" +
+                    "broken-line\n" +
+                    "msg-4|DELIVERED|5\n"
+                ).toByteArray(),
+        )
+        val before = Files.readAllBytes(root().outboxFile)
+
+        assertTrue(store.inspect() is OutboxLoad.Unreadable)
+        assertTrue(store.load().isEmpty())
+        val outcome = store.recoverOnStartup()
+        assertNotNull(outcome.readError, "a partially undecodable queue must be reported, not silently truncated")
+        assertTrue(outcome.entries.isEmpty())
+        assertArrayEquals(
+            before,
+            Files.readAllBytes(root().outboxFile),
+            "the partially undecodable outbox must be left byte-identical",
+        )
+        val leftovers = Files.list(root().serverDirectory).use { stream ->
+            stream.filter { it.fileName.toString().endsWith(".tmp") }.toList()
+        }
+        assertTrue(leftovers.isEmpty(), "no recovery write may happen: $leftovers")
+    }
+
+    @Test
+    fun `unknown delivery state line is reported as unreadable`() {
         Files.createDirectories(root().outboxFile.parent)
         Files.write(
             root().outboxFile,
-            """
-            msg-1|PENDING|-
-            broken-line
-            |SENDING|-
-            msg-2|UNKNOWN|-
-            msg-3|DELIVERED|0
-            msg-4|DELIVERED|5
-            """.trimIndent().toByteArray(),
+            "msg-1|PENDING|-\nmsg-2|UNKNOWN|-\n".toByteArray(),
+        )
+        val before = Files.readAllBytes(root().outboxFile)
+
+        val store = OutboxStore(root())
+        val problem = store.inspect()
+        assertTrue(problem is OutboxLoad.Unreadable)
+        assertTrue(
+            (problem as OutboxLoad.Unreadable).reason.contains("第 2 行"),
+            "the diagnosis must point at the offending line: ${problem.reason}",
+        )
+        val outcome = store.recoverOnStartup()
+        assertNotNull(outcome.readError)
+        assertArrayEquals(before, Files.readAllBytes(root().outboxFile))
+    }
+
+    @Test
+    fun `blank lines do not poison an otherwise valid outbox`() {
+        Files.createDirectories(root().outboxFile.parent)
+        Files.write(
+            root().outboxFile,
+            "msg-1|PENDING|-\n\n".toByteArray(),
         )
 
-        val entries = OutboxStore(root()).load()
-        assertEquals(listOf("msg-1", "msg-4"), entries.map { it.messageId })
+        val store = OutboxStore(root())
+        assertTrue(store.inspect() is OutboxLoad.Loaded)
+        assertEquals(listOf("msg-1"), store.load().map { it.messageId })
+        val outcome = store.recoverOnStartup()
+        assertNull(outcome.readError)
+        assertEquals(listOf("msg-1"), outcome.entries.map { it.messageId })
     }
 
     @Test
