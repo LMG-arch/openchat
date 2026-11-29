@@ -5440,3 +5440,4 @@
 - **取舍**：① 不改变任何命令名、参数名、退出码或输出格式；② 不在 `server health` 上豁免 CFG-61——豁免会让同一份部署配置对两条命令表现不一致，且与「禁止无限等待」冲突；③ 不引入共享 helper 重构 `bizcmd`，避免扩大改动面与回归风险；④ 既有测试依赖内置 10 秒常量，改由 `setUpModule` 显式提供测试环境超时，生产语义不放宽。
 - **判据**：`tests/unit/test_server_cli.py` 新增 `ConfigWiringTest` **8 项**：环境超时参与解析 / 两者皆缺退出 2 点名变量 / 非正整数环境值退出 2 / 显式 `--timeout` 覆盖非法环境值 / 无 `--server` 时用 CFG-59 发真实 HTTP / 显式 `--server` 覆盖环境默认值 / 非法环境 URL 退出 2 点名变量 / 空环境值仍要求显式参数。**负向验证**：把 `servercmd.py` 还原为 HEAD 旧实现 → **5 项 FAILED**（含旧硬编码 10 秒直断），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，19 项全绿。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；KI-018 中 CFG-59 / CFG-61 原本已计价（读取点在 `bizcmd`），本条是补齐第二入口，不改变 `UNWIRED` 快照。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/dc407.log`，13 阶段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`，966 → **974 项 / 0 失败**；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **994 文件**零命中；CK-14 OK）。
