@@ -5673,3 +5673,9 @@
 - **判据证据**：定向 `:server:core:test --tests "openchat.core.media.MediaServiceTest"` **7 / 0**（`da437-target.log` EXIT=0）；**先红后绿**：生产行临时改为 `CREATE_NEW + WRITE` → **1 FAILED**（恰为新用例，`da437-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全量 `:server:core:test --rerun-tasks` **27 套件 / 203 tests / 0 failures / 0 errors**（`da437-full.log` EXIT=0）。
 - **影响**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；生产行为逐字节不变，仅新增只读判据。
 - **依据**：`MediaService` KDoc 自愈契约（FR-MED-004 可恢复重传）；规格 v1.1.3 数据根边界（`storageKey` 非客户端可控，覆盖不构成跨资源写）；D-A-436 同族结论；工程硬约束「禁止放宽 / 删除判据」与「实现必须可运行、可验证」。
+
+## D-A-438 恢复流程「检查目录 → 切换」之间的 TOCTOU 窗口甄别（2026-11-30，无代码改动，避免下轮重复推演）
+- **问题**：`RestoreService.restore()` 在第 1 步预检末尾调用 `checkDataDirectories()`（第 44 行）拒绝 `db/`、`media/`、`media/originals/` 为符号链接或越界；真正的切换在第 4 步 `moveCurrentAside()` / `installStaged()`（第 120-121 行）执行。两步之间还隔着包校验（`BackupVerifier().verify`）、密钥派生、空间检查与暂存解包，窗口可能达分钟级；若这段窗口内目录被并发替换为符号链接，检查结论失效，切换会移动 / 写入数据根之外的文件。
+- **决定**：**不加代码改动**。该攻击需在恢复运行期间对 `OCH_DATA_DIR` 具备本地写权限；具备该权限者可直接读写 / 删除数据根本身与外部目录、直接改库，无需借恢复流程达成，属 D-A-435 / D-A-436 已裁定「本地最高权限可构造的 inode 别名不构成外部不可信输入越界」的同一类别。Java NIO 无跨平台可靠方式把「检查 + 切换」做成对目录替换的原子操作（`toRealPath` 与后续 `Files.move` 之间仍可竞态）；在切换前再检查一次只能缩小窗口、不能消除，且会给正常恢复增加一次易碎的额外读盘，故不采纳「缩小窗口」的折中实现。
+- **依据**：D-A-433（已修复的静态目录链接面）与 D-A-434（备份收集链接面）针对的是「已存在的异常文件系统状态被正常流程消费」；TOCTOU 需运行期本地写权限，威胁模型不同。D-A-435 / D-A-436「最保守 ≠ 无边界加码」先例；工程纪律「实现必须可运行、可验证」——无法可靠判定的竞态不引入平台相关脆弱代码。
+- **影响**：零代码 / 零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；工作树仅文档。

@@ -12041,3 +12041,8 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 判据：`MediaServiceTest` 新增 1 项 `residual file from uncommitted completion is atomically replaced on retransmission`（预置更长残留 → 重传成功、盘上字节逐字节等于本次内容、事件恰一条；同时锁住覆盖与截断）。
 - 定向 `:server:core:test --tests "openchat.core.media.MediaServiceTest"` **7 / 0**（`da437-target.log` EXIT=0）；负向临时改 `CREATE_NEW + WRITE` → **1 FAILED**（恰为新用例，`da437-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:core:test --rerun-tasks` **27 套件 / 203 tests / 0 failures**（`da437-full.log` EXIT=0）。
 - 下一步：`dev check`（`da437-dc.log`）→ 门禁证据 → 进度 / 决策 → 合回 develop。
+
+### D-A-438 候选甄别（2026-11-30，无代码改动）
+- 候选：`RestoreService` 第 44 行 `checkDataDirectories()` 与第 120-121 行切换之间的 TOCTOU 窗口。
+- 结论：需恢复运行期本地写权限；NIO 无法原子化「检查 + 切换」，缩小窗口仍可竞态且引入脆弱代码 → 不加守卫，登记 D-A-438。依据同 D-A-435 / D-A-436 威胁模型。
+- 下一步：等 `dev check`（`da437-dc2.log`）→ 门禁证据 → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
