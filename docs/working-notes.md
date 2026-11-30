@@ -11483,3 +11483,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da423-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
 - 环境备注：首跑用系统 `C:\Python315` 缺 PyYAML → import 阶段 EXIT=1；改用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` 成功。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-423 收口
+- D-A-423 已合回 `develop`（合并 `1fd6a50`：`0d2a0be` 实现+判据 / `dc6d33f` 门禁证据与进度）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续沿「空值 / 读取失败 / 边界」同类面审计：优先核对备份包清单中的路径字段（`manifest` 内 `entry.path` / `database.path`）是否可能逃出包目录（`resolve` 后 `startsWith(packageDir)` 守卫），先证实再修。
