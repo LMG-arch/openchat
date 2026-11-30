@@ -12267,3 +12267,9 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - **残余（不修）**：被取消的图片 / 语音批次在最后一个 `sendMessage` 返回后、下一次 `ensureActive` 前可能执行末尾的 `uploadingImages = false` / `imageAction` 等瞬时 UI 写；影响仅为可恢复的 UI 提示竞争，不触及本地持久化、旧账号服务器写归属或新账号数据，按 D-A-435「最保守 ≠ 无边界加码」不加守卫，登记 D-A-445。
 - 本轮零生产代码 / 零测试 / 零契约 / 零 AC / CT 改动。
 - 下一步：文档 commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-445 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-d-a445-switch-writes`（`12b7136` 计划 / `b81c985` 甄别）合回 `develop`，合并提交 **`4aa2aa7`**。
+- 仅文档改动，零代码 / 契约 / AC / CT 变更，无需重跑门禁。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：`web/console` 其余页面晚到响应残余；Android 进程重启时 `AccountScopedStore` 恢复顺序。先证实再修。
