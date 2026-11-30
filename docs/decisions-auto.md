@@ -5740,3 +5740,15 @@
 - **决定**：无可复现缺陷，按 D-A-435「最保守 ≠ 无边界加码」不新增守卫、不改代码；仅登记甄别结论。
 - **影响**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **后续候选**：Android 异步**写**路径（草稿 / 媒体 / 语音上传）在账号切换瞬间的落盘归属；`web/console` 其它页面晚到响应残余。
+
+## D-A-445 账号切换瞬间异步写路径落盘归属甄别（2026-11-30，无代码改动）
+
+- **问题**：账号切换发生在异步写（草稿保存 / 图片 / 语音上传）的网络返回与落盘 / 写 UI 之间时，旧账号数据是否会进入新账号命名空间或文件。
+- **核对证据**：
+  - `resetTransientState()` → `cancelMediaSendJobs()` 取消并清空 `imageUploadJob` / `voiceUploadJob`；批量发送每步前 `ensureActive()`，取消后不再发网络写。
+  - 所有网络写使用发起时捕获的 `server` + `token`，晚到请求落在旧账号服务器，语义正确。
+  - `DraftStore` / `MomentDraftStore` 经 `AccountScopedStore`（activeKey 强校验、整前缀原子清）；`editDraft` 写前判 activeAccount；composer 草稿本地持久化为同步调用，无晚到窗口。
+  - 异步 UI 写均有 token + accountKey + screen 三重归属判定。
+- **决定**：无高影响可复现缺陷。被取消批次末尾的瞬时 UI 写不触持久化、不跨账号写服务器 / 本地，按 D-A-435 不新增守卫；仅登记甄别结论。
+- **影响**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **后续候选**：`web/console` 其余页面晚到响应残余；Android 进程重启时 `AccountScopedStore` 恢复顺序。

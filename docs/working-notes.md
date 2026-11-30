@@ -12258,3 +12258,12 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 
 ### 下一步
 读 `AppViewModel` 草稿保存 / 媒体上传 / 语音上传写路径 → 判定 → 实现或 triage → 定向测试 → 负向 → dev check → 合回 develop。
+
+### D-A-445 甄别结论（2026-11-30，无代码改动）
+- **账号切换时的取消**：`resetTransientState()` 调用 `cancelMediaSendJobs()`（565-568）同时 `cancel()` 并清空 `imageUploadJob` / `voiceUploadJob`；`openChat` / 离开聊天页同样取消（D-A-416）。批量发送在每步前 `currentCoroutineContext().ensureActive()`，取消后不再上传或发送，不产生新账号侧的网络写。
+- **网络写归属**：草稿保存 / 图片 / 语音上传均使用发起时捕获的 `server` + `token`；切换账号后晚到的网络请求即使完成，也落在**旧账号服务器**上，语义正确，不会写入新账号。
+- **本地落盘**：`DraftStore` / `MomentDraftStore` 均经 `AccountScopedStore`（`@Synchronized`、activeKey 强校验、`clearActive` 整前缀原子清）；`editDraft` 写前检查 `sessions.activeAccount != null`；`persistComposerDraft` 在编辑 / 打开 / 保存时**同步**执行，无晚到窗口。
+- **UI 写归属**：`saveMomentDraft` / 草稿加载 / 资料提交等异步结果均由 `ownsComposerSave` / `ownsComposerDraft` / `ownsProfileSubmit` 的 token + accountKey + screen 三重判定后才写 UI。
+- **残余（不修）**：被取消的图片 / 语音批次在最后一个 `sendMessage` 返回后、下一次 `ensureActive` 前可能执行末尾的 `uploadingImages = false` / `imageAction` 等瞬时 UI 写；影响仅为可恢复的 UI 提示竞争，不触及本地持久化、旧账号服务器写归属或新账号数据，按 D-A-435「最保守 ≠ 无边界加码」不加守卫，登记 D-A-445。
+- 本轮零生产代码 / 零测试 / 零契约 / 零 AC / CT 改动。
+- 下一步：文档 commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
