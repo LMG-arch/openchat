@@ -11444,3 +11444,42 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-422 收口
 - D-A-422 已合回 `develop`（合并 `ae337a3`：`6e382b2` 计划 / `6e74931` 实现+判据 / `598e2d2` 实现与负向笔记 / `e034640` 门禁证据与决策）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续沿「空值 / 读取失败 / 边界」同类面审计：优先核对数据根派生只读值与备份/恢复路径的同类空值处理，先证实再修。
+
+## 2026-11-30 D-A-423 开工：数据根接受文件系统根（派生只读值 / 备份路径边界；无 T 编号，终态质量加固；D-A-421/422 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-dataroot-fs-root`。
+
+### 已确认事实（读源码）
+- `DataRoot.of()` 只校验 `isAbsolute` 后 normalize；`/`（Linux）与 `C:\`（Windows）均能通过。
+- `backupDefaultDir = path.parent.resolve("openchat-backups")`：文件系统根的 `path.parent` 为 **null** → 运行时 **NPE**（不是契约错误码）。
+- `ensureStructure()` 会在根上创建 `/db`、`/media`、`/logs`、`/settings` 等固定子目录（污染系统根）。
+- CFG-10 / 规格 10.16.5 要求备份输出目录必须在数据根**之外**；根目录无父目录，该要求不可能满足。
+- 结论：数据根为文件系统根不是「可用配置」，应在解析入口就以 OCH-1007 明确拒绝，而不是延迟到 NPE 或污染系统盘。
+
+### 决定（最保守，纯持久化层）
+- `DataRoot.of()`：绝对路径校验通过后，若 `normalized.parent == null` → `PersistenceException(OCH_1007)`，消息含 `OCH_DATA_DIR`、CFG-64、CFG-10、说明「不能是文件系统根目录」。
+- 非根路径、默认路径解析、固定子目录、tmp 清理、isInsideRoot 一律不动；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（`DataRootTest` 17 → 18）
+- ① 取当前平台文件系统根（`base().root`；Windows `C:\`、Linux `/`），断言 `parent == null` 后 `DataRoot.of(root)` 抛 OCH_1007 且消息含 `OCH_DATA_DIR` / `CFG-64` / `根目录`。
+- ② 回归：普通路径 `base()/data` 仍可构造且 `backupDefaultDir` 为父目录兄弟（既有用例覆盖）。
+- 负向：移除 parent==null 守卫 → ① 红（Linux 上 `backupDefaultDir` NPE 或构造成功）；还原后逐字节一致。
+- 定向 `:server:persistence-sqlite:test --tests ...DataRootTest` → 全量 persistence → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘决策 → 实现 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-423 实现与判据完成（2026-11-30）
+- 实现：`DataRoot.of()` 在绝对路径校验后增加 `normalized.parent == null` → `PersistenceException(OCH_1007)`（消息含 `OCH_DATA_DIR` / `CFG-64` / `CFG-10` / 「不能是文件系统根目录」）。
+- 判据（`DataRootTest` 17 → **18**）：`filesystem root is rejected as data root`——取 `base().root`，断言 parent==null，`DataRoot.of(root)` 抛 OCH_1007 且消息含三项关键字。
+- 定向：`:server:persistence-sqlite:test --tests "...DataRootTest" --rerun-tasks` **18 / 0**（`da423-target.log` EXIT=0，含全部既有用例）。
+- 负向：守卫 `normalized.parent == null` 改为 `false` → **1 FAILED / 18**（恰为新用例，`da423-negative.log` EXIT=1）；Edit 还原后 `git diff --stat` 只含预期两文件改动。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **66 tests / 0 failures**（65 → +1，`da423-full.log` EXIT=0）。
+- 下一步：`dev check`（`da423-dc.log`，后台）→ 证据与进度 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-423 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da423-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
+- 环境备注：首跑用系统 `C:\Python315` 缺 PyYAML → import 阶段 EXIT=1；改用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` 成功。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

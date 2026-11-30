@@ -201,6 +201,22 @@ class DataRootTest {
     }
 
     @Test
+    fun `filesystem root is rejected as data root`() {
+        // 文件系统根（Linux `/`、Windows `C:\`）没有父目录：CFG-10 的「备份在数据根之外」
+        // 无法满足，且 ensureStructure() 会在系统根创建固定子目录（D-A-423）。
+        val filesystemRoot = base().root
+        assumeTrue(filesystemRoot.parent == null, "当前平台文件系统根必须有 null 父目录")
+
+        val failure = shouldThrow<PersistenceException> {
+            DataRoot.of(filesystemRoot, resolvedFrom = "test")
+        }
+        failure.errorCode shouldBeEqual OchErrorCode.OCH_1007
+        failure.message!! shouldContain "OCH_DATA_DIR"
+        failure.message!! shouldContain "CFG-64"
+        failure.message!! shouldContain "根目录"
+    }
+
+    @Test
     fun `default backup dir is a sibling of the data root`() {
         val root = DataRoot.of(base().resolve("data"), resolvedFrom = "test")
         root.backupDefaultDir shouldBeEqual root.path.parent.resolve("openchat-backups")
