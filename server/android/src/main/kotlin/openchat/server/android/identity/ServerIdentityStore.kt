@@ -58,7 +58,12 @@ class ServerIdentityStore(
         val publicKey = readBytes(publicKeyFile) ?: return null
         val privateKey = readBytes(privateKeyFile) ?: return null
         if (serverId.isBlank() || privateKey.isEmpty() || publicKey.isEmpty()) return null
-        return ServerIdentity(serverId.trim(), fingerprint(publicKey))
+        // D-A-457: the published stable server id must be a canonical UUID v7. Disk damage or
+        // a hand edit can leave readable but non-v7 text; accepting it would publish an id
+        // that violates the immutable-id rule while claiming the identity is intact.
+        val canonical = serverId.trim()
+        if (!isUuidV7(canonical)) return null
+        return ServerIdentity(canonical, fingerprint(publicKey))
     }
 
     private fun create(): ServerIdentity {
@@ -94,6 +99,12 @@ class ServerIdentityStore(
 
     private fun readBytes(file: File): ByteArray? =
         runCatching { file.takeIf { it.isFile }?.readBytes() }.getOrNull()
+
+    /** True only for the canonical lowercase textual form of a version-7 UUID (D-A-457). */
+    private fun isUuidV7(text: String): Boolean = runCatching {
+        val parsed = UUID.fromString(text)
+        parsed.version() == 7 && parsed.toString() == text
+    }.getOrDefault(false)
 
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val temporary = File(directory, "${target.name}.tmp")
