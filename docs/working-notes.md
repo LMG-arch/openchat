@@ -12312,3 +12312,11 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 下轮候选：其它调用方提供 header 的主键冲突面（如 relay request_id 透传）；管理面两步写跨请求竞态（D-A-442 已甄别无缺陷，可复核）。
 
 链路健康：STATUS 21:50:39 新鲜；PID 16088=loop.ps1 -FullAuto / 11380=supervisor.ps1 经 Win32_Process 命令行核对真身，claude.exe 13256 第 143 轮进行中；无 STOP / QUOTA flag；loop.log 末行 21:51:07 距审查约 1 分钟；历史 SURVEILLANCE-ALERT.txt（11-27 旧事件）仍在，本轮未新增告警、未重启。
+
+### D-A-446 实现与判据完成（2026-11-30）
+- 实现 `web/console/src/composables/useMetadata.js`：`import { onUnmounted, ref }`，`useMetadata()` setup 内 `onUnmounted(dispose)` 接线；控制器与重试语义不变。
+- 判据 `tests/unit/test_console_metadata_retry.py`：`test_composable_bridges_snapshot_and_guards_disposal` 新增整行正则断言 `onUnmounted(dispose)` + import 断言。
+- 定向：`python -m unittest tests.unit.test_console_metadata_retry` **16 / 0 / OK**。
+- 负向：删除接线行 → 该用例 **FAILED**（其余 15 PASSED）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，`git status` 零残留，重跑 16/16 OK。
+- 决策已登记 `docs/decisions-auto.md` D-A-446（提交 `17f8bf6`）。
+- 下一步：`dev check`（`da446-dc.log`）→ 门禁证据 → 更新进度 → 合回 develop → 补记合并哈希。
