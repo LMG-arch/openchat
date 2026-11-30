@@ -12126,3 +12126,9 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 ### 去重与下轮候选
 - D-A-431~434 / 437 / 439 及上述三面均已判定无缺陷，勿重复审计。
 - 下轮候选：D-A-440（request_id 审计主键碰撞）合回 develop 后先验证闭合；其它账号级异步只读缓存 stale-response 残余；governance 两步写跨请求竞态。
+
+### D-A-440 实现与判据完成（2026-11-30）
+- `ApiRequestAuditWriter.recordReplay()`：按 request_id 查既有行；完全同源（账号 / 凭证 / endpoint / 幂等键 / result=ok）→ 跳过重复写；其它占用 → `IllegalStateException`；无既有行 → 正常写。
+- `WritePipeline`：重放分支审计包 try/catch → stderr + 稳定 `OCH-7002`（不泄露内部细节）；`failWithAudit` 审计写失败仅记录日志、始终抛原 `PipelineRejection`；抽出 `auditRecord()` 复用。
+- 判据：`WritePipelineTest` 新增 2 项（复用 request_id 的首次执行 → OCH-7002 + 业务回滚 + 审计恰一行不变；复用的幂等重放 → Replayed 成功 + 审计恰一行）。定向 **8 / 0**（`da440-target.log` EXIT=0）；负向两次——去掉 replay 守卫 → 恰新重放用例 FAILED（`da440-neg-replay.log` EXIT=1）；去掉 failWithAudit 守卫（catch 内 rethrow）→ 恰新首次执行用例 FAILED（`da440-neg-failaudit.log` EXIT=1），均 `cmp` RESTORED_IDENTICAL；全量 `:server:core:test --rerun-tasks` **BUILD SUCCESSFUL**（`da440-full.log` EXIT=0）。
+- 下一步：commit → 全量 `dev check` → 门禁证据 → 进度 / 决策补记 → 合回 develop。
