@@ -5711,3 +5711,14 @@
 - **决定**：新增内部助手 `recordFailureAuditQuietly(db, audit, record)`，审计写失败只记 stderr，调用方随后始终 `throw exc`。成功路径审计与业务的分事务维持 D-A-125 设计取舍，不在本轮改动。
 - **依据**：与 D-A-440 ① 同口径——失败响应必须稳定返回领域错误码；审计缺失比错误码被覆盖影响更小，且只发生在 request_id 被复用的异常路径。
 - **判据**：同一 request_id 连续两次管理员错误口令 → 两次 OCH-2001、审计恰一行；负向 rethrow → 第二次 OCH-7002 判红。
+
+## D-A-442 governance 两步写跨请求竞态甄别（2026-11-30，无代码改动）
+
+- **候选**：D-A-439 交接点名的「governance 两步写跨请求竞态」——`ModerationService.banAccount` / `liftBan` / `recordAction` 的「先读状态、后写入」跨请求交错。
+- **证实的机制**：`SqliteDatabase.transaction`（`SqliteDatabase.kt:52-83`）为公平 `ReentrantLock`，整个事务作用域持锁、全部写请求按到达序串行；且服务端为**单 JDBC 连接**模型，块内 `db.connection` 与传入 `connection` 指向同一连接，读到的是本事务内的最新（未提交）状态，不存在跨连接快照错位。
+- **逐路径核对**：
+  - `recordAction`：status 检查后 `UPDATE report ... WHERE report_id=? AND status='open'`，`executeUpdate()==0` 抛 `GovernanceStateException`（条件更新兜底），同一事务内写 `moderation_action` / 撤回标记。
+  - `banAccount`：报告状态与既有封禁行读取均在事务内；再次封禁幂等返回现状；`liftBan` 用 `WHERE account_id=? AND lifted_at IS NULL` 条件更新并以 `executeUpdate()==0` 兜底。
+  - 所有写语句使用调用方事务连接，业务行 + 审计同事务提交或回滚。
+- **结论**：在现有单进程单写者 + 写锁模型下无可复现的跨请求竞态；加额外版本号 / 重试会把已串行的路径复杂化。按 D-A-435「最保守 ≠ 无边界加码」只登记甄别结论，零代码 / 契约 / AC / CT 改动。
+- **复核前提**：若未来改为多连接池或移除 `writeLock`，本结论需重评。
