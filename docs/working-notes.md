@@ -12769,3 +12769,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-459 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a459-start-failure-leak` 以 `705cd43`（实现+判据）/ `051def7`（门禁续跑笔记）/ `17d1ff5`（D-A-460 计划）/ `8ed5d15`（门禁证据与进度）合回 `develop`，合并提交 **`8b5e621`**；`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da459-dc2.log`，unit 974 / 0）。工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一轮做 D-A-460（审查交接 SUGGESTION-1）。
+
+## 2026-12-01 D-A-460 门禁续跑（实际执行中）
+- 首轮 `da460-dc.log` 430 行仅进度点、零阶段标记，按既往口径弃用；已用子 shell 局部 env（venv-contract Python + PYTHONPATH + OPENCHATCTL_GRADLE_HOME + OPENCHATCTL_JAVA_HOME + GRADLE_USER_HOME + TMP）后台重跑 → `da460-dc2.log`。
+- **下一步**：dc2 通过 → commit 门禁证据 → 合回 develop（--no-ff）→ 补记哈希 → 开 `feature/T-P8-08-d-a461-failed-reason` 实现 D-A-461（enterFailed 写 addressNotice）。
