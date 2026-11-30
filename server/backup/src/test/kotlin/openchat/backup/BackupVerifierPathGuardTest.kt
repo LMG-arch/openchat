@@ -145,4 +145,27 @@ class BackupVerifierPathGuardTest {
         result.passed shouldBe false
         result.failures.any { it.detail.contains("越界") } shouldBe true
     }
+
+    /**
+     * D-A-431：database 项被判越界后，快照核对不得再从同一个越界路径读取 / 打开数据库。
+     * 这里放一个「存在的、合法的」包外 SQLite 库：修复前快照核对会把它打开并算出
+     * `database.tables` passed，修复后必须在读取前就判 failed（detail 含「越界」且无 integrity 结果）。
+     */
+    @Test
+    fun `existing outside database is never opened by snapshot checks`() {
+        val (pkg, manifest) = validPackage()
+        val outside = newDir("outside-db")
+        val outsideDb = outside.resolve("escaped-valid.sqlite3")
+        Files.copy(pkg.resolve(manifest.database.path), outsideDb)
+        val before = Files.readAllBytes(outsideDb)
+        tamper(pkg) { it.copy(database = manifest.database.copy(path = outsideDb.toAbsolutePath().toString())) }
+
+        val result = BackupVerifier().verify(pkg)
+        result.passed shouldBe false
+        val tables = result.checks.first { it.name == "database.tables" }
+        tables.passed shouldBe false
+        tables.detail shouldContain "越界"
+        tables.detail.contains("integrity_check ok") shouldBe false
+        Files.readAllBytes(outsideDb).contentEquals(before) shouldBe true
+    }
 }

@@ -11802,3 +11802,60 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 同族「外部可控数据进入路径解析」已修：D-A-421 tmp 符号链接、D-A-424 恢复清单路径、D-A-425 清单表名、D-A-426 server_id 认领路径、D-A-428/429 storage_key、D-A-430 校验侧清单路径。
 - 下轮候选：继续审计备份 / 恢复与存储层边界，或从代码审计找新可复现缺陷；先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-431 开工：校验快照路径绕过 ManifestPathGuard
+
+- 任务：无 T 编号，终态质量加固（T-P8-02 仍因 B-004 缺席）。
+- 已确认事实：`BackupVerifier.checkSnapshotTables`（第 192-257 行）第 197 行仍 `packageDir.resolve(manifest.database.path)` 后 `readPlain` 读入、写入临时文件并打开 SQLite；`checkFile` 的 D-A-430 守卫只影响 database 那一项，不阻止随后无条件调用的快照核对。包外路径存在时会被真实读取并当作数据库打开（包外文件为合法 SQLite 时 `database.tables` 甚至可通过），D-A-430 残余面。
+- 决定：`checkSnapshotTables` 在创建临时文件 / 读取之前调用 `ManifestPathGuard.problem(manifest.database.path, packageDir)`，越界直接返回 failed `BackupCheck("database.tables", false, "清单路径越界（…），未打开快照")`；正常包语义不变。
+- 判据：扩展 `BackupVerifierPathGuardTest` 新增用例——把包内数据库复制到包外，清单 `database.path` 改为该外部绝对路径（存在且合法 SQLite），断言 `database.tables` 为 failed 且含「越界」，并断言 detail 不含 `integrity_check ok`（证明未打开）。先写用例跑红（当前无守卫 → `database.tables` passed），再加守卫跑绿；全量 backup → dev check。
+- 下一步：写用例 → 先红 → 实现 → 绿 → 全量 → 门禁 → 合回。
+
+### D-A-431 实现与判据完成（2026-11-30）
+- 实现：`BackupVerifier.checkSnapshotTables` 在 `packageDir.resolve(manifest.database.path)` 与创建临时文件之前调用 `ManifestPathGuard.problem(...)`；越界直接返回 failed `BackupCheck("database.tables", false, "清单路径越界（…），未打开快照：<原值>")`，不读取、不建临时文件、不打开 SQLite。
+- 判据：`BackupVerifierPathGuardTest` 新增 1 项（5 项总计）——把包内数据库复制到包外、清单 `database.path` 指向该存在的合法外部 SQLite；断言 `database.tables` failed、detail 含「越界」且不含 `integrity_check ok`，外部文件字节不变。
+- 定向 `:server:backup:test --tests "openchat.backup.BackupVerifierPathGuardTest" --rerun-tasks` **5 / 0**（`da431-target.log` EXIT=0）。
+- 负向：移除守卫 → **1 FAILED / 5**（恰为新用例，`da431-negative.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **6 套件 / 47 tests / 0 failures / 0 errors**（46 → +1，`da431-full.log` EXIT=0）。
+- 下一步：`dev check` → 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-11-30 13:31
+
+### 边界（火眼眼只读增量审查）
+- 本轮为审查记录，**不新增 T 任务 / 不改三件套文档版本 / 不放宽 AC / CT / 契约**；无需要改契约的事项，无待裁决登记。
+- 审查者不改业务源码，仅追加本交接段。工作区 agent 的未提交改动（`BackupVerifier.kt` + `BackupVerifierPathGuardTest.kt`，D-A-431 在办）未被触碰。
+
+### 范围
+- 基线 `70f7dcf` → 审查 HEAD `3e66f84`，30 个新提交；含源码改动 4 组，其余为计划 / 决策 / 门禁证据 / 合并 / 台账文档。
+- D-A-427（`d6f2d70`）首次安装身份写盘失败不再崩 App；D-A-428（`dea70cf`）`storage_key` 受控存储键守卫；D-A-429（`79adee4`）转写读取接入守卫；D-A-430（`5ef5b19`）备份校验侧清单路径守卫。
+
+### 结论：4 组全部闭合，0 条新缺陷，0 条交接修复项
+- **D-A-427**（上轮交接项）：`AndroidServerBootstrap.acquireIdentity` 把首次 `create()` 的 `IOException` / `IllegalStateException` 与既有 `IdentityStoreException` 统一收口为 `Unavailable` + `Log.e`，只吞 `Exception` 不吞 `Error`；`install` 据此置 `identityFailure` 并跳过模块安装，不再冒泡到 `Application.onCreate`。`AndroidServerBootstrapTest` 6 项覆盖写盘失败 / mkdirs 失败 / 无 message / Error 穿透 / 成功路径，负向真实、无虚假保证。
+- **D-A-428**：全仓 `storageKey` 生产消费点仅 4 处（`MediaService` 201/279/323、`TranscriptionService` 184）+ `AccountDeletionService` 413，全部经 `MediaStorageKey.resolveWithin`；守卫形态（前缀 / 反斜杠 / 盘符 / 控制字符 / 空段与 `..` / `normalize` 后包含校验）完备。`MediaServiceTest` 内夹具的 `dir.resolve("media").resolve(storageKey)` 仅测试读回，非生产路径。缩略图当前仅注释、无实际路径拼接。
+- **D-A-429**：`runAdapter` 越界键就地转 `Failed`、不打死批次、不回显原值；`TranscriptionServiceTest` 2 项含包外字节不变与适配器零调用断言。
+- **D-A-430**：`checkFile` 在 `resolve` 前守 `entry.path`，`verify` 第 126 行 `readPlain` 只在同名路径已过守卫后执行；`BackupVerifierPathGuardTest` 4 项含「包外文件未被读入」断言。全组负向先红后绿、`cmp RESTORED_IDENTICAL`、门禁 `dev check` 各轮 ALL 13 STAGES GREEN。
+- 装配一致性：`Main.kt` 中 `TranscriptionService` 与 `MediaService` 均取 `db.dataRoot.mediaDir`，`AccountDeletionService.deleteMediaFiles` 亦取 `db.dataRoot.mediaDir`，守卫基准目录同源，无基准漂移缺口。
+
+### D-A-431（agent 在办，审查者不干预）
+- 工作区未提交的 `BackupVerifier.checkSnapshotTables` 路径守卫 + `BackupVerifierPathGuardTest` 新用例（数据库路径越界后快照核对不得再打开包外合法 SQLite）方向正确，是 D-A-430 的合理残余面收口；本轮只读观察，不重复登记、不改其文件。
+
+### 去重提醒
+- D-A-427~431 及上轮身份写盘修复均已闭合 / 在办，勿重复审计。
+- 全仓 `storage_key` / 清单路径 / 清单表名 / `server_id` 认领路径 / tmp 符号链接 / outbox / 身份三件套 fail-closed 边界家族已判定无缺陷，勿重复。
+- 下轮候选新面（未坐实，先证实再修）：恢复流程 `deleteTree` 对硬链接 / 挂载点的处理边界；`Main.kt` 装配期其它外部可控值进入路径或 SQL 的面；账号级异步只读缓存的 stale-response 残余字段。
+
+### 链路健康
+- `STATUS.md` 更新时间 13:30:54 新鲜；无 `STOP.flag` / `QUOTA-EXHAUSTED.flag`。
+- PID 经命令行核对真身：`16088` = `loop.ps1 -FullAuto`，`11380` = `supervisor.ps1`，`claude.exe 24152` 长跑中（非 svchost 复用假存活）。
+- `loop.log` 末行 13:28:51（第 126 轮尝试，多次 410 自动轮换 deepseek-flash），距审查约 3 分钟未停摆。历史 `SURVEILLANCE-ALERT.txt` 仍在（11-27 旧事件），本轮未新增告警、未重启链路。
+
+### D-A-431 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da431-dc.log`；13 段 `[PASS]` / 0 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 断点（2026-11-30，D-A-431 合并后）
+- 当前分支 `develop`（`feature/T-P8-08-d-a431-merge-note` 记录合并哈希后合回）。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 同族「外部可控数据进入路径解析」已修：D-A-421 tmp 符号链接、D-A-424 恢复清单路径、D-A-425 清单表名、D-A-426 server_id 认领路径、D-A-428/429 storage_key、D-A-430 校验侧清单路径、D-A-431 校验快照路径。
+- 下轮候选：继续审计备份 / 恢复与存储层边界，或从代码审计找新可复现缺陷；先证实再修，不得放宽 AC / CT。

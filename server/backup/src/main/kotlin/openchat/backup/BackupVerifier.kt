@@ -194,6 +194,10 @@ class BackupVerifier(private val manifestReader: (Path) -> BackupManifest = { di
         manifest: BackupManifest,
         key: SecretKeySpec?,
     ): BackupCheck {
+        // 清单路径不可信（D-A-431）：database 项已判失败也仍会走到这里，必须在读取前再守一次
+        ManifestPathGuard.problem(manifest.database.path, packageDir)?.let {
+            return BackupCheck("database.tables", false, "清单路径越界（${it}），未打开快照：${manifest.database.path}")
+        }
         val snapshotFile = packageDir.resolve(manifest.database.path)
         val temp = Files.createTempFile("och-backup-verify-", ".sqlite3")
         return try {
