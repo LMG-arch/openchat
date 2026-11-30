@@ -133,6 +133,7 @@ class TransientStateResetTest {
         val sessions = SessionController(scoped, registry, connectionFactory = { key, _, _ -> InertConnection(key) })
         sessions.activate(alice.key)
         sessions.saveSession(StoredDeviceSession("s-alice", "alice-token", "r", "2027-01-01T00:00:00Z"))
+        registry.setLastActive(alice.key)
 
         val vm = viewModel(InMemoryKeyValueStore(), registry, scoped, sessions)
 
@@ -143,6 +144,12 @@ class TransientStateResetTest {
         vm.state.value.voice shouldBe VoiceRecordingState.Idle
         val message = vm.state.value.actionMessage.shouldBeInstanceOf<UiState.Failure>()
         message.message.contains("清理失败") shouldBe true
+        // D-A-451: a failed wipe must not leave the account logically signed in —
+        // otherwise the next launch auto-restores the account the user left.
+        sessions.activeAccount shouldBe null
+        scoped.active shouldBe null
+        registry.lastActive() shouldBe null
+        sessions.liveConnectionCount shouldBe 0
     }
 
     @Test

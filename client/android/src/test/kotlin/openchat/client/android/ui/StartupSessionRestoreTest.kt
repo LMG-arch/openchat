@@ -14,6 +14,7 @@ import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.InMemoryKeyValueStore
+import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.LiveConnection
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
@@ -115,8 +116,27 @@ class StartupSessionRestoreTest {
         fixture.sessions.abandonActiveSession()
     }
 
-    private fun fixture(): Fixture {
-        val store = InMemoryKeyValueStore()
+    @Test
+    fun `a failed sign-out wipe is not resurrected by the next client-only start`() {
+        val fixture = fixture(wipeFails = true)
+        seedAlice(fixture, expiresAt = "2027-01-01T00:00:00Z")
+        // A real sign-out happens with the account active, not on a cold start.
+        fixture.sessions.activate(alice.key)
+        val vm = viewModel(fixture)
+
+        vm.signOut()
+        vm.state.value.actionMessage.shouldBeInstanceOf<UiState.Failure>()
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        vm.state.value.screen shouldBe AppScreen.ServerSelection
+        vm.state.value.activeAccount shouldBe null
+        fixture.sessions.activeAccount shouldBe null
+        fixture.sessions.liveConnectionCount shouldBe 0
+    }
+
+    private fun fixture(wipeFails: Boolean = false): Fixture {
+        val store: KeyValueStore = if (wipeFails) FailingWipeStore() else InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
         registry.addAccount(alice)
@@ -145,11 +165,22 @@ class StartupSessionRestoreTest {
     )
 
     private class Fixture(
-        val store: InMemoryKeyValueStore,
+        val store: KeyValueStore,
         val registry: Registry,
         val scoped: AccountScopedStore,
         val sessions: SessionController,
     )
+
+    /** Delegating store whose prefix wipe always fails (read-only disk during sign-out). */
+    private class FailingWipeStore(
+        private val backing: KeyValueStore = InMemoryKeyValueStore(),
+    ) : KeyValueStore {
+        override fun getString(key: String): String? = backing.getString(key)
+        override fun putString(key: String, value: String) = backing.putString(key, value)
+        override fun remove(key: String) = backing.remove(key)
+        override fun removeAll(prefix: String): Unit = throw IllegalStateException("disk full")
+        override fun keysWithPrefix(prefix: String): List<String> = backing.keysWithPrefix(prefix)
+    }
 
     private class InertConnection(override val key: ServerAccountKey) : LiveConnection {
         override var isOpen: Boolean = false
