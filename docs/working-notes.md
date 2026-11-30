@@ -12481,3 +12481,45 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 分支 `feature/T-P8-08-d-a451-signout-cleanup` 以 `28be2a7`（计划）/ `3cc8f70`（实现 + 判据）/ `7395b5c`（决策与门禁）合回 `develop`，合并提交 **`89e0523`**。
 - 工作树零未提交改动；下一 T 仍为 **T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：`stopIntent` 新进程默认根（调用约定）；控制台其余页面晚到响应残余；存储层继续扫读。
+
+## 2026-12-01 D-A-452 开工：全新进程收到 STOP 时向猜测的默认根写入伪造状态（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-451 / D-A-449 的 Android 服务数据根生命周期审计。分支 `feature/T-P8-08-d-a452-stop-root`。
+- 零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `OpenchatServerService.configureStore(intent)` 在 `onStartCommand` 中对每条命令先执行；D-A-449 只在「本进程已配置 `dataRoot`」时保留，全新进程 + 无 `EXTRA_DATA_ROOT` 仍回退默认根。
+- `stopIntent(context)` 不带 `EXTRA_DATA_ROOT`；服务进程被系统回收后，`startService(stop)` 会拉起一个全新实例，`handleStop()` 无条件 `persistState()`，把**从未从磁盘加载过**的初始 STOPPED 状态写入默认根。
+- 后果：自定义根仍在磁盘保留 RUNNING / STARTING，`ServerStateStore.load()` 会读成 FAILED「上次运行未正常停止」；同时默认根被凭空创建出一份状态文件，形成两个数据根。生产 UI 目前只用默认根，但服务 API 明确支持自定义根，属真实数据完整性风险。
+
+### 决定（最保守）
+1. 新增纯函数 `DataRootSelection.stopMayPersist(requested, current)`：显式非空根或本进程已配置根才允许 STOP 落盘。
+2. `configureStore` 记录该判定；`handleStop()` 仅在该判定为真时 `persistState()`，通知清理与 `stopSelf()` 不变。不新增 / 不改变任何 intent extra，不改 `clearActive` 类语义。
+3. 判据：`DataRootSelectionTest` 新增 2 项（全新进程禁止落盘 / 显式或已知根允许落盘），先红后绿。
+
+### 下一步
+定向 → 负向 → 全模块 → dev check → 决策与进度 → commit → 合回 develop。
+
+## 审查交接 2026-12-01 02:05（增量代码审查，火眼眼）
+
+### 边界声明
+- 本段为只读审查交接：**不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约**；需改契约的发现一律停下登记待裁决，本轮无此类发现。
+- Claude Code agent 按序补单测 + 修复 + 合回 develop；本段排在 D-A-452 之后处理。
+
+### 审查范围
+- 基线 `f22241c` → 审查 HEAD `4fd2eea`，38 个新提交；含源码改动 5 组：D-A-447（`070729c` 成功路径审计静默写，上轮交接 SUGGESTION-1 的修复）、D-A-449（`68e3f1a` 无 extra 命令保留已配置 data root）、D-A-450（`e207756` 客户端启动会话恢复）、D-A-451（`3cc8f70` wipe 失败仍完成登出清理）、D-A-452（`4fd2eea` 全新进程 STOP 不臆造默认根）。其余 33 个为计划/决策/门禁/合并/台账文档。
+
+### 交叉验证结论（0 条新缺陷，0 条交接修复项）
+- **上轮交接闭合**：D-A-447 以 `recordSuccessAuditQuietly` 包 try/catch 替换四处分事务裸 `audit.record`（AuthRoutes :163/:214/:280、GovernanceRoutes :341），与 failure 版同型；`AuthSuccessAuditTest` 复用 request id 断言仍 200 + `access_token` 非空 + `device_session` +1 + `api_request` 恰一行，活体真断言无虚假保证。SUGGESTION-1 闭合。
+- **D-A-449/452 data root 家族**：`onStartCommand` 对含 STOP 在内每条命令先经 `configureStore`（:79）重设 `stopMayPersist`，无字段残留；`stopMayPersist(requested, current)` 仅显式非空根或本进程已配置根才允许 STOP 落盘；通知栏 STOP/RESTART 按钮经 `actionPendingIntent`（:333）携带 dataRoot，`restartIntent` 继承原 intent extras；新进程 lifecycle 初始 phase=STOPPED（isActive=false），`onDestroy` 不额外 persistState，守卫未被绕过。逻辑成立。
+- **D-A-450/451 会话家族**：`switchTo`（activate → currentSession 过期/不可解析拒绝 → openLive）正确；`restoreStoredSession`（:992）仅在 client-only 且 activeAccount 为空时恢复，失败走 `abandonActiveSession` 保留缓存与 lastActive 供重登（测试显式断言，属设计权衡）；`signOut`（wipe 失败仍 deactivate + clearLastActive + activeAccount=null 再 rethrow）由 UI 层 `runCatching` 捕获显示「清理失败」，冷启动不会被自动恢复。HomeScreen 为纯菜单页、各子页进入时各自加载，`restoreStoredSession` 不预取 profile 不构成空白页缺陷。
+- 全部 5 组主路径自洽，门禁证据 ALL 13 GREEN，负向先红后绿，无回归。
+
+### 去重提醒（既往已判定，勿重复审计/交接）
+- 成功/失败路径审计冲突、data root 生命周期、STOP 伪状态、启动会话恢复、wipe 失败登出、会话可用性家族（D-A-408~412）、跨端时间格式、Registry fail-closed、RestoreService、console 三只读页 + 传输层、moderation 两步原子性、stale-response 令牌家族、markRead 账号守卫、媒体发送 job 取消、身份写盘失败、storage_key / 清单路径 / 符号链接守卫、outbox、data/ 存储 apply/commit、SessionController/LiveConnection 生命周期——均已判定无缺陷。
+- clock skew 零容忍、deleteMomentDraft/discardMomentDraft 随机键、addServer UI busy、TOCTOU / 硬链接 inode 别名、abandonActiveSession 保留 marker 均属设计权衡勿报。
+
+### 下轮候选面（未坐实，仅登记观察）
+- 进程重启后「会话有效但账号已从 registry 移除」时 `restoreStoredSession` 的 `registry.find(key)` 早返回是否残留 lastActive（本轮见 `registry.find(key) ?: return`，未清 marker，疑为设计权衡，未坐实）。
+- console 其余页面晚到响应残余；存储层未覆盖的 apply vs commit。

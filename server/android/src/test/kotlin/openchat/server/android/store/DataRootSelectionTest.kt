@@ -64,6 +64,24 @@ class DataRootSelectionTest {
     }
 
     @Test
+    fun `stop in a fresh process without a root may not persist state`() {
+        // D-A-452: persisting would create the default root while the real root keeps
+        // its stale RUNNING record, read back as an abnormal stop on the next launch.
+        assertEquals(false, DataRootSelection.stopMayPersist(requested = null, current = null))
+        assertEquals(false, DataRootSelection.stopMayPersist(requested = "   ", current = null))
+    }
+
+    @Test
+    fun `stop may persist when the root is explicit or already configured`() {
+        val current = DataRoot.of(tempDir.resolve("custom")).root
+        val explicit = DataRoot.of(tempDir.resolve("explicit")).root
+
+        assertEquals(true, DataRootSelection.stopMayPersist(requested = explicit.toString(), current = null))
+        assertEquals(true, DataRootSelection.stopMayPersist(requested = null, current = current))
+        assertEquals(true, DataRootSelection.stopMayPersist(requested = "  ", current = current))
+    }
+
+    @Test
     fun `explicit traversal root is still refused`() {
         assertThrows(DataRootViolation::class.java) {
             DataRootSelection.choose(requested = "..", current = null, defaultPath = "relative")

@@ -21,4 +21,19 @@ object DataRootSelection {
         val explicit = requested?.takeIf { it.isNotBlank() }
         return DataRoot.of(explicit ?: current?.toString() ?: defaultPath)
     }
+
+    /**
+     * Whether a STOP command's lifecycle write can be trusted to target the root the
+     * server actually uses (D-A-452).
+     *
+     * A fresh service instance (the process was reclaimed, then a stop command arrives)
+     * has no configured root and [stopIntent] carries no extra. Falling back to the
+     * default root and persisting a synthetic STOPPED state would create a second data
+     * root while the real root keeps its stale "still running" record, which the next
+     * launch reads back as an abnormal stop. Such a stop may remove the notification but
+     * must not write lifecycle state. An explicit root, or a root already configured in
+     * this process, is safe to persist.
+     */
+    fun stopMayPersist(requested: String?, current: Path?): Boolean =
+        requested?.isNotBlank() == true || current != null
 }
