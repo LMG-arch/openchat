@@ -11557,3 +11557,9 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 实现 `ManifestTableGuard` + 两处接入 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-425 实现、判据与门禁完成（2026-11-30）
+- 实现：新增 `ManifestTableGuard`（`problem(raw)` / `firstProblem(tables)` / `userTables(connection)`）；`BackupVerifier` 在完整性 / 迁移版本后拒绝不安全表名并只查询真实用户表；`RestoreService.restore()` 预检新增 `checkManifestTables`（先于保护备份 / 解包），`verifyRestored` 以 `userTables` 纵深防御。
+- 判据：新增 `RestoreTableNameInjectionTest` **5 项**。定向 **5 / 0**（`da425-target.log` EXIT=0）；负向注释预检 → **1 FAILED / 5**（恰为注入用例，`da425-negative.log` EXIT=1）；还原后全量 `:server:backup:test` **42 / 0**（37 → +5，`da425-full.log` EXIT=0）。
+- 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da425-dc.log`；unit 974/0、contract 23/0、CK-13 1004 文件零命中、CK-14 OK）。首次后台运行被 10 分钟上限杀掉，属工具限制非代码失败。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
