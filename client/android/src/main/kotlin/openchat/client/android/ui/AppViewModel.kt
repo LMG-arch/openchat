@@ -979,6 +979,37 @@ class AppViewModel(
     fun currentServer(): ServerProfile? =
         _state.value.selectedServer ?: registry.servers().lastOrNull()
 
+    /**
+     * D-A-450: resume the last active account after a process restart, but only in
+     * client-only mode. Combined / server-only modes must finish starting the phone
+     * server and keep the host page visible before any navigation happens, so they
+     * deliberately do not auto-restore.
+     *
+     * The stored session is re-checked by [SessionController.switchTo] (expired or
+     * unparsable sessions are refused). A refusal leaves the namespace activated
+     * with no live channel, so it is abandoned without wiping the stored data.
+     */
+    private fun restoreStoredSession() {
+        if (_state.value.activeAccount != null) return
+        val key = registry.lastActive() ?: return
+        val account = registry.find(key) ?: return
+        val server = registry.servers().firstOrNull { it.serverId == key.serverId } ?: return
+        val restored = runCatching { sessions.switchTo(key, server.baseUrl) }.getOrDefault(false)
+        if (!restored) {
+            runCatching { sessions.abandonActiveSession() }
+            return
+        }
+        _state.update {
+            it.copy(
+                accounts = registry.accounts(),
+                activeAccount = sessions.activeAccount ?: account,
+                selectedServer = server,
+                screen = AppScreen.Home,
+                actionMessage = UiState.Content("已恢复上次登录"),
+            )
+        }
+    }
+
     // ---------------------------------------------------------------- run mode
 
     /**
@@ -1003,6 +1034,7 @@ class AppViewModel(
         }
         if (!plan.startsLocalServer) {
             recordModeStatus("${mode.label}：未启动本地服务器")
+            restoreStoredSession()
             return
         }
         val runtime = modeRuntime ?: run {

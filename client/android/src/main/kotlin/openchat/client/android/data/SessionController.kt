@@ -81,6 +81,19 @@ class SessionController(
         live = null
     }
 
+    /**
+     * Drop an active namespace that turned out to have no usable session (D-A-450).
+     * [switchTo] activates the account before it can read the stored session, so a
+     * refused restore leaves the namespace active with no live channel. Unlike
+     * [signOut] this keeps every stored value: the session may simply be expired,
+     * and the user's drafts and cached data must survive until they sign in again.
+     */
+    fun abandonActiveSession() {
+        closeLive()
+        scoped.deactivate()
+        activeAccount = null
+    }
+
     /** Sign out of the active account and wipe its cached namespace. */
     fun signOut() {
         closeLive()
