@@ -12567,3 +12567,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-454 实现与判据完成（2026-12-01）
+- 实现：`ServerStateStore.load()` 捕获扩为 `IOException` + `IllegalArgumentException` + `SecurityException`，统一返回 `lastError = "读取服务状态失败：…"`（phase STOPPED）。
+- 判据 `ServerStateStoreTest` 新增 1 项（`\uZZZZ` 损坏文件 → 不抛、STOPPED、lastError 点名）；定向 **17 / 0**（`da454-target.log` EXIT=0）；负向删除 IllegalArgumentException 分支 → **恰 1 FAILED / 17**（`da454-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **89 / 0 / 0**（`da454-full.log` EXIT=0）。
+- **下一步**：`dev check` → 门禁证据 → commit → 合回 develop → 补记哈希。

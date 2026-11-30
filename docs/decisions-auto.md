@@ -5828,3 +5828,11 @@
 - **依据**：规格 v1.1.3 AC-24 与规则 5「实现必须可运行、可验证」；D-A-403 / D-A-419 已确立「不可读 / 不可写一律 fail-closed、绝不静默丢队列」。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；失败时原文件保持原字节。
 - **判据实测**：`ServerStateStoreTest` 新增 1 项（`writeLines` 抛 `IOException` → `readError` 非空点名「未确认队列无法重写」、`entries` 空、`resetInFlight` / `downgradedUnacked` 为 0、不抛异常、原文件逐字节不变）；定向 `:server:android:testDebugUnitTest --tests ServerStateStoreTest` **16 / 0**（`D:/work/toolchain/tmp/da453-target2.log` EXIT=0）；**先红后绿**：临时还原裸 `save(...)` → 恰新用例 **1 FAILED**（`da453-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **88 / 0 / 0**（87 → +1，`da453-full.log` EXIT=0）。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da453-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK；首轮 `da453-dc.log` 在会话中断时只到第 4 阶段，弃用）。
+
+## D-A-454 损坏的服务状态文件在 Service 启动回调内抛出未受检异常（2026-12-01，无 T 编号，Android 服务存储生命周期审计；D-A-453 同族）
+
+- **问题**：`ServerStateStore.load()` 只捕获 `IOException`；`java.util.Properties.load(InputStream)` 对非法 `\uXXXX` 转义抛 `IllegalArgumentException("Malformed \uxxxx encoding.")`，`SecurityException` 也未捕获。`load()` 在 `OpenchatServerService.handleStart`（:110）与 `configureStore`（:253）的 Android Service 主线程回调内执行，异常逃逸直接崩溃进程，而非显示「上次状态不可读 → FAILED」；反复启动即崩溃循环。
+- **决定**：`load()` 的捕获扩为 `IOException` + `IllegalArgumentException` + `SecurityException`，统一返回 `ServerLifecycleState(lastError = "读取服务状态失败：…")`（phase 默认 STOPPED，与既有 IO 失败口径一致，不伪造 RUNNING）；生产行为对合法文件逐字节不变。
+- **依据**：规格 v1.1.3 AC-24 与规则 5；D-A-453 已确立「Service 回调内的存储异常必须收敛为 FAILED」；`Properties.load` 的 `IllegalArgumentException` 是 JDK 明示行为。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不吞 `Error`。
+- **判据实测**：`ServerStateStoreTest` 新增 1 项（状态文件含 `\uZZZZ` → `load()` 不抛异常、phase STOPPED、`lastError` 以「读取服务状态失败」开头）；定向 **17 / 0**（`D:/work/toolchain/tmp/da454-target.log` EXIT=0）；**先红后绿**：删除 `IllegalArgumentException` 分支 → 恰新用例 **1 FAILED / 17**（`da454-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **89 / 0 / 0**（88 → +1，`da454-full.log` EXIT=0）。
