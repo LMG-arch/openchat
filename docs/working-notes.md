@@ -11567,3 +11567,29 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-425 收口
 - D-A-425 已合回 `develop`（合并 `62f61e9`：`1051197` 计划 / `d6604c3` 实现+判据 / `176bc8a` 门禁证据与决策 / `afa15a2` 进度）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续审计「外部输入进入解释器」同族——`BackupService` 解包分块路径已由 D-A-424 守卫，下一步可核对 `MigrationWizard` 从外部数据库读取的凭据 / 表名是否进入拼接 SQL；或核对 `config` 快照键值回写路径。
+
+## 2026-11-30 D-A-426 开工：服务器 ID 未校验直接拼入认领文件路径，可越出认领目录写文件（无 T 编号，终态质量加固；D-A-424 边界同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-migration-table-guard`（原候选 MigrationWizard 外部表名拼接经核实为**不成立**：该文件全部 SQL 为常量，无外部表名进入拼接；改为本项）。
+
+### 已确认事实（读源码）
+- `IdentityClaimRegistry.claimFileOf(serverId)` / `lockFileOf(serverId)` 直接 `claimsDir.resolve("$serverId.claim")` / `"$serverId.claim.lock"`，`claim()` 亦然，**无任何形态 / 包含校验**。
+- `serverId` 来源：`MigrationWizard.claimHeld()` 从 `options.sourceDataRoot` 的 `server_identity` 表读出；`readIdentity()` 亦来自源库；`Main` 从身份文件读出后传入。源数据根 / 迁移包不是受信输入。
+- 恶意 / 损坏的 `server_id`（含 `../`、`..\`、绝对路径、NUL）会让锁文件与诊断文件写到认领目录之外（任意位置创建 / 覆盖文件；Windows 分隔符同样生效），与 D-A-424「外部输入进入路径解析必须机械校验」同族。
+
+### 决定（最保守，纯持久化层）
+- 新增私有 `checkedName(serverId)`：空白、长度 > 128、含 `[A-Za-z0-9._-]` 之外字符、等于 `.` 或 `..` → `PersistenceException(OCH_7005)`（消息含「服务器 ID」「认领目录」与原因，不嵌入原始值以防日志注入）。
+- `claimFileOf` / `lockFileOf` / `claim()` 统一经该守卫；合法 server_id（UUID v7 含连字符）路径语义逐字节不变。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；认领目录默认值、锁语义、诊断内容一律不动。
+
+### 判据计划（新增 persistence 测试）
+- ① `claim("../escape", root)` → `PersistenceException`（OCH-7005），认领目录外无 `escape.claim*` 文件。
+- ② `claim("a/b", root)` / `claim("C:\evil", root)` / `claim("..", root)` / 空白 → 均拒绝。
+- ③ 回归：UUID v7 正常认领，`claimFileOf` 为认领目录直接子文件，二次认领冲突语义不变。
+- 负向：移除 `checkedName` 调用 → ① 红（越界文件被创建）；还原后逐字节一致。
+- 定向 `:server:persistence-sqlite:test --tests ...` → 全量 persistence → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘计划 → 实现守卫 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
