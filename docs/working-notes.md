@@ -12416,3 +12416,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da449-dc2.log`；13 段逐段 `[PASS]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1016 文件**零命中；CK-14 OK）。日志中 CK-13 `FAILED, 1 hit(s)` 行为负向自测夹具输出（`leak.md` 手机号），非阶段失败。
 - 首次后台运行 `da449-dc.log` 因会话结束被中断、无 EXIT 收尾，重跑 `da449-dc2.log` 全绿。
 - 工作树零未提交改动；D-A-449 收口完成。
+
+## 2026-12-01 D-A-450 开工：进程重启后会话恢复助手从未接线（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-449 收口候选「Android 进程重启时 AccountScopedStore 恢复顺序」。
+- 分支拟用 `feature/T-P8-08-d-a450-restore-session`。零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `AppContainer.restoreSession()`（`AppContainer.kt:65-70`）KDoc 声明「Restore the last active account and its live channel after process restart」，但全仓库零调用点——持久化的 lastActive + 设备会话在冷启动后从不使用，用户必须重新登录；AC-12「App 杀进程可恢复」只剩持久化单测。
+- 直接接进 `AppViewModel.init` 不安全：初始页为 `ModeSelection`，模式选择负责启动本地服务 / 回环探测（`selectMode`），提前跳 Home 会绕过这些步骤。
+- `SessionController.switchTo()` 先 `activate()` 再查会话；会话过期 / 缺失时返回 false 但把命名空间留在激活态（`activeAccount != null`），需在不擦除数据的前提下撤销。
+
+### 决定（最保守）
+1. `SessionController` 新增 `abandonActiveSession()`：`closeLive()` + `scoped.deactivate()` + `activeAccount = null`，**不清除**已存会话 / 草稿（区别于 `signOut()` 的整前缀擦除）。
+2. `AppViewModel.selectMode` 在 **仅客户端**（`!plan.startsLocalServer`）分支末尾调用新增私有 `restoreStoredSession()`：有 `registry.lastActive()` + 对应 server / account 时 `switchTo`；成功 → `accounts` / `activeAccount` / `selectedServer` / `screen = Home` + 「已恢复上次登录」；失败 → `abandonActiveSession()` 后停留 ServerSelection 正常登录。合并 / 仅服务器模式不自动恢复（服务/宿主页初始化优先）。
+3. 删除 `AppContainer.restoreSession()`（实现移入 VM，避免死代码重复）。
+
+### 下一步
+实现 → 新增 `StartupSessionRestoreTest`（有效会话恢复 Home、过期撤销且不擦除、无 lastActive 不变、组合模式不恢复）→ 定向 → 负向 → 全模块 → dev check → 合回 develop。
