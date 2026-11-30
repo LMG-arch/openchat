@@ -89,6 +89,32 @@ class ServerIdentityStoreTest {
         directory.list()?.size shouldBe 2
     }
 
+    @Test
+    fun `non-uuid server id text fails closed and leaves every file untouched`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        File(directory, "server_id.txt").writeText("手机服务器")
+        val before = snapshot(directory)
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        snapshot(directory) shouldBe before
+    }
+
+    @Test
+    fun `non-v7 uuid server id fails closed and leaves every file untouched`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        // A readable UUID that is not version 7 (v4 here) must not be published as the
+        // stable server id; the immutable-id rule requires v7 (D-A-457).
+        File(directory, "server_id.txt").writeText("f47ac10b-58cc-4372-a567-0e02b2c3d479")
+        val before = snapshot(directory)
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        snapshot(directory) shouldBe before
+    }
+
     private fun snapshot(directory: File): Map<String, List<Byte>> =
         directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
 

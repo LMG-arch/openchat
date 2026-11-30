@@ -12610,3 +12610,29 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-456 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a456-address-notice` 以 `396eed7`（实现 + 判据）/ `e140d05`（决策补录）/ `e8cb025`（门禁证据与进度）合回 `develop`，合并提交 **`e3ce1c7`**；工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固（D-A-457）。
+
+## 2026-12-01 D-A-457 开工：损坏的 server_id 文件被当作有效身份接受（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-420 身份存储 fail-closed 审计。分支 `feature/T-P8-08-d-a457-server-id-validate`。零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `ServerIdentityStore.load()`（:56-62）只检查 server_id 非空白；`server_id.txt` 被外部编辑 / 部分写入成任意文本或非 v7 UUID 时，`loadOrCreate()` 仍返回该值并作为稳定服务器 ID 对外发布（`MetadataServerModule` 的 `server_id` 字段），违反规则 2「全局不可变 ID 统一 UUID v7」与 D-A-420「身份存在但不可用时必须 fail-closed」。
+- 生成路径 `newServerId` 保证 v7；只有磁盘损坏 / 人工编辑路径可产生非法值。
+
+### 决定（最保守）
+1. `ServerIdentityStore.load()` 增加 `isUuidV7(text)` 校验：`UUID.fromString(text).version() == 7` 且 `toString()` 与去空白后的原文逐字符相等（规范小写形态）；不满足返回 null → 既有 `IdentityStoreException`「不可读」fail-closed，不覆盖任何文件。
+2. 不改 `loadOrCreate()` 文件完整性逻辑、不改生成器、不新增文件格式 / 字段。
+3. 判据：`ServerIdentityStoreTest` 新增 2 项（非 UUID 文本、v4 UUID → 均抛 `IdentityStoreException` 且三文件逐字节不变）；先红后绿。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-457 实现与判据完成（2026-12-01）
+- 实现（提交 `b6412ef`）：`ServerIdentityStore.load()` 增加 `isUuidV7()` 校验（版本 7 + 规范小写原文逐字符相等），非法 → null → 既有 `IdentityStoreException` fail-closed；不覆盖文件。
+- 判据 `ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID）；定向 **11 / 0**（`da457-target.log`）；负向守卫改 `if (false)` → **恰 2 FAILED / 11**（`da457-negative.log`），`cmp RESTORED_IDENTICAL`；全模块 **95 / 0 / 0**（`da457-full.log`）。
+- **下一步**：`dev check` 运行中（`da457-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
+
+### D-A-457 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da457-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。首轮 `da457-dc.log` 后台时限中断只到第 3 阶段，弃用。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）；下一轮继续终态质量加固。
