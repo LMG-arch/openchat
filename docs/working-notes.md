@@ -11898,3 +11898,8 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 负向：三处还原为 `problem` → **2 FAILED / 8**（`da432-negative.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
 - 全量 `:server:backup:test --rerun-tasks` **6 套件 / 50 tests / 0 failures / 0 errors**（47 → +3，`da432-full.log` EXIT=0）。
 - 实现与判据提交 `03afff1`。下一步：`dev check`（后台 `da432-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-432 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da432-dc.log`；13 `[PASS]` / 0 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
