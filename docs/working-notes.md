@@ -11750,3 +11750,29 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da429-dc3.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1008 文件** 零命中；CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-430 开工：校验侧清单路径未接入 ManifestPathGuard（无 T 编号，终态质量加固；D-A-424 校验侧漏面）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-backup-verifier-path-guard`（D-A-424 只把守卫接进 RestoreService；本轮补同族校验侧漏面）。
+
+### 已确认事实（读源码）
+- `ManifestPathGuard`（D-A-424）已实现 `problem(raw, base)` + `firstProblem(manifest, packageBase, mediaBase)`，但只有 `RestoreService` 接入（第 207 / 343 / 365 / 372 / 552 行）。
+- `BackupVerifier.checkFile`（第 156 行）`packageDir.resolve(entry.path)` 后 `Files.readAllBytes`；`BackupVerifier.verify` 第 126 行 `readPlain(packageDir.resolve(chunk.path), key)` 再做摘要 / 解密。
+- 这两个 `entry.path` / `chunk.path` 来自包内 `manifest.json`（外部不可信）：含 `..` 或盘符绝对路径时，校验流程会把包外任意文件读进来做哈希 / 解密对比，属信息读取越界；且 `verify` 可独立调用（`RestoreService` 第 50 行先 `verify`，也存在仅校验场景）。
+- `BackupVerifier` 已接入 `ManifestTableGuard`（D-A-425，第 219 / 222 行），但路径侧未接。
+
+### 决定（最保守，backup 模块）
+- `checkFile` 的 `packageDir.resolve(entry.path)` 与 `verify` 的 `packageDir.resolve(chunk.path)` 改走 `ManifestPathGuard.problem(raw, packageDir)`：越界即返回 failed `BackupCheck`（消息含「清单路径越界」、字段名与原因，不回显完整原值语义按既有 checkFile 风格），不读取该文件；不抛异常打死整批校验，与其余 `BackupCheck` 失败口径一致。
+- 校验在读取前先做守卫，`readPlain` 保持接收已守卫的 path。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；正常包内相对路径语义逐字节不变。
+
+### 判据计划（新增 `BackupVerifierPathGuardTest`）
+- ① 构造合法包（复用现有测试夹具）后，把 `manifest.json` 的 `database.path` / `media[].chunks[].path` 改为 `../outside.bin` / 盘符绝对路径 → `verify` 返回 failed check（含「越界」），包外文件字节不被读入摘要（包外文件保持原样）。
+- ② 正常包回归 → 全部 check 通过。
+- 负向：两处还原为直接 `resolve` → 越界用例红；还原后逐字节一致。
+- 定向 `:server:backup:test --tests ...` → 全量 backup → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+先落盘本笔记与 decisions-auto → commit；再读 backup 测试夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
