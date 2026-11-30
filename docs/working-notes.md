@@ -11712,3 +11712,26 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da428-dc2.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1008 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`、零 `[FAIL]`）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-429 开工：转写读取路径未接入 storage_key 守卫（无 T 编号，终态质量加固；D-A-428 残余面）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-transcription-storage-key`（D-A-428 只接了 MediaService 三处 + AccountDeletionService 一处；本轮补同族漏面）。
+
+### 已确认事实（读源码）
+- `server/core/src/main/kotlin/openchat/core/media/TranscriptionService.kt:181` 仍为 `val target = mediaDir.resolve(asset.storageKey)`，随后 `Files.readAllBytes(target)` 并把内容交给转写适配器。
+- 该值来自 `MediaService.rowById(db, task.mediaId)`，与 D-A-428 已修的四处同源（`media_asset.storage_key`，恢复包可外部控制）；`..` / 盘符绝对路径会让 worker 读取 `OCH_DATA_DIR/media` 之外的文件并外送适配器。
+- 同模块已有 `MediaStorageKey.resolveWithin`（D-A-428），无需新增守卫实现。
+
+### 决定（最保守，core 模块）
+- `runAdapter` 的路径解析改走 `MediaStorageKey.resolveWithin(mediaDir, asset.storageKey)`；守卫抛出的 `IllegalStateException` 就地转成 `TranscriptionResult.Failed("受控存储键不安全…（平台错误，检查数据根目录完整性）")`，保持转写 worker 的故障隔离口径（单行坏数据不得打死整批任务），不回显原值。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；正常 `originals/<uuid>` 语义逐字节不变。
+
+### 判据计划
+- 新增集成判据：可用资产把 `storage_key` 改为盘符绝对路径 / 包外文件 → 转写任务失败且适配器未被调用、包外文件不被读取；正常键回归仍可转写。
+- 负向：路径解析还原为直接 `resolve` → 越界用例红；还原后逐字节一致。
+- 定向 `:server:core:test --tests ...` → 全量 core → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+先落盘本笔记与 decisions-auto → commit；再读 `TranscriptionServiceTest` 夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
