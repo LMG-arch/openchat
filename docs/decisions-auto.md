@@ -5864,3 +5864,11 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件完整性逻辑、不新增文件格式。
 - **判据实测**：`ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **11 / 0**（`D:/work/toolchain/tmp/da457-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 11**（`da457-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **95 / 0 / 0**（93 → +2，`da457-full.log` EXIT=0）。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da457-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a457-server-id-validate` 0 tag）。首轮 `da457-dc.log` 后台时限处中断只到第 3 阶段，弃用。
+
+## D-A-458 损坏 / 不配对的身份密钥被当作完整身份接受（2026-12-01，无 T 编号，Android 身份存储 fail-closed 审计；D-A-420 / D-A-457 同族）
+
+- **问题**：`ServerIdentityStore.load()` 读取公私钥后只检查「非空」，不校验能否解析为 EC 密钥、是否成对，直接把 `fingerprint(publicKey)` 当作 `certFingerprint` 发布。① 公钥字节损坏时指纹静默改变，对端已 pin 的指纹失效——正是 D-A-420 明令禁止的「静默轮换信任根」；② 私钥损坏或与公钥不配对时身份实际无法签名，却仍被报告为完整可用。
+- **决定**：`load()` 增加 `isUsableKeyPair(publicBytes, privateBytes)`：用 `KeyFactory("EC")` 分别解析 X.509 公钥与 PKCS#8 私钥，再用私钥对固定探针做 `SHA256withECDSA` 签名、用公钥验签；任一步抛错或验签失败即判不可用，返回 null → 既有 `IdentityStoreException` fail-closed，不覆盖任何文件、不轮换信任根。
+- **依据**：规格 v1.1.3 规则 2 / AC-24 与 D-A-420；仅解析无法发现「合法的但来自别的安装的公钥」，探针签验可同时覆盖损坏与不配对两种失败面。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件格式、不改 `loadOrCreate()` 完整性逻辑。
+- **判据实测**：`ServerIdentityStoreTest` 11 → **13**（公钥字节损坏、公私钥来自不同安装 → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **13 / 0**（`D:/work/toolchain/tmp/da458-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 13**（`da458-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **97 / 0 / 0**（95 → +2，`da458-full.log` EXIT=0）。

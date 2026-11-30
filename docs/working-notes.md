@@ -12658,3 +12658,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-458 实现与判据完成（2026-12-01）
+- 实现（提交 `8b899da`）：`ServerIdentityStore.load()` 增加 `isUsableKeyPair()`（EC 解析 + 私钥签名 / 公钥验签探针），不可用 → null → 既有 `IdentityStoreException` fail-closed；不覆盖文件。
+- 判据 `ServerIdentityStoreTest` 11 → **13**（公钥字节损坏、公钥来自另一安装）；定向 **13 / 0**（`da458-target.log`）；负向守卫改 `if (false)` → **恰 2 FAILED / 13**（`da458-negative.log`），`cmp RESTORED_IDENTICAL`；全模块 **97 / 0 / 0**（95 → +2，`da458-full.log`）。
+- **下一步**：`dev check` 运行中（`da458-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
