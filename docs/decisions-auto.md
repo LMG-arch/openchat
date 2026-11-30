@@ -5759,3 +5759,13 @@
 - **决定**：在 `useMetadata()` setup 内调用 `onUnmounted(dispose)` 完成接线（Vue 官方要求在 setup 同步阶段注册），使卸载后 `load()` 的晚到快照不再写 ref；`MetadataLoadController` 的单调 seq 与重试语义不变。仅改 `useMetadata.js` 与扩展既有源码守卫测试，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **判据**：`test_composable_bridges_snapshot_and_guards_disposal` 新增断言——整行匹配 `onUnmounted(dispose)` 独立语句、`import { onUnmounted, ref }` 存在。先红后绿：移除接线 → 该用例 FAILED（其余 15 项 PASSED），还原后 `cmp` 逐字节一致、16/16 OK。
 - **依据**：Vue 3 `onUnmounted` 仅在 setup 同步阶段可注册；D-A-435「最保守 ≠ 无边界加码」——本项是死代码修复而非新增行为，故接线而不改动控制器逻辑。
+
+## D-A-447 匿名 / 管理路由成功路径审计写冲突覆盖成功响应（2026-11-30，无 T 编号，终态质量加固；承接审查交接 SUGGESTION-1，D-A-441 同族对称补齐）
+
+- **问题**：`AuthRoutes.kt` 三处（真人注册 :163、真人登录 :214、Agent 自助注册 :280）与 `GovernanceRoutes.kt` 管理员登录（:341）的成功审计仍为分事务裸 `db.transaction { audit.record(...) }`，且位于业务提交之后。调用方复用 `X-Openchat-Request-Id`（契约允许）时，第二次成功认证的审计 INSERT 触发 `api_request.request_id` 主键 UNIQUE 冲突 → SQLException 冒泡 → 路由外层 catch 回 `OCH-7002`；此时 `DeviceSessionService.issue` 已落库、明文令牌只在未发出的 view 中，用户看到内部错误并丢失令牌，留下孤儿 `device_session`。与 D-A-440 / D-A-441 已确立的「审计写失败不得覆盖主结果」直接矛盾（失败侧已 quiet、成功侧未 quiet）。
+- **决定（最保守）**：`AuditWriteSupport.kt` 新增 `recordSuccessAuditQuietly`（与 failure 版同型，stderr 前缀 `success audit write skipped`），四处成功审计块改用它。分事务结构不变（不触碰 D-A-125 取舍）；`GovernanceRoutes` 处置 / 封禁 / 解封三处与业务同事务的审计不动；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据（先红后绿）**：
+  - `GovernanceTest.reused request id on successful admin login still returns token and one audit row`：同一 request_id 两次成功管理员登录 → 均 200、`admin_token` 非空、`api_request` 按该 id 恰 1 行。
+  - `AuthSuccessAuditTest.reused request id on successful human login keeps token and one audit row`：先以 request_id R 注册（占用 R），再以同一 R 登录 → 200、`access_token` 非空、`device_session` 新增一行、`api_request` 恰 1 行。
+  - 定向两测试类 **PASSED / EXIT=0**（`da447-target.log`）；负向让 success 分支重抛 → **恰 2 个新用例 FAILED / EXIT=1**（`da447-negative.log`），`cmp` **RESTORED_IDENTICAL**、工作树零残留。
+- **依据**：规格 2.5「已登记错误码回显领域语义」与 D-A-440/441 口径；审计是旁路记录，不得让旁路失败改写主结果。

@@ -1083,4 +1083,31 @@ class GovernanceTest {
             ) shouldBe 1
         }
     }
+
+    // ---------------- D-A-447：成功审计写冲突不得覆盖成功响应 ----------------
+
+    @Test
+    fun `reused request id on successful admin login still returns token and one audit row`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val requestId = openchat.persistence.UuidV7.generate()
+            val body = """{"username":"$adminUsername","password":"$adminPassword"}"""
+
+            val first = client.adminPost("/sessions", token = null, body = body, requestId = requestId)
+            first.status shouldBe HttpStatusCode.OK
+            field(first.bodyAsText(), "admin_token")?.isNotBlank() shouldBe true
+
+            // 同一 request_id 二次成功登录：审计主键冲突不得顶替成功响应、不得丢失令牌（D-A-447）
+            val second = client.adminPost("/sessions", token = null, body = body, requestId = requestId)
+            second.status shouldBe HttpStatusCode.OK
+            field(second.bodyAsText(), "admin_token")?.isNotBlank() shouldBe true
+
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM api_request WHERE request_id = ?",
+                requestId,
+            ) shouldBe 1
+        }
+    }
 }

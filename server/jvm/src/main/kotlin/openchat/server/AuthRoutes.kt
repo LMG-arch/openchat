@@ -160,15 +160,14 @@ private fun Route.authV1(
                         )
                         throw exc
                     }
-                    db.transaction { connection ->
-                        audit.record(
-                            connection,
-                            authAuditRecord(
-                                requestId, view.accountId, null, endpoint, "ok", idempotencyKey,
-                                client, listOf("display_name", "username", "device_id"), now,
-                            ),
-                        )
-                    }
+                    recordSuccessAuditQuietly(
+                        db,
+                        audit,
+                        authAuditRecord(
+                            requestId, view.accountId, null, endpoint, "ok", idempotencyKey,
+                            client, listOf("display_name", "username", "device_id"), now,
+                        ),
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
@@ -211,15 +210,14 @@ private fun Route.authV1(
                         )
                         throw exc
                     }
-                    db.transaction { connection ->
-                        audit.record(
-                            connection,
-                            authAuditRecord(
-                                requestId, view.accountId, view.sessionId, endpoint, "ok", idempotencyKey,
-                                client, listOf("username", "device_id"), now,
-                            ),
-                        )
-                    }
+                    recordSuccessAuditQuietly(
+                        db,
+                        audit,
+                        authAuditRecord(
+                            requestId, view.accountId, view.sessionId, endpoint, "ok", idempotencyKey,
+                            client, listOf("username", "device_id"), now,
+                        ),
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
@@ -277,16 +275,15 @@ private fun Route.authV1(
                         )
                         throw exc
                     }
-                    db.transaction { connection ->
-                        audit.record(
-                            connection,
-                            authAuditRecord(
-                                requestId, view.accountId, view.credential?.credentialId, endpoint, "ok",
-                                idempotencyKey, client,
-                                listOf("source_identifier", "invite_code", "display_name"), now,
-                            ),
-                        )
-                    }
+                    recordSuccessAuditQuietly(
+                        db,
+                        audit,
+                        authAuditRecord(
+                            requestId, view.accountId, view.credential?.credentialId, endpoint, "ok",
+                            idempotencyKey, client,
+                            listOf("source_identifier", "invite_code", "display_name"), now,
+                        ),
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
