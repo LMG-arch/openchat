@@ -12589,3 +12589,6 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **实现 + 判据完成**：`OutboxStore.inspect()` 增加重复 messageId 检测（`seenIds` 集合；`duplicate` / `firstDuplicateLine` / `duplicateId`），与 malformed 同列 `OutboxLoad.Unreadable`，reason 点名「第 N 行 + 消息号」；文件保持原样。新增测试 `duplicate message ids in the outbox are fail-closed and never rewritten`（1 项）。
 - 定向 `:server:android:testDebugUnitTest --tests ServerStateStoreTest` **18 / 0**（`da455-target.log`，EXIT=0）；负向把 `duplicate > 0` 改 `duplicate < 0` → **恰 1 FAILED / 18**（`da455-negative.log`，EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **90 / 0 / 0**（89 → +1，`da455-full.log`，EXIT=0）。
 - **下一步**：commit → 跑 `dev check` → 合回 develop → 补记哈希。
+### D-A-455 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da455-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）；下一轮继续终态质量加固。
