@@ -5855,3 +5855,11 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 Android 通知文案状态。
 - **判据实测**：`AddressChangeTest` 5 → **8**（None 清除、Changed 暴露 message、仅 FAILED 继承）；定向 **8 / 0**（`D:/work/toolchain/tmp/da456-target.log` EXIT=0）；先红后绿（①`None`→"stale" ②去掉 phase 判定 → 恰 **2 FAILED / 8**，`da456-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **93 / 0 / 0**（90 → +3，`da456-full.log` EXIT=0）。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da456-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a456-address-notice` 0 tag）。
+
+## D-A-457 损坏的 server_id 文件被当作有效身份接受（2026-12-01，无 T 编号，Android 身份存储 fail-closed 审计；D-A-420 同族）
+
+- **问题**：`ServerIdentityStore.load()` 只检查 `server_id.txt` 非空白。文件被外部编辑 / 部分写入成任意文本或非 v7 UUID 时，`loadOrCreate()` 仍返回该值，并经 `MetadataServerModule` 作为稳定服务器 ID 对外发布，违反规则 2「全局不可变 ID 统一 UUID v7」与 D-A-420「身份存在但不可用时必须 fail-closed」。
+- **决定**：`load()` 增加 `isUuidV7(text)` 校验：`UUID.fromString(text).version() == 7` 且 `toString()` 与去空白后的原文逐字符相等（规范小写形态）；不满足返回 null → 既有 `IdentityStoreException`「不可读」fail-closed，不覆盖任何文件、不轮换信任根。
+- **依据**：规格 v1.1.3 AC-24 / 规则 2；生成路径 `newServerId` 保证 v7，非法值只能来自磁盘损坏或人工编辑；空白值原有测试已覆盖，本决定补齐「可读但非法」面。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件完整性逻辑、不新增文件格式。
+- **判据实测**：`ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **11 / 0**（`D:/work/toolchain/tmp/da457-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 11**（`da457-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **95 / 0 / 0**（93 → +2，`da457-full.log` EXIT=0）。

@@ -12627,3 +12627,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-457 实现与判据完成（2026-12-01）
+- 实现（提交 `b6412ef`）：`ServerIdentityStore.load()` 增加 `isUuidV7()` 校验（版本 7 + 规范小写原文逐字符相等），非法 → null → 既有 `IdentityStoreException` fail-closed；不覆盖文件。
+- 判据 `ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID）；定向 **11 / 0**（`da457-target.log`）；负向守卫改 `if (false)` → **恰 2 FAILED / 11**（`da457-negative.log`），`cmp RESTORED_IDENTICAL`；全模块 **95 / 0 / 0**（`da457-full.log`）。
+- **下一步**：`dev check` 运行中（`da457-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
