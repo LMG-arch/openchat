@@ -11979,3 +11979,10 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - ③ 正常普通文件回归 → 备份成功且清单含该媒体。
 - 负向：移除两处符号链接判断 → ① ② 红；还原后逐字节一致。
 - 定向 `:server:backup:test --tests ...` → 全量 backup → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-434 实现与判据完成（2026-11-30）
+- 实现：`BackupService.mediaSources()` 入口——`originals` 为符号链接即抛 `BackupException("OCH-7001", "数据根媒体目录为符号链接…")`；遍历中任一条目为符号链接即抛 `BackupException("OCH-7001", "媒体目录包含符号链接…")`。fail-closed 不读取、不产出部分包；正常普通文件语义不变。
+- 判据：新增 `BackupMediaSymlinkTest` **3 项**（媒体文件外链 → 抛错且外部字节不变、输出目录无外部内容；originals 目录外链 → 抛错；正常文件回归 → 成功且清单含 `originals/m1`）。
+- 定向 **3 / 0**（`da434-target.log` EXIT=0）；负向：两处守卫短路为 `false` → **2 FAILED / 3**（正常回归仍绿，`da434-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **56 PASSED / 0 FAILED**（53 → +3，`da434-full.log` EXIT=0）。
+- 实现与判据提交 `6097a1d`（首次提交因 CK-13 命中测试变量名 `secret` 被拒，改名为 `marker` 后通过）。下一步：`dev check`（后台 `da434-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
