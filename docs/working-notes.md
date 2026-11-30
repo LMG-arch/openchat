@@ -11706,3 +11706,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 负向：四处还原为直接 `resolve` → **3 FAILED / 5**（`da428-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
 - 全量 `:server:core:test --rerun-tasks` **200 tests / 0 failures / 0 errors**（`da428-full.log` EXIT=0）。
 - 下一步：`dev check` → 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-428 门禁与收口（2026-11-30）
+- 首轮 `dev check` 日志 `da428-dc.log` 仅有 1–4 段 `[PASS]` 且无收尾行（会话中断，非代码失败）；已在同工作树后台重跑 `da428-dc2.log` 一次通过。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da428-dc2.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1008 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`、零 `[FAIL]`）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
