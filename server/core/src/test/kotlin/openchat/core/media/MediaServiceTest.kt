@@ -382,6 +382,33 @@ class MediaServiceTest {
         retried.width shouldBe 5L
     }
 
+    @Test
+    fun `residual file from uncommitted completion is atomically replaced on retransmission`() {
+        val (db, dir) = openDb()
+        val media = service(db, dir)
+        val owner = account(db)
+        val content = pngBytes(7L, 9L)
+        val asset = requestImage(db, media, owner, byteSize = content.size.toLong())
+
+        // 模拟「文件已写、受理事务提交失败」留下的残留（KDoc 自愈契约，D-A-437）：
+        // DB 行仍 pending，磁盘已有无 DB 行的同名文件。残留比本次内容更长——
+        // 若实现改为 CREATE_NEW 则重传直接失败；若漏截断则成功但留下尾部旧字节。
+        val target = dir.resolve("media").resolve(asset.storageKey)
+        Files.createDirectories(target.parent)
+        val residual = ByteArray(content.size + 64) { 0x5A }
+        Files.write(target, residual)
+        media.byId(asset.mediaId).status shouldBe "pending"
+
+        // 重传同一 media_id：按相同 storage_key 原子覆盖替换，行转 available、事件恰一条
+        val completed = media.completeUpload(
+            db.connection, asset.mediaId, owner, content, Source.APP, null, t0,
+        )
+        completed.status shouldBe "available"
+        completed.sha256 shouldBe MediaService.sha256Hex(content)
+        Files.readAllBytes(target) shouldBe content
+        eventCount(db, "media.upload_completed") shouldBe 1
+    }
+
     // ---------- 受控读取：越权被拒（FR-MED-005 / 计划书 5.2 判据） ----------
 
     @Test

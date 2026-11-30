@@ -12014,3 +12014,41 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 分支 `feature/T-P8-08-d-a436-triage`（`b8cb3b1`）合回 `develop`，合并提交 **`ce8b2d2`**。仅文档改动，无代码 / 契约 / AC / CT 变更。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：`server/backup` 恢复对「数据根内普通目录被并发替换为链接」的 TOCTOU 窗口（先证实再修）；`MediaService` 上传写文件是否用 CREATE_NEW 防覆盖（先证实）。
+
+## 2026-11-30 D-A-437 开工：媒体上传落盘覆盖语义（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-media-upload-create-new`。
+- 候选来自 D-A-436 收口笔记：「`MediaService` 上传写文件是否使用 CREATE_NEW 防覆盖（先证实）」。
+
+### 已确认事实（首次定位）
+- `server/core/src/main/kotlin/openchat/core/media/MediaService.kt:204` 使用 `Files.write(target, content)`（默认 CREATE + TRUNCATE_EXISTING + WRITE）——若目标已存在则原地截断覆盖。
+- 目标文件名由服务端生成（UUIDv7），正常路径不可预知；需先读完整写入路径与媒体 ID 生成 / 去重逻辑，证实是否存在可预置同名文件的实际覆盖面，再决定是否修复。
+- 同族守卫已在 `MediaStorageKeyGuardTest` / `TranscriptionServiceTest` 覆盖路径穿越与外部文件读取，本候选只关注「同名已存在」的落盘语义。
+
+### 判据计划（先证实后施工）
+- 先读 `MediaService` 上传 / 写入完整方法与媒体 ID 生成点，确认目标名是否全局唯一、是否存在先查后写或重试复用同名的路径。
+- 若确认存在可覆盖面：改为 `StandardOpenOption.CREATE_NEW`（或先 `Files.exists` fail-closed 并抛既有 `OCH-*` 媒体错误），新增判据：预置同名文件 → 上传失败且原文件字节不变；正常上传回归。
+- 若证实不可达（ID 每次新生成且无重试复用）：按 D-A-435 / D-A-436「最保守 ≠ 无边界加码」只写 triage 结论，零代码改动。
+- 定向 `:server:core:test` → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+读 `MediaService.kt` 完整上传路径与媒体 ID 生成点 → 写实现或 triage 结论。
+
+### D-A-437 实现 / 判据 / 负向完成（2026-11-30）
+- 核实：`MediaService.completeUpload()` 的 `Files.write(target, content)` 默认覆盖是 KDoc 第 43-46 行文档化的「提交失败残留文件重传自愈（REPLACE_EXISTING）」契约；`media_id` / `storage_key` 均服务端生成，客户端不可预置。改 `CREATE_NEW` 会把自愈路径变成永久 `FileAlreadyExistsException` 死路 → **零生产代码改动**。
+- 判据：`MediaServiceTest` 新增 1 项 `residual file from uncommitted completion is atomically replaced on retransmission`（预置更长残留 → 重传成功、盘上字节逐字节等于本次内容、事件恰一条；同时锁住覆盖与截断）。
+- 定向 `:server:core:test --tests "openchat.core.media.MediaServiceTest"` **7 / 0**（`da437-target.log` EXIT=0）；负向临时改 `CREATE_NEW + WRITE` → **1 FAILED**（恰为新用例，`da437-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:core:test --rerun-tasks` **27 套件 / 203 tests / 0 failures**（`da437-full.log` EXIT=0）。
+- 下一步：`dev check`（`da437-dc.log`）→ 门禁证据 → 进度 / 决策 → 合回 develop。
+
+### D-A-438 候选甄别（2026-11-30，无代码改动）
+- 候选：`RestoreService` 第 44 行 `checkDataDirectories()` 与第 120-121 行切换之间的 TOCTOU 窗口。
+- 结论：需恢复运行期本地写权限；NIO 无法原子化「检查 + 切换」，缩小窗口仍可竞态且引入脆弱代码 → 不加守卫，登记 D-A-438。依据同 D-A-435 / D-A-436 威胁模型。
+- 下一步：等 `dev check`（`da437-dc2.log`）→ 门禁证据 → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-437 门禁与收口（2026-11-30）
+- `dev check` 首轮后台（`da437-dc2.log`）会话中断、无汇总；二轮 `da437-dc3.log` 因后台 10 分钟上限被截断（仅 3 段 `[PASS]`），弃用；三轮以 60 分钟预算重跑 **`da437-dc4.log`** → **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1011 文件**零命中；CK-14 OK）。
+- 截断后 `git status` 干净，无残留测试夹具。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
