@@ -12183,3 +12183,22 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 下一步：commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：账号级异步只读缓存 stale-response 残余（Android）；先证实再修。
 - D-A-442 分支 `feature/T-P8-08-d-a442-triage` 合回 `develop`，合并提交 **`83e35b7`**；仅文档改动，无需重跑门禁。
+
+## 开工笔记 2026-11-30（D-A-443：恢复流程未校验备份输出目录位于数据根之外，CFG-10 缺口）
+
+### 任务编号
+无 T 编号（终态质量加固；T-P8-02 仍缺席）。分支 `feature/T-P8-08-restore-backupdir-containment`。
+
+### 已坐实事实
+- `BackupService.createBackup` 校验 `packageDir` 在数据根之外（BackupService.kt:121）。
+- `MigrationWizard` 同时校验 `packageDir` 与 `backupOutputDir` 在目标数据根之外（MigrationWizard.kt:58/101）。
+- `RestoreService.restore` 只校验 `packageDir`（RestoreService.kt:45），**未校验 `options.backupOutputDir`**。
+- 后果：`OCH_BACKUP_DIR` 指到数据根内时，保护备份与 `openchat-restore-stage-*` 暂存目录会建在数据根内；失败路径 `deleteTree(staging)` 因 "数据根内且不在 tmp/" 直接返回（RestoreService.kt:489-491）→ 解包出的明文库快照 / 媒体块残留数据根内。违反 CFG-10 / 规格 10.16.5「备份输出目录在根目录之外」硬约束。
+
+### 决定（最保守）
+1. 预检阶段（`packageDir` 校验之后、任何写操作之前）新增 `isInsideRoot(options.backupOutputDir)` 拒绝，`rolledBack=false`，消息含「数据根」「之外」。
+2. 不改 `deleteTree`、不改其它校验、不新增错误码 / 路由 / 字段。
+3. 判据：新增 `RestoreBackupDirContainmentTest`——① 输出目录在数据根内 → 拒绝、根内零新增（无暂存 / 保护目录）、`dbFile` 不存在；② 输出目录 == 数据根 → 拒绝；③ 根外正常目录 → 恢复成功（回归）。负向：移除校验 → ①② FAILED。
+
+### 下一步
+写实现 → 写判据 → 定向测试 → 负向 → 全量 backup → dev check → 合回 develop。
