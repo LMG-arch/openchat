@@ -12779,3 +12779,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 判据 `ServerNotificationTest` 9 → **12**（本次原因进入 subText；替换旧提示；非 FAILED phase 与 `forState` 等价）；定向 **12 / 0 / 0**（`da461-target.log` EXIT=0）。
 - 当前改动已 `git stash`（stash@{0} da461-wip），待 D-A-460 门禁通过、合并后在新分支 pop 并提交。
 - **门禁**：D-A-460 首两轮后台运行 10 分钟被时限杀掉（`da460-dc.log` 430 行、`da460-dc2.log` 430 行，均为扫描阶段进度点）；已以 30 分钟后台时限重跑 → `da460-dc3.log`（`bhcm4puk5`）。
+
+### D-A-460 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da460-dc3.log`；unit 974 / 0、contract 23 / 0、CK-08 702 文件、CK-13 扫描面 1017 文件零命中、CK-14 OK）。dc.log / dc2.log 为 10 分钟后台时限截断，弃用。
+- **下一步**：commit 门禁证据 → 合回 `develop`（--no-ff）→ 补记哈希 → 新分支 `feature/T-P8-08-d-a461-failed-reason` pop stash 实现 D-A-461。
