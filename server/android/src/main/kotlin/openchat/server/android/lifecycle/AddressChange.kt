@@ -67,3 +67,22 @@ fun AddressNotice.notificationText(): String? = when (this) {
  */
 fun startAddressNotice(restored: ServerLifecycleState): String? =
     restored.lastError.takeIf { restored.phase == ServerPhase.FAILED }
+
+/**
+ * The address notice after one network evaluation for [phase] (D-A-460).
+ *
+ * Network callbacks may rewrite the notice only while a run is live (STARTING/RUNNING):
+ * that is when the subtext describes whether the bound address is still reachable, and
+ * [AddressNotice.None] must clear it once the interface recovers (D-A-456). In FAILED the
+ * subtext is the failure reason from [startAddressNotice]; a callback fires with
+ * `bound == null` in that phase, evaluates to [AddressNotice.None], and would otherwise
+ * erase the only explanation of why the server stopped.
+ */
+fun nextAddressNotice(
+    phase: ServerPhase,
+    current: String?,
+    evaluated: AddressNotice,
+): String? = when (phase) {
+    ServerPhase.STARTING, ServerPhase.RUNNING -> evaluated.notificationText()
+    ServerPhase.STOPPED, ServerPhase.STOPPING, ServerPhase.FAILED -> current
+}

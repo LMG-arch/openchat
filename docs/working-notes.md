@@ -12746,9 +12746,40 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 2. 不新增通知文案、不改 `ServerNotifications`、不改生命周期、零契约 / 路由 / 字段 / 错误码 / 事件改动。
 3. 判据 `AddressChangeTest` 新增 3 项：FAILED + 既有原因 + None 评估 → 原因保留；RUNNING + 既有提示 + None → 清空；STARTING + Changed → 新提示覆盖。先红后绿（把函数改为无条件返回 evaluated → FAILED 用例 FAILED）。
 
+### 实现与判据完成（2026-12-01）
+- 实现（提交 `c2f8cc2`）：`AddressChange.kt` 新增纯函数 `nextAddressNotice(phase, current, evaluated)`（STARTING/RUNNING 采用评估结果，其余 phase 保留）；`OpenchatServerService.refreshNetwork()` 改用它，导入 `notificationText` → `nextAddressNotice`。
+- 判据 `AddressChangeTest` 8 → **11**；定向 **11 / 0**（`da460-target.log` EXIT=0）；负向函数改为无条件 `evaluated.notificationText()` → **恰 1 FAILED / 11**（`da460-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **101 / 0 / 0**（98 → +3，`da460-full.log` EXIT=0）。
+- **下一步**：`dev check` 运行中（`da460-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
+
+## 2026-12-01 D-A-461 计划：启动过程中的新失败原因不进入通知（无 T 编号）
+
+### 已坐实事实
+- `handleStart` 在以下路径调用 `enterFailed(reason)`：地址无效（:122）、启动被拒（:130）、outbox 读失败（:137）、模块未装配（:145）、runtime 启动失败（:158）。
+- `enterFailed`（:220-231）把 reason 写入生命周期 `lastError` 并 POST 通知，但 `ServerNotifications.forState(...)` 的 subText 只取 `addressNotice`；`addressNotice` 在此前只在 :119 由 `startAddressNotice(restored)` 赋值，因此本次启动新产生的失败原因不会出现在通知里（用户只看到「已异常停止」），除非上一次运行恰好也是 FAILED。
+- FAILED 通知的 text 固定不含 lastError（审查交接 SUGGESTION-1 已指出原因只在 subText）。
+
+### 决定（最保守）
+1. `enterFailed(reason)` 在 `postNotification` 前把 `addressNotice = reason`（本次失败原因覆盖任何旧地址提示）；成功路径与 `handleStart` :119 的语义不变。
+2. 不改通知文案 / 布局 / 动作，不改生命周期类型，零契约改动。
+3. 判据：为 `enterFailed` 的「通知文本选择」抽取可测纯函数（或直接断言 `ServerNotifications.forState(FAILED, reason)` 的 subText 为本次 reason）；新增用例断言 FAILED 通知携带本次 reason、且 D-A-460 的网络回调保留语义不受影响；先红后绿。
+
 ### 下一步
-等 D-A-459 `dev check`（`da459-dc2.log`）通过并合并后，在新分支 `feature/T-P8-08-d-a460-failed-notice` 实现。
+等 D-A-460 `dev check` 通过并合并后，在新分支 `feature/T-P8-08-d-a461-failed-reason` 实现（实现时先确认 `ServerNotifications.forState` 的现有结构再定最小 seam）。
 
 ### D-A-459 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a459-start-failure-leak` 以 `705cd43`（实现+判据）/ `051def7`（门禁续跑笔记）/ `17d1ff5`（D-A-460 计划）/ `8ed5d15`（门禁证据与进度）合回 `develop`，合并提交 **`8b5e621`**；`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da459-dc2.log`，unit 974 / 0）。工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一轮做 D-A-460（审查交接 SUGGESTION-1）。
+
+## 2026-12-01 D-A-460 门禁续跑（实际执行中）
+- 首轮 `da460-dc.log` 430 行仅进度点、零阶段标记，按既往口径弃用；已用子 shell 局部 env（venv-contract Python + PYTHONPATH + OPENCHATCTL_GRADLE_HOME + OPENCHATCTL_JAVA_HOME + GRADLE_USER_HOME + TMP）后台重跑 → `da460-dc2.log`。
+- **下一步**：dc2 通过 → commit 门禁证据 → 合回 develop（--no-ff）→ 补记哈希 → 开 `feature/T-P8-08-d-a461-failed-reason` 实现 D-A-461（enterFailed 写 addressNotice）。
+
+### D-A-461 实现与定向判据（已完成，待落分支）
+- 实现：`ServerNotifications.forFailure(state, reason)`（FAILED 的 subText 取本次 reason，其余委托 `forState`）；`enterFailed` 先 `addressNotice = reason`（使 D-A-460 的 FAILED 网络回调保留语义也指向本次原因）再 `postNotification(forFailure(...))`。
+- 判据 `ServerNotificationTest` 9 → **12**（本次原因进入 subText；替换旧提示；非 FAILED phase 与 `forState` 等价）；定向 **12 / 0 / 0**（`da461-target.log` EXIT=0）。
+- 当前改动已 `git stash`（stash@{0} da461-wip），待 D-A-460 门禁通过、合并后在新分支 pop 并提交。
+- **门禁**：D-A-460 首两轮后台运行 10 分钟被时限杀掉（`da460-dc.log` 430 行、`da460-dc2.log` 430 行，均为扫描阶段进度点）；已以 30 分钟后台时限重跑 → `da460-dc3.log`（`bhcm4puk5`）。
+
+### D-A-460 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da460-dc3.log`；unit 974 / 0、contract 23 / 0、CK-08 702 文件、CK-13 扫描面 1017 文件零命中、CK-14 OK）。dc.log / dc2.log 为 10 分钟后台时限截断，弃用。
+- **下一步**：commit 门禁证据 → 合回 `develop`（--no-ff）→ 补记哈希 → 新分支 `feature/T-P8-08-d-a461-failed-reason` pop stash 实现 D-A-461。
