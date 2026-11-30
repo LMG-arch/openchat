@@ -5697,3 +5697,4 @@
 - **判据**：新增定向测试——路径① 同 request_id 二次执行 → `PipelineRejection(OCH_7002)`、业务表零新增、审计行恰一行且内容不变；路径② 同 request_id 同幂等键重试 → 重放成功、审计行恰一行；负向先红后绿（还原修复后测试失败）。
 - **依据**：手册 2.13「每个到达认证后的请求恰好一行审计、审计行只追加不修改」；幂等 AC（同键同参返回首次结果）；工程硬约束「稳定机器可读错误码、失败不留部分可见状态」。选择「同逻辑请求跳过重复行」而非「一律拒绝」，是因为后者会用平台错误破坏正常幂等重试，且无法在保留不可变首行的前提下写入第二行。
 - **影响**：零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；仅 `server/core` 审计写路径与重放分支。
+- **门禁证据（2026-11-30）**：`dev check` **ALL 13 STAGES GREEN (CK framework enforced) / `EXIT=0`**（`D:/work/toolchain/tmp/da440-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；JVM 全模块 BUILD SUCCESSFUL；CK-13 全量扫描面 **1011 文件**零命中；CK-14 OK）。定向负向先红后绿与 `cmp` 还原证据见 `da440-neg-replay.log` / `da440-neg-failaudit.log`。合回 `develop` 后工作树零未提交改动。
