@@ -11661,3 +11661,8 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 负向②：移除 `rollbackPartialIdentity()` → **1 FAILED / 9**（`da427-negative2.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
 - 全量 `:server:android:testDebugUnitTest --rerun-tasks` **9 套件 / 80 tests / 0 failures / 0 errors**（73 → +7，`da427-full.log` EXIT=0）。
 - 下一步：`dev check`（后台 `da427-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-427 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da427-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1006 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
+- 环境：`D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`；工作树干净，后台一次通过。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
