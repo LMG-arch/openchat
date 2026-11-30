@@ -12640,3 +12640,21 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-457 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a457-server-id-validate` 以 `ad50732` / `b6412ef` / `5d0ae82` / `f9ccc6f` 合回 `develop`，合并提交 **`8e538d8`**；工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固（D-A-458）。
+
+## 2026-12-01 D-A-458 开工：损坏 / 不配对的身份密钥被当作完整身份接受（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-420 / D-A-457 身份存储 fail-closed 审计。分支 `feature/T-P8-08-d-a458-keypair-validation`。零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `ServerIdentityStore.load()`（:56-67）读取公私钥后只检查「非空」，不校验能否解析为 EC 密钥、是否成对；直接把 `fingerprint(publicKey)` 作为 `certFingerprint` 发布。
+- 后果：① 公钥字节损坏 → 指纹静默改变，对端已 pin 的指纹失效，正是 D-A-420 禁止的「静默轮换信任根」；② 私钥字节损坏 / 与公钥不配对 → 身份实际不可用（无法签名）却仍被报告为完整。
+
+### 决定（最保守）
+1. `load()` 增加 `isUsableKeyPair(publicBytes, privateBytes)`：用 `KeyFactory("EC")` 分别解析 X.509 公钥与 PKCS#8 私钥，再用私钥对固定探针做 `SHA256withECDSA` 签名、用公钥验签；任一步失败 / 验签不通过 → `false`。
+2. 不可用 → 返回 null → 既有 `IdentityStoreException` fail-closed，不覆盖任何文件、不轮换信任根。
+3. 不改生成器、不改文件格式、不改 `loadOrCreate()` 完整性逻辑。
+4. 判据：`ServerIdentityStoreTest` 新增 2 项（公钥字节损坏、公私钥来自不同安装 → 均抛 `IdentityStoreException` 且三文件逐字节不变）；先红后绿。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
