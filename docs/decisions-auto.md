@@ -5890,3 +5890,10 @@
 - **依据**：地址提示只对活运行态有意义；FAILED 的 subText 是 `startAddressNotice(restored)` 写入的唯一失败原因，不应被与失败无关的网络事件抹掉（审查交接 SUGGESTION-1）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 Kotlin 源码与单测。
 - **判据实测**：`AddressChangeTest` 8 → **11**（FAILED + 既有原因 + None 评估 → 原因保留；RUNNING + 既有提示 + None → 清空；STARTING + Changed → 采用新提示）；定向 **11 / 0**（`D:/work/toolchain/tmp/da460-target.log` EXIT=0）；**先红后绿**：函数改为无条件 `evaluated.notificationText()` → 恰 **1 FAILED / 11**（`da460-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **101 / 0 / 0**（98 → +3，`da460-full.log` EXIT=0）。
+
+## D-A-461 启动期新失败原因进入通知 subText（2026-12-01，Android 前台服务终态加固；审查交接 SUGGESTION-1 后续）
+- **问题**：`handleStart` 各失败路径调用 `enterFailed(reason)`；`enterFailed` 只把 reason 写入生命周期 `lastError` 并 POST `ServerNotifications.forState(state, addressNotice)`，而 subText 只取 `addressNotice`，后者仅在 :119 由 `startAddressNotice(restored)` 赋值。本次启动新产生的失败原因（地址无效 / 启动被拒 / outbox 不可读 / 模块未装配 / runtime 启动失败）因此不出现在通知里，用户只看到「已异常停止」。
+- **决定**：在 `ServerNotifications` 增加 `forFailure(state, reason)`——FAILED 通知的 `addressNotice` 取本次 `reason`，其余委托 `forState`；`enterFailed(reason)` 改为 `postNotification(ServerNotifications.forFailure(lifecycle.state, reason))`，不再依赖字段旧值。成功路径与 `startAddressNotice(restored)` 语义不变，D-A-460 的「非活运行态保留当前提示」在 enterFailed 之外仍然成立。
+- **依据**：失败原因是用户唯一可得的诊断信息，且 `lastError` 已含同一字符串；显式参数避免字段时序依赖，纯函数可直接单测。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / 通知文案 / 布局 / 动作改动；仅 Kotlin 源码与单测。
+- **判据计划**：`ServerNotificationTest` 新增 FAILED + reason → `addressNotice == reason`、`action == RESTART`、`text` 不变；非 FAILED phase 委托 `forState`。先红后绿：`forFailure` 临时改为 `forState(state, null)` → 新用例 FAILED，恢复后逐字节相同。
