@@ -11986,3 +11986,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 定向 **3 / 0**（`da434-target.log` EXIT=0）；负向：两处守卫短路为 `false` → **2 FAILED / 3**（正常回归仍绿，`da434-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
 - 全量 `:server:backup:test --rerun-tasks` **56 PASSED / 0 FAILED**（53 → +3，`da434-full.log` EXIT=0）。
 - 实现与判据提交 `6097a1d`（首次提交因 CK-13 命中测试变量名 `secret` 被拒，改名为 `marker` 后通过）。下一步：`dev check`（后台 `da434-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-434 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da434-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 695 文件、CK-13 扫描面 **1011 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：`RestoreService` / `BackupService` 对硬链接与挂载点边界的处理（`Files.isSymbolicLink` 不覆盖硬链接；先证实再修）；Android 侧文件存储的同类路径边界；账号级异步只读缓存残余。先证实再修，不得放宽 AC / CT。
