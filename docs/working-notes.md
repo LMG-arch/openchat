@@ -12451,3 +12451,28 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 分支 `feature/T-P8-08-d-a450-restore-session` 以 `94bb45d`（计划）/ `e207756`（实现 + 判据）/ `aa8aa66`（决策与门禁）合回 `develop`，合并提交 **`5a0af5c`**。
 - 工作树零未提交改动；下一 T 仍为 **T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：`stopIntent` 新进程默认根（调用约定）；控制台其余页面晚到响应残余；存储层继续扫读。
+
+## 2026-12-01 D-A-451 开工：退出账号失败时内存态与 lastActive 未清理，自动恢复会「复活」已退出账号（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-450 的同族生命周期审计。分支拟用 `feature/T-P8-08-d-a451-signout-cleanup`。
+- 零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `SessionController.signOut()` 顺序为 `closeLive()` → `scoped.clearActive()`（可能抛 `PersistenceException`）→ `scoped.deactivate()` → `registry.clearLastActive()` → `activeAccount = null`。
+- 落盘擦除失败时抛异常，后三步全部跳过：`scoped.active` 仍指向旧账号、`registry.lastActive()` 仍存在、`sessions.activeAccount` 非空；`AppViewModel.signOut()` 只把 UI 置空并显示「本地会话清理失败」。
+- D-A-450 之后冷启动会按 `lastActive` 自动恢复——用户明确退出但擦除失败时，下次启动会被自动登录回该账号，违背退出意图。
+
+### 决定（最保守）
+1. `signOut()` 调整顺序：先 `closeLive()`，再尝试 `clearActive()`（捕获失败），随后**无条件** `deactivate()` + `clearLastActive()` + `activeAccount = null`，最后把捕获的失败重新抛出，保持 UI「清理失败」语义。
+2. 不改变 `clearActive` 的整前缀原子擦除，不改 `KeyValueStore` API。
+3. 判据：扩展 `TransientStateResetTest` 失败用例断言 `sessions.activeAccount == null`、`scoped.active == null`、`registry.lastActive() == null`；`StartupSessionRestoreTest` 新增「擦除失败退出后再次选择仅客户端不自动恢复」。先红后绿。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 → dev check → 合回 develop。
+
+### D-A-451 实现、判据与门禁完成（2026-12-01）
+- 实现（提交 `3cc8f70`）：`SessionController.signOut()` 擦除失败仍无条件 `deactivate` + `clearLastActive` + 清 `activeAccount`，随后重抛失败；原子擦除与 `KeyValueStore` API 不变。
+- 判据：`TransientStateResetTest` 失败用例新增 4 项内存态断言；`StartupSessionRestoreTest` 新增 `FailingWipeStore` 场景「失败退出后再次仅客户端不复活」。定向 **10 / 0**；负向还原旧顺序 → **恰 2 FAILED**，`cmp RESTORED_IDENTICAL`；全模块 **324 / 0 / 0**。
+- 决策 D-A-451 已登记；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da451-dc.log`；unit **974 / 0**；contract **23 / 0**）。
+- **下一步**：commit 决策与笔记 → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

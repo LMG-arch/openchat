@@ -5802,3 +5802,13 @@
   3. 删除 `AppContainer.restoreSession()`（逻辑移入 VM，避免同名死代码重复）。
 - **判据（先红后绿）**：新增 `StartupSessionRestoreTest` 4 项——有效会话在仅客户端模式恢复 Home + live=1 + 提示；过期会话被拒 → `ServerSelection`、会话命名空间撤销、`lastActive` 与 `session.device` 数据保留；无 `lastActive` 不变；组合模式不恢复且停留 `ServerHost`。定向 **4 / 0**；负向移除 `selectMode` 中的调用 → **恰 1 项 FAILED**（恢复用例），`cmp` **RESTORED_IDENTICAL** 后重跑 4 / 0；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **323 / 0 / 0**。
 - **依据**：AC-12「App 杀进程可恢复」与既有 `restoreSession` 文档化意图；模式初始化顺序优先于自动跳转，组合模式不扩大改动。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-451 退出账号擦除失败时内存态与 lastActive 未清理，自动恢复会「复活」已退出账号（2026-12-01，无 T 编号，生命周期审计；D-A-450 同族）
+
+- **问题**：`SessionController.signOut()` 顺序为 `closeLive()` → `scoped.clearActive()` → `deactivate()` → `registry.clearLastActive()` → `activeAccount = null`。落盘擦除抛 `PersistenceException` 时后三步全部跳过：命名空间仍激活、`lastActive` 仍在、`sessions.activeAccount` 仍非空；`AppViewModel.signOut()` 只清 UI 并显示「本地会话清理失败」。D-A-450 接通冷启动自动恢复后，用户明确退出但擦除失败时，**下次启动会按残留 `lastActive` 自动登录回该账号**，直接违背退出意图；同时内存态与 UI 不一致（D-A-404 / D-A-425 同族）。
+- **决定（最保守）**：`signOut()` 先 `closeLive()`，尝试 `clearActive()` 并捕获失败，随后**无条件** `scoped.deactivate()` + `registry.clearLastActive()` + `activeAccount = null`，最后把捕获的失败原样重抛（UI 仍报「清理失败」）。`clearActive` 的整前缀原子擦除与 `KeyValueStore` API 不变；不新增错误码 / 字段。
+- **判据（先红后绿）**：
+  - `TransientStateResetTest` 失败用例新增断言：`sessions.activeAccount == null`、`scoped.active == null`、`registry.lastActive() == null`、live 0。
+  - `StartupSessionRestoreTest` 新增「擦除失败退出后再次选择仅客户端不自动恢复」：`FailingWipeStore`（`removeAll` 抛异常，读写正常）→ `signOut()` 报失败 → `selectMode(CLIENT_ONLY)` 仍停留 `ServerSelection`、无 live。
+  - 定向两测试类 **10 / 0**；负向还原旧顺序 → **恰 2 项 FAILED**（上述两例），`cmp` **RESTORED_IDENTICAL** 后重跑 10 / 0；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **324 / 0 / 0**。
+- **依据**：AC-12 / 退出语义；D-A-343 原子擦除不变，仅调整失败后的收尾顺序。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

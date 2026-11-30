@@ -94,13 +94,25 @@ class SessionController(
         activeAccount = null
     }
 
-    /** Sign out of the active account and wipe its cached namespace. */
+    /**
+     * Sign out of the active account and wipe its cached namespace.
+     *
+     * D-A-451: the in-memory sign-out must complete even when the wipe fails.
+     * Leaving the namespace active or the last-active marker behind would let the
+     * next launch auto-restore (D-A-450) an account the user explicitly signed out
+     * of. The wipe error is still rethrown so the UI can report "清理失败".
+     */
     fun signOut() {
         closeLive()
-        if (scoped.active != null) scoped.clearActive()
+        val hadActive = scoped.active
+        var wipeFailure: Throwable? = null
+        if (hadActive != null) {
+            runCatching { scoped.clearActive() }.onFailure { wipeFailure = it }
+        }
         scoped.deactivate()
         registry.clearLastActive()
         activeAccount = null
+        wipeFailure?.let { throw it }
     }
 
     private fun isUnexpired(session: StoredDeviceSession): Boolean {
