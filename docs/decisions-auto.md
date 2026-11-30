@@ -5728,3 +5728,15 @@
 - **决定**：预检阶段在 `packageDir` 校验之后、任何写操作（保护备份 / 暂存解包）之前新增 `dataRoot.isInsideRoot(options.backupOutputDir)` 拒绝，与原包目录校验同形：`RestoreException(rolledBack = false)`，消息指出目录在 `OCH_DATA_DIR` 之内并要求指到根外；不新建错误码、不改 `deleteTree`、不放宽任何既有判据。
 - **判据**：新增 `RestoreBackupDirContainmentTest` **3 项**——① 输出目录在数据根内 → 拒绝、输出目录未创建、数据根条目集不变、`dbFile` 不存在；② 输出目录 == 数据根 → 拒绝、条目集不变；③ 根外正常目录 → 恢复成功（回归）。负向：守卫短路为 `false` → ①② FAILED、③ PASSED，还原后逐字节一致。
 - **依据**：规格 10.16.5 / CFG-10（备份输出目录在数据根之外，硬约束 6）；`BackupService` / `MigrationWizard` 已确立同口径校验，`RestoreService` 属遗漏点而非设计取舍；白名单硬门禁零新增路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+## D-A-444 账号级异步只读缓存 stale-response 残余甄别（2026-11-30，无代码改动）
+
+- **问题**：D-A-439 / D-A-441 收口点名「账号级异步只读缓存 stale-response 残余（Android）」，需证实账号切换后旧账号的晚到只读响应是否会写入新账号 UI / 缓存。
+- **核对证据**：
+  - `AppViewModel` 42 处 `scope.launch`，全部账号级只读加载均在写 UI 前做「token 单调匹配 + `activeAccount.key` 匹配」双条件判定（`ownsProfile` / `ownsRelations` / `ownsConversationList` / `ownsMessagePage` / `ownsMomentFeed` / `ownsMomentDetail` / `ownsPersonalSpace` / `ownsGroupList` / `ownsGroupDetail` / `ownsComposerDraft` / `ownsAccountStatusLoad` / `ownsAccountDeletionLoad` / `ownsVoicePlayback`），晚到响应丢弃。
+  - `resetTransientState()` 统一 bump 全部 token（含账号状态 / 注销 / 语音播放 / 服务器探测），账号切换与登出均调用。
+  - `loadCredential()` 为同步本地读，无晚到面。
+  - `AccountScopedStore` 所有操作 `@Synchronized`，`getFor` 跨账号即抛 `CrossAccountAccessException`，`clearActive` 整前缀原子清除；`VoiceClipCache` 键全局唯一且切换时 `clear()`（D-A-436）。
+- **决定**：无可复现缺陷，按 D-A-435「最保守 ≠ 无边界加码」不新增守卫、不改代码；仅登记甄别结论。
+- **影响**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **后续候选**：Android 异步**写**路径（草稿 / 媒体 / 语音上传）在账号切换瞬间的落盘归属；`web/console` 其它页面晚到响应残余。
