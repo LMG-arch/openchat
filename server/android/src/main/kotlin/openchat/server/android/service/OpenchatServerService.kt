@@ -28,6 +28,7 @@ import openchat.server.android.runtime.ServerMetadataRuntime
 import openchat.server.android.runtime.ServerModuleRegistry
 import openchat.server.android.runtime.ServerStartResult
 import openchat.server.android.store.DataRoot
+import openchat.server.android.store.DataRootSelection
 import openchat.server.android.store.OutboxStore
 import openchat.server.android.store.ServerStateStore
 import java.io.File
@@ -223,11 +224,15 @@ class OpenchatServerService : Service() {
     }
 
     private fun configureStore(intent: Intent) {
-        val requestedRoot = intent.getStringExtra(EXTRA_DATA_ROOT)
-        val root = when {
-            !requestedRoot.isNullOrBlank() -> DataRoot.of(requestedRoot)
-            else -> DataRoot.of(File(filesDir, DEFAULT_DATA_DIRECTORY).absolutePath)
-        }
+        // A command without EXTRA_DATA_ROOT must keep the root already in use
+        // (D-A-449): stopIntent / redelivered commands may omit it, and falling
+        // back to the default root would persist state and recover the outbox in
+        // a different directory than the live runtime uses.
+        val root = DataRootSelection.choose(
+            requested = intent.getStringExtra(EXTRA_DATA_ROOT),
+            current = if (::dataRoot.isInitialized) dataRoot.root else null,
+            defaultPath = File(filesDir, DEFAULT_DATA_DIRECTORY).absolutePath,
+        )
         dataRoot = root
         root.root.toFile().mkdirs()
         stateStore = ServerStateStore(root)

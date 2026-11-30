@@ -5780,3 +5780,14 @@
   - 附带复核 `DraftStore.load()` / `MomentDraftStore.load()` 对本地草稿 JSON 解码失败返回 null：属 D-A-356 已文档化的「本地草稿为 UI 缓存，损坏即视为无草稿」权衡，影响仅为草稿恢复丢失、不触及凭据 / 队列 / 跨账号边界，按 D-A-435「最保守 ≠ 无边界加码」不加守卫。
 - **决定**：无可复现的高影响缺陷；仅登记甄别结论，零生产代码 / 测试 / 契约 / AC / CT 改动。
 - **后续候选**：继续从存储层 / 生命周期审计找可复现缺陷，先证实再修。
+
+## D-A-449 前台服务无数据根命令静默回退默认根，状态 / 队列写到错误目录（2026-12-01，无 T 编号，存储层 / 生命周期审计）
+
+- **问题**：`OpenchatServerService.configureStore(intent)` 原逻辑为「`EXTRA_DATA_ROOT` 非空则用之，否则一律回退到 `filesDir/openchat`」。`onStartCommand` 对每条命令都先调用它，再分发。`stopIntent(context)` / `restartIntent(context)` 不带 `EXTRA_DATA_ROOT`（`OpenchatServerService.kt:407-419`），通知动作 PendingIntent 虽带，但任何未带该 extra 的停止 / 重投命令都会在服务已用自定义数据根运行时把 `stateStore` / `outboxStore` 重新指向默认根：
+  - `handleStop()` 随后的 `persistState()` 把 STOPPED 写进**错误的数据根**，真实根仍留着 `RUNNING` 记录，下次启动 `ServerStateStore.load()` 将其读作未正常停止（`lastError` 误报）；
+  - 同一次命令里的 `recoverOnStartup()`（START 路径）会在**错误根**上恢复并回写未确认队列，违背「所有运行期数据收拢到唯一数据根」与 AC-24「根目录外无散落持久化文件」的语义（数据分散到两个根）。
+  - 运行中的 `runtime` 仍持有原根，于是状态 / 队列与实时服务发生分叉。
+- **决定（最保守）**：新增纯函数 `server/android/.../store/DataRootSelection.kt`，选择优先级为「显式非空 `requested` > 已配置的 `current` > `defaultPath`」；服务 `configureStore` 改为委托该函数，`current = if (::dataRoot.isInitialized) dataRoot.root else null`。无 extra 的命令不再把已选定的根改回默认根；显式不同根仍按新根重新装配（保持既有能力）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不新增 Intent extra、不改变对外 API。
+- **判据（先红后绿）**：新增 `server/android/src/test/.../store/DataRootSelectionTest.kt` 5 项——显式根优先；缺失根保留已配置根（本缺陷面）；空白 extra 视同缺失并保留已配置根；无已配置根时回退默认；显式非法根仍被 `DataRoot` 拒绝。定向 `:server:android:testDebugUnitTest --tests DataRootSelectionTest` **5 / 0 / BUILD SUCCESSFUL**；负向把函数还原为「忽略 current」→ **恰 2 项 FAILED**（缺失 / 空白两例），`cmp` **RESTORED_IDENTICAL** 后重跑 **5 / 0**；全模块 `:server:android:testDebugUnitTest` **85 / 0**。
+- **依据**：工程规则 6「所有运行期数据收拢到唯一数据根目录」与 AC-24；计划书手机服务器数据根约束。`server/android` 属条件包含模块，JVM `dev check` 不编译，故以模块定向测试为判据。
+- **附带甄别（不修）**：`ServerLifecycle` 的 STARTING → `AlreadyActive` → `enterFailed` 路径看似会停掉启动中的服务，但 `handleStart` 已在 `RUNNING` 前置幂等短路（`:101-104`），且 `onStartCommand` 主线程串行 + `runtime.start` 同步返回，STARTING 期间不可重入，故不构成可复现缺陷；`stopIntent` 在服务已被系统回收后的全新进程里仍会取默认根，属「页面须与服务同进程 / 传自定义根」的既有调用约定，登记为后续候选而非本轮扩大改动。
