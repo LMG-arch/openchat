@@ -5583,3 +5583,10 @@
 - **决定**（最保守）：`of()` 在绝对路径校验后增加 `normalized.parent == null` 判据，抛 `PersistenceException(OCH_1007)`，消息含 `OCH_DATA_DIR` / `CFG-64` / `CFG-10` / 「不能是文件系统根目录」。非根路径、默认路径解析、固定子目录、tmp 清理、`isInsideRoot` 全部不动。
 - **依据**：规格 v1.1.3 10.16（数据根与固定子目录）与 CFG-10（备份在根外）；计划书对输入错误要求显式错误码而非运行时异常；OCH-1007 为既有配置输入错误码。零新增路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **判据**：`DataRootTest` 17 → 18（文件系统根被拒且消息点名 CFG-64 / 根目录）。定向 18 / 0（`da423-target.log`）；负向守卫置否 → 1 FAILED / 18（恰为新用例，`da423-negative.log`）；全量 persistence **66 tests / 0 failures**（`da423-full.log`）。
+
+## D-A-424 恢复清单路径必须落在基准目录之内（2026-11-30）
+
+- **问题**：`RestoreService.readAndVerify()` 用 `packageDir.resolve(entry.path)`、`stagePackage()` 用 `mediaRoot.resolve(entry.path.replace('\','/'))`、`verifyRestored()` 用 `dataRoot.mediaDir.resolve(...)`，三处都直接采信包内 `manifest.json` 的路径字符串，**无相对性与包含校验**。清单含 `../` 或绝对路径时解析结果越出包目录 / 暂存目录 / 媒体目录：可读取包外任意文件，解包阶段还可向暂存目录之外写任意文件。`manifest.json` 是恢复侧唯一入口，攻击者 / 损坏包均可控制其中路径。
+- **决定**（最保守，纯 backup 模块）：新增 `ManifestPathGuard` 纯函数守卫——空 / 空白、非法路径、绝对路径、`resolve().normalize()` 后不 `startsWith(base)`、或等于 base 本身一律拒绝；`firstProblem(manifest, packageBase, mediaBase)` 覆盖 `database.path`、`media[].path`（基准媒体目录）与 `media[].chunks[].path`（基准包目录），返回带字段名的首个问题。`restore()` 在版本判定之后、`BackupVerifier` 之前调用，**先于保护备份 / 解包 / 任何数据改动**；三处解析同时改走私有 `resolveWithin` 作为纵深防御。正常相对路径语义与既有七步流程不变。
+- **依据**：规格 v1.1.3 10.11（备份格式与安全）与工程数据根边界硬约束；清单是外部输入，路径必须机械校验；与 D-A-421/422/423 已确立的「路径边界越界即拒绝」原则一致。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **证据（2026-11-30）**：定向 `:server:backup:test --tests "openchat.backup.RestorePathTraversalTest" --rerun-tasks` **6 / 0**（`D:/work/toolchain/tmp/da424-target.log` EXIT=0）；负向移除预检调用 → **4 FAILED / 6**（媒体 / 数据库 / 分块 / 绝对路径四例，纯函数与正常路径两例仍绿，`da424-negative.log` EXIT=1），Edit 还原后全量 `:server:backup:test --rerun-tasks` **4 套件 / 37 tests / 0 failures / 0 errors**（31 → +6，`da424-full.log` EXIT=0）。
