@@ -11567,3 +11567,58 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-425 收口
 - D-A-425 已合回 `develop`（合并 `62f61e9`：`1051197` 计划 / `d6604c3` 实现+判据 / `176bc8a` 门禁证据与决策 / `afa15a2` 进度）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续审计「外部输入进入解释器」同族——`BackupService` 解包分块路径已由 D-A-424 守卫，下一步可核对 `MigrationWizard` 从外部数据库读取的凭据 / 表名是否进入拼接 SQL；或核对 `config` 快照键值回写路径。
+
+## 2026-11-30 D-A-426 开工：服务器 ID 未校验直接拼入认领文件路径，可越出认领目录写文件（无 T 编号，终态质量加固；D-A-424 边界同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-migration-table-guard`（原候选 MigrationWizard 外部表名拼接经核实为**不成立**：该文件全部 SQL 为常量，无外部表名进入拼接；改为本项）。
+
+### 已确认事实（读源码）
+- `IdentityClaimRegistry.claimFileOf(serverId)` / `lockFileOf(serverId)` 直接 `claimsDir.resolve("$serverId.claim")` / `"$serverId.claim.lock"`，`claim()` 亦然，**无任何形态 / 包含校验**。
+- `serverId` 来源：`MigrationWizard.claimHeld()` 从 `options.sourceDataRoot` 的 `server_identity` 表读出；`readIdentity()` 亦来自源库；`Main` 从身份文件读出后传入。源数据根 / 迁移包不是受信输入。
+- 恶意 / 损坏的 `server_id`（含 `../`、`..\`、绝对路径、NUL）会让锁文件与诊断文件写到认领目录之外（任意位置创建 / 覆盖文件；Windows 分隔符同样生效），与 D-A-424「外部输入进入路径解析必须机械校验」同族。
+
+### 决定（最保守，纯持久化层）
+- 新增私有 `checkedName(serverId)`：空白、长度 > 128、含 `[A-Za-z0-9._-]` 之外字符、等于 `.` 或 `..` → `PersistenceException(OCH_7005)`（消息含「服务器 ID」「认领目录」与原因，不嵌入原始值以防日志注入）。
+- `claimFileOf` / `lockFileOf` / `claim()` 统一经该守卫；合法 server_id（UUID v7 含连字符）路径语义逐字节不变。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；认领目录默认值、锁语义、诊断内容一律不动。
+
+### 判据计划（新增 persistence 测试）
+- ① `claim("../escape", root)` → `PersistenceException`（OCH-7005），认领目录外无 `escape.claim*` 文件。
+- ② `claim("a/b", root)` / `claim("C:\evil", root)` / `claim("..", root)` / 空白 → 均拒绝。
+- ③ 回归：UUID v7 正常认领，`claimFileOf` 为认领目录直接子文件，二次认领冲突语义不变。
+- 负向：移除 `checkedName` 调用 → ① 红（越界文件被创建）；还原后逐字节一致。
+- 定向 `:server:persistence-sqlite:test --tests ...` → 全量 persistence → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘计划 → 实现守卫 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-426 实现与判据完成（2026-11-30）
+- 实现：`IdentityClaimRegistry.checkedName(serverId)`（空白 / 超长 / `.`、`..` / 空白或 NUL / `[A-Za-z0-9._-]` 之外字符 → `PersistenceException(OCH_7005)`），`claimFileOf` / `lockFileOf` 统一经守卫，`claim()` 随之受控。
+- 判据（新增 `IdentityClaimRegistryPathGuardTest` **3 项**）：① `../escape` 拒绝且认领目录外无 `escape.claim*`、认领目录为空；② `a/b` / `a\b` / `/etc/x` / `C:\evil` / `..` / `.` / 空白 / 含空格 / NUL / 129 字符均拒绝；③ UUID v7 正常认领、直接子文件、二次认领冲突不变。
+- 定向 `:server:persistence-sqlite:test --tests ...IdentityClaimRegistryPathGuardTest --rerun-tasks` **3 / 0**（`da426-target.log` EXIT=0）。
+- 负向：移除 `checkedName` 调用 → **2 FAILED / 3**（①②，回归③仍绿，`da426-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **8 套件 / 69 tests / 0 failures / 0 errors**（66 → +3，`da426-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da426-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-11-30 09:22（火眼眼，第 21 轮增量审查）
+
+**边界**：本段仅登记审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；需改契约的一律停下登记待裁决。以下各项请排在 agent 当前 D-A-426 之后处理。
+
+**本轮范围**：基线 `2a78244` → 审查 HEAD `70f7dcf`（63 提交，含源码 D-A-418/419/420/421/422/423/424/425/426）。逐组交叉验证：D-A-418（上轮 SUGGESTION-1 幽灵行收尾，catch CancellationException→置 FAILED→rethrow，幂等键复用）、D-A-419（outbox 局部坏行 fail-closed）、D-A-421/422/423（tmp 清理解引用 / 空白环境变量 / 文件系统根）、D-A-424（清单路径守卫）、D-A-425（清单表名守卫）、D-A-426（serverId 文件名守卫）主路径均成立、无回归。独立复核方向 1（BackupVerifier 绕过预检）不成立——生产唯一调用者 `RestoreService.kt:50` 前已有 `checkManifestPaths`/`checkManifestTables`，CLI 为 Python 无 verify 子命令；方向 2（serverId 拼其它路径）不成立——唯一拼接点已过 `checkedName`，InstanceLease 用固定文件名；方向 3（D-A-418 多行批次时序）不成立——`forEach` 内 `ensureActive` + 当前行置 FAILED，无残留幽灵行。
+
+### SUGGESTION-1（后果为全 app 崩溃，可裁定升 BLOCKER）：首次安装身份写盘失败穿透 Application.onCreate
+- **file:line**：`server/android/src/main/kotlin/openchat/server/android/identity/ServerIdentityStore.kt:64-74`（`create()` 的 `check` 抛普通 `IllegalStateException`、`writeAtomically()` 的 `temporary.writeBytes` / `Files.move` 抛 `IOException`）；`server/android/src/main/kotlin/openchat/server/android/runtime/AndroidServerBootstrap.kt:39-45`（`install()` 仅 `catch (failure: IdentityStoreException)`）；`app/android/src/main/kotlin/openchat/app/android/OpenchatApplication.kt:19`（`onCreate` 直接调 `install`，无 try 兜底）。
+- **现象**：首次安装（identity 目录为空）走 `create()`；磁盘满 / 目录只读 / `mkdirs` 失败时抛 `IOException` 或 `IllegalStateException`。`IdentityStoreException` 仅继承 `IllegalStateException`（不反向包含），故二者都不被捕获 → 冒泡至 `Application.onCreate` → 整个 App 启动崩溃。
+- **为何是真 bug**：`AndroidServerBootstrap` KDoc（`:25-28`）明确承诺「must not crash the whole client app in Application.onCreate」，且 `load()` 读失败路径已用 runCatching 全部转译为 `IdentityStoreException` 并被捕获——同一份代码里写失败路径却裸抛，是明显的不对称遗漏。与工程既有口径一致（磁盘满 commit 失败导致崩溃在历轮已判为真缺陷）。非设计权衡；触发条件（首次安装 + 磁盘满/只读文件系统）偏少但可复现。
+- **具体修复**：`install()` 的 catch 由 `IdentityStoreException` 扩大为 `Exception`（或改 sealed 结果转译），统一写 `identityFailure` + `Log.e` 后 `return`；零契约改动，不改 `create()` 对外异常契约；catch 中不要吞 `Error`。
+- **建议负向验证单测**：给 `ServerIdentityStore` 注入可失败的写盘目标（或提取 `installIdentity(store)` 纯 seam），断言写盘抛 `IOException` 时 `install()` 正常返回、`identityFailure` 非空、异常不外抛；负向：移除新增 catch 分支 → 该用例 FAILED（异常穿透），还原后逐字节一致。
+
+### 去重提醒
+D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox fail-closed、tmp 符号链接、空白环境变量、文件系统根、清单路径 / 表名守卫均已审过，勿重复；`addServer` UI busy、`deleteMomentDraft` / `discardMomentDraft`、clock skew 零容忍仍属设计权衡勿报。
+
+### D-A-426 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da426-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1005 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。首次后台运行因 PYTHONPATH 入口写错（应为 `D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl`）立即 EXIT=1，属调用方式错误非代码失败。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
