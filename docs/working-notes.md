@@ -12077,3 +12077,24 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 仅文档改动（`decisions-auto.md` / `working-notes.md` / `01-progress.md`），零代码 / 契约 / AC / CT 变更，无需重跑门禁。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：事件发布 / 审计写入失败时事务回滚一致性；SQLite 迁移半途失败的启动重试；Android 非 VoiceClipCache 缓存的账号切换清理审计。先证实再修。
+
+## 2026-11-30 D-A-440 开工：客户端 request_id 与 api_request 主键冲突（审计/事务一致性）
+
+### 任务口径
+- 无 T 编号（仅 T-P8-02 缺席受 B-004），终态质量加固；分支 `feature/T-P8-08-audit-request-id-collision`。
+- 候选来源：D-A-439 收口「事件发布 / 审计写入失败时事务回滚一致性」。
+
+### 已证实的缺陷（首次定位，已核 schema）
+- `X-Openchat-Request-Id` 由调用方提供并被原样带入 `WriteRequest.requestId`（`AppRoutes.kt:204`、`MetadataServerModule.kt` 等），`WritePipeline` 非空即用；而 `migrations/M003_api_request.sql:7` 中 `request_id TEXT PRIMARY KEY`。
+- 路径①（首次执行）：同 request_id 第二次写 → 事务内 `audit.record` UNIQUE 冲突 → 业务事务整体回滚（正确），catch → `failWithAudit` 再用同一 request_id 写失败审计 → **再次 UNIQUE 冲突，原始 SQLException 逃逸**，稳定 OCH 错误码丢失、HTTP 层拿不到 PipelineRejection。
+- 路径②（幂等重放）：客户端用同一 X-Openchat-Request-Id 重试（最自然的幂等重试）→ 幂等命中，但重放分支独立事务写审计 → **UNIQUE 冲突直接抛出**，幂等 AC「同键同参返回首次结果」被破坏。
+- 路径③（失败路径）：任何领域失败 + 已存在的 request_id → `failWithAudit` 的审计写失败会覆盖原错误码。
+
+### 决定（最保守，零契约 / 零错误码新增）
+1. `failWithAudit`：审计写包 try/catch，失败仅 stderr 记录，**始终抛原 PipelineRejection**（稳定码保留）。
+2. 重放分支：新增审计「同逻辑请求已记账则跳过」判定——按 request_id 查既有行，仅当 account_id / endpoint / idempotency_key / result 与本次逻辑请求完全一致时跳过重复写入（保留首行不可变）；不一致或写失败 → stderr 记录 + 稳定 `OCH-7002`（不泄露细节），绝不抛原始 SQLException。
+3. 首次执行路径的事务内审计维持原样：冲突即回滚业务写（fail-closed，不留无审计的已提交业务），随后走 (1)。
+4. 新增判据：路径① 稳定 OCH-7002 + 业务未落 + 原审计行字节不变、恰一行；路径② 重放成功 + 恰一行审计；负向先红后绿。
+
+### 下一步
+读 `WritePipelineTest` 现有夹具 → 实现 `ApiRequestAuditWriter` 查询 / 重放判定 → 改 `WritePipeline` → 定向测试 → 负向 → dev check → 证据 → 合回 develop。
