@@ -5791,3 +5791,14 @@
 - **判据（先红后绿）**：新增 `server/android/src/test/.../store/DataRootSelectionTest.kt` 5 项——显式根优先；缺失根保留已配置根（本缺陷面）；空白 extra 视同缺失并保留已配置根；无已配置根时回退默认；显式非法根仍被 `DataRoot` 拒绝。定向 `:server:android:testDebugUnitTest --tests DataRootSelectionTest` **5 / 0 / BUILD SUCCESSFUL**；负向把函数还原为「忽略 current」→ **恰 2 项 FAILED**（缺失 / 空白两例），`cmp` **RESTORED_IDENTICAL** 后重跑 **5 / 0**；全模块 `:server:android:testDebugUnitTest` **85 / 0**。
 - **依据**：工程规则 6「所有运行期数据收拢到唯一数据根目录」与 AC-24；计划书手机服务器数据根约束。`server/android` 属条件包含模块，JVM `dev check` 不编译，故以模块定向测试为判据。
 - **附带甄别（不修）**：`ServerLifecycle` 的 STARTING → `AlreadyActive` → `enterFailed` 路径看似会停掉启动中的服务，但 `handleStart` 已在 `RUNNING` 前置幂等短路（`:101-104`），且 `onStartCommand` 主线程串行 + `runtime.start` 同步返回，STARTING 期间不可重入，故不构成可复现缺陷；`stopIntent` 在服务已被系统回收后的全新进程里仍会取默认根，属「页面须与服务同进程 / 传自定义根」的既有调用约定，登记为后续候选而非本轮扩大改动。
+
+## D-A-450 进程重启后的会话恢复助手从未接线（2026-12-01，无 T 编号，生命周期审计）
+
+- **问题**：`AppContainer.restoreSession()` 的 KDoc 声明「Restore the last active account and its live channel after process restart」，但全仓库零调用点。冷启动后 `registry.lastActive()` 与落盘设备会话从不被读取，用户每次杀进程后都必须重新登录；AC-12「App 杀进程可恢复」在客户端只剩持久化单测，恢复路径实际未执行（真机段仍随 B-004）。此外 `SessionController.switchTo()` 先 `activate()` 再读会话，过期 / 不可解析会话被拒时返回 false 却把命名空间留在激活态（`activeAccount != null`），UI 与内存态不一致。
+- **为何不能直接接进 `init`**：初始页是 `ModeSelection`，模式选择负责启动前台服务 / 回环探测（`selectMode`）；在模式落定前跳到 Home 会跳过这些步骤，属产品面变更且破坏宿主页语义。
+- **决定（最保守）**：
+  1. `SessionController.abandonActiveSession()`：`closeLive()` + `scoped.deactivate()` + `activeAccount = null`，**不擦除**任何已存值（区别于 `signOut()` 的整前缀擦除），用于「恢复被拒」的收尾。
+  2. `AppViewModel.selectMode` 仅在**仅客户端**分支（`!plan.startsLocalServer`）末尾调用私有 `restoreStoredSession()`：`registry.lastActive()` → `find` → 对应 server → `switchTo`；成功写 `accounts` / `activeAccount` / `selectedServer` / `screen = Home` 及「已恢复上次登录」；失败 `abandonActiveSession()` 后停留 `ServerSelection` 正常登录。组合 / 仅服务器模式**不自动恢复**（必须先完成本地服务启动与宿主页状态展示）。
+  3. 删除 `AppContainer.restoreSession()`（逻辑移入 VM，避免同名死代码重复）。
+- **判据（先红后绿）**：新增 `StartupSessionRestoreTest` 4 项——有效会话在仅客户端模式恢复 Home + live=1 + 提示；过期会话被拒 → `ServerSelection`、会话命名空间撤销、`lastActive` 与 `session.device` 数据保留；无 `lastActive` 不变；组合模式不恢复且停留 `ServerHost`。定向 **4 / 0**；负向移除 `selectMode` 中的调用 → **恰 1 项 FAILED**（恢复用例），`cmp` **RESTORED_IDENTICAL** 后重跑 4 / 0；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **323 / 0 / 0**。
+- **依据**：AC-12「App 杀进程可恢复」与既有 `restoreSession` 文档化意图；模式初始化顺序优先于自动跳转，组合模式不扩大改动。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

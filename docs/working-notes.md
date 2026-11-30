@@ -12435,3 +12435,14 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 新增 `StartupSessionRestoreTest`（有效会话恢复 Home、过期撤销且不擦除、无 lastActive 不变、组合模式不恢复）→ 定向 → 负向 → 全模块 → dev check → 合回 develop。
+
+### D-A-450 实现与判据完成（2026-12-01）
+- 实现（提交 `e207756`）：`SessionController.abandonActiveSession()`；`AppViewModel.restoreStoredSession()` + `selectMode` 仅客户端分支调用；删除 `AppContainer.restoreSession()` 死代码。
+- 判据 `StartupSessionRestoreTest` 4 项；定向 **4 / 0**；负向移除调用 → **恰 1 FAILED**，`cmp RESTORED_IDENTICAL`；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **323 / 0 / 0**。
+- 决策 D-A-450 已登记；`dev check` 运行中（`da450-dc.log`）。
+- **下一步**：门禁证据 → commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-450 门禁通过（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da450-dc2.log`；13 段逐段 `[PASS]`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描 OK；CK-14 OK）。
+- 前两次后台运行（`da450-dc.log`）因会话结束被中断，第三次以前台轮询等待跑完。
+- **下一步**：commit 决策与笔记 → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
