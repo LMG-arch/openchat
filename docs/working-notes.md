@@ -12202,3 +12202,11 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 
 ### 下一步
 写实现 → 写判据 → 定向测试 → 负向 → 全量 backup → dev check → 合回 develop。
+
+### D-A-443 实现与判据完成（2026-11-30）
+- 实现 `RestoreService.kt` 预检：`packageDir` 校验后、`BackupVerifier` 之前新增 `dataRoot.isInsideRoot(options.backupOutputDir)` → `RestoreException(rolledBack=false)`，消息含 CFG-10 / 规格 10.16.5 / 数据根外。
+- 判据 `RestoreBackupDirContainmentTest` 3 项：输出目录在根内拒绝且根内零新增；输出目录 == 数据根拒绝；根外正常恢复成功。
+- 定向 `:server:backup:test --tests RestoreBackupDirContainmentTest` **3 / 0 / EXIT=0**（`da443-target.log`）。
+- 负向：`git show d8d4601^:RestoreService.kt` 还原旧实现 → 根内 / 等于根 **2 FAILED**、根外回归 PASSED（`da443-negative.log`，EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，`git status` 零残留。
+- 全量 `:server:backup:test --rerun-tasks` **BUILD SUCCESSFUL / EXIT=0**（`da443-full.log`）。
+- 下一步：`dev check`（`da443-dc.log`）→ 门禁证据 → 合回 develop → 补记哈希。
