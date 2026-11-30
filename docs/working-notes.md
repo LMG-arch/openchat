@@ -12182,3 +12182,4 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 结论：现模型下无可复现竞态 → triage only，零代码改动，登记 D-A-442。
 - 下一步：commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：账号级异步只读缓存 stale-response 残余（Android）；先证实再修。
+- D-A-442 分支 `feature/T-P8-08-d-a442-triage` 合回 `develop`，合并提交 **`83e35b7`**；仅文档改动，无需重跑门禁。
