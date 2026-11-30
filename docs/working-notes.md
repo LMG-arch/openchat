@@ -11939,3 +11939,7 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 定向 **3 / 0**（`da433-target.log` EXIT=0）；**先红后绿**：注释守卫调用 → **2 FAILED / 3**（正常回归仍绿，`da433-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
 - 全量 `:server:backup:test --rerun-tasks` **7 套件 / 53 tests / 0 failures / 0 errors**（50 → +3，`da433-full.log` EXIT=0）。
 - 下一步：commit 实现与判据 → `dev check`（后台 `da433-dc.log`）→ 门禁证据 → 合回 develop → 补记合并哈希。
+
+### D-A-433 门禁重跑启动（2026-11-30）
+- 首轮 `da433-dc.log` 只到 3 个 `[PASS]` 且在测试点阵输出处截断（无汇总、无 `EXIT=`），判定为会话中断导致的不完整日志，弃用。
+- 已用子 shell 局部 env（`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2`、`OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9`、`GRADLE_USER_HOME=D:/work/toolchain/gradle-home`、`PYTHONPATH=D:\work\toolchain\pylib;D:\work\openchat\tools\openchatctl`、`venv-contract` Python）后台重跑 `dev check` → `da433-dc2.log`，等待结果后补门禁证据。
