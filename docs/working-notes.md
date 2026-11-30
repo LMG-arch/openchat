@@ -11890,3 +11890,11 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 先落盘本笔记与 decisions-auto → commit；再实现 `fsProblem` 与三处接入 → 写判据 → 定向 / 负向 / 全量 / 门禁。
+
+### D-A-432 实现与判据完成（2026-11-30）
+- 实现：`ManifestPathGuard.fsProblem(raw, base)`——词法 `problem` 通过后比较 `base.toRealPath()` 与 `resolved.toRealPath()`，真实路径不在真实基准内即返回原因；不存在 / 无法解析时返回 null 交给既有「缺少文件」分支。三处接入：`BackupVerifier.checkFile`、`BackupVerifier.checkSnapshotTables`、`RestoreService.readAndVerify`。
+- 判据：`BackupVerifierPathGuardTest` 新增 3 项（8 项总计）——database / 媒体块符号链接指向包外 → failed 且含「越界」；`fsProblem` 纯函数正反例。
+- 定向 `:server:backup:test --tests ...` **8 / 0**（`da432-target.log` EXIT=0）。
+- 负向：三处还原为 `problem` → **2 FAILED / 8**（`da432-negative.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **6 套件 / 50 tests / 0 failures / 0 errors**（47 → +3，`da432-full.log` EXIT=0）。
+- 实现与判据提交 `03afff1`。下一步：`dev check`（后台 `da432-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
