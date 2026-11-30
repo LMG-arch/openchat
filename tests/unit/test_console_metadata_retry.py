@@ -369,6 +369,15 @@ class ConsoleMetadataRetrySourceGuardTest(unittest.TestCase):
         self.assertIn("const state = ref(controller.snapshot)", self.composable)
         self.assertIn("if (!disposed) state.value = snapshot", self.composable)
         self.assertIn("function dispose()", self.composable)
+        # D-A-446：dispose 必须在组件卸载时真正接线，否则 disposed 永远是 false，
+        # 晚到快照仍会写入已卸载组件的 ref（死代码 + 文档化保证不成立）。
+        # 必须是独立语句而非注释掉的行，故用整行正则匹配。
+        self.assertRegex(
+            self.composable,
+            r"(?m)^\s*onUnmounted\(dispose\)\s*$",
+            "useMetadata 必须在 setup 内调用 onUnmounted(dispose)",
+        )
+        self.assertIn("import { onUnmounted, ref } from 'vue'", self.composable)
 
     def test_each_page_uses_shared_loader_and_retry_button(self) -> None:
         for name, page in self.pages.items():
