@@ -11563,3 +11563,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 判据：新增 `RestoreTableNameInjectionTest` **5 项**。定向 **5 / 0**（`da425-target.log` EXIT=0）；负向注释预检 → **1 FAILED / 5**（恰为注入用例，`da425-negative.log` EXIT=1）；还原后全量 `:server:backup:test` **42 / 0**（37 → +5，`da425-full.log` EXIT=0）。
 - 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da425-dc.log`；unit 974/0、contract 23/0、CK-13 1004 文件零命中、CK-14 OK）。首次后台运行被 10 分钟上限杀掉，属工具限制非代码失败。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-425 收口
+- D-A-425 已合回 `develop`（合并 `62f61e9`：`1051197` 计划 / `d6604c3` 实现+判据 / `176bc8a` 门禁证据与决策 / `afa15a2` 进度）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续审计「外部输入进入解释器」同族——`BackupService` 解包分块路径已由 D-A-424 守卫，下一步可核对 `MigrationWizard` 从外部数据库读取的凭据 / 表名是否进入拼接 SQL；或核对 `config` 快照键值回写路径。
