@@ -5659,3 +5659,9 @@
 - **问题**：D-A-433/434 收口时列出的「硬链接 / 挂载点边界」与 `RestoreService.currentInstanceBytes()` 跟随符号链接读取外部文件大小，是否需继续修。
 - **决定**：不修，理由逐项登记如下。① 硬链接：数据根内的硬链接条目与外部名字指向同一 inode，路径语义仍在数据根内；删除 / 移动只影响该目录项，不改动外部名字，不构成数据根边界越界。② 挂载点：Java NIO 无跨平台可靠方式判定目录是否为挂载点（`toRealPath` 不跨挂载边界），且挂载需系统级权限，非外部不可信输入；强行实现会引入平台相关脆弱代码，违反「实现必须可运行、可验证」。③ `currentInstanceBytes()`：`checkDataDirectories()` 已在其之前拒绝 `db/`、`media/`、`media/originals/` 为符号链接或越界；子条目符号链接仅使空间估算读取外部文件**大小元数据**，不读内容、不写外部，随后保护备份 `mediaSources()` 已 fail-closed 中止，无边界写入。
 - **依据**：规格 v1.1.3 10.16 数据根边界（约束写与读内容，不含 inode 别名）；最保守方案不等于无边界加码；反空转纪律要求同一疑点不重复推演。
+
+## D-A-436 媒体读写与客户端缓存候选甄别（2026-11-30，无代码改动，避免下轮重复推演）
+- **问题**：D-A-435 后剩余的三个候选中，哪些属真实边界缺陷、需加守卫。
+- **决定**：三项均不新增代码改动，理由逐项登记。① `MediaService.readContent()`（第 279-284 行）/ `TranscriptionService`（约第 190-199 行）经 `MediaStorageKey.resolveWithin()` 仅做词法越界校验后 `Files.readAllBytes(target)`，`MediaService.write()`（第 201-204 行）`Files.write(target, content)` 同样跟随符号链接：若 `media/originals/<id>` 被替换为指向数据根外的链接，读路径会返回外部文件字节、写路径会覆盖外部文件。但该状态需对数据根（服务端独占、正常由 `MediaService` 只写普通文件）具备本地写权限才能构造，而具备该权限者本可直接读写外部文件、直接改库，故不构成外部不可信输入导致的越界；且目标名由服务端生成的 UUIDv7 决定，无法预知 / 稳定竞态。D-A-433 / D-A-434 之所以修复，是因为恢复会**移动 / 删除**外部真实文件、备份会把外部内容**打包外带**，属高影响破坏面，且守住「备份包只含本实例媒体」「恢复不改动数据根外」不变式；媒体读写路径不满足同等级判据，按 D-A-435「最保守 ≠ 无边界加码」不加守卫。`Files.deleteIfExists()`（第 224 / 323 行）对符号链接只删除链接本身、不触碰目标，天然安全。② `VoiceClipCache`：键为全局唯一 media_id，且账号 / 服务器切换重置路径 `AppViewModel.resetAccountScopedState()`（第 719-720 行）已 `clear()`，`get/put` 均 `@Synchronized`（D-A-347），无跨账号残余。③ Android 文件存储：`client/android` 无 `Files` 直接调用；`server/android` 仅 `ServerIdentityStore` / `ServerStateStore` 读写应用私有目录，其他应用不可写入，双侧无外部可控链接面。
+- **影响**：零代码 / 零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；工作树仅文档。
+- **依据**：规格 v1.1.3 10.16 数据根边界（约束边界性写 / 读内容，不覆盖需本地最高权限才能构造的 inode 别名）；D-A-435 已确立的「外部不可信输入 / 破坏面」判据；反空转纪律。

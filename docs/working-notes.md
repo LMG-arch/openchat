@@ -11997,3 +11997,15 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 分支 `feature/T-P8-08-backup-media-symlink` 以 `373ca8c`（计划与笔记）/ `6097a1d`（实现 + 判据）/ `fc46501`（实现笔记）/ `3b768ba`（门禁证据与进度）/ `5409d0a`（门禁笔记）合回 `develop`，合并提交 **`fd6c0fb`**。
 - 门禁 `da434-dc.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+
+## 2026-11-30 D-A-436 候选甄别（无 T 编号，终态质量加固；无代码改动）
+
+### 结论（已写入 docs/decisions-auto.md D-A-436）
+- ① 媒体读写符号链接面：`MediaService.readContent()` / `TranscriptionService` 的 `Files.readAllBytes(target)`、`MediaService.write()` 的 `Files.write(target, content)` 会跟随 `media/originals/<id>` 符号链接；但构造该状态需数据根本地写权限（等价全量入侵），且目标名由服务端 UUIDv7 生成，不可预知；D-A-433 / D-A-434 的修复判据是「移动 / 删除外部文件」「把外部内容打包外带」的高影响破坏面，媒体读写不满足，按 D-A-435「最保守 ≠ 无边界加码」**不加守卫**。删除路径只删链接、不触碰目标，天然安全。
+- ② `VoiceClipCache`：键为全局唯一 media_id，账号 / 服务器切换重置 `AppViewModel.resetAccountScopedState()` 第 719-720 行已 `clear()`，`get/put` 均 `@Synchronized`（D-A-347），无跨账号残余。
+- ③ Android 文件存储：`client/android` 无 `Files` 调用；`server/android` 仅读写应用私有目录（`ServerIdentityStore` / `ServerStateStore`），无外部可控链接面。
+
+### 本轮动作
+- 仅文档：`docs/decisions-auto.md`（D-A-436）、本笔记、`docs/01-progress.md` 追加一行。零代码 / 契约 / AC / CT 改动。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：审计 `server/backup` 恢复对「数据根内普通目录被并发替换为链接」的竞态窗口（TOCTOU，先证实再修）；或 `MediaService` 上传写文件是否使用 CREATE_NEW 防覆盖（先证实）；不得放宽 AC / CT。
