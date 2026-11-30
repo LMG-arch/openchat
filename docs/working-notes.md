@@ -12241,3 +12241,29 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 仅文档改动（`decisions-auto.md` / `working-notes.md` / `01-progress.md`），零代码 / 契约 / AC / CT 变更，无需重跑门禁。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：Android 异步**写**路径（草稿保存 / 媒体上传 / 语音上传）在账号切换瞬间的落盘归属，先证实再修。
+
+## 2026-11-30 D-A-445 开工：账号切换瞬间异步写路径落盘归属审计（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席约束；承接 D-A-444 收口候选「Android 异步**写**路径（草稿保存 / 媒体上传 / 语音上传）在账号切换瞬间的落盘归属」。
+- 分支 `feature/T-P8-08-d-a445-switch-writes`。
+
+### 待证实问题
+- 这些写路径在发起时捕获的 accountKey / server / token，是否在**真正落盘或提交**之前仍校验 activeAccount？若切换账号发生在「网络请求返回后、写入 AccountScopedStore / 私有文件 / UI」之间，旧账号的数据是否会进入新账号命名空间或文件。
+- 关注点：`composerSaveToken` 与 `ownsComposerSave`、媒体上传（`mediaUploads` / outbox）、语音上传（`voiceUpload` token）、草稿 `DraftStore` 的账号分区与写入时序。
+
+### 方法
+- 先读写入路径源码证实是否已有「写前 accountKey 校验」；有则可证伪 → triage；无则可复现 → 按最保守方案加写前归属校验 + 判据（先红后绿）。
+- 不改 AC / CT / 契约；不改既有冻结基线。
+
+### 下一步
+读 `AppViewModel` 草稿保存 / 媒体上传 / 语音上传写路径 → 判定 → 实现或 triage → 定向测试 → 负向 → dev check → 合回 develop。
+
+### D-A-445 甄别结论（2026-11-30，无代码改动）
+- **账号切换时的取消**：`resetTransientState()` 调用 `cancelMediaSendJobs()`（565-568）同时 `cancel()` 并清空 `imageUploadJob` / `voiceUploadJob`；`openChat` / 离开聊天页同样取消（D-A-416）。批量发送在每步前 `currentCoroutineContext().ensureActive()`，取消后不再上传或发送，不产生新账号侧的网络写。
+- **网络写归属**：草稿保存 / 图片 / 语音上传均使用发起时捕获的 `server` + `token`；切换账号后晚到的网络请求即使完成，也落在**旧账号服务器**上，语义正确，不会写入新账号。
+- **本地落盘**：`DraftStore` / `MomentDraftStore` 均经 `AccountScopedStore`（`@Synchronized`、activeKey 强校验、`clearActive` 整前缀原子清）；`editDraft` 写前检查 `sessions.activeAccount != null`；`persistComposerDraft` 在编辑 / 打开 / 保存时**同步**执行，无晚到窗口。
+- **UI 写归属**：`saveMomentDraft` / 草稿加载 / 资料提交等异步结果均由 `ownsComposerSave` / `ownsComposerDraft` / `ownsProfileSubmit` 的 token + accountKey + screen 三重判定后才写 UI。
+- **残余（不修）**：被取消的图片 / 语音批次在最后一个 `sendMessage` 返回后、下一次 `ensureActive` 前可能执行末尾的 `uploadingImages = false` / `imageAction` 等瞬时 UI 写；影响仅为可恢复的 UI 提示竞争，不触及本地持久化、旧账号服务器写归属或新账号数据，按 D-A-435「最保守 ≠ 无边界加码」不加守卫，登记 D-A-445。
+- 本轮零生产代码 / 零测试 / 零契约 / 零 AC / CT 改动。
+- 下一步：文档 commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
