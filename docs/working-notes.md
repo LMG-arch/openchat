@@ -11518,3 +11518,10 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘笔记/决策 → 实现 `ManifestPathGuard` + `RestoreService` 接入 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-424 实现、判据与门禁完成（2026-11-30）
+- 实现：新增 `ManifestPathGuard`（`problem(raw, base)` + `firstProblem(manifest, packageBase, mediaBase)`）；`RestoreService.restore()` 在版本判定后、`BackupVerifier` 前调用 `checkManifestPaths`，任一越界即 `RestoreException(rolledBack=false)`；`readAndVerify` / `stagePackage` / `verifyRestored` 三处路径解析改走 `resolveWithin` 纵深防御。
+- 判据：新增 `RestorePathTraversalTest` **6 项**（媒体 `../` / 数据库 `../` / 分块 `../` / 绝对路径 `/etc/passwd` / 正常相对路径不误伤且随后在校验阶段失败 / 纯函数正反例）。定向 **6 / 0**（`da424-target.log` EXIT=0）。
+- 负向：注释预检调用 → **4 FAILED / 6**（恰为四个越界用例；纯函数与正常路径两例仍绿，`da424-negative.log` EXIT=1），Edit 还原后全量 `:server:backup:test --rerun-tasks` **4 套件 / 37 tests / 0 failures / 0 errors**（31 → +6，`da424-full.log` EXIT=0）。
+- 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da424-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1002 文件**零命中、CK-14 OK）。
+- 下一步：进度/决策证据已写 → commit → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
