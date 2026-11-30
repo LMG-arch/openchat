@@ -261,4 +261,26 @@ class ServerStateStoreTest {
             )
         }
     }
+
+    @Test
+    fun `recovered queue that cannot be rewritten refuses to start without crashing`() {
+        val dataRoot = root()
+        val outbox = dataRoot.outboxFile
+        Files.createDirectories(outbox.parent)
+        Files.write(outbox, listOf("msg-1|SENDING|-"))
+        val before = Files.readAllBytes(outbox)
+        val failing = OutboxStore(
+            dataRoot,
+            writeLines = { _, _ -> throw IOException("storage temporarily unavailable") },
+        )
+
+        // D-A-453: a failed rewrite must come back as the fail-closed diagnosis,
+        // not as an exception that would escape Service.onStartCommand.
+        val outcome = failing.recoverOnStartup()
+
+        assertNotNull(outcome.readError)
+        assertTrue(outcome.readError!!.contains("无法重写"))
+        assertTrue(outcome.entries.isEmpty())
+        assertArrayEquals(before, Files.readAllBytes(outbox))
+    }
 }

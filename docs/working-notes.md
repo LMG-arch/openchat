@@ -12523,3 +12523,29 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### 下轮候选面（未坐实，仅登记观察）
 - 进程重启后「会话有效但账号已从 registry 移除」时 `restoreStoredSession` 的 `registry.find(key)` 早返回是否残留 lastActive（本轮见 `registry.find(key) ?: return`，未清 marker，疑为设计权衡，未坐实）。
 - console 其余页面晚到响应残余；存储层未覆盖的 apply vs commit。
+
+### D-A-452 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a452-stop-root` 以 `4fd2eea` / `1338f78` / `aeefffb` 合回 `develop`，合并提交 **`dca88a1`**；工作树零未提交改动。
+- 下一 T 仍为 **T-P8-02**（B-004 缺席）。本轮审查候选「registry 移除后 lastActive 残留」经核实为设计权衡（`removeServer` 只有移除激活账号时才走 `signOut` 清 marker；其余残留仅导致冷启动静默 early-return，无数据破坏），不加代码。
+
+## 2026-12-01 D-A-453 开工：启动恢复重写未确认队列失败会击穿 Service 崩溃（无 T 编号）
+
+### 已坐实事实
+- `OutboxStore.recoverOnStartup()` 的 `Loaded` 分支在内存恢复后调用 `save(outcome.entries)`，未捕获异常；`save` 的 `createDirectories` / `Files.write` / `Files.move` 在磁盘满、只读、媒体不可写时抛 `IOException`。
+- 调用链 `OpenchatServerService.handleStart` → `onStartCommand` 无 try/catch；Android Service 回调异常直接崩溃进程。对照同一文件的 `persistState()` 已用 `runCatching`，属同族遗漏（D-A-403 / D-A-419 数据安全语义不变）。
+- 后果：启动恢复阶段一次写盘失败导致 App 进程崩溃循环，而不是显示既有「未确认队列无法读取 / 停止启动」失败通知。
+
+### 决定（最保守）
+1. `recoverOnStartup()` 的 `Loaded` 分支把 `save(...)` 包进 `runCatching`；失败时返回 `RecoveryOutcome(entries = emptyList(), resetInFlight = 0, downgradedUnacked = 0, readError = "未确认队列无法重写，已停止启动以保护数据：…")`，复用既有 fail-closed 通道（`handleStart` 的 `recovery.readError` → `enterFailed`），不改 `RecoveryOutcome` / `handleStart` / 错误码。
+2. 为可判定性给 `OutboxStore` 增加写边界 seam `writeLines: (Path, List<String>) -> Unit`（默认 `Files.write`），与既有 `readLines` seam 同型；生产行为不变。
+3. 判据：`ServerStateStoreTest` 新增「写入失败 → readError 非空、原文件逐字节不变、不抛异常」；先红后绿（移除 runCatching → 该用例抛 IOException 失败）。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-453 实现与判据完成（2026-12-01）
+- 实现（提交 `2710421`）：`OutboxStore` 新增 `writeLines` seam；`recoverOnStartup()` 的 `Loaded` 分支 `runCatching { save(...) }`，失败返回 `RecoveryOutcome(readError = "未确认队列无法重写…")`，走既有 `handleStart` fail-closed 通道。
+- 判据 `ServerStateStoreTest` 新增 1 项（写失败 → readError 非空、entries 空、原文件逐字节不变、不抛异常）；定向 **16 / 0**（`da453-target2.log`）。
+- **先红后绿**：临时改回裸 `save(...)` → 恰新用例 **1 FAILED**（`da453-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **88 / 0 / 0**（87 → +1，`da453-full.log` EXIT=0）。
+- 门禁重跑（首轮 `da453-dc.log` 会话中断只到第 4 阶段）：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da453-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`）。
+- 门禁证据已写入 `docs/decisions-auto.md` D-A-453 的「判据实测」。**下一步**：commit → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
