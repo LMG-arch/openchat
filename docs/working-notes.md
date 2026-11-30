@@ -11864,3 +11864,42 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 分支 `feature/T-P8-08-snapshot-path-guard` 以 `3e66f84`（计划与笔记）/ `35d06c8`（实现 + 判据）/ `504b35b`（决策判据证据）/ `9f31073`（门禁证据与进度）合回 `develop`，合并提交 **`f895959`**。
 - 门禁 `da431-dc.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+
+## 2026-11-30 D-A-432 开工：备份包内符号链接绕过清单路径守卫（无 T 编号，终态质量加固；D-A-424/430/431 残余面）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-symlink-escape-guard`。
+
+### 已确认事实（读源码）
+- `ManifestPathGuard.problem` 是纯词法校验（`normalize` + `startsWith`），不感知文件系统；`BackupVerifier.checkFile`、`checkSnapshotTables`、`RestoreService.readAndVerify` 均先过词法守卫再 `readAllBytes`。
+- 包目录属外部不可信输入。包内把 `database.path` / `media[].chunks[].path` 所指文件替换为**符号链接**（指向包外任意可读文件）时，词法守卫通过、`Files.isRegularFile` 跟随链接返回 true、`readAllBytes` 读取包外内容：校验侧会把包外文件读入哈希 / 解密流程（失败信息含外部文件摘要前缀），恢复侧 `readAndVerify` 同样读取。违反「路径必须留在包内」不变式，是 D-A-424/430/431 的残余面（未覆盖文件系统链接）。
+- 本机 `os.symlink` 可用（探针 `da432-probe`），测试可直接创建符号链接。
+
+### 决定（最保守，backup 模块）
+- `ManifestPathGuard` 新增文件系统层守卫 `fsProblem(raw, base)`：先复用词法 `problem`；通过后对 `base.toRealPath()` 与 `resolved.toRealPath()` 做包含比较，真实路径落在真实基准目录之外（经符号链接越界）即返回原因；路径不存在 / 无法解析真实路径时不在此拦（交给既有「缺少文件」分支）。不跟随链接打开任何包外文件。
+- 接入点：`BackupVerifier.checkFile`、`BackupVerifier.checkSnapshotTables`、`RestoreService.readAndVerify` 三处由 `problem` 改为 `fsProblem`（错误口径与消息前缀「清单路径越界 / 路径不安全」保持不变）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；正常包内普通文件语义逐字节不变。
+
+### 判据计划（扩展 `BackupVerifierPathGuardTest`）
+- ① database 文件替换为指向包外文件的符号链接 → `database` 项 failed 且含「越界」，`database.tables` failed。
+- ② 首个媒体块替换为指向包外文件的符号链接 → 对应媒体项 failed 且含「越界」。
+- ③ `ManifestPathGuard.fsProblem` 纯函数：包内普通文件 null；指向包外文件的符号链接非 null。
+- 负向：三处接入还原为 `problem` → ① ②（及快照）红；还原后逐字节一致。
+- 定向 → 全量 backup → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+先落盘本笔记与 decisions-auto → commit；再实现 `fsProblem` 与三处接入 → 写判据 → 定向 / 负向 / 全量 / 门禁。
+
+### D-A-432 实现与判据完成（2026-11-30）
+- 实现：`ManifestPathGuard.fsProblem(raw, base)`——词法 `problem` 通过后比较 `base.toRealPath()` 与 `resolved.toRealPath()`，真实路径不在真实基准内即返回原因；不存在 / 无法解析时返回 null 交给既有「缺少文件」分支。三处接入：`BackupVerifier.checkFile`、`BackupVerifier.checkSnapshotTables`、`RestoreService.readAndVerify`。
+- 判据：`BackupVerifierPathGuardTest` 新增 3 项（8 项总计）——database / 媒体块符号链接指向包外 → failed 且含「越界」；`fsProblem` 纯函数正反例。
+- 定向 `:server:backup:test --tests ...` **8 / 0**（`da432-target.log` EXIT=0）。
+- 负向：三处还原为 `problem` → **2 FAILED / 8**（`da432-negative.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **6 套件 / 50 tests / 0 failures / 0 errors**（47 → +3，`da432-full.log` EXIT=0）。
+- 实现与判据提交 `03afff1`。下一步：`dev check`（后台 `da432-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-432 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da432-dc.log`；13 `[PASS]` / 0 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

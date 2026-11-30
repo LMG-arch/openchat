@@ -154,7 +154,8 @@ class BackupVerifier(private val manifestReader: (Path) -> BackupManifest = { di
 
     private fun checkFile(packageDir: Path, entry: BackupFile, key: SecretKeySpec?, label: String): BackupCheck {
         // 清单路径不可信（D-A-430）：越界即判该项失败，不把包外文件读进来做哈希 / 解密
-        ManifestPathGuard.problem(entry.path, packageDir)?.let {
+        // D-A-432：词法通过后还要确认真实路径未经符号链接越出包目录
+        ManifestPathGuard.fsProblem(entry.path, packageDir)?.let {
             return BackupCheck(label, false, "清单路径越界（${it}）：${entry.path}")
         }
         val path = packageDir.resolve(entry.path)
@@ -195,7 +196,8 @@ class BackupVerifier(private val manifestReader: (Path) -> BackupManifest = { di
         key: SecretKeySpec?,
     ): BackupCheck {
         // 清单路径不可信（D-A-431）：database 项已判失败也仍会走到这里，必须在读取前再守一次
-        ManifestPathGuard.problem(manifest.database.path, packageDir)?.let {
+        // D-A-432：同上，真实路径必须仍在包目录内（拒绝经符号链接越界）
+        ManifestPathGuard.fsProblem(manifest.database.path, packageDir)?.let {
             return BackupCheck("database.tables", false, "清单路径越界（${it}），未打开快照：${manifest.database.path}")
         }
         val snapshotFile = packageDir.resolve(manifest.database.path)

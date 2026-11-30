@@ -1,5 +1,7 @@
 package openchat.backup
 
+import java.io.IOException
+import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
@@ -38,6 +40,34 @@ object ManifestPathGuard {
             return "解析后越出基准目录（解析为 $resolved，基准 $boundary）"
         }
         return null
+    }
+
+    /**
+     * 文件系统层的包含校验（D-A-432）：在 [problem] 通过后，确认解析出的真实路径仍在
+     * 基准目录的真实路径之内。包目录属外部不可信输入，包内文件可被替换为符号链接：
+     * 词法上留在包内的路径，真实路径可能指向包外任意文件。这里不跟随链接打开任何文件，
+     * 只做真实路径比较。
+     *
+     * 路径不存在 / 真实路径无法解析时不在此拦（返回 null），由调用方既有的「缺少文件」
+     * 分支处理，避免把「不存在」误报成「越界」。
+     */
+    fun fsProblem(raw: String, base: Path): String? {
+        problem(raw, base)?.let { return it }
+        val boundary = base.toAbsolutePath().normalize()
+        val resolved = boundary.resolve(raw.replace('\\', '/')).normalize()
+        return try {
+            val realBoundary = boundary.toRealPath()
+            val realResolved = resolved.toRealPath()
+            if (realResolved.startsWith(realBoundary)) {
+                null
+            } else {
+                "经符号链接越出基准目录（解析为 $realResolved，基准 $realBoundary）"
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
     }
 
     /**
