@@ -12351,3 +12351,10 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da446-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1013 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。日志中 CK-02 `FAILED` 行为负向探针预期输出，非阶段失败。
 - 实现提交 `f22241c`（`useMetadata.js` + 判据），决策 `17f8bf6`，证据笔记 `454d4b3`，D-A-447 计划 `5d7e8d7`。
 - 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希 → 切 D-A-447 分支。
+
+### D-A-447 实现与判据完成（2026-11-30）
+- 实现 `AuditWriteSupport.recordSuccessAuditQuietly` + 四处成功审计接线（提交 `070729c`）。
+- 判据 `AuthSuccessAuditTest`（2 场景中人登录复用 request_id）+ `GovernanceTest` 新增管理员登录同型（提交 `933a833`）。
+- 定向 `:server:jvm:test --tests AuthSuccessAuditTest --tests GovernanceTest` **BUILD SUCCESSFUL / EXIT=0**（`da447-target.log`）。
+- 负向：success 分支重抛 → **恰 2 个新用例 FAILED / EXIT=1**（`da447-negative.log`），`cmp` **RESTORED_IDENTICAL**，工作树零残留。
+- 下一步：`dev check`（`da447-dc.log`）→ 门禁证据 → 合回 develop → 补记哈希。
