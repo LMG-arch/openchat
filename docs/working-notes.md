@@ -11955,3 +11955,40 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 门禁 `da433-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：`BackupService.mediaSources()` 对数据根内符号链接的跟随读取（先证实用例再修）；或继续审计存储 / 生命周期边界。不得放宽 AC / CT。
+
+## 2026-11-30 D-A-434 开工：备份收集媒体时跟随数据根内符号链接读取数据根外文件（无 T 编号，终态质量加固；D-A-433 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-backup-media-symlink`。
+
+### 已确认事实（读源码）
+- `BackupService.mediaSources()`（第 304-316 行）：`Files.isDirectory(originals)` 后 `Files.walk(originals)`（默认不跟随目录链接下钻），对每个条目 `Files.isRegularFile(file)`（**默认跟随链接**）判定，命中的 `file` 交给 `chunkMedia` 的 `Files.newInputStream(source)`（**跟随链接**）读取。
+- 因此 `media/originals/<name>` 若是指向数据根外文件的符号链接：被当作普通媒体文件读入备份包，包内含数据根外内容（信息越界写入备份包），违反数据根边界与备份包「只含本实例媒体」的不变式。
+- `originals` 目录本身若为符号链接：`Files.isDirectory` 跟随为 true，`Files.walk` 对起始链接的处理依实现而异，属未定义面；应在入口明确拒绝。
+
+### 决定（最保守，backup 模块）
+- `mediaSources()` 入口：若 `originals` 存在且是符号链接 → 抛既有 `BackupException("OCH-7001", "数据根媒体目录为符号链接，已停止备份以避免读取数据根之外的文件")`。
+- 遍历中：任一条目（文件或目录链接）为符号链接 → 抛 `BackupException("OCH-7001", "媒体目录包含符号链接，已停止备份以避免读取数据根之外的文件")`，不读取该条目、不产出部分包。
+- 选择 fail-closed（中止备份）而非静默跳过：跳过会产出缺少 DB 所引用媒体的「看似成功」的包，掩盖异常；正常数据根（MediaService 只写普通文件）零行为变化。
+- 不改路由 / 字段 / 错误码（复用 OCH-7001 备份失败）/ 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（新增 `BackupMediaSymlinkTest`）
+- ① `originals/m1` 为指向数据根外文件的符号链接（外部含 `secret` 字节）→ `createBackup` 抛 `BackupException` 且消息含「符号链接」，外部文件字节不变，输出目录无含 `secret` 的块文件。
+- ② `media/originals` 本身为指向数据根外目录的符号链接 → 抛 `BackupException` 且消息含「符号链接」。
+- ③ 正常普通文件回归 → 备份成功且清单含该媒体。
+- 负向：移除两处符号链接判断 → ① ② 红；还原后逐字节一致。
+- 定向 `:server:backup:test --tests ...` → 全量 backup → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-434 实现与判据完成（2026-11-30）
+- 实现：`BackupService.mediaSources()` 入口——`originals` 为符号链接即抛 `BackupException("OCH-7001", "数据根媒体目录为符号链接…")`；遍历中任一条目为符号链接即抛 `BackupException("OCH-7001", "媒体目录包含符号链接…")`。fail-closed 不读取、不产出部分包；正常普通文件语义不变。
+- 判据：新增 `BackupMediaSymlinkTest` **3 项**（媒体文件外链 → 抛错且外部字节不变、输出目录无外部内容；originals 目录外链 → 抛错；正常文件回归 → 成功且清单含 `originals/m1`）。
+- 定向 **3 / 0**（`da434-target.log` EXIT=0）；负向：两处守卫短路为 `false` → **2 FAILED / 3**（正常回归仍绿，`da434-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **56 PASSED / 0 FAILED**（53 → +3，`da434-full.log` EXIT=0）。
+- 实现与判据提交 `6097a1d`（首次提交因 CK-13 命中测试变量名 `secret` 被拒，改名为 `marker` 后通过）。下一步：`dev check`（后台 `da434-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-434 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da434-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 695 文件、CK-13 扫描面 **1011 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：`RestoreService` / `BackupService` 对硬链接与挂载点边界的处理（`Files.isSymbolicLink` 不覆盖硬链接；先证实再修）；Android 侧文件存储的同类路径边界；账号级异步只读缓存残余。先证实再修，不得放宽 AC / CT。

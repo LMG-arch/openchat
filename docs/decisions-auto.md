@@ -5649,3 +5649,8 @@
 - 决定：切换阶段前新增 `checkDataDirectories()`，对 `db/`、`media/`、`media/originals/` 三处已存在路径拒绝「叶节点为符号链接」或「真实路径不在数据根真实路径内」，抛既有 `RestoreException`（rolledBack=false，不动任何现有数据）。不存在路径不拦。
 - 依据：规格 v1.1.3 数据根边界与 D-A-421 同族（tmp 目录符号链接清理）先例；最保守方案为 fail-closed 停止恢复，而非尝试跟随或绕过。
 - 影响：仅异常数据目录结构下拒绝恢复；正常路径零变化；零路由 / 字段 / 错误码 / 事件 / 迁移 / 契约 / AC / CT 改动。
+
+## D-A-434 备份收集媒体时跟随数据根内符号链接读取数据根外文件（2026-11-30，无 T 编号，终态质量加固；D-A-433 同族）
+- **问题**：`BackupService.mediaSources()` 用 `Files.isRegularFile` / `Files.newInputStream` 收集 `media/originals/`，两者默认跟随符号链接；若其中条目是指向数据根外文件的符号链接，备份包会读入数据根外内容，破坏「备份包只含本实例媒体」的不变式并造成信息越界；`originals` 目录本身为链接时行为依赖 `Files.walk` 对起始链接的处理，属未定义面。
+- **决定**（最保守，backup 模块）：`mediaSources()` 入口拒绝 `originals` 为符号链接；遍历中任一符号链接条目（文件或目录）即抛既有 `BackupException`（OCH-7001），中止备份、不产出部分包。采用 fail-closed 而非静默跳过，避免生成缺少 DB 引用媒体的「看似成功」包。正常数据根（MediaService 只创建普通文件）零行为变化；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- **依据**：规格 v1.1.3 10.16 数据根边界与备份语义；D-A-421 / D-A-433 已确立「数据根内符号链接一律 fail-closed、不跟随」原则；工程硬约束「实现必须可运行、可验证」。
