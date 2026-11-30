@@ -370,6 +370,10 @@ class RestoreService(private val dataRoot: DataRoot) {
 
     private fun readAndVerify(packageDir: Path, entry: BackupFile, key: SecretKeySpec?): ByteArray {
         val path = resolveWithin(packageDir, entry.path, "备份文件")
+        // D-A-432：包内文件可能被替换成指向包外的符号链接，真实路径必须仍在包目录内
+        ManifestPathGuard.fsProblem(entry.path, packageDir)?.let {
+            throw RestoreException("备份文件路径不安全：${entry.path}（$it）", rolledBack = false)
+        }
         if (!Files.isRegularFile(path)) {
             throw RestoreException("备份包缺少文件：${entry.path}", rolledBack = false)
         }

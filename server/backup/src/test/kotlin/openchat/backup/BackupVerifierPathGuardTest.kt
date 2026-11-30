@@ -168,4 +168,56 @@ class BackupVerifierPathGuardTest {
         tables.detail.contains("integrity_check ok") shouldBe false
         Files.readAllBytes(outsideDb).contentEquals(before) shouldBe true
     }
+
+    /**
+     * D-A-432：包内文件被替换成指向包外的符号链接时，词法路径仍在包内，但真实路径越界。
+     * 校验必须在读取前拒绝，不得把包外文件读进哈希流程。
+     */
+    @Test
+    fun `database symlink to outside file is a failed check`() {
+        val (pkg, manifest) = validPackage()
+        val outside = newDir("outside-db-link")
+        val outsideFile = outside.resolve("secret.bin")
+        Files.write(outsideFile, ByteArray(64) { 7 })
+        val dbPath = pkg.resolve(manifest.database.path)
+        Files.delete(dbPath)
+        Files.createSymbolicLink(dbPath, outsideFile.toAbsolutePath())
+
+        val result = BackupVerifier().verify(pkg)
+        result.passed shouldBe false
+        val database = result.checks.first { it.name == "database" }
+        database.passed shouldBe false
+        database.detail shouldContain "越界"
+        val tables = result.checks.first { it.name == "database.tables" }
+        tables.passed shouldBe false
+        tables.detail shouldContain "越界"
+    }
+
+    @Test
+    fun `media chunk symlink to outside file is a failed check`() {
+        val (pkg, manifest) = validPackage()
+        val outside = newDir("outside-chunk-link")
+        val outsideFile = outside.resolve("secret-chunk.bin")
+        Files.write(outsideFile, ByteArray(16) { 1 })
+        val chunkPath = pkg.resolve(manifest.media.first().chunks.first().path)
+        Files.delete(chunkPath)
+        Files.createSymbolicLink(chunkPath, outsideFile.toAbsolutePath())
+
+        val result = BackupVerifier().verify(pkg)
+        result.passed shouldBe false
+        result.failures.any { it.detail.contains("越界") } shouldBe true
+    }
+
+    @Test
+    fun `fsProblem accepts regular package file and rejects symlink escaping the package`() {
+        val (pkg, manifest) = validPackage()
+        ManifestPathGuard.fsProblem(manifest.database.path, pkg) shouldBe null
+
+        val outside = newDir("outside-fs")
+        val outsideFile = outside.resolve("x.bin")
+        Files.write(outsideFile, byteArrayOf(1, 2, 3))
+        val link = pkg.resolve("link.bin")
+        Files.createSymbolicLink(link, outsideFile.toAbsolutePath())
+        (ManifestPathGuard.fsProblem("link.bin", pkg) != null) shouldBe true
+    }
 }
