@@ -61,11 +61,4 @@ class AppContainer(
             )
         },
     )
-
-    /** Restore the last active account and its live channel after process restart. */
-    fun restoreSession(): Boolean {
-        val key = registry.lastActive() ?: return false
-        val server = registry.servers().firstOrNull { it.serverId == key.serverId } ?: return false
-        return runCatching { sessions.switchTo(key, server.baseUrl) }.getOrDefault(false)
-    }
 }
