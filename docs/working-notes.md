@@ -12358,3 +12358,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 定向 `:server:jvm:test --tests AuthSuccessAuditTest --tests GovernanceTest` **BUILD SUCCESSFUL / EXIT=0**（`da447-target.log`）。
 - 负向：success 分支重抛 → **恰 2 个新用例 FAILED / EXIT=1**（`da447-negative.log`），`cmp` **RESTORED_IDENTICAL**，工作树零残留。
 - 下一步：`dev check`（`da447-dc.log`）→ 门禁证据 → 合回 develop → 补记哈希。
+
+### D-A-447 门禁通过（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da447-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 **1014 文件**零命中、CK-14 OK）。
+- 下一步：提交门禁证据 → 合回 `develop` → 补记合并哈希 → 回到断点（下一 T 仍为 T-P8-02 / B-004 缺席）。
