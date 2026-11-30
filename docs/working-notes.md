@@ -11622,3 +11622,7 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da426-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1005 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。首次后台运行因 PYTHONPATH 入口写错（应为 `D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl`）立即 EXIT=1，属调用方式错误非代码失败。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-426 收口
+- D-A-426 已合回 `develop`（合并 `a1c176d`：`60f1510` 实现+判据 / `70f7dcf` 决策与判据证据 / `7809a8b` 门禁证据与进度；期间自动审查交接 `032fecc` 一并合入）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续「外部输入进入路径 / 解释器」同族——核对 `config` 快照键值回写路径与备份包 `manifest` 其余字符串字段（`server_id` 是否也进入路径拼接，已由 D-A-426 覆盖认领侧）；或存储层「部分状态当作空状态」剩余面。先证实再修，不得放宽 AC / CT。
