@@ -67,10 +67,26 @@ class ServerIdentityStore(
         generator.initialize(ECGenParameterSpec("secp256r1"))
         val pair = generator.generateKeyPair()
         val serverId = newServerId(clock())
-        writeAtomically(privateKeyFile, pair.private.encoded)
-        writeAtomically(publicKeyFile, pair.public.encoded)
-        writeAtomically(serverIdFile, serverId.toByteArray(Charsets.UTF_8))
+        try {
+            writeAtomically(privateKeyFile, pair.private.encoded)
+            writeAtomically(publicKeyFile, pair.public.encoded)
+            writeAtomically(serverIdFile, serverId.toByteArray(Charsets.UTF_8))
+        } catch (failure: Throwable) {
+            // This path only runs when no identity file existed before (loadOrCreate checks
+            // first), so anything named like identity material or its temp sibling was
+            // written by this attempt. Leaving a partial set behind would make every later
+            // start fail closed ("identity incomplete") even after the disk is freed.
+            rollbackPartialIdentity()
+            throw failure
+        }
         return ServerIdentity(serverId, fingerprint(pair.public.encoded))
+    }
+
+    private fun rollbackPartialIdentity() {
+        for (name in identityFileNames) {
+            File(directory, name).delete()
+            File(directory, "$name.tmp").delete()
+        }
     }
 
     private fun readText(file: File): String? =
