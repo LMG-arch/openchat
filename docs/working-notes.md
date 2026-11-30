@@ -12046,3 +12046,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 候选：`RestoreService` 第 44 行 `checkDataDirectories()` 与第 120-121 行切换之间的 TOCTOU 窗口。
 - 结论：需恢复运行期本地写权限；NIO 无法原子化「检查 + 切换」，缩小窗口仍可竞态且引入脆弱代码 → 不加守卫，登记 D-A-438。依据同 D-A-435 / D-A-436 威胁模型。
 - 下一步：等 `dev check`（`da437-dc2.log`）→ 门禁证据 → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-437 门禁与收口（2026-11-30）
+- `dev check` 首轮后台（`da437-dc2.log`）会话中断、无汇总；二轮 `da437-dc3.log` 因后台 10 分钟上限被截断（仅 3 段 `[PASS]`），弃用；三轮以 60 分钟预算重跑 **`da437-dc4.log`** → **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1011 文件**零命中；CK-14 OK）。
+- 截断后 `git status` 干净，无残留测试夹具。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
