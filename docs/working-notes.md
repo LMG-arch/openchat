@@ -11932,3 +11932,10 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 先落盘本笔记与 decisions-auto → commit；再读 `RestoreServiceTest` 夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
+
+### D-A-433 实现与判据完成（2026-11-30）
+- 实现：`RestoreService.checkDataDirectories()` 在预检（清单路径 / 表名守卫之后、保护备份与任何移动之前）检查 `db/`、`media/`、`media/originals/`：已存在的路径若是符号链接，或 `toRealPath()` 不在数据根真实路径内，即抛 `RestoreException("数据目录结构不安全（…）… 已停止恢复，未改动任何现有数据", rolledBack=false)`；路径不存在不拦。
+- 判据：新增 `RestoreDataDirSymlinkTest` **3 项**（media/originals 外链 → 拒绝且外部文件字节不变、目录内零新增、目标库未创建；db/ 外链 → 拒绝且外部字节不变；正常数据根 → 恢复成功）。
+- 定向 **3 / 0**（`da433-target.log` EXIT=0）；**先红后绿**：注释守卫调用 → **2 FAILED / 3**（正常回归仍绿，`da433-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **7 套件 / 53 tests / 0 failures / 0 errors**（50 → +3，`da433-full.log` EXIT=0）。
+- 下一步：commit 实现与判据 → `dev check`（后台 `da433-dc.log`）→ 门禁证据 → 合回 develop → 补记合并哈希。
