@@ -5769,3 +5769,14 @@
   - `AuthSuccessAuditTest.reused request id on successful human login keeps token and one audit row`：先以 request_id R 注册（占用 R），再以同一 R 登录 → 200、`access_token` 非空、`device_session` 新增一行、`api_request` 恰 1 行。
   - 定向两测试类 **PASSED / EXIT=0**（`da447-target.log`）；负向让 success 分支重抛 → **恰 2 个新用例 FAILED / EXIT=1**（`da447-negative.log`），`cmp` **RESTORED_IDENTICAL**、工作树零残留。
 - **依据**：规格 2.5「已登记错误码回显领域语义」与 D-A-440/441 口径；审计是旁路记录，不得让旁路失败改写主结果。
+
+## D-A-448 调用方提供 request_id 的其余冲突面甄别（2026-11-30，无 T 编号，无代码改动；D-A-440/441/447 收口后复核）
+
+- **问题**：D-A-447 收口后，复核「调用方提供 `X-Openchat-Request-Id` / 追踪 ID」是否仍有可复现的主键冲突或语义覆盖面。
+- **核对证据**：
+  - `relay/server/.../RelayControlPlane.kt:186/213` 仅把 `X-Openchat-Request-Id` 回显进响应 `meta.request_id`（缺省随机 UUID），中继不写业务库、无 `api_request` 表、审计流水 `RelayAbuseControl` 为进程内列表且不含 request_id，不存在 UNIQUE 冲突面。
+  - JVM 主服务剩余裸 `audit.record` 仅 `GovernanceRoutes.kt:432/486/529`（处置 / 封禁 / 解封），均与业务同事务：冲突即整体回滚、fail-closed，不属于「业务已提交、审计失败冒泡覆盖成功」缺陷面（D-A-442 / D-A-447 已确认）。
+  - 其余匿名 / 管理成功路径审计已全部走 `recordSuccessAuditQuietly`，失败路径走 `recordFailureAuditQuietly`。
+  - 附带复核 `DraftStore.load()` / `MomentDraftStore.load()` 对本地草稿 JSON 解码失败返回 null：属 D-A-356 已文档化的「本地草稿为 UI 缓存，损坏即视为无草稿」权衡，影响仅为草稿恢复丢失、不触及凭据 / 队列 / 跨账号边界，按 D-A-435「最保守 ≠ 无边界加码」不加守卫。
+- **决定**：无可复现的高影响缺陷；仅登记甄别结论，零生产代码 / 测试 / 契约 / AC / CT 改动。
+- **后续候选**：继续从存储层 / 生命周期审计找可复现缺陷，先证实再修。
