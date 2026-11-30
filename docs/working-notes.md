@@ -12549,3 +12549,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **先红后绿**：临时改回裸 `save(...)` → 恰新用例 **1 FAILED**（`da453-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **88 / 0 / 0**（87 → +1，`da453-full.log` EXIT=0）。
 - 门禁重跑（首轮 `da453-dc.log` 会话中断只到第 4 阶段）：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da453-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`）。
 - 门禁证据已写入 `docs/decisions-auto.md` D-A-453 的「判据实测」。**下一步**：commit → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-453 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a453-outbox-recovery-write` 以 `2710421` / `9d2fa89` / `6b6be82` 合回 `develop`，合并提交 **`5a98a6a`**；工作树零未提交改动。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固（D-A-454）。
