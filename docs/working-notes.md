@@ -11789,3 +11789,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 `dev check`（后台 da430-dc.log）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+## 2026-11-30 D-A-430 门禁通过（本轮收口）
+
+- `dev check` 完整重跑 **ALL 13 STAGES GREEN / EXIT=0**（`da430-dc2.log`；13 `[PASS]` / 0 `[FAIL]`；unit 974 / 0、contract 23 / 0、CK-13 扫描 1009 文件零命中、CK-14 OK）。首轮 `da430-dc.log` 阶段 5 中断属日志不完整，非失败。
+- 决策已补写 `docs/decisions-auto.md` D-A-430（`638e6db`）。
+- 下一步：提交门禁证据 → 合回 develop → 记录合并哈希 → 更新断点（下一任务仍 T-P8-02，B-004 缺席）。
