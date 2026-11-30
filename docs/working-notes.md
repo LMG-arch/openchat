@@ -12009,3 +12009,8 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 仅文档：`docs/decisions-auto.md`（D-A-436）、本笔记、`docs/01-progress.md` 追加一行。零代码 / 契约 / AC / CT 改动。
 - 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：审计 `server/backup` 恢复对「数据根内普通目录被并发替换为链接」的竞态窗口（TOCTOU，先证实再修）；或 `MediaService` 上传写文件是否使用 CREATE_NEW 防覆盖（先证实）；不得放宽 AC / CT。
+
+### D-A-436 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-d-a436-triage`（`b8cb3b1`）合回 `develop`，合并提交 **`ce8b2d2`**。仅文档改动，无代码 / 契约 / AC / CT 变更。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：`server/backup` 恢复对「数据根内普通目录被并发替换为链接」的 TOCTOU 窗口（先证实再修）；`MediaService` 上传写文件是否用 CREATE_NEW 防覆盖（先证实）。
