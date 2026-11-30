@@ -5821,3 +5821,9 @@
 - **判据**：`DataRootSelectionTest` 新增 2 项纯函数用例；先红后绿（去掉 `|| current != null` → 恰 1 项 FAILED，逐字节还原后全绿）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 intent extra 与 `DataRootSelection.choose` 既有优先级。
 - **判据实测**：定向 **7 / 0**；负向令 `stopMayPersist` 恒真 → **恰 1 FAILED**（`stop in a fresh process without a root may not persist state`），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **87 / 0 / 0**。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da452-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1017 文件**零命中；CK-14 OK）。
+
+## D-A-453 启动恢复重写未确认队列失败导致 Service 崩溃（2026-12-01，无 T 编号，Android 服务存储生命周期审计；D-A-403 / D-A-419 同族）
+- **问题**：`OutboxStore.recoverOnStartup()` 的 `Loaded` 分支在内存恢复后直接 `save(outcome.entries)`；`save` 的 `createDirectories` / `Files.write` / `Files.move` 在磁盘满、只读或媒体不可写时抛 `IOException`，异常沿 `OpenchatServerService.handleStart` → `onStartCommand` 逃逸，Android Service 回调未捕获异常会直接崩溃进程。同一文件的 `persistState()` 已用 `runCatching` 兜底，属遗漏；后果是启动恢复阶段一次写盘失败变成进程崩溃（反复重试即崩溃循环），而不是既有 fail-closed 失败通知。
+- **决定**：`Loaded` 分支把 `save(...)` 包进 `runCatching`；失败时返回既有 `RecoveryOutcome(readError = "未确认队列无法重写，已停止启动以保护数据：…")`（entries 置空，与 readError 既有不变量一致），由 `handleStart` 的 `recovery.readError` 走 `enterFailed`，服务保持可诊断的 FAILED 而不是崩溃。为可判定性给 `OutboxStore` 增加与 `readLines` 同型的写边界 seam `writeLines: (Path, List<String>) -> Unit`（默认 `Files.write`），生产行为不变；不改 `RecoveryOutcome` / `handleStart` / 错误码 / 文件格式。
+- **依据**：规格 v1.1.3 AC-24 与规则 5「实现必须可运行、可验证」；D-A-403 / D-A-419 已确立「不可读 / 不可写一律 fail-closed、绝不静默丢队列」。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；失败时原文件保持原字节。
