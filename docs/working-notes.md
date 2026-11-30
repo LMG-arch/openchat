@@ -11909,3 +11909,26 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 门禁 `da432-dc.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 同族「外部可控数据进入路径解析」已修至 D-A-432（新增文件系统符号链接层）。下轮候选：恢复流程 `deleteTree` 对硬链接 / 挂载点边界；`Main.kt` 装配期其它外部可控值进入路径或 SQL 的面；账号级异步只读缓存 stale-response 残余字段。先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-433 开工：恢复流程跟随数据根内目录符号链接，可移走 / 删除数据根外文件（无 T 编号，终态质量加固；D-A-421 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-restore-symlink-datadir`。
+
+### 已确认事实（读源码）
+- `RestoreService.moveCurrentAside`（第 401-416 行）用 `Files.isDirectory(originals)` / `Files.list(originals)` 后 `Files.move` 当前媒体文件到回滚目录；`installStaged`（第 419-429 行）用 `Files.isDirectory(stagedOriginals)` / `Files.list` 后 `Files.move` 到 `dataRoot.mediaDir/originals`；`verifyRestored` 第 557 行 `Files.isRegularFile(target)` 跟随链接。
+- `Files.isDirectory` / `Files.list` 默认跟随符号链接。若数据根内 `media/originals`（或 `db/`、`media/`）被替换为指向数据根外的目录符号链接：恢复时会把**数据根外的真实文件**移入回滚目录，成功后 `deleteTree(rollback)` 将其删除；`installStaged` 还会把新文件写进数据根外目录。
+- `deleteTree` 自身用 `Files.walk`（默认不跟随链接），不是问题点；问题在切换前后对数据根目录的跟随访问。
+
+### 决定（最保守，backup 模块）
+- 新增私有守卫 `checkDataDirectories()`：切换前（预检末尾、保护备份与任何移动之前）检查 `dataRoot.dbDir`、`dataRoot.mediaDir`、`dataRoot.mediaDir/originals` 三处；已存在且为符号链接，或 `toRealPath()` 不在数据根真实路径内，即抛 `RestoreException("数据目录结构不安全（…是符号链接 / 解析到数据根之外）；为避免改动数据根之外的文件，已停止恢复", rolledBack=false)`。不存在则不拦（首次恢复的正常路径）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；正常目录语义逐字节不变。
+
+### 判据计划
+- 新增 `RestoreDataDirSymlinkTest`：① `media/originals` 为指向数据根外目录的符号链接（外部有 `keep.txt`）→ 恢复被拒绝（消息含「符号链接」或「数据根之外」）、外部文件仍在原目录且字节不变、数据根外零新增；② `db/` 符号链接 → 拒绝；③ 正常数据根回归 → 恢复成功。
+- 负向：移除 `checkDataDirectories()` 调用 → ① 红（外部文件被移走）；还原后逐字节一致。
+- 定向 `:server:backup:test` → 全量 backup 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+先落盘本笔记与 decisions-auto → commit；再读 `RestoreServiceTest` 夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
