@@ -11617,3 +11617,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 去重提醒
 D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox fail-closed、tmp 符号链接、空白环境变量、文件系统根、清单路径 / 表名守卫均已审过，勿重复；`addServer` UI busy、`deleteMomentDraft` / `discardMomentDraft`、clock skew 零容忍仍属设计权衡勿报。
+
+### D-A-426 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da426-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1005 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。首次后台运行因 PYTHONPATH 入口写错（应为 `D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl`）立即 EXIT=1，属调用方式错误非代码失败。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
