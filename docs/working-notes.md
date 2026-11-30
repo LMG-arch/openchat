@@ -12602,3 +12602,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **修复**：纯函数 `AddressNotice.notificationText()`（None → null，Changed → message）与 `startAddressNotice(restored)`（仅 FAILED 携带 lastError）；`refreshNetwork` 每次评估赋值、`handleStart` 用 `startAddressNotice` 覆盖，清除跨命令遗留。无 Android API / 意图 / 契约改动。
 - **判据**：`AddressChangeTest` 5 → **8**（None 清除、Changed 暴露 message、仅 FAILED 继承）；定向 **8 / 0**（`da456-target.log`）；负向①None→"stale" ②去掉 phase 判定 → **恰 2 FAILED / 8**（`da456-negative.log`），`cmp` **RESTORED_IDENTICAL**；全模块 **93 / 0 / 0**（90 → +3，`da456-full.log`）。
 - **下一步**：commit → `dev check` → 合回 develop → 补记哈希。
+
+### D-A-456 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da456-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

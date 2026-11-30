@@ -5854,3 +5854,4 @@
 - **依据**：规格 v1.1.3 AC-24 与规则 5；通知状态必须反映当前绑定地址，不得展示已不成立的旧提示。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 Android 通知文案状态。
 - **判据实测**：`AddressChangeTest` 5 → **8**（None 清除、Changed 暴露 message、仅 FAILED 继承）；定向 **8 / 0**（`D:/work/toolchain/tmp/da456-target.log` EXIT=0）；先红后绿（①`None`→"stale" ②去掉 phase 判定 → 恰 **2 FAILED / 8**，`da456-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **93 / 0 / 0**（90 → +3，`da456-full.log` EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da456-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a456-address-notice` 0 tag）。
