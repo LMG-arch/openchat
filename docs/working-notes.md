@@ -12273,3 +12273,11 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 仅文档改动，零代码 / 契约 / AC / CT 变更，无需重跑门禁。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：`web/console` 其余页面晚到响应残余；Android 进程重启时 `AccountScopedStore` 恢复顺序。先证实再修。
+
+## 2026-11-30 D-A-446 开工：控制台元信息 composable 的卸载守卫从未接线（死代码 / 虚假保证）
+
+- 任务口径：无 T 编号（T-P8-02 受 B-004 缺席）；承接 D-A-445 候选「`web/console` 其余页面晚到响应残余」。分支 `feature/T-P8-08-d-a446-console-dispose`。
+- 已坐实：`web/console/src/composables/useMetadata.js` 定义了 `disposed` 标志与 `dispose()`，注释声明「组件卸载后不再写 ref」，但 `dispose` 只被 `return`、全仓库无任何调用；`disposed` 永远为 false。三页经 `<component :is>` 切换时旧组件卸载，晚到响应仍会写已卸载组件的 ref。属工程规则 5「冗余死代码」与本文件文档化保证不符。
+- 决定（最保守）：在 `useMetadata()` 内 `onUnmounted(dispose)` 接线（setup 内调用合法），使卸载后 `load()` 的晚到快照不再写 ref；`MetadataLoadController` 的单调 seq 不变。仅改 `useMetadata.js` + 扩展既有源码守卫测试（`test_console_metadata_retry.py`）断言 `onUnmounted(dispose)` 已接线。
+- 判据：定向该 Python 测试先红（移除接线 → 断言失败）后绿；再跑 `dev check` 全门禁。
+- 下一步：改 composable → 扩展守卫测试 → 定向 → 负向 → dev check → 合回 develop。
