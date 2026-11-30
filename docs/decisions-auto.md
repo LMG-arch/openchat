@@ -5679,3 +5679,14 @@
 - **决定**：**不加代码改动**。该攻击需在恢复运行期间对 `OCH_DATA_DIR` 具备本地写权限；具备该权限者可直接读写 / 删除数据根本身与外部目录、直接改库，无需借恢复流程达成，属 D-A-435 / D-A-436 已裁定「本地最高权限可构造的 inode 别名不构成外部不可信输入越界」的同一类别。Java NIO 无跨平台可靠方式把「检查 + 切换」做成对目录替换的原子操作（`toRealPath` 与后续 `Files.move` 之间仍可竞态）；在切换前再检查一次只能缩小窗口、不能消除，且会给正常恢复增加一次易碎的额外读盘，故不采纳「缩小窗口」的折中实现。
 - **依据**：D-A-433（已修复的静态目录链接面）与 D-A-434（备份收集链接面）针对的是「已存在的异常文件系统状态被正常流程消费」；TOCTOU 需运行期本地写权限，威胁模型不同。D-A-435 / D-A-436「最保守 ≠ 无边界加码」先例；工程纪律「实现必须可运行、可验证」——无法可靠判定的竞态不引入平台相关脆弱代码。
 - **影响**：零代码 / 零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；工作树仅文档。
+
+## D-A-439 上传配额并发 / 邀请码并发 / 控制台晚到响应与令牌残余候选甄别（2026-11-30，无代码改动，避免下轮重复推演）
+
+- **问题**：承接 D-A-437 收口笔记的三个候选面逐项核实：① `server/core` 重复 / 并发 `requestUpload` 的幂等与配额一致性；② `server/registration` 邀请码并发消费；③ `web/console` 其它页面的晚到响应 / 令牌过期残余。附带核实媒体内容受理的认证前缓冲面。
+- **决定**：四项均**不新增代码**。已证实的事实：
+  1. `MediaService.requestUpload()` 的「`storageBytesFor()` 汇总 → 插入 pending 行」不是独立语句裸奔：HTTP 写路由 `POST /media/uploads` 经 `executeStandardWrite` → `WritePipeline.execute`（`server/core/src/main/kotlin/openchat/core/infra/WritePipeline.kt:177` `db.writeLock.withLock`）→ `db.transaction`（同文件 258 行）持有连接级 `ReentrantLock`（`server/persistence-sqlite/src/main/kotlin/openchat/persistence/SqliteDatabase.kt:52-64`），配额检查与插入在同一把写锁内串行，不存在「两请求同时通过检查后超额插入」的窗口；`completeUpload` 同样在管线事务内。
+  2. `RegistrationInviteService.consume()`（`server/registration/src/main/kotlin/openchat/registration/RegistrationInviteService.kt:86-100`）使用单条条件 `UPDATE ... WHERE revoked_at IS NULL AND ? <= expires_at AND used_count < max_uses`，以 `executeUpdate() == 0` 判失败，额度消费本身原子，无需额外加锁；`findByCode` 复核在同一事务内。
+  3. 控制台三个只读元信息页（总览 / 注册配置 / 服务器设置）共用 `MetadataLoadController` 的单调 `_seq` 丢弃晚到旧尝试（`web/console/src/api/metadataLoad.js:189/219`）；审核页已有 `sessionEpoch` + `requestId` 双重归属判定（`ModerationPage.vue:75-90`）；账号 / 角色两页为纯静态说明页、无请求。未发现新的晚到响应或令牌过期写回路径。
+  4. 媒体内容受理在管线认证前流式读入请求体（`MediaRoutes.kt:70-93`）是已文档化设计（同文件 51-54 行，D-A-037「输入门先于认证」）：`Content-Length` 预检 + 读取上限双重以 `maxFileBytes` 封顶，超限即拒、不落盘，属规格 I.5 口径；改变「输入门 → 认证」顺序会变更错误码优先序与契约可观测行为，不作为质量加固改动。
+- **依据**：D-A-435 / D-A-436 / D-A-438「最保守 ≠ 无边界加码」先例——无可复现的越界或一致性破坏即不引入守卫；白名单硬门禁禁止为猜测性风险修改已登记行为。
+- **影响**：零生产代码 / 零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；工作树仅文档。
