@@ -46,10 +46,33 @@ class IdentityClaimRegistry(private val claimsDir: Path) {
         }
     }
 
-    fun claimFileOf(serverId: String): Path = claimsDir.resolve("$serverId.claim")
+    fun claimFileOf(serverId: String): Path = claimsDir.resolve("${checkedName(serverId)}.claim")
 
     /** 加锁文件（与诊断内容分开，理由见类注释）。 */
-    fun lockFileOf(serverId: String): Path = claimsDir.resolve("$serverId.claim.lock")
+    fun lockFileOf(serverId: String): Path = claimsDir.resolve("${checkedName(serverId)}.claim.lock")
+
+    /**
+     * `server_id` 必须是单一文件名片段（D-A-426）：路径分隔符、`..`、空白、NUL 或超长值会让
+     * 认领 / 锁文件写到认领目录之外（源库 / 迁移包不是受信输入）。合法 UUID v7 不受影响。
+     */
+    private fun checkedName(serverId: String): String {
+        val reason = when {
+            serverId.isBlank() -> "为空"
+            serverId.length > 128 -> "长度超过 128"
+            serverId == "." || serverId == ".." -> "为相对路径片段"
+            serverId.any { it == '\u0000' || it.isWhitespace() } -> "含空白或 NUL"
+            !serverId.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' } ->
+                "含目录分隔符或非法字符"
+            else -> null
+        }
+        if (reason != null) {
+            throw PersistenceException(
+                OchErrorCode.OCH_7005,
+                "服务器 ID 不可用作认领文件名（$reason）：认领目录=$claimsDir",
+            )
+        }
+        return serverId
+    }
 
     /**
      * 认领 `serverId`。
