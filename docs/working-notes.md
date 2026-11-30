@@ -12374,3 +12374,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 结论：relay 只回显 request_id 到响应 meta（`RelayControlPlane.kt:186/213`），无业务库 / 无 api_request / 审计为进程内列表，无冲突面；JVM 主服务剩余裸 `audit.record` 仅治理面三处同事务（rollback，fail-closed），属既定取舍。DraftStore / MomentDraftStore 损坏解码返回 null 属 D-A-356 文档化权衡。均不修。
 - 零代码 / 契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-448。
 - 下一步：文档 commit → 合回 develop → 补记哈希。下一 T 仍为 **T-P8-02**（B-004 缺席）。
+
+### D-A-448 合并哈希补记（2026-11-30）
+- 仅文档改动合回 `develop`，零代码 / 契约 / AC / CT，无需重跑门禁。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：从存储层 / 生命周期审计找可复现缺陷；先证实再修，不得放宽 AC / CT。
