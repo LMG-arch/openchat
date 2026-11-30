@@ -12210,3 +12210,7 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 负向：`git show d8d4601^:RestoreService.kt` 还原旧实现 → 根内 / 等于根 **2 FAILED**、根外回归 PASSED（`da443-negative.log`，EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，`git status` 零残留。
 - 全量 `:server:backup:test --rerun-tasks` **BUILD SUCCESSFUL / EXIT=0**（`da443-full.log`）。
 - 下一步：`dev check`（`da443-dc.log`）→ 门禁证据 → 合回 develop → 补记哈希。
+
+### D-A-443 门禁通过（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da443-dc.log`；unit 974/0、contract 23/0、CK-13 1013 文件零命中、13 `[PASS]`）。
+- 下一步：提交进度 → 合回 `develop` → 补记合并哈希。下一任务编号仍为 **T-P8-02**（B-004 缺席）。

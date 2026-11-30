@@ -1008,3 +1008,10 @@
 - 核实 `SqliteDatabase.transaction` 公平写锁 + 单连接模型，governance 先读后写路径均事务内且条件更新兜底；无可复现跨请求竞态，登记 D-A-442（triage only）。
 - 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - D-A-442 合回 `develop` 合并提交 **`83e35b7`**。
+
+## 2026-11-30 D-A-443 恢复拒绝数据根内的备份输出目录（终态质量加固，无 T 编号）
+- **问题**：`RestoreService.restore` 只校验 `packageDir`，未校验 `options.backupOutputDir`；`OCH_BACKUP_DIR` 指到数据根内时保护副本与 `openchat-restore-stage-*` 暂存目录建在根内，失败路径 `deleteTree` 因「根内且不在 tmp/」拒删，解包出的明文库快照 / 媒体块残留数据根内，违反 CFG-10 / 规格 10.16.5「备份输出目录在根目录之外」。
+- **实现 `d8d4601`**：预检在 `packageDir` 校验之后、`BackupVerifier` 之前新增 `dataRoot.isInsideRoot(options.backupOutputDir)` 拒绝，`rolledBack=false`；不改 `deleteTree`、不新增错误码 / 路由 / 字段。判据 `RestoreBackupDirContainmentTest` 3 项（根内拒绝且根内零新增 / 等于数据根拒绝 / 根外正常恢复）；定向 3/0，负向还原旧实现 2 FAILED、根外回归 PASSED，全量 `:server:backup:test --rerun-tasks` BUILD SUCCESSFUL / EXIT=0。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`da443-dc.log`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **1013 文件**零命中；CK-14 OK；逐段 13 `[PASS]`）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
