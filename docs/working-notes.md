@@ -11666,3 +11666,7 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da427-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1006 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
 - 环境：`D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`；工作树干净，后台一次通过。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-427 收口
+- D-A-427 已合回 `develop`（合并 `238b494`：`454d465` 计划与笔记 / `d6f2d70` 实现+判据 / `63cbe5f` 测试证据 / `51ffa7d` 门禁证据与决策）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续「外部输入 / 失败路径」同族——核对配置快照键值回写路径、或存储层「部分状态当作空状态」剩余面；先证实再修，不得放宽 AC / CT。
