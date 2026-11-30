@@ -12281,3 +12281,34 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 决定（最保守）：在 `useMetadata()` 内 `onUnmounted(dispose)` 接线（setup 内调用合法），使卸载后 `load()` 的晚到快照不再写 ref；`MetadataLoadController` 的单调 seq 不变。仅改 `useMetadata.js` + 扩展既有源码守卫测试（`test_console_metadata_retry.py`）断言 `onUnmounted(dispose)` 已接线。
 - 判据：定向该 Python 测试先红（移除接线 → 断言失败）后绿；再跑 `dev check` 全门禁。
 - 下一步：改 composable → 扩展守卫测试 → 定向 → 负向 → dev check → 合回 develop。
+
+## 审查交接 2026-11-30 21:51（增量审查，基线 8fc2d20 → 审查 HEAD f22241c）
+
+边界声明：不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；本轮发现为零契约改动的源码加固建议。若裁定需改契约，请停下登记待裁决。本段排在 agent 当前 D-A-446 之后处理。
+
+### 本轮交叉验证结论（勿重复审计）
+
+- 8fc2d20..f22241c 共 37 个提交；含源码 4 组，其余为 D-A-440~446 计划 / 决策 / 门禁 / 合并 / 台账文档（`de3fa79` 为上轮交接提交，非源码）。
+- D-A-440（6a96cd8 request_id 审计主键冲突）：失败路径 `failWithAudit` try/catch + 幂等重放 `recordReplay` 同源判定闭合，稳定 OCH-7002；WritePipelineTest 两例负向真红，审计行只追加不修改。
+- D-A-441（7547b13 失败审计遮蔽）：`recordFailureAuditQuietly` 四处接线闭合；GovernanceTest 复用 request_id 两次错误口令均 OCH-2001、审计恰一行，负向真红。
+- D-A-443（d8d4601 恢复拒绝数据根内备份输出目录）：预检在 BackupVerifier 之前、`rolledBack=false`，RestoreBackupDirContainmentTest 3 项（根内零新增 / 等于数据根拒绝 / 根外回归）。
+- D-A-446（f22241c 控制台卸载守卫接线）：`useMetadata.js` 的 `onUnmounted(dispose)` 在三页 `<script setup>` 内合法调用；源码守卫用整行正则排除注释行，无虚假保证。
+- GovernanceRoutes 处置 / 封禁 / 解封三处 `audit.record`（:433/:487/:530）与业务同事务，冲突即回滚、fail-closed，非本缺陷面。
+
+### SUGGESTION-1（可裁定升 BLOCKER）：匿名 / 管理路由「成功路径」审计写冲突冒泡，落库成功却回 OCH-7002 且令牌丢失（D-A-441 同族遗漏）
+
+- **位置**：`server/jvm/src/main/kotlin/openchat/server/AuthRoutes.kt:163-164`、`:214-215`、`:280-281`；`server/jvm/src/main/kotlin/openchat/server/GovernanceRoutes.kt:341-342`（管理员登录成功）。
+- **现象**：四处成功审计仍是分事务的裸 `db.transaction { audit.record(...) }`，且位于业务提交之后。D-A-441 只把同一路由的**失败**审计块改为 `recordFailureAuditQuietly`。当调用方复用已被占用的 `X-Openchat-Request-Id` 且本次认证成功时：`verify` / `issue` 已落库（`DeviceSessionService.issue` 已 INSERT `device_session`，明文 token 只在待返回 view 里），随后 `audit.record` 触发 `api_request.request_id` 主键 UNIQUE 冲突 → SQLException 冒泡至路由外层 catch → `respondMappedError` 因未携带登记码回 OCH-7002。
+- **为何是真 bug**：① 响应报平台内部错误，但会话已签发落库、明文令牌随错误响应丢失 → 孤儿 `device_session` 累积，用户反复重试都以为登录失败；② 与 D-A-440 / 441 已确立的「审计写失败不得覆盖主结果」原则直接矛盾——失败路径已 quiet、成功路径未 quiet，同族不对称；③ 契约把 `X-Openchat-Request-Id` 定义为调用方可提供的追踪 ID，D-A-440 / 441 已承认「调用方复用」是合法输入模型，不能只在失败侧防御。
+- **与 D-A-125 取舍的关系**：本修复不要求把审计并回业务事务（那才是 D-A-125 取舍），只在审计写失败时比照失败路径记 stderr 后照常返回成功 view，分事务结构不变，零契约改动。
+- **具体修复**：新增内部助手（如 `recordSuccessAuditQuietly`，或复用 `recordFailureAuditQuietly` 的静默语义），把上述四处成功审计块包 try/catch：写失败仅 stderr 记录，不阻断 `call.respondEnvelope`；失败审计现有 `recordFailureAuditQuietly` 保持不变；治理面 resolution / ban / lift 三处同事务审计不动。
+- **建议负向验证单测**：扩展 GovernanceTest / AppRoutes 测试——用 `requestId=R` 先成功登录一次（审计行 `(R, ok)`），再用同一 R 以**正确口令**登录第二次，断言第二次仍 200 且 view 含非空 access_token、`device_session` 新增一行、`api_request` 恰一行（首行不可变）；还原为裸 `audit.record` 后第二次回 OCH-7002 判红（`cmp RESTORED_IDENTICAL`）。
+- **定级说明**：SUGGESTION（需调用方复用 header 才触发，非默认客户端行为）；若裁定「认证可用性 + 令牌丢失」优先级更高，可升 BLOCKER。
+
+### 去重提醒
+
+- D-A-440 / 441 / 443 / 446 主路径、request_id 失败 / 重放审计、恢复输出目录包含、控制台卸载守卫均已审计闭合，勿重复。
+- `deleteMomentDraft` 随机键、clock skew 零容忍、`addServer` UI busy、TOCTOU / 硬链接 inode 别名、`discardMomentDraft` fire-and-forget 均属既往设计权衡，勿重复报。
+- 下轮候选：其它调用方提供 header 的主键冲突面（如 relay request_id 透传）；管理面两步写跨请求竞态（D-A-442 已甄别无缺陷，可复核）。
+
+链路健康：STATUS 21:50:39 新鲜；PID 16088=loop.ps1 -FullAuto / 11380=supervisor.ps1 经 Win32_Process 命令行核对真身，claude.exe 13256 第 143 轮进行中；无 STOP / QUOTA flag；loop.log 末行 21:51:07 距审查约 1 分钟；历史 SURVEILLANCE-ALERT.txt（11-27 旧事件）仍在，本轮未新增告警、未重启。
