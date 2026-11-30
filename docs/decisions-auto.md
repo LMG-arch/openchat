@@ -5704,3 +5704,10 @@
 - **决定**：新增内部助手 `recordFailureAuditQuietly(db, audit, record)`——审计写包 try/catch，失败仅 stderr，四个失败审计块改用它后仍抛原异常；成功路径与业务事务边界不动（D-A-125 已登记取舍）。
 - **依据**：手册 2.13「失败也留审计行」与手册 2.5「已登记错误码回显领域语义」；D-A-440 已确立「失败路径始终抛原 PipelineRejection」原则需覆盖所有审计写入口；白名单硬门禁零新增错误码 / 路由 / 字段。
 - **判据**：`GovernanceTest` 新增——同一 request_id 连续两次错误口令管理员登录均返回 OCH-2001、审计恰一行；负向还原为裸 `audit.record` 后第二次返回 OCH-7002 判红。零 `contracts/` / AC / CT 改动。
+
+## D-A-441 匿名 / 管理路由失败审计写冲突不得覆盖原错误码（2026-11-30）
+
+- **问题**：D-A-440 只修了 `WritePipeline.failWithAudit`。直连 `db.transaction` 的失败审计块（AuthRoutes 三处 + GovernanceRoutes 管理员登录一处）在 `X-Openchat-Request-Id` 复用时，审计 INSERT 的 `api_request.request_id` 主键冲突会抛 SQLException，顶替原始 `OCH-2001` / `OCH-4001`，HTTP 层映射成 OCH-7002，违反手册 2.5「已登记错误码回显领域语义」。
+- **决定**：新增内部助手 `recordFailureAuditQuietly(db, audit, record)`，审计写失败只记 stderr，调用方随后始终 `throw exc`。成功路径审计与业务的分事务维持 D-A-125 设计取舍，不在本轮改动。
+- **依据**：与 D-A-440 ① 同口径——失败响应必须稳定返回领域错误码；审计缺失比错误码被覆盖影响更小，且只发生在 request_id 被复用的异常路径。
+- **判据**：同一 request_id 连续两次管理员错误口令 → 两次 OCH-2001、审计恰一行；负向 rethrow → 第二次 OCH-7002 判红。

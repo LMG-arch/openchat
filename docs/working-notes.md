@@ -12155,3 +12155,11 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 
 ### 下一步
 写助手 → 改 4 处 → 定向测试 → 负向 → dev check → 合回 develop。
+
+### D-A-441 实现与判据完成（2026-11-30）
+- 新增 `AuditWriteSupport.kt`（`internal fun recordFailureAuditQuietly`）：失败审计 `db.transaction { audit.record }` 包 try/catch，失败仅 stderr，不抛。
+- 4 处失败审计块改用助手：`AuthRoutes` 注册 / 真人登录 / Agent 自助注册；`GovernanceRoutes` 管理员登录。成功路径与业务同事务的审计不变（D-A-125 取舍）。
+- 判据：`GovernanceTest` 新增「同一 request_id 两次错误口令管理员登录 → 两次均 OCH-2001、api_request 恰一行」。
+- 定向 `:server:jvm:test --tests openchat.server.GovernanceTest` **BUILD SUCCESSFUL / EXIT=0**（`da441-target.log`，新用例 PASSED）。
+- 负向：catch 内改 rethrow → 恰新用例 FAILED、EXIT=1（`da441-neg.log`），`cmp` RESTORED_IDENTICAL。
+- 实现已提交 `7547b13`。下一步：`dev check`（`da441-dc.log`）→ 门禁证据 → 合回 develop。
