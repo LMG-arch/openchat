@@ -11525,3 +11525,7 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：注释预检调用 → **4 FAILED / 6**（恰为四个越界用例；纯函数与正常路径两例仍绿，`da424-negative.log` EXIT=1），Edit 还原后全量 `:server:backup:test --rerun-tasks` **4 套件 / 37 tests / 0 failures / 0 errors**（31 → +6，`da424-full.log` EXIT=0）。
 - 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da424-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-13 扫描面 **1002 文件**零命中、CK-14 OK）。
 - 下一步：进度/决策证据已写 → commit → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-424 收口
+- D-A-424 已合回 `develop`（合并 `6ee3ff6`：`bc1f55c` 计划 / `af3eb55` 实现+判据 / `e73c959` 决策 / `598e7bf` 门禁证据与进度）；工作树零未提交改动。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：`verifyRestored` 的表名来自清单并直接拼接 `SELECT COUNT(*) FROM ${table.name}`——先证实是否存在注入面（表名白名单 / 引号处理），再决定修复；或继续存储层「部分状态当作空状态」同族。
