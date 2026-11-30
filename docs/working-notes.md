@@ -12773,3 +12773,9 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ## 2026-12-01 D-A-460 门禁续跑（实际执行中）
 - 首轮 `da460-dc.log` 430 行仅进度点、零阶段标记，按既往口径弃用；已用子 shell 局部 env（venv-contract Python + PYTHONPATH + OPENCHATCTL_GRADLE_HOME + OPENCHATCTL_JAVA_HOME + GRADLE_USER_HOME + TMP）后台重跑 → `da460-dc2.log`。
 - **下一步**：dc2 通过 → commit 门禁证据 → 合回 develop（--no-ff）→ 补记哈希 → 开 `feature/T-P8-08-d-a461-failed-reason` 实现 D-A-461（enterFailed 写 addressNotice）。
+
+### D-A-461 实现与定向判据（已完成，待落分支）
+- 实现：`ServerNotifications.forFailure(state, reason)`（FAILED 的 subText 取本次 reason，其余委托 `forState`）；`enterFailed` 先 `addressNotice = reason`（使 D-A-460 的 FAILED 网络回调保留语义也指向本次原因）再 `postNotification(forFailure(...))`。
+- 判据 `ServerNotificationTest` 9 → **12**（本次原因进入 subText；替换旧提示；非 FAILED phase 与 `forState` 等价）；定向 **12 / 0 / 0**（`da461-target.log` EXIT=0）。
+- 当前改动已 `git stash`（stash@{0} da461-wip），待 D-A-460 门禁通过、合并后在新分支 pop 并提交。
+- **门禁**：D-A-460 首两轮后台运行 10 分钟被时限杀掉（`da460-dc.log` 430 行、`da460-dc2.log` 430 行，均为扫描阶段进度点）；已以 30 分钟后台时限重跑 → `da460-dc3.log`（`bhcm4puk5`）。
