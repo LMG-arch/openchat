@@ -49,6 +49,17 @@ class RestoreService(private val dataRoot: DataRoot) {
                 rolledBack = false,
             )
         }
+        // CFG-10 / 规格 10.16.5（D-A-443）：备份输出目录同样必须在数据根之外。保护副本与
+        // 解包暂存目录都建在该目录下；落在数据根内时，失败路径的 deleteTree 会因「根内且
+        // 不在 tmp/」拒绝删除，解包出的明文库快照 / 媒体块将残留数据根内。预检 fail-closed。
+        if (dataRoot.isInsideRoot(options.backupOutputDir)) {
+            throw RestoreException(
+                "保护副本 / 暂存目录必须位于数据根目录之外（CFG-10 / 规格 10.16.5）：" +
+                    "${options.backupOutputDir} 在 OCH_DATA_DIR=${dataRoot.path} 之内；" +
+                    "请把备份输出目录指到数据根之外再恢复",
+                rolledBack = false,
+            )
+        }
         val verification = BackupVerifier().verify(options.packageDir, options.passphrase)
         if (!verification.passed) {
             throw RestoreException(

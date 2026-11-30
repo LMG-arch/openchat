@@ -5722,3 +5722,9 @@
   - 所有写语句使用调用方事务连接，业务行 + 审计同事务提交或回滚。
 - **结论**：在现有单进程单写者 + 写锁模型下无可复现的跨请求竞态；加额外版本号 / 重试会把已串行的路径复杂化。按 D-A-435「最保守 ≠ 无边界加码」只登记甄别结论，零代码 / 契约 / AC / CT 改动。
 - **复核前提**：若未来改为多连接池或移除 `writeLock`，本结论需重评。
+
+## D-A-443 恢复流程未校验备份输出目录位于数据根之外（2026-11-30，无 T 编号，终态质量加固；CFG-10 缺口）
+- **问题**：`BackupService.createBackup` 校验输出目录在数据根之外（BackupService.kt:121），`MigrationWizard` 同时校验包目录与保护副本目录（MigrationWizard.kt:58/101），但 `RestoreService.restore` 只校验了备份包目录 `packageDir`（RestoreService.kt:45），**未校验 `options.backupOutputDir`**。把 `OCH_BACKUP_DIR` 指到数据根内时：① 保护副本目录 `pre-restore-*` 建在数据根内；② 解包暂存目录 `openchat-restore-stage-*` 建在数据根内；③ 解包失败时 `deleteTree(staging)` 因「数据根内且不在 tmp/」直接返回（RestoreService.kt:489-491），已解包出的明文库快照 / 媒体块残留数据根内。违反 CFG-10 / 规格 10.16.5「备份输出目录在根目录之外」与数据根边界硬约束。
+- **决定**：预检阶段在 `packageDir` 校验之后、任何写操作（保护备份 / 暂存解包）之前新增 `dataRoot.isInsideRoot(options.backupOutputDir)` 拒绝，与原包目录校验同形：`RestoreException(rolledBack = false)`，消息指出目录在 `OCH_DATA_DIR` 之内并要求指到根外；不新建错误码、不改 `deleteTree`、不放宽任何既有判据。
+- **判据**：新增 `RestoreBackupDirContainmentTest` **3 项**——① 输出目录在数据根内 → 拒绝、输出目录未创建、数据根条目集不变、`dbFile` 不存在；② 输出目录 == 数据根 → 拒绝、条目集不变；③ 根外正常目录 → 恢复成功（回归）。负向：守卫短路为 `false` → ①② FAILED、③ PASSED，还原后逐字节一致。
+- **依据**：规格 10.16.5 / CFG-10（备份输出目录在数据根之外，硬约束 6）；`BackupService` / `MigrationWizard` 已确立同口径校验，`RestoreService` 属遗漏点而非设计取舍；白名单硬门禁零新增路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
