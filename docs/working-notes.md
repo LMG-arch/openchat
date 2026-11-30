@@ -12572,3 +12572,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现：`ServerStateStore.load()` 捕获扩为 `IOException` + `IllegalArgumentException` + `SecurityException`，统一返回 `lastError = "读取服务状态失败：…"`（phase STOPPED）。
 - 判据 `ServerStateStoreTest` 新增 1 项（`\uZZZZ` 损坏文件 → 不抛、STOPPED、lastError 点名）；定向 **17 / 0**（`da454-target.log` EXIT=0）；负向删除 IllegalArgumentException 分支 → **恰 1 FAILED / 17**（`da454-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **89 / 0 / 0**（`da454-full.log` EXIT=0）。
 - **下一步**：`dev check` → 门禁证据 → commit → 合回 develop → 补记哈希。
+
+### D-A-454 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da454-dc3.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。前两轮 `da454-dc.log` / `da454-dc2.log` 均在后台时限处被终止、只到第 4 阶段，弃用；第三轮以 1h 后台时限一次通过。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

@@ -5836,3 +5836,4 @@
 - **依据**：规格 v1.1.3 AC-24 与规则 5；D-A-453 已确立「Service 回调内的存储异常必须收敛为 FAILED」；`Properties.load` 的 `IllegalArgumentException` 是 JDK 明示行为。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不吞 `Error`。
 - **判据实测**：`ServerStateStoreTest` 新增 1 项（状态文件含 `\uZZZZ` → `load()` 不抛异常、phase STOPPED、`lastError` 以「读取服务状态失败」开头）；定向 **17 / 0**（`D:/work/toolchain/tmp/da454-target.log` EXIT=0）；**先红后绿**：删除 `IllegalArgumentException` 分支 → 恰新用例 **1 FAILED / 17**（`da454-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **89 / 0 / 0**（88 → +1，`da454-full.log` EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da454-dc3.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-10 **135 路由 / 63 CLI**；CK-08 **702 代码文件**；CK-13 扫描面 **1017 文件**零命中；CK-14 OK；首轮 `da454-dc.log` / 次轮 `da454-dc2.log` 均因后台时限在会话切换处被终止，仅到第 4 阶段，弃用）。
