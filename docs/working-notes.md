@@ -11848,3 +11848,14 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `STATUS.md` 更新时间 13:30:54 新鲜；无 `STOP.flag` / `QUOTA-EXHAUSTED.flag`。
 - PID 经命令行核对真身：`16088` = `loop.ps1 -FullAuto`，`11380` = `supervisor.ps1`，`claude.exe 24152` 长跑中（非 svchost 复用假存活）。
 - `loop.log` 末行 13:28:51（第 126 轮尝试，多次 410 自动轮换 deepseek-flash），距审查约 3 分钟未停摆。历史 `SURVEILLANCE-ALERT.txt` 仍在（11-27 旧事件），本轮未新增告警、未重启链路。
+
+### D-A-431 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da431-dc.log`；13 段 `[PASS]` / 0 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 断点（2026-11-30，D-A-431 合并后）
+- 当前分支 `develop`（`feature/T-P8-08-d-a431-merge-note` 记录合并哈希后合回）。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 同族「外部可控数据进入路径解析」已修：D-A-421 tmp 符号链接、D-A-424 恢复清单路径、D-A-425 清单表名、D-A-426 server_id 认领路径、D-A-428/429 storage_key、D-A-430 校验侧清单路径、D-A-431 校验快照路径。
+- 下轮候选：继续审计备份 / 恢复与存储层边界，或从代码审计找新可复现缺陷；先证实再修，不得放宽 AC / CT。
