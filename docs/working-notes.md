@@ -11903,3 +11903,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da432-dc.log`；13 `[PASS]` / 0 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-432 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-symlink-escape-guard` 以 `934b6b9`（计划与笔记）/ `03afff1`（实现 + 判据）/ `064f145`（判据证据）/ `1fdfa07`（门禁证据与进度）合回 `develop`，合并提交 **`92b1759`**。
+- 门禁 `da432-dc.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 同族「外部可控数据进入路径解析」已修至 D-A-432（新增文件系统符号链接层）。下轮候选：恢复流程 `deleteTree` 对硬链接 / 挂载点边界；`Main.kt` 装配期其它外部可控值进入路径或 SQL 的面；账号级异步只读缓存 stale-response 残余字段。先证实再修，不得放宽 AC / CT。
