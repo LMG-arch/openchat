@@ -5873,3 +5873,11 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件格式、不改 `loadOrCreate()` 完整性逻辑。
 - **判据实测**：`ServerIdentityStoreTest` 11 → **13**（公钥字节损坏、公私钥来自不同安装 → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **13 / 0**（`D:/work/toolchain/tmp/da458-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 13**（`da458-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **97 / 0 / 0**（95 → +2，`da458-full.log` EXIT=0）。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da458-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a458-keypair-validation` 0 tag，13 段逐段 `[PASS]`）。首轮 `da458-dc.log` 后台时限中断只到第 4 阶段，弃用。
+
+## D-A-459 启动失败不释放已部分启动的引擎（2026-12-01，无 T 编号，Android 前台服务终态加固；AC-24）
+
+- **问题**：`KtorAndroidServerRuntime.start()` 在 `created.start()` 抛错时只把 `engine` 置 null，从不调用 `created.stop()`。`ktorNettyEngine.start()` 调 `server.start(wait = false)`，Ktor 启动过程中可能已绑定端口 / 拉起线程后才因模块 install 等失败；丢弃引用会让端口与线程泄漏，进程内后续重试持续报「地址被占用」，直到进程死亡——与 AC-24「异常停止可恢复」口径相悖。
+- **决定**：`start()` 内层 try/catch 包裹 `created.start()`；失败时 `runCatching { created.stop() }` 释放已获取资源后原样重抛，外层既有 catch 继续返回 `ServerStartResult.Failed` 并保持 `running == false`。不改成功路径、不改 `stop()`、不改错误文案。
+- **依据**：AC-24 / 规格前台服务异常恢复；引擎抽象已把 start/stop 成对声明，失败路径应保持「未运行即已释放」不变量。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 `ServerEngine` 接口与 Ktor 装配。
+- **判据实测**：`ServerRuntimeTest` 7 → **8**（start 抛错 → 返回 Failed 原因不变、running false、失败引擎 stopped == 1）；定向 **8 / 0**（`D:/work/toolchain/tmp/da459-target.log` EXIT=0）；**先红后绿**：移除释放调用 → 恰 **1 FAILED / 8**（`da459-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **98 / 0 / 0**（97 → +1，`da459-full.log` EXIT=0）。

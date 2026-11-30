@@ -12723,3 +12723,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-459 实现与判据完成（2026-12-01）
+- 实现（提交待补）：`KtorAndroidServerRuntime.start()` 内层 try/catch 包裹 `created.start()`，失败时 `runCatching { created.stop() }` 后原样重抛；外层既有 catch 返回 Failed 且 running false。
+- 判据 `ServerRuntimeTest` 7 → **8**；定向 **8 / 0**（`da459-target.log`）；负向移除释放调用 → **恰 1 FAILED / 8**（`da459-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **98 / 0 / 0**（97 → +1，`da459-full.log` EXIT=0）。
+- **下一步**：`dev check` 运行中（`da459-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。

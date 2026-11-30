@@ -69,7 +69,16 @@ class KtorAndroidServerRuntime(
         }
         return try {
             val created = engineFactory(address, module)
-            created.start()
+            try {
+                created.start()
+            } catch (failure: Throwable) {
+                // D-A-459: a start that throws may already have bound the port or
+                // spawned engine threads before failing (for example during module
+                // install). Dropping the reference without stopping would leak them,
+                // so every later attempt in this process fails as "address in use".
+                runCatching { created.stop() }
+                throw failure
+            }
             engine = created
             ServerStartResult.Started(address)
         } catch (error: Throwable) {
