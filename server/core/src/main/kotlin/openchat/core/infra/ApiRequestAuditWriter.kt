@@ -28,6 +28,63 @@ class ApiRequestAuditWriter {
         val occurredAt: String,
     )
 
+    /**
+     * 重放路径审计（幂等命中，D-A-440）：未执行业务写入的重试仍须留行，但调用方可以复用
+     * 同一 `X-Openchat-Request-Id` 重试——该值就是 `api_request` 主键，直接 INSERT 会 UNIQUE
+     * 冲突。处理口径：
+     * - 无既有行 → 正常追加一行；
+     * - 既有行与本次逻辑请求完全同源（同账号 / 凭证 / endpoint / 幂等键且 result = ok）→
+     *   视为同一逻辑请求已记账，**不重复写、不改动既有行**（审计行只追加不修改）；
+     * - 既有行属于其它逻辑请求 → 抛 [IllegalStateException]，由管线转为稳定 OCH-7002，
+     *   不静默覆盖他人审计行、不返回未记账的成功结果。
+     */
+    fun recordReplay(connection: Connection, record: Record) {
+        val existing = existingFor(connection, record.requestId)
+        if (existing != null) {
+            if (existing.isSameLogicalRequestAs(record)) return
+            throw IllegalStateException(
+                "request_id 已被其它请求占用，审计行不可覆盖（拒绝重复写入失败审计行）",
+            )
+        }
+        record(connection, record)
+    }
+
+    private data class ExistingRow(
+        val accountId: String?,
+        val credentialId: String?,
+        val endpoint: String,
+        val result: String,
+        val idempotencyKey: String?,
+    ) {
+        fun isSameLogicalRequestAs(record: Record): Boolean =
+            accountId == record.accountId &&
+                credentialId == record.credentialId &&
+                endpoint == record.endpoint &&
+                result == record.result &&
+                idempotencyKey == record.idempotencyKey
+    }
+
+    private fun existingFor(connection: Connection, requestId: String): ExistingRow? =
+        connection.prepareStatement(
+            "SELECT account_id, credential_id, endpoint, result, idempotency_key " +
+                "FROM api_request WHERE request_id = ?",
+        ).use { statement ->
+            statement.setString(1, requestId)
+            statement.executeQuery().use { rs ->
+                if (!rs.next()) {
+                    null
+                } else {
+                    ExistingRow(
+                        accountId = rs.getString(1),
+                        credentialId = rs.getString(2),
+                        endpoint = rs.getString(3),
+                        result = rs.getString(4),
+                        idempotencyKey = rs.getString(5),
+                    )
+                }
+            }
+        }
+
     /** 在调用方提供的事务连接上追加审计行（写操作与业务表同事务，计划书 4.2 第 6 步）。 */
     fun record(connection: Connection, record: Record) {
         require(record.result.isNotEmpty()) { "审计 result 不能为空" }

@@ -111,18 +111,19 @@ class WritePipelineTest {
      * 同时写入 source 与凭证 ID——业务表、source、凭证 ID、序号与审计同事务生效。
      * 账号创建时已有 presence 行（offline），因此用 UPDATE 而不是 INSERT，与领域服务同口径。
      */
-    private fun presenceWrite(tx: WritePipeline.WriteTxContext): JsonObject {
+    private fun presenceWrite(tx: WritePipeline.WriteTxContext, state: String = "online"): JsonObject {
         tx.connection.prepareStatement(
-            "UPDATE account_presence SET presence_state = 'online', source = ?, credential_id = ?, " +
+            "UPDATE account_presence SET presence_state = ?, source = ?, credential_id = ?, " +
                 "updated_at = ?, row_version = row_version + 1 WHERE account_id = ?",
         ).use { statement ->
-            statement.setString(1, tx.caller.source.wire())
-            statement.setString(2, tx.caller.credentialRef)
-            statement.setString(3, tx.now)
-            statement.setString(4, tx.caller.accountId)
+            statement.setString(1, state)
+            statement.setString(2, tx.caller.source.wire())
+            statement.setString(3, tx.caller.credentialRef)
+            statement.setString(4, tx.now)
+            statement.setString(5, tx.caller.accountId)
             statement.executeUpdate()
         }
-        return buildJsonObject { put("presence", "online") }
+        return buildJsonObject { put("presence", state) }
     }
 
     /** 账号在线行计数（业务写入是否真的生效的判据；账号创建自带一行 offline）。 */
@@ -434,6 +435,76 @@ class WritePipelineTest {
         // 回滚不留缺口：下一次成功分配从 1 开始（无缺口递增）
         val recovered = pl.execute(request(token, "key-ok"), JsonObject.serializer()) { tx -> presenceWrite(tx) }
         recovered.serverSeq shouldBe 1L
+    }
+
+    // ---- D-A-440：调用方复用 X-Openchat-Request-Id（api_request 主键）的一致性 ----
+
+    @Test
+    fun `pipeline reused request id keeps stable error and single immutable audit row`() {
+        val db = openDb()
+        val (token, _) = issueSession(db)
+        val pl = pipeline(db)
+        val rid = UuidV7.generate()
+
+        // 首次执行成功：业务写与审计行同事务落库
+        val first = pl.execute(request(token, "key-a", requestId = rid), JsonObject.serializer()) { tx ->
+            presenceWrite(tx)
+        }
+        first.shouldBeInstanceOf<Outcome.Executed<JsonObject>>()
+        val before = auditRow(db, rid)
+        before.result shouldBe "ok"
+        onlineRows(db) shouldBe 1
+
+        // 同一 request_id 换幂等键再写：事务内审计 UNIQUE 冲突 → 业务整体回滚；
+        // 失败路径的审计也无法再写一行，但对外仍是稳定 OCH-7002（不得逃逸原始 SQLException）
+        val duplicate = shouldThrow<WritePipeline.PipelineRejection> {
+            pl.execute(
+                request(token, "key-b", paramsSeed = "presence=away", requestId = rid),
+                JsonObject.serializer(),
+            ) { tx -> presenceWrite(tx, state = "away") }
+        }
+        duplicate.errorCode shouldBe OchErrorCode.OCH_7002
+        duplicate.message!! shouldContain "平台内部错误"
+        duplicate.message!! shouldNotContain "UNIQUE"
+
+        // 业务回滚：presence 仍是首次的 online，第二次的 away 不落盘；幂等记录只有首次一行
+        onlineRows(db) shouldBe 1
+        count(db, "SELECT COUNT(*) FROM account_presence WHERE presence_state = 'away'") shouldBe 0
+        count(db, "SELECT COUNT(*) FROM write_idempotency") shouldBe 1
+
+        // 审计行只追加不修改：仍恰一行，内容与首次逐字段一致
+        count(db, "SELECT COUNT(*) FROM api_request") shouldBe 1
+        auditRow(db, rid) shouldBe before
+    }
+
+    @Test
+    fun `pipeline replay with reused request id returns first result without duplicate audit`() {
+        val db = openDb()
+        val (token, _) = issueSession(db)
+        val pl = pipeline(db)
+        val rid = UuidV7.generate()
+        var domainCalls = 0
+
+        val first = pl.execute(request(token, "key-a", requestId = rid), JsonObject.serializer()) { tx ->
+            domainCalls += 1
+            presenceWrite(tx)
+        }
+        val before = auditRow(db, rid)
+
+        // 调用方用同一 X-Openchat-Request-Id 重试（同幂等键同参数）：幂等命中，返回首次结果；
+        // 审计行已记录同一逻辑请求，不重复写、不改写（D-A-440）
+        val replay = pl.execute(request(token, "key-a", requestId = rid), JsonObject.serializer()) { tx ->
+            domainCalls += 1
+            presenceWrite(tx)
+        }
+        domainCalls shouldBe 1
+        replay.shouldBeInstanceOf<Outcome.Replayed<JsonObject>>()
+        replay.replayed shouldBe true
+        replay.result shouldBe first.result
+        replay.serverSeq shouldBe first.serverSeq
+        count(db, "SELECT COUNT(*) FROM api_request") shouldBe 1
+        auditRow(db, rid) shouldBe before
+        onlineRows(db) shouldBe 1
     }
 
     // ---- 辅助 ----

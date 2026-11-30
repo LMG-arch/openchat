@@ -12077,3 +12077,58 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 仅文档改动（`decisions-auto.md` / `working-notes.md` / `01-progress.md`），零代码 / 契约 / AC / CT 变更，无需重跑门禁。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：事件发布 / 审计写入失败时事务回滚一致性；SQLite 迁移半途失败的启动重试；Android 非 VoiceClipCache 缓存的账号切换清理审计。先证实再修。
+
+## 2026-11-30 D-A-440 开工：客户端 request_id 与 api_request 主键冲突（审计/事务一致性）
+
+### 任务口径
+- 无 T 编号（仅 T-P8-02 缺席受 B-004），终态质量加固；分支 `feature/T-P8-08-audit-request-id-collision`。
+- 候选来源：D-A-439 收口「事件发布 / 审计写入失败时事务回滚一致性」。
+
+### 已证实的缺陷（首次定位，已核 schema）
+- `X-Openchat-Request-Id` 由调用方提供并被原样带入 `WriteRequest.requestId`（`AppRoutes.kt:204`、`MetadataServerModule.kt` 等），`WritePipeline` 非空即用；而 `migrations/M003_api_request.sql:7` 中 `request_id TEXT PRIMARY KEY`。
+- 路径①（首次执行）：同 request_id 第二次写 → 事务内 `audit.record` UNIQUE 冲突 → 业务事务整体回滚（正确），catch → `failWithAudit` 再用同一 request_id 写失败审计 → **再次 UNIQUE 冲突，原始 SQLException 逃逸**，稳定 OCH 错误码丢失、HTTP 层拿不到 PipelineRejection。
+- 路径②（幂等重放）：客户端用同一 X-Openchat-Request-Id 重试（最自然的幂等重试）→ 幂等命中，但重放分支独立事务写审计 → **UNIQUE 冲突直接抛出**，幂等 AC「同键同参返回首次结果」被破坏。
+- 路径③（失败路径）：任何领域失败 + 已存在的 request_id → `failWithAudit` 的审计写失败会覆盖原错误码。
+
+### 决定（最保守，零契约 / 零错误码新增）
+1. `failWithAudit`：审计写包 try/catch，失败仅 stderr 记录，**始终抛原 PipelineRejection**（稳定码保留）。
+2. 重放分支：新增审计「同逻辑请求已记账则跳过」判定——按 request_id 查既有行，仅当 account_id / endpoint / idempotency_key / result 与本次逻辑请求完全一致时跳过重复写入（保留首行不可变）；不一致或写失败 → stderr 记录 + 稳定 `OCH-7002`（不泄露细节），绝不抛原始 SQLException。
+3. 首次执行路径的事务内审计维持原样：冲突即回滚业务写（fail-closed，不留无审计的已提交业务），随后走 (1)。
+4. 新增判据：路径① 稳定 OCH-7002 + 业务未落 + 原审计行字节不变、恰一行；路径② 重放成功 + 恰一行审计；负向先红后绿。
+
+### 下一步
+读 `WritePipelineTest` 现有夹具 → 实现 `ApiRequestAuditWriter` 查询 / 重放判定 → 改 `WritePipeline` → 定向测试 → 负向 → dev check → 证据 → 合回 develop。
+
+## 审查交接 2026-11-30 17:49（火眼眼增量审查，第 23 轮）
+
+### 边界声明
+- 本段为审查记录性质：**不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约**。
+- 本轮 0 条需修复缺陷、0 条契约改动事项；无待裁决契约项。
+
+### 审查范围
+- 基线 `3e66f84` → 本轮审查 HEAD `8fc2d20`（develop），共 45 个新提交。
+- 源码改动 5 组：D-A-431（`35d06c8` 快照路径守卫，上轮 WIP 已落盘）、D-A-432（`03afff1` 符号链接逃逸守卫）、D-A-433（`73d8559` 数据根目录符号链接守卫）、D-A-434（`6097a1d` 备份媒体符号链接守卫）、D-A-437（`7e27a51` 仅 MediaServiceTest 判据）。其余 40 个为计划 / 决策 / 门禁 / 合并 / 台账文档（含 D-A-435 / 436 / 438 / 439 纯 triage）。
+- 审查期间 agent 长跑到 `feature/T-P8-08-audit-request-id-collision`（HEAD `77303ff`，D-A-440 request_id 审计主键碰撞计划 + 决策），工作区有 3 个 Kotlin WIP（`ApiRequestAuditWriter` / `WritePipeline` / `WritePipelineTest`）——属 agent 在办，只读观察未干预、未纳入本轮审查。
+
+### 验证结论（0 条新缺陷）
+- D-A-431~434 符号链接守卫家族逐组交叉验证闭合、无回归：`fsProblem` 用 `resolved.toRealPath()` 与 `base.toRealPath()` 比较，覆盖叶链接 / 父目录链接 / base 自身链接；悬空链接落「缺少文件」分支不发生包外读取；NUL 由 `Path.of` 提前拒绝；JDK `Files.move` 对符号链接移动链接本身而非目标，`moveCurrentAside` / `installStaged` / `deleteTree` 不越界；`checkDataDirectories` 用 `NOFOLLOW_LINKS` 连悬空链接也拦。三份测试断言落关键检查点、负向可真红、无 throw 伪造 false。TOCTOU 与硬链接 inode 别名属 D-A-435 / 436 / 438 已登记设计权衡，不重复报。
+- D-A-437 仅测试（residual file 重传原子替换），零生产改动，符合 KDoc 文档化的 `REPLACE_EXISTING` 自愈契约。
+- D-A-439 四个候选面 triage（requestUpload 配额并发同锁串行、邀请码单条条件 UPDATE 原子消费、console 三页单调 seq / sessionEpoch、媒体受理认证前读体双封顶）核对成立。
+
+### 独立深挖三面（均无缺陷 / 设计权衡）
+- 事件发布 / 审计事务一致性：`WritePipeline` 的 domainCall + audit + idempotency.store 同事务同 Connection，异常整体回滚；`EventService.append` 透传 connection；`failWithAudit` 独立事务补失败审计。
+- 迁移失败重试 / 半迁移：`applyOne` 单事务内 DDL + INSERT schema_migrations + foreign_key_check 原子提交，SQLException rollback → OCH-7002，下次从失败版本重试；`finally` 复位 pragma。
+- Android 账号切换其它缓存：`resetTransientState` 21 令牌全 bump、账号级 UiState 全清、外部缓存全清；草稿按账号分区；残留 cursor / profileDraft / momentDetailParent 被无条件重载或不在消费页，属设计权衡。
+
+### 链路健康
+STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行核对）；无 STOP / QUOTA flag；loop.log 第 135 轮经 410 自动轮换 deepseek-flash 正常推进，未停摆；历史 SURVEILLANCE-ALERT.txt（11-27 旧事件）仍在，本轮未新增告警、未重启。
+
+### 去重与下轮候选
+- D-A-431~434 / 437 / 439 及上述三面均已判定无缺陷，勿重复审计。
+- 下轮候选：D-A-440（request_id 审计主键碰撞）合回 develop 后先验证闭合；其它账号级异步只读缓存 stale-response 残余；governance 两步写跨请求竞态。
+
+### D-A-440 实现与判据完成（2026-11-30）
+- `ApiRequestAuditWriter.recordReplay()`：按 request_id 查既有行；完全同源（账号 / 凭证 / endpoint / 幂等键 / result=ok）→ 跳过重复写；其它占用 → `IllegalStateException`；无既有行 → 正常写。
+- `WritePipeline`：重放分支审计包 try/catch → stderr + 稳定 `OCH-7002`（不泄露内部细节）；`failWithAudit` 审计写失败仅记录日志、始终抛原 `PipelineRejection`；抽出 `auditRecord()` 复用。
+- 判据：`WritePipelineTest` 新增 2 项（复用 request_id 的首次执行 → OCH-7002 + 业务回滚 + 审计恰一行不变；复用的幂等重放 → Replayed 成功 + 审计恰一行）。定向 **8 / 0**（`da440-target.log` EXIT=0）；负向两次——去掉 replay 守卫 → 恰新重放用例 FAILED（`da440-neg-replay.log` EXIT=1）；去掉 failWithAudit 守卫（catch 内 rethrow）→ 恰新首次执行用例 FAILED（`da440-neg-failaudit.log` EXIT=1），均 `cmp` RESTORED_IDENTICAL；全量 `:server:core:test --rerun-tasks` **BUILD SUCCESSFUL**（`da440-full.log` EXIT=0）。
+- 下一步：commit → 全量 `dev check` → 门禁证据 → 进度 / 决策补记 → 合回 develop。

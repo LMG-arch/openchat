@@ -198,7 +198,27 @@ class WritePipeline(
         when (val lookup = idempotency.lookup(caller.credentialRef, idempotencyKey, fingerprint, now)) {
             is WriteIdempotencyService.Lookup.Hit -> {
                 val firstSeq = storedServerSeq(lookup.metaJson, caller, requestId, request, idempotencyKey, now)
-                audit(caller, requestId, request, "ok", idempotencyKey, serverSeq = firstSeq, occurredAt = now)
+                // 重放审计（D-A-440）：调用方可能复用同一 X-Openchat-Request-Id 重试，该值是
+                // api_request 主键。审计写失败（含主键被其它请求占用）必须转化为稳定错误码，
+                // 不得让原始 SQLException 逃逸、也不得返回未记账的成功结果。
+                try {
+                    val record = auditRecord(
+                        caller, requestId, request, "ok", idempotencyKey, firstSeq, now,
+                    )
+                    db.transaction { audit.recordReplay(it, record) }
+                } catch (exc: Throwable) {
+                    System.err.println(
+                        "[write-pipeline] replay audit write failed request_id=$requestId " +
+                            "endpoint=${request.endpoint}",
+                    )
+                    exc.printStackTrace()
+                    throw PipelineRejection(
+                        "平台内部错误（${OchErrorCode.OCH_7002.code}），详情见服务端日志",
+                        OchErrorCode.OCH_7002,
+                        requestId = requestId,
+                        cause = exc,
+                    )
+                }
                 return Outcome.Replayed(
                     result = OpenchatJson.decodeFromString(resultSerializer, lookup.resultJson),
                     requestId = requestId,
@@ -343,7 +363,13 @@ class WritePipeline(
 
     // ---------- 内部 ----------
 
-    /** 认证后失败统一出口：追加失败审计行（独立事务，业务事务已回滚）后抛出稳定拒绝。 */
+    /**
+     * 认证后失败统一出口：追加失败审计行（独立事务，业务事务已回滚）后抛出稳定拒绝。
+     *
+     * 审计行 `request_id` 是主键（M003）：若调用方复用了已被占用的 request_id，失败审计
+     * 无法再写一行。此时**不得**让审计写异常覆盖原始稳定错误码（D-A-440）——记录到服务端
+     * 日志后仍抛原 [PipelineRejection]；既有审计行只追加不修改，保持不可变。
+     */
     private fun failWithAudit(
         caller: CallerContext,
         requestId: String,
@@ -356,9 +382,40 @@ class WritePipeline(
         cause: Throwable? = null,
         message: () -> String,
     ): Nothing {
-        audit(caller, requestId, request, code.code, idempotencyKey, serverSeq = null, occurredAt = occurredAt)
+        try {
+            audit(caller, requestId, request, code.code, idempotencyKey, serverSeq = null, occurredAt = occurredAt)
+        } catch (auditFailure: Throwable) {
+            System.err.println(
+                "[write-pipeline] failure audit write failed request_id=$requestId " +
+                    "endpoint=${request.endpoint} result=${code.code}",
+            )
+            auditFailure.printStackTrace()
+        }
         throw PipelineRejection(message(), code, retryAfterSeconds, rateLimit, requestId, cause)
     }
+
+    private fun auditRecord(
+        caller: CallerContext,
+        requestId: String,
+        request: WriteRequest,
+        result: String,
+        idempotencyKey: String?,
+        serverSeq: Long?,
+        occurredAt: String,
+    ): ApiRequestAuditWriter.Record = ApiRequestAuditWriter.Record(
+        requestId = requestId,
+        accountId = caller.accountId,
+        credentialId = caller.credentialRef,
+        source = caller.source,
+        endpoint = request.endpoint,
+        result = result,
+        idempotencyKey = idempotencyKey,
+        serverSeq = serverSeq,
+        client = request.client,
+        paramFields = request.paramFields,
+        paramsDigest = sha256Hex(request.paramsDigestSeed),
+        occurredAt = occurredAt,
+    )
 
     private fun audit(
         caller: CallerContext,
@@ -370,20 +427,7 @@ class WritePipeline(
         occurredAt: String,
         connection: java.sql.Connection? = null,
     ) {
-        val record = ApiRequestAuditWriter.Record(
-            requestId = requestId,
-            accountId = caller.accountId,
-            credentialId = caller.credentialRef,
-            source = caller.source,
-            endpoint = request.endpoint,
-            result = result,
-            idempotencyKey = idempotencyKey,
-            serverSeq = serverSeq,
-            client = request.client,
-            paramFields = request.paramFields,
-            paramsDigest = sha256Hex(request.paramsDigestSeed),
-            occurredAt = occurredAt,
-        )
+        val record = auditRecord(caller, requestId, request, result, idempotencyKey, serverSeq, occurredAt)
         if (connection != null) {
             audit.record(connection, record)
         } else {

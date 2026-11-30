@@ -5690,3 +5690,11 @@
   4. 媒体内容受理在管线认证前流式读入请求体（`MediaRoutes.kt:70-93`）是已文档化设计（同文件 51-54 行，D-A-037「输入门先于认证」）：`Content-Length` 预检 + 读取上限双重以 `maxFileBytes` 封顶，超限即拒、不落盘，属规格 I.5 口径；改变「输入门 → 认证」顺序会变更错误码优先序与契约可观测行为，不作为质量加固改动。
 - **依据**：D-A-435 / D-A-436 / D-A-438「最保守 ≠ 无边界加码」先例——无可复现的越界或一致性破坏即不引入守卫；白名单硬门禁禁止为猜测性风险修改已登记行为。
 - **影响**：零生产代码 / 零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；工作树仅文档。
+
+## D-A-440 客户端 request_id 与 api_request 主键冲突：稳定错误码与幂等重放一致性（2026-11-30，无 T 编号，终态质量加固；承接 D-A-439 候选）
+- **问题**：`X-Openchat-Request-Id` 是调用方提供的追踪 ID，服务端原样带入 `WriteRequest.requestId`（`AppRoutes.kt:204` 等），而 `api_request.request_id` 是主键（M003_api_request.sql:7）。同一 request_id 被重复使用时：① 首次执行的业务事务内审计插入 UNIQUE 冲突 → 回滚业务（正确），但 `failWithAudit` 用同一 request_id 写失败审计再次冲突，原始 SQLException 逃逸、稳定 OCH 错误码丢失；② 幂等命中重放分支的独立审计事务同样冲突并直接抛出，破坏「同键同参返回首次结果」；③ 任何失败路径都可能被审计写失败覆盖原错误码。
+- **决定**：不新增错误码 / 路由 / 字段（白名单硬门禁），三层最小修复：① `failWithAudit` 的审计写包 try/catch，失败仅写 stderr，始终抛原 `PipelineRejection`；② 重放分支写入前按 request_id 查既有审计行，仅当 account_id / endpoint / idempotency_key / result 与本次逻辑请求完全一致时跳过重复写入（保留首行不可变），不一致或写入失败 → stderr 记录并返回稳定 `OCH-7002`；③ 首次执行的事务内审计保持 fail-closed（冲突回滚业务写，随后走 ①）。
+- **判据**：新增定向测试——路径① 同 request_id 二次执行 → `PipelineRejection(OCH_7002)`、业务表零新增、审计行恰一行且内容不变；路径② 同 request_id 同幂等键重试 → 重放成功、审计行恰一行；负向先红后绿（还原修复后测试失败）。
+- **依据**：手册 2.13「每个到达认证后的请求恰好一行审计、审计行只追加不修改」；幂等 AC（同键同参返回首次结果）；工程硬约束「稳定机器可读错误码、失败不留部分可见状态」。选择「同逻辑请求跳过重复行」而非「一律拒绝」，是因为后者会用平台错误破坏正常幂等重试，且无法在保留不可变首行的前提下写入第二行。
+- **影响**：零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；仅 `server/core` 审计写路径与重放分支。
+- **门禁证据（2026-11-30）**：`dev check` **ALL 13 STAGES GREEN (CK framework enforced) / `EXIT=0`**（`D:/work/toolchain/tmp/da440-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；JVM 全模块 BUILD SUCCESSFUL；CK-13 全量扫描面 **1011 文件**零命中；CK-14 OK）。定向负向先红后绿与 `cmp` 还原证据见 `da440-neg-replay.log` / `da440-neg-failaudit.log`。合回 `develop` 后工作树零未提交改动。
