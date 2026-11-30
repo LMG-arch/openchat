@@ -5881,3 +5881,4 @@
 - **依据**：AC-24 / 规格前台服务异常恢复；引擎抽象已把 start/stop 成对声明，失败路径应保持「未运行即已释放」不变量。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 `ServerEngine` 接口与 Ktor 装配。
 - **判据实测**：`ServerRuntimeTest` 7 → **8**（start 抛错 → 返回 Failed 原因不变、running false、失败引擎 stopped == 1）；定向 **8 / 0**（`D:/work/toolchain/tmp/da459-target.log` EXIT=0）；**先红后绿**：移除释放调用 → 恰 **1 FAILED / 8**（`da459-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **98 / 0 / 0**（97 → +1，`da459-full.log` EXIT=0）。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da459-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`）。首轮 `da459-dc.log` 仅 383 行、Gradle 段后被截断，弃用。

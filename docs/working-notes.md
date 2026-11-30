@@ -12730,7 +12730,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **下一步**：`dev check` 运行中（`da459-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
 
 ### D-A-459 门禁续跑（2026-12-01）
-- 首轮 `da459-dc.log` 仅 383 行（Gradle 测试段后截断，零阶段标记），按既往口径弃用；已用子 shell 局部 env（`venv-contract` Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP=D:/work/toolchain/tmp`）后台重跑 → `da459-dc2.log`，等结果后补门禁证据、commit、合回 develop、补记哈希。
+- 首轮 `da459-dc.log` 仅 383 行（Gradle 测试段后截断，零阶段标记），按既往口径弃用；已用子 shell 局部 env（`venv-contract` Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP=D:/work/toolchain/tmp`）后台重跑 → `da459-dc2.log`。
+- **门禁通过**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da459-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。**下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。
 - **下一项已排定**：审查交接 SUGGESTION-1（FAILED 通知的失败原因被网络回调清空）作为 D-A-460；开工前按交接描述定位 `OpenchatServerService.refreshNetwork` 与 `ServerNotification`，不改契约。
 
 ## 2026-12-01 D-A-460 计划：FAILED 通知的失败原因被网络回调清空（无 T 编号，审查交接 SUGGESTION-1）
