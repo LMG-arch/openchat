@@ -338,15 +338,14 @@ fun Route.governanceAdminV1(
                     )
                     throw exc
                 }
-                db.transaction { connection ->
-                    audit.record(
-                        connection,
-                        auditRecord(
-                            requestId, null, "admin-token:${body.username}", "POST /api/admin/v1/sessions",
-                            "ok", idempotencyKey, client, listOf("username"), issuedAt,
-                        ),
-                    )
-                }
+                recordSuccessAuditQuietly(
+                    db,
+                    audit,
+                    auditRecord(
+                        requestId, null, "admin-token:${body.username}", "POST /api/admin/v1/sessions",
+                        "ok", idempotencyKey, client, listOf("username"), issuedAt,
+                    ),
+                )
                 call.respondEnvelope(
                     HttpStatusCode.OK,
                     Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
