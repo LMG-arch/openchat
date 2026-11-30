@@ -12749,7 +12749,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### 实现与判据完成（2026-12-01）
 - 实现（提交 `c2f8cc2`）：`AddressChange.kt` 新增纯函数 `nextAddressNotice(phase, current, evaluated)`（STARTING/RUNNING 采用评估结果，其余 phase 保留）；`OpenchatServerService.refreshNetwork()` 改用它，导入 `notificationText` → `nextAddressNotice`。
 - 判据 `AddressChangeTest` 8 → **11**；定向 **11 / 0**（`da460-target.log` EXIT=0）；负向函数改为无条件 `evaluated.notificationText()` → **恰 1 FAILED / 11**（`da460-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **101 / 0 / 0**（98 → +3，`da460-full.log` EXIT=0）。
-- **下一步**：`dev check` → 门禁证据 → commit → 合回 develop → 补记哈希。
+- **下一步**：`dev check` 运行中（`da460-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
+
+## 2026-12-01 D-A-461 计划：启动过程中的新失败原因不进入通知（无 T 编号）
+
+### 已坐实事实
+- `handleStart` 在以下路径调用 `enterFailed(reason)`：地址无效（:122）、启动被拒（:130）、outbox 读失败（:137）、模块未装配（:145）、runtime 启动失败（:158）。
+- `enterFailed`（:220-231）把 reason 写入生命周期 `lastError` 并 POST 通知，但 `ServerNotifications.forState(...)` 的 subText 只取 `addressNotice`；`addressNotice` 在此前只在 :119 由 `startAddressNotice(restored)` 赋值，因此本次启动新产生的失败原因不会出现在通知里（用户只看到「已异常停止」），除非上一次运行恰好也是 FAILED。
+- FAILED 通知的 text 固定不含 lastError（审查交接 SUGGESTION-1 已指出原因只在 subText）。
+
+### 决定（最保守）
+1. `enterFailed(reason)` 在 `postNotification` 前把 `addressNotice = reason`（本次失败原因覆盖任何旧地址提示）；成功路径与 `handleStart` :119 的语义不变。
+2. 不改通知文案 / 布局 / 动作，不改生命周期类型，零契约改动。
+3. 判据：为 `enterFailed` 的「通知文本选择」抽取可测纯函数（或直接断言 `ServerNotifications.forState(FAILED, reason)` 的 subText 为本次 reason）；新增用例断言 FAILED 通知携带本次 reason、且 D-A-460 的网络回调保留语义不受影响；先红后绿。
+
+### 下一步
+等 D-A-460 `dev check` 通过并合并后，在新分支 `feature/T-P8-08-d-a461-failed-reason` 实现（实现时先确认 `ServerNotifications.forState` 的现有结构再定最小 seam）。
 
 ### D-A-459 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a459-start-failure-leak` 以 `705cd43`（实现+判据）/ `051def7`（门禁续跑笔记）/ `17d1ff5`（D-A-460 计划）/ `8ed5d15`（门禁证据与进度）合回 `develop`，合并提交 **`8b5e621`**；`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da459-dc2.log`，unit 974 / 0）。工作树零未提交改动。
