@@ -12707,3 +12707,19 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 交接状态
 - 本轮交接 1 条修复项（SUGGESTION-1）+ 1 条待裁决登记；其余 5 组已闭合，0 条重复交接。
+
+## 2026-12-01 D-A-459 开工：启动失败不释放已部分启动的引擎（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-458 之后的终态质量加固。分支 `feature/T-P8-08-d-a459-start-failure-leak`。零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `KtorAndroidServerRuntime.start()`（ServerRuntime.kt:66-79）在 `created.start()` 抛错时只把 `engine` 置 null，**从不调用 `created.stop()`**。`ktorNettyEngine.start()` 调 `server.start(wait=false)`，Ktor 启动过程中可能已绑定端口 / 拉起线程后才因模块 install 等失败；丢弃引用会让端口与线程泄漏，进程内后续重试持续报「地址被占用」，直到进程死亡——与 AC-24「异常停止可恢复」口径相悖。
+- 该类已有 `engineFactory` 注入 seam 与「startup failure leaves runtime stopped」用例，但该用例只断言 `running == false`，未断言失败引擎被释放，故泄漏未被判据覆盖。
+
+### 决定（最保守）
+1. `start()` 中把 `created.start()` 包进内层 try/catch；失败时 `runCatching { created.stop() }` 释放已获取资源后原样重抛，外层既有 catch 继续返回 `ServerStartResult.Failed` 并保持 `running == false`。不改成功路径、不改 `stop()`、不改错误文案。
+2. 判据：`ServerRuntimeTest` 新增 1 项「start 抛错 → 返回 Failed（原因不变）、running false、失败引擎 stopped == 1」；先红后绿（移除释放调用 → 新用例 FAILED）。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
