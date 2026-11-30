@@ -5812,3 +5812,11 @@
   - `StartupSessionRestoreTest` 新增「擦除失败退出后再次选择仅客户端不自动恢复」：`FailingWipeStore`（`removeAll` 抛异常，读写正常）→ `signOut()` 报失败 → `selectMode(CLIENT_ONLY)` 仍停留 `ServerSelection`、无 live。
   - 定向两测试类 **10 / 0**；负向还原旧顺序 → **恰 2 项 FAILED**（上述两例），`cmp` **RESTORED_IDENTICAL** 后重跑 10 / 0；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **324 / 0 / 0**。
 - **依据**：AC-12 / 退出语义；D-A-343 原子擦除不变，仅调整失败后的收尾顺序。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-452 全新进程 STOP 不得向猜测的默认数据根写入生命周期状态（2026-12-01）
+
+- **问题**：`stopIntent` 不带 `EXTRA_DATA_ROOT`，服务进程被回收后停止命令会拉起全新实例；`handleStop()` 无条件 `persistState()`，把初始 STOPPED 写入默认根，而真实自定义根保留 RUNNING 记录，下次启动被 `ServerStateStore.load()` 读成 FAILED「上次运行未正常停止」，且默认根被凭空创建，形成两个数据根（违背 AC-24 单一数据根）。
+- **决定**：新增 `DataRootSelection.stopMayPersist(requested, current)`——仅「显式非空根」或「本进程已配置根」才允许 STOP 落盘；`configureStore` 计算并保存该判定，`handleStop()` 按判定决定是否 `persistState()`，通知清理与 `stopSelf()` 不变。
+- **依据**：规格 v1.1.3 唯一数据根要求 AC-24、规则 6；手册调用约定中 `stopIntent` 不携带根。显式根（未来调用方传入）与已配置根均可安全落盘，全新无根进程无任何可信状态可写，最保守行为是只清理通知。
+- **判据**：`DataRootSelectionTest` 新增 2 项纯函数用例；先红后绿（去掉 `|| current != null` → 恰 1 项 FAILED，逐字节还原后全绿）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 intent extra 与 `DataRootSelection.choose` 既有优先级。

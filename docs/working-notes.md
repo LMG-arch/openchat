@@ -12481,3 +12481,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 分支 `feature/T-P8-08-d-a451-signout-cleanup` 以 `28be2a7`（计划）/ `3cc8f70`（实现 + 判据）/ `7395b5c`（决策与门禁）合回 `develop`，合并提交 **`89e0523`**。
 - 工作树零未提交改动；下一 T 仍为 **T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：`stopIntent` 新进程默认根（调用约定）；控制台其余页面晚到响应残余；存储层继续扫读。
+
+## 2026-12-01 D-A-452 开工：全新进程收到 STOP 时向猜测的默认根写入伪造状态（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-451 / D-A-449 的 Android 服务数据根生命周期审计。分支 `feature/T-P8-08-d-a452-stop-root`。
+- 零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `OpenchatServerService.configureStore(intent)` 在 `onStartCommand` 中对每条命令先执行；D-A-449 只在「本进程已配置 `dataRoot`」时保留，全新进程 + 无 `EXTRA_DATA_ROOT` 仍回退默认根。
+- `stopIntent(context)` 不带 `EXTRA_DATA_ROOT`；服务进程被系统回收后，`startService(stop)` 会拉起一个全新实例，`handleStop()` 无条件 `persistState()`，把**从未从磁盘加载过**的初始 STOPPED 状态写入默认根。
+- 后果：自定义根仍在磁盘保留 RUNNING / STARTING，`ServerStateStore.load()` 会读成 FAILED「上次运行未正常停止」；同时默认根被凭空创建出一份状态文件，形成两个数据根。生产 UI 目前只用默认根，但服务 API 明确支持自定义根，属真实数据完整性风险。
+
+### 决定（最保守）
+1. 新增纯函数 `DataRootSelection.stopMayPersist(requested, current)`：显式非空根或本进程已配置根才允许 STOP 落盘。
+2. `configureStore` 记录该判定；`handleStop()` 仅在该判定为真时 `persistState()`，通知清理与 `stopSelf()` 不变。不新增 / 不改变任何 intent extra，不改 `clearActive` 类语义。
+3. 判据：`DataRootSelectionTest` 新增 2 项（全新进程禁止落盘 / 显式或已知根允许落盘），先红后绿。
+
+### 下一步
+定向 → 负向 → 全模块 → dev check → 决策与进度 → commit → 合回 develop。

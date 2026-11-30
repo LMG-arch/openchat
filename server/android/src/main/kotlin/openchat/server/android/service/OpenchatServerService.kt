@@ -51,6 +51,9 @@ class OpenchatServerService : Service() {
     private lateinit var stateStore: ServerStateStore
     private lateinit var outboxStore: OutboxStore
 
+    /** True when this command's root is explicit or already known in this process (D-A-452). */
+    private var stopMayPersist = false
+
     private var notificationManager: NotificationManager? = null
     private var addressNotice: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -197,7 +200,10 @@ class OpenchatServerService : Service() {
 
             else -> Unit
         }
-        persistState()
+        // A fresh process receiving a stop command without a root must not invent one
+        // (D-A-452): the write would land in the default root while the real root keeps
+        // its stale RUNNING record. Only clean up the notification in that case.
+        if (stopMayPersist) persistState()
         // The user explicitly stopped the server: remove the ongoing notification.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -228,9 +234,12 @@ class OpenchatServerService : Service() {
         // (D-A-449): stopIntent / redelivered commands may omit it, and falling
         // back to the default root would persist state and recover the outbox in
         // a different directory than the live runtime uses.
+        val requested = intent.getStringExtra(EXTRA_DATA_ROOT)
+        val current = if (::dataRoot.isInitialized) dataRoot.root else null
+        stopMayPersist = DataRootSelection.stopMayPersist(requested, current)
         val root = DataRootSelection.choose(
-            requested = intent.getStringExtra(EXTRA_DATA_ROOT),
-            current = if (::dataRoot.isInitialized) dataRoot.root else null,
+            requested = requested,
+            current = current,
             defaultPath = File(filesDir, DEFAULT_DATA_DIRECTORY).absolutePath,
         )
         dataRoot = root
