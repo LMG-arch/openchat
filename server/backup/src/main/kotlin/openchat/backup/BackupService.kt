@@ -303,10 +303,25 @@ class BackupService(
     /** 待备份媒体：`media/originals/` 下的全部普通文件（storage_key = `originals/<media_id>`）。 */
     private fun mediaSources(): List<Pair<String, Path>> {
         val originals = dataRoot.mediaDir.resolve("originals")
+        // D-A-434：`Files.isDirectory` / `Files.walk` / `Files.isRegularFile` / 读取默认跟随符号链接。
+        // 若 originals 或其中任一条目是指向数据根之外的符号链接，备份会把数据根外文件读入包中，
+        // 破坏「备份包只含本实例媒体」的不变式。fail-closed：中止备份，不产出缺媒体的「看似成功」包。
+        if (Files.isSymbolicLink(originals)) {
+            throw BackupException(
+                "OCH-7001",
+                "数据根媒体目录为符号链接，已停止备份以避免读取数据根之外的文件：$originals",
+            )
+        }
         if (!Files.isDirectory(originals)) return emptyList()
         val result = mutableListOf<Pair<String, Path>>()
         Files.walk(originals).use { stream ->
             for (file in stream.toList()) {
+                if (Files.isSymbolicLink(file)) {
+                    throw BackupException(
+                        "OCH-7001",
+                        "媒体目录包含符号链接，已停止备份以避免读取数据根之外的文件：$file",
+                    )
+                }
                 if (!Files.isRegularFile(file)) continue
                 val relative = "originals/" + originals.relativize(file).toString().replace('\\', '/')
                 result.add(Pair(relative, file))
