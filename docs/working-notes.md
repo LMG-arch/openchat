@@ -12732,3 +12732,18 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-459 门禁续跑（2026-12-01）
 - 首轮 `da459-dc.log` 仅 383 行（Gradle 测试段后截断，零阶段标记），按既往口径弃用；已用子 shell 局部 env（`venv-contract` Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP=D:/work/toolchain/tmp`）后台重跑 → `da459-dc2.log`，等结果后补门禁证据、commit、合回 develop、补记哈希。
 - **下一项已排定**：审查交接 SUGGESTION-1（FAILED 通知的失败原因被网络回调清空）作为 D-A-460；开工前按交接描述定位 `OpenchatServerService.refreshNetwork` 与 `ServerNotification`，不改契约。
+
+## 2026-12-01 D-A-460 计划：FAILED 通知的失败原因被网络回调清空（无 T 编号，审查交接 SUGGESTION-1）
+
+### 已坐实事实
+- `OpenchatServerService.refreshNetwork()`（:370-376）无条件用 `AddressChangeDetector.evaluate(bound=null 时 → None).notificationText()`（= null）覆盖 `addressNotice`。
+- `startFailed` / `crash` 均把 `bound` 置 null，任何 `ConnectivityManager` 回调都会触发 `refreshNetwork` → FAILED 态的 subText（唯一失败原因来源，`handleStart` 里由 `startAddressNotice(restored)` 赋值）被清空，用户只看到「已异常停止」而无原因。D-A-456 之前仅在 `Changed` 时赋值故无此回归。
+- 修复只对活运行态（STARTING/RUNNING）有意义：地址提示描述的是当前绑定的可达性。
+
+### 决定（最保守）
+1. 在 `AddressChange.kt` 增加纯函数 `nextAddressNotice(phase, current, evaluated)`：STARTING/RUNNING 时返回 `evaluated.notificationText()`（保留 D-A-456 的 None 清除语义），其余 phase（STOPPED/STOPPING/FAILED）原样返回 `current`；`refreshNetwork()` 改为调用它，`refreshNotification()` 不变。
+2. 不新增通知文案、不改 `ServerNotifications`、不改生命周期、零契约 / 路由 / 字段 / 错误码 / 事件改动。
+3. 判据 `AddressChangeTest` 新增 3 项：FAILED + 既有原因 + None 评估 → 原因保留；RUNNING + 既有提示 + None → 清空；STARTING + Changed → 新提示覆盖。先红后绿（把函数改为无条件返回 evaluated → FAILED 用例 FAILED）。
+
+### 下一步
+等 D-A-459 `dev check`（`da459-dc2.log`）通过并合并后，在新分支 `feature/T-P8-08-d-a460-failed-notice` 实现。
