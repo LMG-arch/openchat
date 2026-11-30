@@ -11992,3 +11992,8 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮候选：`RestoreService` / `BackupService` 对硬链接与挂载点边界的处理（`Files.isSymbolicLink` 不覆盖硬链接；先证实再修）；Android 侧文件存储的同类路径边界；账号级异步只读缓存残余。先证实再修，不得放宽 AC / CT。
+
+### D-A-434 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-backup-media-symlink` 以 `373ca8c`（计划与笔记）/ `6097a1d`（实现 + 判据）/ `fc46501`（实现笔记）/ `3b768ba`（门禁证据与进度）/ `5409d0a`（门禁笔记）合回 `develop`，合并提交 **`fd6c0fb`**。
+- 门禁 `da434-dc.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
