@@ -11698,3 +11698,11 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - ⑤ `AccountDeletionService.deleteMediaFiles` 收到越界键 → 包外文件仍在；正常键仍被删除。
 - 负向：把四处解析还原为直接 `resolve` → ③④⑤ 红；还原后逐字节一致。
 - 定向 `:server:core:test --tests ...MediaStorageKeyGuardTest` → 全量 core → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-428 实现与判据完成（2026-11-30）
+- 实现：新增 `MediaStorageKey`（`problem` + `resolveWithin`），`MediaService.completeUpload` / `readContent` / `delete` 与 `AccountDeletionService.deleteMediaFiles` 四处解析统一接入；`completeUpload` 在 try 前解析。
+- 判据：`MediaStorageKeyGuardTest` **5 项**，定向 **5 / 0**。
+- 判据设计事实：`media_asset.storage_key` 已有 schema CHECK（长度 / `..` / 前导 `/` / 反斜杠），故篡改用例改用**盘符绝对路径**（CHECK 不拦、守卫拦）构造残余面。
+- 负向：四处还原为直接 `resolve` → **3 FAILED / 5**（`da428-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:core:test --rerun-tasks` **200 tests / 0 failures / 0 errors**（`da428-full.log` EXIT=0）。
+- 下一步：`dev check` → 门禁证据 → commit → 合回 develop → 补记合并哈希。

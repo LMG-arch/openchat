@@ -198,7 +198,7 @@ class MediaService(
             )
         }
         val digest = sha256Hex(content)
-        val target = mediaDir.resolve(asset.storageKey)
+        val target = MediaStorageKey.resolveWithin(mediaDir, asset.storageKey)
         try {
             Files.createDirectories(target.parent)
             Files.write(target, content)
@@ -276,7 +276,7 @@ class MediaService(
         if (asset.status != "available") {
             throw MediaAccessDeniedException("媒体资源不可访问: $mediaId")
         }
-        val target = mediaDir.resolve(asset.storageKey)
+        val target = MediaStorageKey.resolveWithin(mediaDir, asset.storageKey)
         if (!Files.isRegularFile(target)) {
             // 受控存储完整性破坏属平台错误（OCH-7005 同级），不降级为业务错误
             throw IllegalStateException("受控存储文件缺失: ${asset.storageKey}（平台错误，检查数据根目录完整性）")
@@ -320,7 +320,7 @@ class MediaService(
             statement.executeUpdate()
         }
         if (asset.status == "available") {
-            Files.deleteIfExists(mediaDir.resolve(asset.storageKey))
+            Files.deleteIfExists(MediaStorageKey.resolveWithin(mediaDir, asset.storageKey))
         }
         EventService(db).append(
             connection = connection,
