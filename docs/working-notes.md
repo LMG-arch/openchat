@@ -11478,3 +11478,8 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 - 负向：守卫 `normalized.parent == null` 改为 `false` → **1 FAILED / 18**（恰为新用例，`da423-negative.log` EXIT=1）；Edit 还原后 `git diff --stat` 只含预期两文件改动。
 - 全量 `:server:persistence-sqlite:test --rerun-tasks` **66 tests / 0 failures**（65 → +1，`da423-full.log` EXIT=0）。
 - 下一步：`dev check`（`da423-dc.log`，后台）→ 证据与进度 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-423 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da423-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1000 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
+- 环境备注：首跑用系统 `C:\Python315` 缺 PyYAML → import 阶段 EXIT=1；改用 `D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` 成功。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
