@@ -3,10 +3,14 @@ package openchat.server.android.identity
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 
 /**
@@ -63,6 +67,11 @@ class ServerIdentityStore(
         // that violates the immutable-id rule while claiming the identity is intact.
         val canonical = serverId.trim()
         if (!isUuidV7(canonical)) return null
+        // D-A-458: usable but damaged key material must not be reported as an intact
+        // identity. A corrupt public key would silently change the published fingerprint
+        // (rotating the trust root peers pinned), and a corrupt or mismatched private key
+        // means the identity cannot sign even though the store claimed it was complete.
+        if (!isUsableKeyPair(publicKey, privateKey)) return null
         return ServerIdentity(canonical, fingerprint(publicKey))
     }
 
@@ -106,6 +115,24 @@ class ServerIdentityStore(
         parsed.version() == 7 && parsed.toString() == text
     }.getOrDefault(false)
 
+    /**
+     * True only when both blobs parse as EC keys and actually belong to the same pair (D-A-458).
+     * The probe sign/verify round trip rejects a valid public key copied from another install,
+     * which parsing alone cannot detect.
+     */
+    private fun isUsableKeyPair(publicKey: ByteArray, privateKey: ByteArray): Boolean = runCatching {
+        val factory = KeyFactory.getInstance("EC")
+        val public = factory.generatePublic(X509EncodedKeySpec(publicKey))
+        val private = factory.generatePrivate(PKCS8EncodedKeySpec(privateKey))
+        val signature = Signature.getInstance("SHA256withECDSA")
+        signature.initSign(private)
+        signature.update(KEYPAIR_PROBE)
+        val signed = signature.sign()
+        signature.initVerify(public)
+        signature.update(KEYPAIR_PROBE)
+        signature.verify(signed)
+    }.getOrDefault(false)
+
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val temporary = File(directory, "${target.name}.tmp")
         temporary.writeBytes(bytes)
@@ -131,6 +158,9 @@ class ServerIdentityStore(
         private const val SERVER_ID_FILE = "server_id.txt"
 
         private val identityFileNames = listOf(PRIVATE_KEY_FILE, PUBLIC_KEY_FILE, SERVER_ID_FILE)
+
+        /** Constant message used only to prove the stored public/private blobs form one pair. */
+        private val KEYPAIR_PROBE = "openchat-identity-keypair-probe".toByteArray(Charsets.UTF_8)
 
         /** UUID v7 (RFC 9562): 48-bit millisecond timestamp, version 7, random tail. */
         fun newServerId(nowMillis: Long, random: ByteArray = randomBytes(10)): String {
