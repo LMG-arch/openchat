@@ -39,6 +39,7 @@ class RestoreService(private val dataRoot: DataRoot) {
         checkFormatVersion(manifest)
         checkSchemaVersion(manifest)
         checkManifestPaths(manifest, options.packageDir)
+        checkManifestTables(manifest)
         if (dataRoot.isInsideRoot(options.packageDir)) {
             throw RestoreException(
                 "备份包目录位于数据根目录之内（OCH_DATA_DIR=${dataRoot.path}）：${options.packageDir}；" +
@@ -210,6 +211,19 @@ class RestoreService(private val dataRoot: DataRoot) {
         ) ?: return
         throw RestoreException(
             "清单路径不安全，未改动任何现有数据：$problem；清单路径必须是目标目录之内的相对路径",
+            rolledBack = false,
+        )
+    }
+
+    /**
+     * 清单表名守卫（D-A-425）：`tables[].name` 来自包内 `manifest.json`，此前被直接
+     * 拼入 `SELECT COUNT(*) FROM <name>`，可注入任意 SQL。预检阶段先拒绝不安全表名，
+     * **先于任何保护备份与解包**；是否存在用户表在恢复核对阶段另行确认。
+     */
+    private fun checkManifestTables(manifest: BackupManifest) {
+        val problem = ManifestTableGuard.firstProblem(manifest.tables) ?: return
+        throw RestoreException(
+            "清单表名不安全，未改动任何现有数据：$problem；表名必须是普通 SQL 标识符",
             rolledBack = false,
         )
     }
@@ -501,7 +515,14 @@ class RestoreService(private val dataRoot: DataRoot) {
         )
 
         val mismatches = mutableListOf<String>()
+        // 纵深防御（D-A-425）：预检已拒绝不安全表名，这里只查询恢复库中真实存在的用户表，
+        // 不把清单字符串直接拼进 SQL，也不允许把 `sqlite_` 内部表当作业务表核对。
+        val knownTables = ManifestTableGuard.userTables(database.connection)
         for (table in manifest.tables) {
+            if (ManifestTableGuard.problem(table.name) != null || table.name !in knownTables) {
+                mismatches.add("${table.name}: 恢复库中不存在或表名不安全")
+                continue
+            }
             val actual = try {
                 database.connection.createStatement().use { statement ->
                     statement.executeQuery("SELECT COUNT(*) FROM ${table.name}").use { rs ->

@@ -11529,3 +11529,37 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-424 收口
 - D-A-424 已合回 `develop`（合并 `6ee3ff6`：`bc1f55c` 计划 / `af3eb55` 实现+判据 / `e73c959` 决策 / `598e7bf` 门禁证据与进度）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：`verifyRestored` 的表名来自清单并直接拼接 `SELECT COUNT(*) FROM ${table.name}`——先证实是否存在注入面（表名白名单 / 引号处理），再决定修复；或继续存储层「部分状态当作空状态」同族。
+
+## 2026-11-30 D-A-425 开工：清单表名直接拼接 SQL，存在注入面（无 T 编号，终态质量加固；D-A-421/424 同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-manifest-table-guard`。
+
+### 已确认事实（读源码）
+- `BackupVerifier.checkSnapshotTables()` 第 222 行：`SELECT COUNT(*) FROM ${table.name}`，`table` 来自包内 `manifest.json`。
+- `RestoreService.verifyRestored()` 第 507 行：同样的拼接，来自恢复清单。
+- 两处均未校验表名形态与存在性；清单是恢复侧唯一外部输入，恶意/损坏清单可注入任意 SQL（含 `sqlite_master` 读取），破坏「清单路径必须机械校验」的同族边界原则（D-A-424）。
+
+### 决定（最保守，纯 backup 模块）
+- 新增 `ManifestTableGuard`：`problem(raw)`（空白 / 超长 / 非 `[A-Za-z_][A-Za-z0-9_]*` 即拒绝）、`firstProblem(tables)`（带 `tables[i].name` 字段名）、`userTables(connection)`（只取 `sqlite_master` 中 `type='table'` 且非 `sqlite_` 前缀的真实用户表）。
+- `BackupVerifier`：完整性 / 迁移版本判定后先 `firstProblem`，不安全即 `BackupCheck("database.tables", false, ...)`；循环内 `table.name !in userTables` 记「快照中不存在」，不再拼接执行。
+- `RestoreService.restore()` 预检在 `checkManifestPaths` 之后新增 `checkManifestTables`，不安全即 `RestoreException(rolledBack=false)`，先于任何解包 / 数据改动；`verifyRestored` 内再用 `userTables` 做纵深防御。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；备份侧内部表名单（scopeClauses）不属外部输入，不动。
+
+### 判据计划（新增 `RestoreTableNameInjectionTest`）
+- ① `tables[].name="account; DROP TABLE account;--"` → 恢复预检 `RestoreException`，消息含「清单表名不安全」，目标数据根零改动。
+- ② 纯函数正反例：`account` → null；`account;--` / `a b` / 空白 / 超长 → 非 null。
+- ③ `firstProblem` 返回含 `tables[0].name` 的字段名。
+- ④ 伪装成 `sqlite_master`（形态合法但非用户表）→ `userTables` 不含，恢复核对记「不存在」而非执行查询。
+- 负向：移除预检调用 → ① 红；还原后逐字节一致。
+- 定向 `:server:backup:test --tests ...RestoreTableNameInjectionTest` → 全量 backup → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+实现 `ManifestTableGuard` + 两处接入 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-425 实现、判据与门禁完成（2026-11-30）
+- 实现：新增 `ManifestTableGuard`（`problem(raw)` / `firstProblem(tables)` / `userTables(connection)`）；`BackupVerifier` 在完整性 / 迁移版本后拒绝不安全表名并只查询真实用户表；`RestoreService.restore()` 预检新增 `checkManifestTables`（先于保护备份 / 解包），`verifyRestored` 以 `userTables` 纵深防御。
+- 判据：新增 `RestoreTableNameInjectionTest` **5 项**。定向 **5 / 0**（`da425-target.log` EXIT=0）；负向注释预检 → **1 FAILED / 5**（恰为注入用例，`da425-negative.log` EXIT=1）；还原后全量 `:server:backup:test` **42 / 0**（37 → +5，`da425-full.log` EXIT=0）。
+- 门禁：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da425-dc.log`；unit 974/0、contract 23/0、CK-13 1004 文件零命中、CK-14 OK）。首次后台运行被 10 分钟上限杀掉，属工具限制非代码失败。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
