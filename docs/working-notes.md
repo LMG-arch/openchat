@@ -11652,3 +11652,12 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 落盘笔记/决策 → 实现 seam + catch 扩展 + create 回滚 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-427 实现与判据完成（2026-11-30）
+- 实现（`d6f2d70`）：`AndroidServerBootstrap` 抽出 `acquireIdentity(load, logger)` → sealed `IdentityAcquisition`（`Ready` / `Unavailable`）；catch 扩为 `Exception`（不吞 `Error`），`install()` 据结果置 `identityFailure` 或登记模块；`ServerIdentityStore.create()` 写入失败回滚本次身份文件与 `.tmp` 兄弟后原样抛出。
+- 判据：新增 `AndroidServerBootstrapTest` **6** 项 + `ServerIdentityStoreTest` **+1**（首次安装写盘失败无残留、障碍移除后可重建）。
+- 定向 `:server:android:testDebugUnitTest --tests ...AndroidServerBootstrapTest --tests ...ServerIdentityStoreTest --rerun-tasks` **15 / 0**（`da427-target.log` EXIT=0）。
+- 负向①：catch 收回 `IdentityStoreException` → **3 FAILED / 6**（IO / mkdirs / 空消息三例，`da427-negative1.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 负向②：移除 `rollbackPartialIdentity()` → **1 FAILED / 9**（`da427-negative2.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:android:testDebugUnitTest --rerun-tasks` **9 套件 / 80 tests / 0 failures / 0 errors**（73 → +7，`da427-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da427-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
