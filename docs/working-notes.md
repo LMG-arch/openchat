@@ -12163,3 +12163,8 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 定向 `:server:jvm:test --tests openchat.server.GovernanceTest` **BUILD SUCCESSFUL / EXIT=0**（`da441-target.log`，新用例 PASSED）。
 - 负向：catch 内改 rethrow → 恰新用例 FAILED、EXIT=1（`da441-neg.log`），`cmp` RESTORED_IDENTICAL。
 - 实现已提交 `7547b13`。下一步：`dev check`（`da441-dc.log`）→ 门禁证据 → 合回 develop。
+
+### D-A-441 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da441-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1012 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。日志中 CK-02 / privacy `FAILED` 行为守卫负向探针预期输出，非阶段失败。
+- 工作树零未提交改动（证据提交前）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。

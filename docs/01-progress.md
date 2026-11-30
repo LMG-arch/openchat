@@ -996,3 +996,9 @@
 - **D-A-436 合并哈希补记（2026-11-30）**：分支 `feature/T-P8-08-d-a436-triage`（`b8cb3b1` 文档甄别）合回 `develop`，合并提交 **`ce8b2d2`**。工作树零未提交改动，仅文档改动（`decisions-auto.md` / `working-notes.md` / `01-progress.md`），无需重跑门禁。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
 - **D-A-439 上传配额并发 / 邀请码并发 / 控制台晚到响应候选甄别（2026-11-30，无 T 编号，无代码改动）**：四项逐项核实并登记「不新增代码」——① `requestUpload` 配额检查 + 插入位于 `WritePipeline.execute` 的 `db.writeLock.withLock` + `db.transaction` 内（`WritePipeline.kt:177/258`、`SqliteDatabase.kt:52-64`），串行无超额窗口；② 邀请码 `consume()` 为单条条件 UPDATE（`RegistrationInviteService.kt:86-100`），原子消费；③ 控制台元信息三页共用 `metadataLoad.js` 单调 `_seq`（189/219）丢弃晚到旧尝试，审核页有 `sessionEpoch`（`ModerationPage.vue:75-90`），账号 / 角色页静态无请求；④ 媒体受理认证前读体为 D-A-037 文档化输入门（`MediaRoutes.kt:51-54/70-93`），Content-Length 预检 + 读取上限双封顶，不改。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-439。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
 - **D-A-439 合并哈希补记（2026-11-30）**：分支 `feature/T-P8-08-d-a439-triage`（`98ff343` 文档甄别）合回 `develop`，合并提交 **`6154206`**。工作树零未提交改动，仅文档改动，无需重跑门禁。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
+
+## 2026-11-30 D-A-441 失败审计写冲突不覆盖原错误码（终态质量加固，无 T 编号）
+- 新增 `AuditWriteSupport.recordFailureAuditQuietly`；AuthRoutes 三处 + GovernanceRoutes 管理员登录失败审计改用之，审计冲突仅 stderr、始终抛原 OCH 码。
+- 判据 `GovernanceTest`「复用 request_id 两次错误口令登录 → 两次 OCH-2001、审计恰一行」；定向 PASSED，负向恰新用例 FAILED（cmp RESTORED_IDENTICAL）。
+- 实现 `7547b13` / 文档 `cb33692`；`dev check` ALL 13 GREEN / EXIT=0（`da441-dc.log`，unit 974/0，contract 23/0，CK-13 1012 文件零命中）。
+- 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造）。
