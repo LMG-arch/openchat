@@ -328,15 +328,14 @@ fun Route.governanceAdminV1(
                 val (token, expiresAt) = try {
                     adminAuth.issueToken(body.username, body.password, issuedAt)
                 } catch (exc: Throwable) {
-                    db.transaction { connection ->
-                        audit.record(
-                            connection,
-                            auditRecord(
-                                requestId, null, null, "POST /api/admin/v1/sessions",
-                                carriedCode(exc), idempotencyKey, client, listOf("username"), issuedAt,
-                            ),
-                        )
-                    }
+                    recordFailureAuditQuietly(
+                        db,
+                        audit,
+                        auditRecord(
+                            requestId, null, null, "POST /api/admin/v1/sessions",
+                            carriedCode(exc), idempotencyKey, client, listOf("username"), issuedAt,
+                        ),
+                    )
                     throw exc
                 }
                 db.transaction { connection ->

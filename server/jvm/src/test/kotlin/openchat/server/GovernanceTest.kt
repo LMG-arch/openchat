@@ -378,10 +378,12 @@ class GovernanceTest {
         body: String,
         idempotencyKey: String = "admin-${System.nanoTime()}",
         version: String? = "v1",
+        requestId: String? = null,
     ): HttpResponse = post("/api/admin/v1$path") {
         token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         version?.let { header("X-Openchat-Api-Version", it) }
         header("X-Openchat-Idempotency-Key", idempotencyKey)
+        requestId?.let { header("X-Openchat-Request-Id", it) }
         contentType(ContentType.Application.Json)
         setBody(body)
     }
@@ -1054,6 +1056,31 @@ class GovernanceTest {
             field(blocked.bodyAsText(), "report_id") shouldBe secondId
             field(blocked.bodyAsText(), "report_status") shouldBe "resolved"
             countRows(stack.db, "report") shouldBe 2
+        }
+    }
+
+    // ---------------- D-A-441：失败审计写冲突不得覆盖原错误码 ----------------
+
+    @Test
+    fun `reused request id on failed admin login keeps original OCH code and one audit row`() {
+        val stack = Stack()
+        testApplication {
+            val client = stack.install(this)
+            val requestId = openchat.persistence.UuidV7.generate()
+            val body = """{"username":"$adminUsername","password":"wrong-password"}"""
+
+            val first = client.adminPost("/sessions", token = null, body = body, requestId = requestId)
+            errorCode(first.bodyAsText()) shouldBe "OCH-2001"
+
+            // 同一 request_id 重试：审计 INSERT 主键冲突不得顶替原认证错误码（D-A-441）
+            val second = client.adminPost("/sessions", token = null, body = body, requestId = requestId)
+            errorCode(second.bodyAsText()) shouldBe "OCH-2001"
+
+            countRowsWhere(
+                stack.db,
+                "SELECT COUNT(*) FROM api_request WHERE request_id = ?",
+                requestId,
+            ) shouldBe 1
         }
     }
 }
