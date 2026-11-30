@@ -12596,3 +12596,9 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-455 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a455-state-parse` 以 `4a37856` / `7abb3bf` / `1825f0f` 合回 `develop`，合并提交 **`8b454e0`**；工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固。
+
+### D-A-456 通知地址提示永不清除 / 跨命令遗留（2026-12-01）
+- **审计点**：`OpenchatServerService` 的 `addressNotice` 只在 `AddressChangeDetector` 返回 `Changed` 时赋值；`None` 时不清空 → 同一地址恢复后通知副标题仍称「地址已不可用」。`handleStart` 只在 `restored.phase == FAILED` 时赋值，否则沿用上一命令在同一进程内遗留的提示 → 用户改绑通配地址重启后，通知仍描述旧地址。
+- **修复**：纯函数 `AddressNotice.notificationText()`（None → null，Changed → message）与 `startAddressNotice(restored)`（仅 FAILED 携带 lastError）；`refreshNetwork` 每次评估赋值、`handleStart` 用 `startAddressNotice` 覆盖，清除跨命令遗留。无 Android API / 意图 / 契约改动。
+- **判据**：`AddressChangeTest` 5 → **8**（None 清除、Changed 暴露 message、仅 FAILED 继承）；定向 **8 / 0**（`da456-target.log`）；负向①None→"stale" ②去掉 phase 判定 → **恰 2 FAILED / 8**（`da456-negative.log`），`cmp` **RESTORED_IDENTICAL**；全模块 **93 / 0 / 0**（90 → +3，`da456-full.log`）。
+- **下一步**：commit → `dev check` → 合回 develop → 补记哈希。

@@ -63,4 +63,35 @@ class AddressChangeTest {
         assertTrue(notice.candidates.isEmpty())
         assertTrue(notice.message.contains("没有可用的局域网地址"))
     }
+
+    @Test
+    fun `no change clears a previous address notice`() {
+        // The service must clear the subtext when the interface recovers on the same
+        // address; keeping the old "unavailable" message would misreport the server (D-A-456).
+        assertEquals(null, AddressNotice.None.notificationText())
+    }
+
+    @Test
+    fun `changed notice exposes its message as the notification text`() {
+        val changed = AddressChangeDetector.evaluate(
+            previous = bound,
+            snapshot = NetworkSnapshot(bound = null, localAddresses = emptySet()),
+        ) as AddressNotice.Changed
+
+        assertEquals(changed.message, changed.notificationText())
+    }
+
+    @Test
+    fun `a start only inherits the notice of a previous failed run`() {
+        assertEquals(
+            "上次运行未正常停止",
+            startAddressNotice(ServerLifecycleState(phase = ServerPhase.FAILED, lastError = "上次运行未正常停止")),
+        )
+        // A stale error carried alongside a non-FAILED phase must not become a notice for
+        // this run, which may bind a completely different address (D-A-456).
+        assertEquals(
+            null,
+            startAddressNotice(ServerLifecycleState(phase = ServerPhase.RUNNING, lastError = "旧地址不可用")),
+        )
+    }
 }

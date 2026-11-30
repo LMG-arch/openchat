@@ -44,3 +44,26 @@ object AddressChangeDetector {
     private fun isInterfaceAgnostic(host: String): Boolean =
         host in WILDCARD_HOSTS || host == "localhost" || host.startsWith("127.") || host == "::1"
 }
+
+/**
+ * The notification subtext implied by one evaluation (D-A-456).
+ *
+ * [AddressNotice.None] must yield `null` so a previously shown notice is cleared: the
+ * service previously only ever assigned on [AddressNotice.Changed], so the ongoing
+ * notification kept claiming the old address was unavailable after the interface came
+ * back on the same address.
+ */
+fun AddressNotice.notificationText(): String? = when (this) {
+    AddressNotice.None -> null
+    is AddressNotice.Changed -> message
+}
+
+/**
+ * The address notice a start command begins with (D-A-456).
+ *
+ * Only a previous FAILED run contributes an error. Anything else starts with no notice,
+ * so a message left by an earlier command in the same process cannot describe an address
+ * this run never bound (for example after the user restarts on a wildcard binding).
+ */
+fun startAddressNotice(restored: ServerLifecycleState): String? =
+    restored.lastError.takeIf { restored.phase == ServerPhase.FAILED }
