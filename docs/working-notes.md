@@ -12411,3 +12411,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 分支 `feature/T-P8-08-d-a449-service-restart` 以 `8e61881`（计划）/ `68e3f1a`（实现 + 判据）/ `7a90588`（决策与证据）合回 `develop`，合并提交 **`d0069f6`**。
 - 全模块 `:server:android:testDebugUnitTest` **85 / 0 / 0**；工作树零未提交改动（本轮最后仅文档补记）。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+### D-A-449 门禁通过（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da449-dc2.log`；13 段逐段 `[PASS]`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1016 文件**零命中；CK-14 OK）。日志中 CK-13 `FAILED, 1 hit(s)` 行为负向自测夹具输出（`leak.md` 手机号），非阶段失败。
+- 首次后台运行 `da449-dc.log` 因会话结束被中断、无 EXIT 收尾，重跑 `da449-dc2.log` 全绿。
+- 工作树零未提交改动；D-A-449 收口完成。
