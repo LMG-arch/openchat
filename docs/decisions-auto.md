@@ -5624,3 +5624,9 @@
 - **问题**：D-A-428 给 `MediaService.completeUpload` / `readContent` / `delete` 与 `AccountDeletionService.deleteMediaFiles` 四处接入了 `MediaStorageKey.resolveWithin`，但同模块 `TranscriptionService.runAdapter` 仍直接 `mediaDir.resolve(asset.storageKey)` 后 `Files.readAllBytes`，并把字节交给转写适配器。该 `storage_key` 同样来自 `media_asset`（恢复包可外部控制），可造成读取 `OCH_DATA_DIR/media` 之外的文件并外送，属 D-A-428 的同族漏面。
 - **决定**（最保守，core 模块）：`runAdapter` 改用 `MediaStorageKey.resolveWithin`；守卫异常就地转 `TranscriptionResult.Failed`（不打死 worker 批次、不回显原值），正常 `originals/<uuid>` 语义不变。不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
 - **依据**：规格 v1.1.3 10.16 数据根边界、恢复包不可信假设；D-A-424 / D-A-426 / D-A-428 同族边界原则；转写既有「单任务失败不阻塞批次」的故障隔离口径。
+
+## D-A-430 备份校验侧清单路径未接入 ManifestPathGuard（2026-11-30，无 T 编号，终态质量加固；D-A-424 残余面）
+- **问题**：D-A-424 已让 `RestoreService` 的恢复流程接入 `ManifestPathGuard`，但同模块 `BackupVerifier` 仍把包内 `manifest.json` 的 `database.path` / `media[].chunks[].path` 直接交给 `packageDir.resolve(...)` 后读取做哈希 / 解密比对。`verify` 是可独立调用的校验入口（`RestoreService` 也先调它），含 `..` 或盘符绝对路径的清单可让校验流程读入包外任意文件，属信息读取越界，与 D-A-424 / D-A-426 / D-A-428 / D-A-429 同族。
+- **决定**（最保守，backup 模块）：`BackupVerifier.checkFile` 在 `resolve` 前调用 `ManifestPathGuard.problem(entry.path, packageDir)`，越界即返回 failed `BackupCheck`（消息含「清单路径越界」、字段名与原因），不读取该文件、不抛异常打死整批校验，与既有 `BackupCheck` 失败口径一致。`verify` 的 database 与 media chunk 两处均经 `checkFile`，故第 126 行 `readPlain(packageDir.resolve(chunk.path))` 只在同名路径通过守卫后执行。正常包内相对路径语义逐字节不变；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- **依据**：规格 v1.1.3 10.16 数据根边界与恢复包不可信假设；D-A-424 已确立的「清单路径进入解析前必须机械校验」原则；工程硬约束「实现必须可运行、可验证」。
+- **判据**：新增 `BackupVerifierPathGuardTest` **4 项**（合法包全部 check 通过；`database.path` 越界 → failed 且包外文件字节未被读入；`chunk.path` 越界 → failed；`database.path` 盘符绝对路径 → failed）。定向 **4 / 0**；**先红后绿**：移除守卫 → **3 FAILED / 4**（`da430-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:backup:test --rerun-tasks` **6 套件 / 46 tests / 0 failures / 0 errors**（42 → +4，`da430-full.log` EXIT=0）。
