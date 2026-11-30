@@ -5837,3 +5837,21 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不吞 `Error`。
 - **判据实测**：`ServerStateStoreTest` 新增 1 项（状态文件含 `\uZZZZ` → `load()` 不抛异常、phase STOPPED、`lastError` 以「读取服务状态失败」开头）；定向 **17 / 0**（`D:/work/toolchain/tmp/da454-target.log` EXIT=0）；**先红后绿**：删除 `IllegalArgumentException` 分支 → 恰新用例 **1 FAILED / 17**（`da454-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **89 / 0 / 0**（88 → +1，`da454-full.log` EXIT=0）。
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da454-dc3.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**；contract **23 / 0**；CK-10 **135 路由 / 63 CLI**；CK-08 **702 代码文件**；CK-13 扫描面 **1017 文件**零命中；CK-14 OK；首轮 `da454-dc.log` / 次轮 `da454-dc2.log` 均因后台时限在会话切换处被终止，仅到第 4 阶段，弃用）。
+
+## D-A-455 未确认队列中重复 messageId 被静默接受（2026-12-01，无 T 编号，Android 服务存储生命周期审计；D-A-419 同族；本条为合并后补录）
+
+- **问题**：`OutboxStore.inspect()` 只按「行可解析」判定，未校验 messageId 唯一性。文件一行一条、messageId 为队列主键；重复行会让同一消息在恢复后出现两条，`save()` 原样写回，后续投递会重复发送同一 idempotency key，或按 map 归并时静默丢弃其中一条。
+- **决定**：把「重复 messageId」与「无法解析行」同列 `OutboxLoad.Unreadable`，保持文件逐字节不变、拒绝启动；不静默去重、不丢行。`inspect()` 单点修改，`parseLine` / `recoverOnStartup` / `save` 不动。
+- **依据**：规格 v1.1.3 AC-24 与规则 5；D-A-419 已确立「任何无法确定性解释的行都不得按部分队列恢复」。`configureStore` 的 `DataRootViolation` 面为现有调用点不可达，按 D-A-438 口径不加守卫，仅记录。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据实测**：`ServerStateStoreTest` 新增 1 项（重复 messageId → Unreadable、不抛、文件不变）；定向 **18 / 0**（`D:/work/toolchain/tmp/da455-target.log`）；先红后绿 → 恰 **1 FAILED / 18**（`da455-negative.log`），`cmp` **RESTORED_IDENTICAL**；全模块 **90 / 0 / 0**（`da455-full.log`）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da455-dc.log`）。合并提交 `8b454e0`。
+
+## D-A-456 通知地址提示永不清除且跨命令遗留（2026-12-01，无 T 编号，Android 服务通知生命周期审计）
+
+- **问题**：`OpenchatServerService.addressNotice` 只在 `AddressChangeDetector` 返回 `Changed` 时赋值，`None` 时不清空 → 同一地址恢复后通知副标题仍称「地址已不可用」。`handleStart` 只在 `restored.phase == FAILED` 时赋值，否则沿用上一命令在同一进程内遗留的提示 → 用户改绑通配地址重启后，通知仍描述旧地址。
+- **决定**：新增纯函数 `AddressNotice.notificationText()`（`None` → null，`Changed` → message）与 `startAddressNotice(restored)`（仅 FAILED 携带 lastError）；`refreshNetwork` 每次评估并赋值、`handleStart` 用 `startAddressNotice` 覆盖，清除跨命令遗留。无 Android API / 意图 / 契约改动。
+- **依据**：规格 v1.1.3 AC-24 与规则 5；通知状态必须反映当前绑定地址，不得展示已不成立的旧提示。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 Android 通知文案状态。
+- **判据实测**：`AddressChangeTest` 5 → **8**（None 清除、Changed 暴露 message、仅 FAILED 继承）；定向 **8 / 0**（`D:/work/toolchain/tmp/da456-target.log` EXIT=0）；先红后绿（①`None`→"stale" ②去掉 phase 判定 → 恰 **2 FAILED / 8**，`da456-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **93 / 0 / 0**（90 → +3，`da456-full.log` EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da456-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a456-address-notice` 0 tag）。

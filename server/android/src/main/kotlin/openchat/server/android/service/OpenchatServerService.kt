@@ -14,8 +14,9 @@ import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import openchat.server.android.lifecycle.AddressChangeDetector
-import openchat.server.android.lifecycle.AddressNotice
 import openchat.server.android.lifecycle.LifecycleChange
+import openchat.server.android.lifecycle.notificationText
+import openchat.server.android.lifecycle.startAddressNotice
 import openchat.server.android.lifecycle.NetworkSnapshot
 import openchat.server.android.lifecycle.ServerAddress
 import openchat.server.android.lifecycle.ServerLifecycle
@@ -113,9 +114,9 @@ class OpenchatServerService : Service() {
         // A read failure is carried along and refuses the start below; it must never be
         // mistaken for an empty queue and overwritten (D-A-403).
         val recovery = outboxStore.recoverOnStartup()
-        if (restored.phase == ServerPhase.FAILED) {
-            addressNotice = restored.lastError
-        }
+        // Only a previous FAILED run carries a notice; any other phase clears one left
+        // by an earlier command so it cannot describe this run's address (D-A-456).
+        addressNotice = startAddressNotice(restored)
 
         val address = parseAddress(intent) ?: run {
             enterFailed("监听地址无效或缺失，无法启动")
@@ -367,10 +368,10 @@ class OpenchatServerService : Service() {
     }
 
     private fun refreshNetwork() {
-        val notice = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot())
-        if (notice is AddressNotice.Changed) {
-            addressNotice = notice.message
-        }
+        // None clears the subtext: a recovered interface must not keep showing the old
+        // "address unavailable" notice (D-A-456).
+        addressNotice = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot())
+            .notificationText()
         refreshNotification()
     }
 
