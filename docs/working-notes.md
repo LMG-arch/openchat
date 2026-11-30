@@ -11593,3 +11593,11 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 
 ### 下一步
 落盘计划 → 实现守卫 → 判据 → 定向 → 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-426 实现与判据完成（2026-11-30）
+- 实现：`IdentityClaimRegistry.checkedName(serverId)`（空白 / 超长 / `.`、`..` / 空白或 NUL / `[A-Za-z0-9._-]` 之外字符 → `PersistenceException(OCH_7005)`），`claimFileOf` / `lockFileOf` 统一经守卫，`claim()` 随之受控。
+- 判据（新增 `IdentityClaimRegistryPathGuardTest` **3 项**）：① `../escape` 拒绝且认领目录外无 `escape.claim*`、认领目录为空；② `a/b` / `a\b` / `/etc/x` / `C:\evil` / `..` / `.` / 空白 / 含空格 / NUL / 129 字符均拒绝；③ UUID v7 正常认领、直接子文件、二次认领冲突不变。
+- 定向 `:server:persistence-sqlite:test --tests ...IdentityClaimRegistryPathGuardTest --rerun-tasks` **3 / 0**（`da426-target.log` EXIT=0）。
+- 负向：移除 `checkedName` 调用 → **2 FAILED / 3**（①②，回归③仍绿，`da426-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:persistence-sqlite:test --rerun-tasks` **8 套件 / 69 tests / 0 failures / 0 errors**（66 → +3，`da426-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da426-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
