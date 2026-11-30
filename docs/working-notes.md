@@ -12553,3 +12553,26 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-453 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a453-outbox-recovery-write` 以 `2710421` / `9d2fa89` / `6b6be82` 合回 `develop`，合并提交 **`5a98a6a`**；工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固（D-A-454）。
+
+## 2026-12-01 D-A-454 开工：损坏的服务状态文件在启动时击穿 Android Service（无 T 编号）
+
+### 已坐实事实
+- `ServerStateStore.load()` 只 catch `IOException`；`java.util.Properties.load(InputStream)` 对 `\uXXXX` 非法转义抛 `IllegalArgumentException("Malformed \uxxxx encoding.")`（JDK 文档明示），`SecurityException` 也未捕获。
+- 调用点 `OpenchatServerService.handleStart`（:110）与 `configureStore`（:253）均在 Service 主线程回调内，异常逃逸即崩溃进程（与 D-A-453 同族），表现为启动崩溃循环而不是「上次状态不可读 → FAILED」。
+- 状态文件虽由 `Properties.store` + 原子 move 写出，但设备恢复 / 外部编辑 / 存储损坏仍可产生非法转义；`requested` 解析已是 `toIntOrNull` 安全路径。
+
+### 决定（最保守）
+1. `load()` 的 catch 扩为 `IOException` + `IllegalArgumentException` + `SecurityException`，统一返回 `ServerLifecycleState(lastError = "读取服务状态失败：…")`（与既有 IO 失败同口径，phase 默认 STOPPED，不伪造 RUNNING）。
+2. 判据 `ServerStateStoreTest` 新增「状态文件含非法 \u 转义 → 不抛异常、lastError 非空、phase STOPPED」；先红后绿（移除 IllegalArgumentException 分支 → 该用例 FAILED）。
+
+### 下一步
+实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-454 实现与判据完成（2026-12-01）
+- 实现：`ServerStateStore.load()` 捕获扩为 `IOException` + `IllegalArgumentException` + `SecurityException`，统一返回 `lastError = "读取服务状态失败：…"`（phase STOPPED）。
+- 判据 `ServerStateStoreTest` 新增 1 项（`\uZZZZ` 损坏文件 → 不抛、STOPPED、lastError 点名）；定向 **17 / 0**（`da454-target.log` EXIT=0）；负向删除 IllegalArgumentException 分支 → **恰 1 FAILED / 17**（`da454-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **89 / 0 / 0**（`da454-full.log` EXIT=0）。
+- **下一步**：`dev check` → 门禁证据 → commit → 合回 develop → 补记哈希。
+
+### D-A-454 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da454-dc3.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。前两轮 `da454-dc.log` / `da454-dc2.log` 均在后台时限处被终止、只到第 4 阶段，弃用；第三轮以 1h 后台时限一次通过。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

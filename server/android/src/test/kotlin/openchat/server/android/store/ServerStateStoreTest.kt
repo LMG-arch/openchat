@@ -79,6 +79,21 @@ class ServerStateStoreTest {
     }
 
     @Test
+    fun `malformed unicode escape in the state file does not crash the reader`() {
+        Files.createDirectories(root().stateFile.parent)
+        // Properties.load throws an unchecked IllegalArgumentException on \uZZZZ.
+        // The Service calls load() on its main-thread callback, so escaping here would
+        // crash the process instead of surfacing a FAILED state (D-A-454).
+        Files.write(root().stateFile, "phase=RUNNING\nlastError=\\uZZZZ\n".toByteArray())
+
+        val loaded = ServerStateStore(root()).load()
+
+        assertEquals(ServerPhase.STOPPED, loaded.phase)
+        assertNotNull(loaded.lastError)
+        assertTrue(loaded.lastError!!.startsWith("读取服务状态失败"), loaded.lastError)
+    }
+
+    @Test
     fun `failed state without stored error gets a readable default`() {
         Files.createDirectories(root().stateFile.parent)
         Files.write(root().stateFile, "phase=FAILED\n".toByteArray())

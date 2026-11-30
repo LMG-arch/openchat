@@ -27,6 +27,13 @@ class ServerStateStore(private val dataRoot: DataRoot) {
             Files.newInputStream(file).use { properties.load(it) }
         } catch (error: IOException) {
             return ServerLifecycleState(lastError = "读取服务状态失败：${error.message}")
+        } catch (error: IllegalArgumentException) {
+            // Properties.load rejects malformed \\uXXXX escapes with an unchecked
+            // IllegalArgumentException (D-A-454). load() runs inside Service callbacks,
+            // so letting it escape would crash the process instead of reporting FAILED.
+            return ServerLifecycleState(lastError = "读取服务状态失败：${error.message}")
+        } catch (error: SecurityException) {
+            return ServerLifecycleState(lastError = "读取服务状态失败：${error.message}")
         }
 
         val phase = when (properties.getProperty(KEY_PHASE)) {
