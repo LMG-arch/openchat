@@ -5872,3 +5872,4 @@
 - **依据**：规格 v1.1.3 规则 2 / AC-24 与 D-A-420；仅解析无法发现「合法的但来自别的安装的公钥」，探针签验可同时覆盖损坏与不配对两种失败面。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件格式、不改 `loadOrCreate()` 完整性逻辑。
 - **判据实测**：`ServerIdentityStoreTest` 11 → **13**（公钥字节损坏、公私钥来自不同安装 → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **13 / 0**（`D:/work/toolchain/tmp/da458-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 13**（`da458-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **97 / 0 / 0**（95 → +2，`da458-full.log` EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da458-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a458-keypair-validation` 0 tag，13 段逐段 `[PASS]`）。首轮 `da458-dc.log` 后台时限中断只到第 4 阶段，弃用。
