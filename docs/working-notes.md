@@ -12547,4 +12547,5 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现（提交 `2710421`）：`OutboxStore` 新增 `writeLines` seam；`recoverOnStartup()` 的 `Loaded` 分支 `runCatching { save(...) }`，失败返回 `RecoveryOutcome(readError = "未确认队列无法重写…")`，走既有 `handleStart` fail-closed 通道。
 - 判据 `ServerStateStoreTest` 新增 1 项（写失败 → readError 非空、entries 空、原文件逐字节不变、不抛异常）；定向 **16 / 0**（`da453-target2.log`）。
 - **先红后绿**：临时改回裸 `save(...)` → 恰新用例 **1 FAILED**（`da453-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **88 / 0 / 0**（87 → +1，`da453-full.log` EXIT=0）。
-- `dev check` 运行中（`da453-dc.log`）。**下一步**：门禁证据 → commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+- 门禁重跑（首轮 `da453-dc.log` 会话中断只到第 4 阶段）：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da453-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`）。
+- 门禁证据已写入 `docs/decisions-auto.md` D-A-453 的「判据实测」。**下一步**：commit → 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
