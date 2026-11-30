@@ -12476,3 +12476,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 判据：`TransientStateResetTest` 失败用例新增 4 项内存态断言；`StartupSessionRestoreTest` 新增 `FailingWipeStore` 场景「失败退出后再次仅客户端不复活」。定向 **10 / 0**；负向还原旧顺序 → **恰 2 FAILED**，`cmp RESTORED_IDENTICAL`；全模块 **324 / 0 / 0**。
 - 决策 D-A-451 已登记；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da451-dc.log`；unit **974 / 0**；contract **23 / 0**）。
 - **下一步**：commit 决策与笔记 → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-451 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a451-signout-cleanup` 以 `28be2a7`（计划）/ `3cc8f70`（实现 + 判据）/ `7395b5c`（决策与门禁）合回 `develop`，合并提交 **`89e0523`**。
+- 工作树零未提交改动；下一 T 仍为 **T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：`stopIntent` 新进程默认根（调用约定）；控制台其余页面晚到响应残余；存储层继续扫读。
