@@ -11735,3 +11735,12 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 先落盘本笔记与 decisions-auto → commit；再读 `TranscriptionServiceTest` 夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
+
+### D-A-429 实现与判据完成（2026-11-30）
+- 实现（`79adee4`）：`TranscriptionService.runAdapter` 的路径解析改走 `MediaStorageKey.resolveWithin`；守卫 `IllegalStateException` 就地转 `TranscriptionResult.Failed("受控存储键不安全…")`，不回显原值、不打死批次。
+- 判据：`TranscriptionServiceTest` 新增 **2 项**——越界键（数据根内、media 外、无点号盘符绝对路径绕过 schema CHECK）→ 任务 failed、适配器零调用、包外字节不变、资产行仍 available；正常键回归 → 适配器收到原字节且 succeeded。
+- 定向 `:server:core:test --tests "openchat.core.media.TranscriptionServiceTest" --rerun-tasks` **10 / 0**（`da429-target2.log` EXIT=0）。
+- 负向：解析还原为 `mediaDir.resolve` → 越界用例 **1 FAILED / 10**（`da429-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:core:test --rerun-tasks` **27 套件 / 202 tests / 0 failures / 0 errors**（200 → +2，`da429-full.log` EXIT=0）。
+- 判据设计事实：M024 schema CHECK 的 `NOT GLOB '*[..]*'` 按字符类实际拒绝任何含 `.` 的 storage_key，故越界用例文件名不带扩展名。
+- 下一步：`dev check`（后台 `da429-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
