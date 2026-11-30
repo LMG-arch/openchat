@@ -12748,3 +12748,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 等 D-A-459 `dev check`（`da459-dc2.log`）通过并合并后，在新分支 `feature/T-P8-08-d-a460-failed-notice` 实现。
+
+### D-A-459 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a459-start-failure-leak` 以 `705cd43`（实现+判据）/ `051def7`（门禁续跑笔记）/ `17d1ff5`（D-A-460 计划）/ `8ed5d15`（门禁证据与进度）合回 `develop`，合并提交 **`8b5e621`**；`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da459-dc2.log`，unit 974 / 0）。工作树零未提交改动。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一轮做 D-A-460（审查交接 SUGGESTION-1）。
