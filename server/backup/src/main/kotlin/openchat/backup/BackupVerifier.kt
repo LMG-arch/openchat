@@ -216,8 +216,16 @@ class BackupVerifier(private val manifestReader: (Path) -> BackupManifest = { di
                         "快照迁移版本 $snapshotVersion 与清单 ${manifest.schema_version} 不一致",
                     )
                 }
+                ManifestTableGuard.firstProblem(manifest.tables)?.let {
+                    return BackupCheck("database.tables", false, "清单表名不安全，未执行查询：$it")
+                }
+                val knownTables = ManifestTableGuard.userTables(connection)
                 val mismatches = mutableListOf<String>()
                 for (table in manifest.tables) {
+                    if (table.name !in knownTables) {
+                        mismatches.add("${table.name}: 快照中不存在")
+                        continue
+                    }
                     val actual = connection.createStatement().use { statement ->
                         statement.executeQuery("SELECT COUNT(*) FROM ${table.name}").use { rs ->
                             rs.next()
