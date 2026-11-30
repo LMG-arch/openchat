@@ -6,6 +6,7 @@ import io.kotest.matchers.string.shouldMatch
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 
@@ -90,6 +91,28 @@ class ServerIdentityStoreTest {
 
     private fun snapshot(directory: File): Map<String, List<Byte>> =
         directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
+
+    @Test
+    fun `failed first install rolls back partial identity and can be retried`() {
+        val directory = tempDir()
+        // A directory where writeAtomically() wants to place "server_id.txt.tmp" makes the
+        // third write fail with an IOException after the key pair was already written.
+        File(directory, "server_id.txt.tmp").mkdirs() shouldBe true
+
+        assertThrows<IOException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        // The already-written key files must not survive as a partial identity, otherwise
+        // every later start fails closed as "identity incomplete" even after the disk is free.
+        directory.list()?.toList().orEmpty() shouldBe emptyList()
+
+        val identity = ServerIdentityStore(directory).loadOrCreate()
+        UUID.fromString(identity.serverId).version() shouldBe 7
+        directory.list()?.toSet() shouldBe setOf(
+            "identity-ec-private.pk8",
+            "identity-public.x509",
+            "server_id.txt",
+        )
+    }
 
     @Test
     fun `server id helper produces uuid version 7 and rfc variant`() {

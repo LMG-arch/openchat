@@ -11626,3 +11626,43 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 ## 2026-11-30 D-A-426 收口
 - D-A-426 已合回 `develop`（合并 `a1c176d`：`60f1510` 实现+判据 / `70f7dcf` 决策与判据证据 / `7809a8b` 门禁证据与进度；期间自动审查交接 `032fecc` 一并合入）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续「外部输入进入路径 / 解释器」同族——核对 `config` 快照键值回写路径与备份包 `manifest` 其余字符串字段（`server_id` 是否也进入路径拼接，已由 D-A-426 覆盖认领侧）；或存储层「部分状态当作空状态」剩余面。先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-427 开工：首次安装身份写盘失败穿透 Application.onCreate（无 T 编号，终态质量加固；承接审查交接 SUGGESTION-1）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-identity-write-failure`。
+
+### 已确认事实（读源码）
+- `ServerIdentityStore.create()`（`:64-74`）：`check(directory.exists() || directory.mkdirs())` 抛 `IllegalStateException`；`writeAtomically()` 的 `temporary.writeBytes` / `Files.move` 抛 `IOException`。
+- `AndroidServerBootstrap.install()`（`:39-45`）只 `catch (failure: IdentityStoreException)`；`IdentityStoreException` 继承 `IllegalStateException`，与 `create()` 抛出的普通 `IllegalStateException` / `IOException` **无继承关系**，二者均不被捕获。
+- `OpenchatApplication.onCreate()`（`:19`）直接调用 `install(this)`，无兜底 → 首次安装（身份目录为空）+ 磁盘满 / 目录只读 / `mkdirs` 失败时整个 App 启动崩溃，与 `AndroidServerBootstrap` KDoc 明确承诺的「must not crash the whole client app in Application.onCreate」直接矛盾；同一文件的 `load()` 读失败路径已全部转译为 `IdentityStoreException` 并被捕获，写失败路径是同族不对称遗漏。
+- 次生问题：`create()` 中途失败会留下部分身份文件（如已写私钥 / 公钥、缺 `server_id.txt`），下次启动 `present.size != 3` 走 fail-closed，永久无法安装手机服务器，直到用户手工删除目录——磁盘满恢复后仍不可用。
+
+### 决定（最保守，纯 Android server 模块）
+- `AndroidServerBootstrap`：把身份获取抽为可测 seam `acquireIdentity(load, logger): IdentityAcquisition`（sealed：`Ready(identity)` / `Unavailable(reason)`）；catch 由 `IdentityStoreException` 扩为 `Exception`（**不吞 `Error`**），统一 `Log.e` 并返回 `Unavailable`；`install()` 据此设置 `identityFailure` 或登记模块，`Application.onCreate` 不再可能被身份写盘失败穿透。
+- `ServerIdentityStore.create()`：写入阶段加回滚——失败时只删除本次尝试写入的身份文件与其 `.tmp` 兄弟（目录在 create 前为空，绝不触碰其它文件），然后把原异常原样抛出（不改 `create()` 对外异常契约）。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；`load()` fail-closed 语义、`identityFailure` 表面、模块注册时机一律不动。
+
+### 判据计划
+- 新增 `AndroidServerBootstrapTest`：① 注入抛 `IOException("磁盘已满")` 的 store → `Unavailable` 且 reason 含原文、不抛；② 注入 `IdentityStoreException` → `Unavailable`；③ 注入普通 `IllegalStateException`（`mkdirs` 失败形态）→ `Unavailable`；④ 注入 `OutOfMemoryError` → 原样穿透（不吞 `Error`）；⑤ 成功 → `Ready` 且 serverId 一致；⑥ logger 收到一次含 reason 的消息。
+- 新增 `ServerIdentityStoreTest` 用例：预置同名目录 `server_id.txt.tmp` 使 `writeBytes` 抛 `IOException` → `create()` 抛异常后目录内**无残留身份文件**（已写私钥 / 公钥被回滚），移除障碍后 `loadOrCreate()` 可成功（磁盘满恢复后可自愈）。
+- 负向：① catch 退回 `IdentityStoreException` → ①③ FAILED；② 移除 create 回滚 → 残留用例 FAILED；还原后逐字节一致。
+- 定向 `:server:android:testDebugUnitTest --tests ...`（局部 SDK 子 shell）→ 全量 `:server:android:testDebugUnitTest` → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决策 → 实现 seam + catch 扩展 + create 回滚 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
+
+### D-A-427 实现与判据完成（2026-11-30）
+- 实现（`d6f2d70`）：`AndroidServerBootstrap` 抽出 `acquireIdentity(load, logger)` → sealed `IdentityAcquisition`（`Ready` / `Unavailable`）；catch 扩为 `Exception`（不吞 `Error`），`install()` 据结果置 `identityFailure` 或登记模块；`ServerIdentityStore.create()` 写入失败回滚本次身份文件与 `.tmp` 兄弟后原样抛出。
+- 判据：新增 `AndroidServerBootstrapTest` **6** 项 + `ServerIdentityStoreTest` **+1**（首次安装写盘失败无残留、障碍移除后可重建）。
+- 定向 `:server:android:testDebugUnitTest --tests ...AndroidServerBootstrapTest --tests ...ServerIdentityStoreTest --rerun-tasks` **15 / 0**（`da427-target.log` EXIT=0）。
+- 负向①：catch 收回 `IdentityStoreException` → **3 FAILED / 6**（IO / mkdirs / 空消息三例，`da427-negative1.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 负向②：移除 `rollbackPartialIdentity()` → **1 FAILED / 9**（`da427-negative2.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:android:testDebugUnitTest --rerun-tasks` **9 套件 / 80 tests / 0 failures / 0 errors**（73 → +7，`da427-full.log` EXIT=0）。
+- 下一步：`dev check`（后台 `da427-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-427 门禁完成（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da427-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1006 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。
+- 环境：`D:/work/toolchain/venv-contract/Scripts/python.exe` + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home`；工作树干净，后台一次通过。
+- 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
