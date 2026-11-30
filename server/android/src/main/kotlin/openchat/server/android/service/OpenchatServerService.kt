@@ -15,7 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import openchat.server.android.lifecycle.AddressChangeDetector
 import openchat.server.android.lifecycle.LifecycleChange
-import openchat.server.android.lifecycle.notificationText
+import openchat.server.android.lifecycle.nextAddressNotice
 import openchat.server.android.lifecycle.startAddressNotice
 import openchat.server.android.lifecycle.NetworkSnapshot
 import openchat.server.android.lifecycle.ServerAddress
@@ -369,9 +369,13 @@ class OpenchatServerService : Service() {
 
     private fun refreshNetwork() {
         // None clears the subtext: a recovered interface must not keep showing the old
-        // "address unavailable" notice (D-A-456).
-        addressNotice = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot())
-            .notificationText()
+        // "address unavailable" notice (D-A-456). Only a live run owns this subtext; in
+        // FAILED it is the failure reason and must survive network callbacks (D-A-460).
+        addressNotice = nextAddressNotice(
+            phase = lifecycle.state.phase,
+            current = addressNotice,
+            evaluated = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot()),
+        )
         refreshNotification()
     }
 

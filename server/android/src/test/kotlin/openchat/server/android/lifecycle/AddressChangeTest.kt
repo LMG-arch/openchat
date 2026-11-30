@@ -94,4 +94,39 @@ class AddressChangeTest {
             startAddressNotice(ServerLifecycleState(phase = ServerPhase.RUNNING, lastError = "旧地址不可用")),
         )
     }
+
+    @Test
+    fun `a network callback never erases the failure reason of a failed run`() {
+        // FAILED clears the bound address; every connectivity callback then evaluates to
+        // None. That must not wipe the only explanation shown in the notification (D-A-460).
+        val reason = startAddressNotice(
+            ServerLifecycleState(phase = ServerPhase.FAILED, lastError = "上次运行未正常停止"),
+        )
+
+        assertEquals(
+            "上次运行未正常停止",
+            nextAddressNotice(ServerPhase.FAILED, current = reason, evaluated = AddressNotice.None),
+        )
+    }
+
+    @Test
+    fun `a live run clears the notice when the interface recovers`() {
+        assertEquals(
+            null,
+            nextAddressNotice(ServerPhase.RUNNING, current = "网络地址已不可用", evaluated = AddressNotice.None),
+        )
+    }
+
+    @Test
+    fun `a starting run adopts the current address notice`() {
+        val changed = AddressChangeDetector.evaluate(
+            previous = bound,
+            snapshot = NetworkSnapshot(bound = null, localAddresses = setOf("10.0.0.5")),
+        )
+
+        assertEquals(
+            changed.notificationText(),
+            nextAddressNotice(ServerPhase.STARTING, current = null, evaluated = changed),
+        )
+    }
 }
