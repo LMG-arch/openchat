@@ -12746,8 +12746,10 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 2. 不新增通知文案、不改 `ServerNotifications`、不改生命周期、零契约 / 路由 / 字段 / 错误码 / 事件改动。
 3. 判据 `AddressChangeTest` 新增 3 项：FAILED + 既有原因 + None 评估 → 原因保留；RUNNING + 既有提示 + None → 清空；STARTING + Changed → 新提示覆盖。先红后绿（把函数改为无条件返回 evaluated → FAILED 用例 FAILED）。
 
-### 下一步
-等 D-A-459 `dev check`（`da459-dc2.log`）通过并合并后，在新分支 `feature/T-P8-08-d-a460-failed-notice` 实现。
+### 实现与判据完成（2026-12-01）
+- 实现（提交 `c2f8cc2`）：`AddressChange.kt` 新增纯函数 `nextAddressNotice(phase, current, evaluated)`（STARTING/RUNNING 采用评估结果，其余 phase 保留）；`OpenchatServerService.refreshNetwork()` 改用它，导入 `notificationText` → `nextAddressNotice`。
+- 判据 `AddressChangeTest` 8 → **11**；定向 **11 / 0**（`da460-target.log` EXIT=0）；负向函数改为无条件 `evaluated.notificationText()` → **恰 1 FAILED / 11**（`da460-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **101 / 0 / 0**（98 → +3，`da460-full.log` EXIT=0）。
+- **下一步**：`dev check` → 门禁证据 → commit → 合回 develop → 补记哈希。
 
 ### D-A-459 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a459-start-failure-leak` 以 `705cd43`（实现+判据）/ `051def7`（门禁续跑笔记）/ `17d1ff5`（D-A-460 计划）/ `8ed5d15`（门禁证据与进度）合回 `develop`，合并提交 **`8b5e621`**；`dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da459-dc2.log`，unit 974 / 0）。工作树零未提交改动。

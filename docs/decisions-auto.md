@@ -5882,3 +5882,11 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 `ServerEngine` 接口与 Ktor 装配。
 - **判据实测**：`ServerRuntimeTest` 7 → **8**（start 抛错 → 返回 Failed 原因不变、running false、失败引擎 stopped == 1）；定向 **8 / 0**（`D:/work/toolchain/tmp/da459-target.log` EXIT=0）；**先红后绿**：移除释放调用 → 恰 **1 FAILED / 8**（`da459-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **98 / 0 / 0**（97 → +1，`da459-full.log` EXIT=0）。
 - **门禁实测**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da459-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`）。首轮 `da459-dc.log` 仅 383 行、Gradle 段后被截断，弃用。
+
+## D-A-460 FAILED 通知的失败原因被网络回调清空（2026-12-01，无 T 编号，Android 前台服务通知生命周期；承接审查交接 SUGGESTION-1）
+
+- **问题**：D-A-456 让 `OpenchatServerService.refreshNetwork()` 每次都把 `AddressChangeDetector.evaluate(...)` 的 `notificationText()` 赋给 `addressNotice`。`startFailed` / `crash` 均把 `bound` 置 null，因此 FAILED 态下任何 `ConnectivityManager` 回调（`onAvailable` / `onLost` / `onLinkPropertiesChanged`）都评估为 `AddressNotice.None` → `addressNotice` 被清成 null；而 FAILED 通知的失败原因只经 subText（`addressNotice`）呈现，用户于是只看到「已异常停止」而无原因。D-A-456 之前仅在 `Changed` 时赋值，故这是其引入的行为回归。
+- **决定**：新增纯函数 `nextAddressNotice(phase, current, evaluated)`——仅 STARTING/RUNNING 采用 `evaluated.notificationText()`（保留 D-A-456 的「接口恢复清旧提示」语义），STOPPED/STOPPING/FAILED 原样返回 `current`；`refreshNetwork()` 改为调用它，`refreshNotification()`、`ServerNotifications`、生命周期与通知文案均不变。
+- **依据**：地址提示只对活运行态有意义；FAILED 的 subText 是 `startAddressNotice(restored)` 写入的唯一失败原因，不应被与失败无关的网络事件抹掉（审查交接 SUGGESTION-1）。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 Kotlin 源码与单测。
+- **判据实测**：`AddressChangeTest` 8 → **11**（FAILED + 既有原因 + None 评估 → 原因保留；RUNNING + 既有提示 + None → 清空；STARTING + Changed → 采用新提示）；定向 **11 / 0**（`D:/work/toolchain/tmp/da460-target.log` EXIT=0）；**先红后绿**：函数改为无条件 `evaluated.notificationText()` → 恰 **1 FAILED / 11**（`da460-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **101 / 0 / 0**（98 → +3，`da460-full.log` EXIT=0）。
