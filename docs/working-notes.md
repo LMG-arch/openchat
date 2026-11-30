@@ -12470,3 +12470,9 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 → dev check → 合回 develop。
+
+### D-A-451 实现、判据与门禁完成（2026-12-01）
+- 实现（提交 `3cc8f70`）：`SessionController.signOut()` 擦除失败仍无条件 `deactivate` + `clearLastActive` + 清 `activeAccount`，随后重抛失败；原子擦除与 `KeyValueStore` API 不变。
+- 判据：`TransientStateResetTest` 失败用例新增 4 项内存态断言；`StartupSessionRestoreTest` 新增 `FailingWipeStore` 场景「失败退出后再次仅客户端不复活」。定向 **10 / 0**；负向还原旧顺序 → **恰 2 FAILED**，`cmp RESTORED_IDENTICAL`；全模块 **324 / 0 / 0**。
+- 决策 D-A-451 已登记；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da451-dc.log`；unit **974 / 0**；contract **23 / 0**）。
+- **下一步**：commit 决策与笔记 → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
