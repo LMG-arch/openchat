@@ -1017,3 +1017,4 @@
 - 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
 - D-A-443 合回 `develop` 合并提交 **`38b3d42`**。
 - **2026-11-30 账号级异步只读缓存 stale-response 残余甄别（D-A-444，无 T 编号，无代码改动）**：逐项核对 `AppViewModel` 42 处 `scope.launch`——所有账号级只读加载在写 UI 前均做「单调 token + `activeAccount.key`」双条件归属判定，`resetTransientState()` 统一 bump 全部 token（含账号状态 / 注销 / 语音播放 / 服务器探测），`loadCredential()` 为同步本地读；`AccountScopedStore` 操作全 `@Synchronized`、跨账号读取抛 `CrossAccountAccessException`、`clearActive` 整前缀原子清除，`VoiceClipCache` 键全局唯一且切换即清。无可复现缺陷，登记 triage 结论，零代码 / 契约 / AC / CT 改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
+- **D-A-444 合并哈希补记（2026-11-30）**：分支 `feature/T-P8-08-d-a444-stale-cache`（`6c23625` 文档甄别）合回 `develop`，合并提交 **`210be1f`**。工作树零未提交改动，仅文档改动，无需重跑门禁。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。

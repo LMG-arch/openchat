@@ -12235,3 +12235,9 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 ### 下一步
 - 仅文档：`docs/decisions-auto.md`（D-A-444）、本笔记、`docs/01-progress.md` 追加一条 → commit → 合回 `develop` → 补记合并哈希。
 - 下轮候选：`client/android` 异步**写**路径（草稿保存 / 媒体上传 / 语音上传）在账号切换瞬间的落盘归属（先证实是否均在写前校验 accountKey）；`web/console` 其余页面的晚到响应残余。先证实再修，不得放宽 AC / CT。
+
+### D-A-444 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-d-a444-stale-cache`（`6c23625` 文档甄别）合回 `develop`，合并提交 **`210be1f`**。
+- 仅文档改动（`decisions-auto.md` / `working-notes.md` / `01-progress.md`），零代码 / 契约 / AC / CT 变更，无需重跑门禁。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：Android 异步**写**路径（草稿保存 / 媒体上传 / 语音上传）在账号切换瞬间的落盘归属，先证实再修。
