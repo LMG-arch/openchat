@@ -3,6 +3,7 @@ package openchat.backup
 import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import javax.crypto.spec.SecretKeySpec
@@ -40,6 +41,7 @@ class RestoreService(private val dataRoot: DataRoot) {
         checkSchemaVersion(manifest)
         checkManifestPaths(manifest, options.packageDir)
         checkManifestTables(manifest)
+        checkDataDirectories()
         if (dataRoot.isInsideRoot(options.packageDir)) {
             throw RestoreException(
                 "备份包目录位于数据根目录之内（OCH_DATA_DIR=${dataRoot.path}）：${options.packageDir}；" +
@@ -226,6 +228,36 @@ class RestoreService(private val dataRoot: DataRoot) {
             "清单表名不安全，未改动任何现有数据：$problem；表名必须是普通 SQL 标识符",
             rolledBack = false,
         )
+    }
+
+    /**
+     * 数据目录结构守卫（D-A-433）：切换阶段用 `Files.isDirectory` / `Files.list` / `Files.move`
+     * 处理 `db/` 与 `media/originals/`，这些 API 默认跟随符号链接。数据根内目录若被替换成
+     * 指向数据根之外的符号链接，恢复会把外部真实文件移入回滚目录（成功后删除），并把新文件
+     * 写进数据根之外，违反数据根边界硬约束。预检阶段 fail-closed，先于保护备份与任何移动。
+     */
+    private fun checkDataDirectories() {
+        val root = dataRoot.path.toAbsolutePath().normalize()
+        val candidates = listOf(
+            "db/" to dataRoot.dbDir,
+            "media/" to dataRoot.mediaDir,
+            "media/originals/" to dataRoot.mediaDir.resolve("originals"),
+        )
+        for ((label, path) in candidates) {
+            val normalized = path.toAbsolutePath().normalize()
+            if (!Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)) continue
+            val link = Files.isSymbolicLink(normalized)
+            val escaped = runCatching {
+                !normalized.toRealPath().startsWith(root.toRealPath())
+            }.getOrDefault(false)
+            if (!link && !escaped) continue
+            val reason = if (link) "是符号链接" else "的真实路径不在数据根之内"
+            throw RestoreException(
+                "数据目录结构不安全（$label $reason）；为避免改动数据根（OCH_DATA_DIR=$root）之外的文件，" +
+                    "已停止恢复，未改动任何现有数据",
+                rolledBack = false,
+            )
+        }
     }
 
     private fun deriveKey(manifest: BackupManifest, passphrase: String?): SecretKeySpec? =

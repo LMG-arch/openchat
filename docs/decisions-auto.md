@@ -5642,3 +5642,10 @@
 - **决定**（最保守，backup 模块）：`ManifestPathGuard` 新增 `fsProblem(raw, base)`——先复用词法 `problem`，通过后比较 `base.toRealPath()` 与 `resolved.toRealPath()`，真实路径不在真实基准目录内（经符号链接越界）即返回原因；路径不存在时不拦（交给既有「缺少文件」分支）。`BackupVerifier.checkFile`、`checkSnapshotTables`、`RestoreService.readAndVerify` 三处接入，错误消息口径保持不变。正常包内普通文件语义逐字节不变；不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
 - **依据**：规格 v1.1.3 10.16 数据根边界与恢复包不可信假设；D-A-424 / D-A-430 / D-A-431 已确立的「清单路径进入任何读取前必须校验」原则需覆盖文件系统链接层；工程硬约束「实现必须可运行、可验证」。
 - **判据**：扩展 `BackupVerifierPathGuardTest` —— ① database 文件换成指向包外文件的符号链接 → `database` 与 `database.tables` 均 failed 且含「越界」；② 媒体块换成指向包外文件的符号链接 → 对应媒体项 failed 且含「越界」；③ `fsProblem` 对包内普通文件 null、对指向包外文件的符号链接非 null。实现与判据：`03afff1`。定向 `:server:backup:test --tests "openchat.backup.BackupVerifierPathGuardTest" --rerun-tasks` **8 / 0**（`da432-target.log` EXIT=0）；**先红后绿**：三处接入还原为 `problem` → **2 FAILED / 8**（①②，③ 纯函数仍绿，`da432-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:backup:test --rerun-tasks` **6 套件 / 50 tests / 0 failures / 0 errors**（47 → +3，`da432-full.log` EXIT=0）。**门禁证据**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da432-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由、CK-08 693 文件、CK-13 扫描面 **1009 文件**零命中、CK-14 OK；日志内 `leak.md` / `samples` 命中行为 CK-13 自身负向自测）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-433 恢复流程跟随数据根内目录符号链接（2026-11-30）
+
+- 问题：`RestoreService.moveCurrentAside` / `installStaged` 以 `Files.isDirectory` + `Files.list` + `Files.move` 处理 `db/` 与 `media/originals/`，这些 API 默认跟随符号链接。数据根内目录被替换为指向数据根外的符号链接时，恢复会把外部真实文件移入回滚目录并在成功后随 `deleteTree(rollback)` 删除，且把新文件写入外部目录，违反「写入只限 OCH_DATA_DIR」与数据根边界硬约束。
+- 决定：切换阶段前新增 `checkDataDirectories()`，对 `db/`、`media/`、`media/originals/` 三处已存在路径拒绝「叶节点为符号链接」或「真实路径不在数据根真实路径内」，抛既有 `RestoreException`（rolledBack=false，不动任何现有数据）。不存在路径不拦。
+- 依据：规格 v1.1.3 数据根边界与 D-A-421 同族（tmp 目录符号链接清理）先例；最保守方案为 fail-closed 停止恢复，而非尝试跟随或绕过。
+- 影响：仅异常数据目录结构下拒绝恢复；正常路径零变化；零路由 / 字段 / 错误码 / 事件 / 迁移 / 契约 / AC / CT 改动。
