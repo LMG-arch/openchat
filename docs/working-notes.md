@@ -11712,3 +11712,41 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da428-dc2.log`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描面 **1008 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`、零 `[FAIL]`）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-11-30 D-A-429 开工：转写读取路径未接入 storage_key 守卫（无 T 编号，终态质量加固；D-A-428 残余面）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-transcription-storage-key`（D-A-428 只接了 MediaService 三处 + AccountDeletionService 一处；本轮补同族漏面）。
+
+### 已确认事实（读源码）
+- `server/core/src/main/kotlin/openchat/core/media/TranscriptionService.kt:181` 仍为 `val target = mediaDir.resolve(asset.storageKey)`，随后 `Files.readAllBytes(target)` 并把内容交给转写适配器。
+- 该值来自 `MediaService.rowById(db, task.mediaId)`，与 D-A-428 已修的四处同源（`media_asset.storage_key`，恢复包可外部控制）；`..` / 盘符绝对路径会让 worker 读取 `OCH_DATA_DIR/media` 之外的文件并外送适配器。
+- 同模块已有 `MediaStorageKey.resolveWithin`（D-A-428），无需新增守卫实现。
+
+### 决定（最保守，core 模块）
+- `runAdapter` 的路径解析改走 `MediaStorageKey.resolveWithin(mediaDir, asset.storageKey)`；守卫抛出的 `IllegalStateException` 就地转成 `TranscriptionResult.Failed("受控存储键不安全…（平台错误，检查数据根目录完整性）")`，保持转写 worker 的故障隔离口径（单行坏数据不得打死整批任务），不回显原值。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT；正常 `originals/<uuid>` 语义逐字节不变。
+
+### 判据计划
+- 新增集成判据：可用资产把 `storage_key` 改为盘符绝对路径 / 包外文件 → 转写任务失败且适配器未被调用、包外文件不被读取；正常键回归仍可转写。
+- 负向：路径解析还原为直接 `resolve` → 越界用例红；还原后逐字节一致。
+- 定向 `:server:core:test --tests ...` → 全量 core → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+先落盘本笔记与 decisions-auto → commit；再读 `TranscriptionServiceTest` 夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
+
+### D-A-429 实现与判据完成（2026-11-30）
+- 实现（`79adee4`）：`TranscriptionService.runAdapter` 的路径解析改走 `MediaStorageKey.resolveWithin`；守卫 `IllegalStateException` 就地转 `TranscriptionResult.Failed("受控存储键不安全…")`，不回显原值、不打死批次。
+- 判据：`TranscriptionServiceTest` 新增 **2 项**——越界键（数据根内、media 外、无点号盘符绝对路径绕过 schema CHECK）→ 任务 failed、适配器零调用、包外字节不变、资产行仍 available；正常键回归 → 适配器收到原字节且 succeeded。
+- 定向 `:server:core:test --tests "openchat.core.media.TranscriptionServiceTest" --rerun-tasks` **10 / 0**（`da429-target2.log` EXIT=0）。
+- 负向：解析还原为 `mediaDir.resolve` → 越界用例 **1 FAILED / 10**（`da429-negative.log` EXIT=1）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:core:test --rerun-tasks` **27 套件 / 202 tests / 0 failures / 0 errors**（200 → +2，`da429-full.log` EXIT=0）。
+- 判据设计事实：M024 schema CHECK 的 `NOT GLOB '*[..]*'` 按字符类实际拒绝任何含 `.` 的 storage_key，故越界用例文件名不带扩展名。
+- 下一步：`dev check`（后台 `da429-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-429 门禁与收口（2026-11-30）
+- 首轮 `da429-dc.log` 仅 3 段 `[PASS]` 无收尾行（会话中断）；重跑 `da429-dc3.log` 完整通过。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da429-dc3.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1008 文件** 零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

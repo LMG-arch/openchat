@@ -5619,3 +5619,8 @@
 - **依据**：规格 v1.1.3 10.16 数据根边界与恢复包不可信假设；D-A-424 / D-A-426 同族边界原则；工程硬约束「实现必须可运行、可验证」。
 - **补充事实（判据设计中发现）**：库 schema 对 `media_asset.storage_key` 已有 CHECK（长度 1..256、`NOT GLOB '*[..]*'`、`NOT GLOB '/*'`、`NOT GLOB '\*'`），因此普通连接下的 `UPDATE` 已拦截 `..` / 前导 `/` / 反斜杠；但 CHECK 不拦截盘符绝对路径（如 `D:/...`），且自造备份库可携带不同 schema，故纵向守卫仍必要。集成用例以此残余面构造篡改用例。
 - **判据**：新增 `MediaStorageKeyGuardTest` **5 项**：① 纯函数正反例；② `resolveWithin` 正常键在界内、越界抛错；③ 已完成资产 `storage_key` 改为盘符绝对路径 → `readContent` 拒绝且包外文件字节不变；④ pending 资产同名篡改 → `completeUpload` 拒绝且包外文件不变；⑤ `deleteMediaFiles` 跳过越界键、正常键仍删除。定向 **5 / 0**；**先红后绿**：四处解析还原为直接 `resolve` → **3 FAILED / 5**（`da428-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:core:test` **200 tests / 0 failures**。
+
+## D-A-429 转写读取路径未接入 storage_key 守卫（2026-11-30）
+- **问题**：D-A-428 给 `MediaService.completeUpload` / `readContent` / `delete` 与 `AccountDeletionService.deleteMediaFiles` 四处接入了 `MediaStorageKey.resolveWithin`，但同模块 `TranscriptionService.runAdapter` 仍直接 `mediaDir.resolve(asset.storageKey)` 后 `Files.readAllBytes`，并把字节交给转写适配器。该 `storage_key` 同样来自 `media_asset`（恢复包可外部控制），可造成读取 `OCH_DATA_DIR/media` 之外的文件并外送，属 D-A-428 的同族漏面。
+- **决定**（最保守，core 模块）：`runAdapter` 改用 `MediaStorageKey.resolveWithin`；守卫异常就地转 `TranscriptionResult.Failed`（不打死 worker 批次、不回显原值），正常 `originals/<uuid>` 语义不变。不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+- **依据**：规格 v1.1.3 10.16 数据根边界、恢复包不可信假设；D-A-424 / D-A-426 / D-A-428 同族边界原则；转写既有「单任务失败不阻塞批次」的故障隔离口径。
