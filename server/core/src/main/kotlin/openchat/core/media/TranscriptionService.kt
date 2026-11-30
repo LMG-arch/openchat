@@ -178,7 +178,15 @@ class TranscriptionService(
         if (asset.status != "available") {
             return TranscriptionResult.Failed("原语音已删除或不可用，转写任务终止")
         }
-        val target = mediaDir.resolve(asset.storageKey)
+        // 库内 storage_key 可能来自外部恢复包（D-A-428 同族）：越界即拒绝读取，
+        // 单任务失败不打死整批，保持转写 worker 的故障隔离口径；不回显原始值。
+        val target = try {
+            MediaStorageKey.resolveWithin(mediaDir, asset.storageKey)
+        } catch (unsafe: IllegalStateException) {
+            return TranscriptionResult.Failed(
+                "受控存储键不安全，拒绝读取受控存储之外的文件（平台错误，检查数据根目录完整性）",
+            )
+        }
         if (!Files.isRegularFile(target)) {
             return TranscriptionResult.Failed("受控存储文件缺失（平台错误，检查数据根目录完整性）")
         }

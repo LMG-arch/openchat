@@ -277,6 +277,73 @@ class TranscriptionServiceTest {
     }
 
     @Test
+    fun `unsafe storage key is rejected before reading outside media dir`() {
+        val (db, dir) = openDb()
+        val owner = account(db)
+        val recorded = mutableListOf<TranscriptionRequest>()
+        val recorder = object : TranscriptionAdapter {
+            override val id = "recording"
+            override fun transcribe(request: TranscriptionRequest): TranscriptionResult {
+                recorded += request
+                return TranscriptionResult.Text("不应被调用")
+            }
+        }
+        val ts = transcription(db, dir, recorder)
+        val media = mediaService(db, dir, ts)
+        val voice = completedVoice(db, dir, owner, ts)
+
+        // 数据根目录内、受控媒体目录之外的文件；盘符绝对路径可通过 storage_key 的
+        // schema CHECK（不拦盘符），但必须被 MediaStorageKey 守卫拒绝（D-A-428 同族）。
+        // 文件名不带扩展名：schema CHECK 的 `NOT GLOB '*[..]*'` 实际按字符类拒绝任何含 `.`
+        // 的键，故用无点号的绝对路径构造「CHECK 放行、守卫必须拦截」的残余面。
+        val outside = dir.resolve("outside-secret").toAbsolutePath()
+        val outsideBytes = "OUTSIDE-MEDIA-DIR-CONTENT".toByteArray()
+        Files.write(outside, outsideBytes)
+        db.connection.prepareStatement(
+            "UPDATE media_asset SET storage_key = ? WHERE media_id = ?",
+        ).use { statement ->
+            statement.setString(1, outside.toString().replace('\\', '/'))
+            statement.setString(2, voice.mediaId)
+            statement.executeUpdate()
+        }
+
+        ts.dispatchDue(t0) shouldBe 1
+
+        val task = row(db, voice.mediaId).shouldNotBeNull()
+        task.state shouldBe "failed"
+        task.reason.shouldNotBeNull().shouldContain("受控存储键不安全")
+        // 越界键不得被读取，更不得把包外内容交给适配器
+        recorded.size shouldBe 0
+        Files.readAllBytes(outside) shouldBe outsideBytes
+        media.byId(voice.mediaId).status shouldBe "available"
+        eventCount(db, "message.transcription_failed") shouldBe 1
+    }
+
+    @Test
+    fun `normal storage key still reaches the adapter`() {
+        val (db, dir) = openDb()
+        val owner = account(db)
+        val recorded = mutableListOf<TranscriptionRequest>()
+        val recorder = object : TranscriptionAdapter {
+            override val id = "recording"
+            override fun transcribe(request: TranscriptionRequest): TranscriptionResult {
+                recorded += request
+                return TranscriptionResult.Text("正常转写")
+            }
+        }
+        val ts = transcription(db, dir, recorder)
+        val media = mediaService(db, dir, ts)
+        val voice = completedVoice(db, dir, owner, ts)
+
+        ts.dispatchDue(t0) shouldBe 1
+
+        recorded.size shouldBe 1
+        recorded.single().mediaId shouldBe voice.mediaId
+        recorded.single().content shouldBe wavBytes(16000)
+        row(db, voice.mediaId).shouldNotBeNull().state shouldBe "succeeded"
+    }
+
+    @Test
     fun `unsupported result emits transcription_failed with unsupported status`() {
         val (db, dir) = openDb()
         val owner = account(db)
