@@ -150,15 +150,14 @@ private fun Route.authV1(
                             },
                         )
                     } catch (exc: Throwable) {
-                        db.transaction { connection ->
-                            audit.record(
-                                connection,
-                                authAuditRecord(
-                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
-                                    client, listOf("display_name", "username", "device_id"), now,
-                                ),
-                            )
-                        }
+                        recordFailureAuditQuietly(
+                            db,
+                            audit,
+                            authAuditRecord(
+                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                client, listOf("display_name", "username", "device_id"), now,
+                            ),
+                        )
                         throw exc
                     }
                     db.transaction { connection ->
@@ -202,15 +201,14 @@ private fun Route.authV1(
                             expiresAt = issued.session.expiresAt,
                         )
                     } catch (exc: Throwable) {
-                        db.transaction { connection ->
-                            audit.record(
-                                connection,
-                                authAuditRecord(
-                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
-                                    client, listOf("username", "device_id"), now,
-                                ),
-                            )
-                        }
+                        recordFailureAuditQuietly(
+                            db,
+                            audit,
+                            authAuditRecord(
+                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                client, listOf("username", "device_id"), now,
+                            ),
+                        )
                         throw exc
                     }
                     db.transaction { connection ->
@@ -269,15 +267,14 @@ private fun Route.authV1(
                             ),
                         )
                     } catch (exc: Throwable) {
-                        db.transaction { connection ->
-                            audit.record(
-                                connection,
-                                authAuditRecord(
-                                    requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
-                                    client, listOf("source_identifier", "invite_code", "display_name"), now,
-                                ),
-                            )
-                        }
+                        recordFailureAuditQuietly(
+                            db,
+                            audit,
+                            authAuditRecord(
+                                requestId, null, null, endpoint, carriedCode(exc), idempotencyKey,
+                                client, listOf("source_identifier", "invite_code", "display_name"), now,
+                            ),
+                        )
                         throw exc
                     }
                     db.transaction { connection ->

@@ -5698,3 +5698,16 @@
 - **依据**：手册 2.13「每个到达认证后的请求恰好一行审计、审计行只追加不修改」；幂等 AC（同键同参返回首次结果）；工程硬约束「稳定机器可读错误码、失败不留部分可见状态」。选择「同逻辑请求跳过重复行」而非「一律拒绝」，是因为后者会用平台错误破坏正常幂等重试，且无法在保留不可变首行的前提下写入第二行。
 - **影响**：零路由 / 零字段 / 零错误码 / 零事件 / 零迁移 / 零 `contracts/` / 零 AC / CT 改动；仅 `server/core` 审计写路径与重放分支。
 - **门禁证据（2026-11-30）**：`dev check` **ALL 13 STAGES GREEN (CK framework enforced) / `EXIT=0`**（`D:/work/toolchain/tmp/da440-dc.log`，13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；JVM 全模块 BUILD SUCCESSFUL；CK-13 全量扫描面 **1011 文件**零命中；CK-14 OK）。定向负向先红后绿与 `cmp` 还原证据见 `da440-neg-replay.log` / `da440-neg-failaudit.log`。合回 `develop` 后工作树零未提交改动。
+
+## D-A-441 直接事务路由的失败审计写失败覆盖原错误码（2026-11-30，无 T 编号，终态质量加固；D-A-440 ① 同族）
+- **问题**：D-A-440 仅修复 `WritePipeline.failWithAudit`；`AuthRoutes` 注册 / 真人登录 / Agent 自助注册与 `GovernanceRoutes` 管理员登录的失败审计块仍是 `db.transaction { audit.record(...) }; throw exc`。`X-Openchat-Request-Id` 可被调用方复用且 `api_request.request_id` 是主键，审计 INSERT 的 UNIQUE 冲突会顶替原领域错误码（如 OCH-2001 / OCH-4001），返回 OCH-7002。
+- **决定**：新增内部助手 `recordFailureAuditQuietly(db, audit, record)`——审计写包 try/catch，失败仅 stderr，四个失败审计块改用它后仍抛原异常；成功路径与业务事务边界不动（D-A-125 已登记取舍）。
+- **依据**：手册 2.13「失败也留审计行」与手册 2.5「已登记错误码回显领域语义」；D-A-440 已确立「失败路径始终抛原 PipelineRejection」原则需覆盖所有审计写入口；白名单硬门禁零新增错误码 / 路由 / 字段。
+- **判据**：`GovernanceTest` 新增——同一 request_id 连续两次错误口令管理员登录均返回 OCH-2001、审计恰一行；负向还原为裸 `audit.record` 后第二次返回 OCH-7002 判红。零 `contracts/` / AC / CT 改动。
+
+## D-A-441 匿名 / 管理路由失败审计写冲突不得覆盖原错误码（2026-11-30）
+
+- **问题**：D-A-440 只修了 `WritePipeline.failWithAudit`。直连 `db.transaction` 的失败审计块（AuthRoutes 三处 + GovernanceRoutes 管理员登录一处）在 `X-Openchat-Request-Id` 复用时，审计 INSERT 的 `api_request.request_id` 主键冲突会抛 SQLException，顶替原始 `OCH-2001` / `OCH-4001`，HTTP 层映射成 OCH-7002，违反手册 2.5「已登记错误码回显领域语义」。
+- **决定**：新增内部助手 `recordFailureAuditQuietly(db, audit, record)`，审计写失败只记 stderr，调用方随后始终 `throw exc`。成功路径审计与业务的分事务维持 D-A-125 设计取舍，不在本轮改动。
+- **依据**：与 D-A-440 ① 同口径——失败响应必须稳定返回领域错误码；审计缺失比错误码被覆盖影响更小，且只发生在 request_id 被复用的异常路径。
+- **判据**：同一 request_id 连续两次管理员错误口令 → 两次 OCH-2001、审计恰一行；负向 rethrow → 第二次 OCH-7002 判红。

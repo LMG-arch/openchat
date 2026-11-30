@@ -12137,3 +12137,34 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - `dev check` ALL 13 STAGES GREEN / EXIT=0（`D:/work/toolchain/tmp/da440-dc.log`；unit 974/0、contract 23/0、CK-13 1011 文件零命中、CK-14 OK）。
 - 合回 `develop`，合并提交 `e53371a`；工作树零未提交改动。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：账号级异步只读缓存 stale-response 残余；governance 两步写跨请求竞态（D-A-439 交接记录中点名，未审计）。
+
+## 开工笔记 2026-11-30（D-A-441：失败路径审计写失败不得覆盖原错误码，承接 D-A-440 ①）
+
+### 任务编号
+无 T 编号（终态质量加固）；分支 `feature/T-P8-08-d-a441-audit-mask`。
+
+### 已确认事实
+- D-A-440 只在 `WritePipeline.failWithAudit` 加了「审计写失败仅 stderr、始终抛原 PipelineRejection」。
+- 直连 `db.transaction` 的匿名 / 管理路由未覆盖：`AuthRoutes` 三个失败审计块（注册、真人登录、Agent 自助注册）与 `GovernanceRoutes` 管理员登录失败审计块，均为 `db.transaction { audit.record(...) }; throw exc`——审计 INSERT 因 `api_request.request_id` 主键冲突失败时，原始 `OCH-xxxx` 被 SQLException 覆盖（映射成 OCH-7002），违反「失败也返回登记错误码」。
+- 成功路径审计与业务不在同事务属 D-A-125 已登记设计取舍；本轮**不改成功路径**，仅修失败路径错误码被覆盖。
+
+### 决定（最保守）
+1. 在 jvm 模块加内部助手 `recordFailureAuditQuietly(db, audit, record)`：`try { db.transaction { audit.record(...) } } catch { stderr }`，不抛。
+2. 四个失败审计块改用该助手，随后仍 `throw exc`。
+3. 判据：`GovernanceTest` 新增——同一 `X-Openchat-Request-Id` 连续两次管理员错误口令登录，两次均返回同一 `OCH-2001`（而非 OCH-7002），审计 `api_request` 恰一行；负向还原 try/catch → 第二次返回 OCH-7002 判红。
+
+### 下一步
+写助手 → 改 4 处 → 定向测试 → 负向 → dev check → 合回 develop。
+
+### D-A-441 实现与判据完成（2026-11-30）
+- 新增 `AuditWriteSupport.kt`（`internal fun recordFailureAuditQuietly`）：失败审计 `db.transaction { audit.record }` 包 try/catch，失败仅 stderr，不抛。
+- 4 处失败审计块改用助手：`AuthRoutes` 注册 / 真人登录 / Agent 自助注册；`GovernanceRoutes` 管理员登录。成功路径与业务同事务的审计不变（D-A-125 取舍）。
+- 判据：`GovernanceTest` 新增「同一 request_id 两次错误口令管理员登录 → 两次均 OCH-2001、api_request 恰一行」。
+- 定向 `:server:jvm:test --tests openchat.server.GovernanceTest` **BUILD SUCCESSFUL / EXIT=0**（`da441-target.log`，新用例 PASSED）。
+- 负向：catch 内改 rethrow → 恰新用例 FAILED、EXIT=1（`da441-neg.log`），`cmp` RESTORED_IDENTICAL。
+- 实现已提交 `7547b13`。下一步：`dev check`（`da441-dc.log`）→ 门禁证据 → 合回 develop。
+
+### D-A-441 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da441-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1012 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。日志中 CK-02 / privacy `FAILED` 行为守卫负向探针预期输出，非阶段失败。
+- 工作树零未提交改动（证据提交前）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。
