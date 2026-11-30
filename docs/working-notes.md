@@ -12058,3 +12058,16 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 门禁 `da437-dc4.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据。工作树零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：继续终态质量加固，候选面——`server/core` 上传请求重复 / 并发 `requestUpload` 的幂等与配额一致性；`server/registration` 邀请码并发消费；`web/console` 其它页面的晚到响应 / 令牌过期残余。先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-439 候选甄别（无 T 编号，无代码改动）
+
+### 结论（已写入 docs/decisions-auto.md D-A-439）
+- ① `requestUpload` 配额并发：`executeStandardWrite → WritePipeline.execute:177 writeLock.withLock → db.transaction:258`，检查 + 插入同锁串行，无超额窗口。
+- ② 邀请码 `consume()`：单条条件 UPDATE + `executeUpdate()==0`，原子消费，无需加锁。
+- ③ 控制台晚到响应：元信息三页共用 `metadataLoad.js` 单调 `_seq`；审核页有 `sessionEpoch`；账号 / 角色页静态无请求。
+- ④ 媒体受理认证前读体：`MediaRoutes.kt:51-54/70-93` 已文档化（D-A-037），Content-Length 预检 + 读取上限双封顶，不改。
+
+### 本轮动作
+- 仅文档：`docs/decisions-auto.md`（D-A-439）、本笔记、`docs/01-progress.md` 追加一行。零代码 / 契约 / AC / CT 改动。
+- 下一步：commit → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：`server/core` 事件发布 / 审计写入失败时事务回滚一致性；`server/persistence-sqlite` 迁移失败后的重试与半迁移状态；`client/android` 账号切换时其它缓存（非 VoiceClipCache）的清理审计。先证实再修，不得放宽 AC / CT。
