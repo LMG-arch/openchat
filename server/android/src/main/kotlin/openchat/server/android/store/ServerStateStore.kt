@@ -102,6 +102,7 @@ sealed interface OutboxLoad {
 class OutboxStore(
     private val dataRoot: DataRoot,
     private val readLines: (Path) -> List<String> = { Files.readAllLines(it) },
+    private val writeLines: (Path, List<String>) -> Unit = { path, lines -> Files.write(path, lines) },
 ) {
     /**
      * Distinguishes a missing outbox from one that exists but could not be read.
@@ -154,7 +155,7 @@ class OutboxStore(
         val target = dataRoot.outboxFile
         Files.createDirectories(target.parent)
         val temporary = target.resolveSibling("${target.fileName}.tmp")
-        Files.write(temporary, entries.map(::formatLine))
+        writeLines(temporary, entries.map(::formatLine))
         try {
             Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (_: AtomicMoveNotSupportedException) {
@@ -185,8 +186,23 @@ class OutboxStore(
 
         is OutboxLoad.Loaded -> {
             val outcome = openchat.server.android.lifecycle.OutboxRecovery.recover(loaded.entries)
-            save(outcome.entries)
-            outcome
+            // A failed rewrite must not escape into the service callback (D-A-453):
+            // Service.onStartCommand runs on the main thread, so an IOException here
+            // would crash the process instead of surfacing the usual FAILED state.
+            // Reuse the unreadable-queue channel: refuse to start, keep the disk
+            // file as it was, and let handleStart report the failure.
+            val writeError = runCatching { save(outcome.entries) }.exceptionOrNull()
+            if (writeError == null) {
+                outcome
+            } else {
+                openchat.server.android.lifecycle.RecoveryOutcome(
+                    entries = emptyList(),
+                    resetInFlight = 0,
+                    downgradedUnacked = 0,
+                    readError = "未确认队列无法重写，已停止启动以保护数据：" +
+                        (writeError.message ?: writeError.javaClass.simpleName),
+                )
+            }
         }
     }
 
