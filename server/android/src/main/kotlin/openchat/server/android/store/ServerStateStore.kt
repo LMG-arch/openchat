@@ -120,14 +120,24 @@ class OutboxStore(
      * the unreadable path instead keeps the file byte-identical and makes the
      * service refuse to start so an operator can repair it. Blank lines are
      * ignored because they carry no entry and are common in hand-edited files.
+     *
+     * D-A-455: the same reasoning applies to a repeated message id. The id is
+     * the queue's key, so two lines for one message are an ambiguous queue —
+     * replaying both could send twice under one idempotency key while merging
+     * them would drop an entry. Treat the duplicate as unreadable instead of
+     * silently picking one interpretation.
      */
     fun inspect(): OutboxLoad {
         val file = dataRoot.outboxFile
         if (!Files.isRegularFile(file)) return OutboxLoad.Missing
         return try {
             val entries = mutableListOf<OutboxEntry>()
+            val seenIds = mutableSetOf<String>()
             var malformed = 0
             var firstMalformedLine = 0
+            var duplicate = 0
+            var firstDuplicateLine = 0
+            var duplicateId = ""
             readLines(file).forEachIndexed { index, line ->
                 if (line.isBlank()) return@forEachIndexed
                 val entry = parseLine(line)
@@ -135,6 +145,13 @@ class OutboxStore(
                     malformed += 1
                     if (firstMalformedLine == 0) firstMalformedLine = index + 1
                 } else {
+                    if (!seenIds.add(entry.messageId)) {
+                        duplicate += 1
+                        if (firstDuplicateLine == 0) {
+                            firstDuplicateLine = index + 1
+                            duplicateId = entry.messageId
+                        }
+                    }
                     entries += entry
                 }
             }
@@ -142,6 +159,11 @@ class OutboxStore(
                 OutboxLoad.Unreadable(
                     "未确认队列存在 $malformed 行无法解析（首个第 $firstMalformedLine 行）；" +
                         "拒绝按部分队列恢复并保持文件原样",
+                )
+            } else if (duplicate > 0) {
+                OutboxLoad.Unreadable(
+                    "未确认队列存在 $duplicate 行重复消息号（首个第 $firstDuplicateLine 行，消息号 $duplicateId）；" +
+                        "拒绝按含歧义的队列恢复并保持文件原样",
                 )
             } else {
                 OutboxLoad.Loaded(entries)

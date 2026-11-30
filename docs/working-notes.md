@@ -12576,3 +12576,19 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-454 门禁完成（2026-12-01）
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da454-dc3.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。前两轮 `da454-dc.log` / `da454-dc2.log` 均在后台时限处被终止、只到第 4 阶段，弃用；第三轮以 1h 后台时限一次通过。
 - **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-454 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a454-state-file-corrupt` 以 `3392901` / `0c72d9a` / `15511bf` 合回 `develop`，合并提交 **`f439be9`**；工作树零未提交改动。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固。
+
+### D-A-455 开工：未确认队列重复 messageId 静默接受（2026-12-01）
+- **审计点**：`OutboxStore.inspect()` 只按「行可解析」判定，未校验 messageId 唯一性。文件格式一行一条、messageId 为队列主键；重复行（手改 / 拼接 / 部分写入后追加）会让同一消息在恢复后出现两条，`save()` 原样写回，后续投递按行遍历会重复发送同一 idempotency key，或按 map 归并时静默丢弃其中一条 —— 与 D-A-419「任何无法确定性解释的行都不得按部分队列恢复」口径不一致。
+- **决定**：把「重复 messageId」与「无法解析行」同列为 `OutboxLoad.Unreadable`，保持文件逐字节不变、拒绝启动；不静默去重、不丢行。`inspect()` 单点修改，`parseLine` / `recoverOnStartup` / `OutboxStore.save` 不动。
+- **已排除**：`configureStore` 的 `DataRootSelection.choose` 对非法显式根抛 `DataRootViolation` 会穿透 `onStartCommand`，但显式根仅由本进程 `startIntent` / 通知 action 传入且均校验过，现有调用点不可达（`startIntent` 数据根参数无外部入口），按 D-A-438 口径不加守卫，仅记录。
+- **下一步**：先在 `server/android` 测试里加 1 项（重复 messageId → Unreadable、不抛、文件不变），先红后绿，再全模块 + dev check。
+- **实现 + 判据完成**：`OutboxStore.inspect()` 增加重复 messageId 检测（`seenIds` 集合；`duplicate` / `firstDuplicateLine` / `duplicateId`），与 malformed 同列 `OutboxLoad.Unreadable`，reason 点名「第 N 行 + 消息号」；文件保持原样。新增测试 `duplicate message ids in the outbox are fail-closed and never rewritten`（1 项）。
+- 定向 `:server:android:testDebugUnitTest --tests ServerStateStoreTest` **18 / 0**（`da455-target.log`，EXIT=0）；负向把 `duplicate > 0` 改 `duplicate < 0` → **恰 1 FAILED / 18**（`da455-negative.log`，EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **90 / 0 / 0**（89 → +1，`da455-full.log`，EXIT=0）。
+- **下一步**：commit → 跑 `dev check` → 合回 develop → 补记哈希。
+### D-A-455 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da455-dc.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）；下一轮继续终态质量加固。
