@@ -12791,3 +12791,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 判据：`ServerNotificationTest` 9 → **12**；定向 **12 / 0 / 0**（`da461-target.log` / `da461-target2.log` EXIT=0）；负向（forFailure 忽略 reason 退回 forState）→ **3 FAILED / 12**（`da461-negative.log`，三条新用例全红，属同一 seam，预期）；全模块 **104 / 0 / 0**（`da461-full.log` EXIT=0）。
 - **下一步**：`dev check` 后台运行中（`da461-dc.log`）→ 通过后 commit 门禁证据 → 更新 01-progress → 合回 `develop`（--no-ff）→ 补记哈希。
 - 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-461 合并完成（2026-12-01）
+- 合并提交 **`6a7f010`**；门禁 `da461-dc.log` ALL 13 STAGES GREEN / EXIT=0。工作树零未提交改动。
+- **下一步**：从 `develop` 开新 `feature/T-P8-08-d-a462-*`，继续「先证实再修」的终态质量加固；下一候选：Android 前台服务生命周期 / 通知动作（restart / stop 意图）与存储层部分状态判定同族的其余面。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
