@@ -12346,3 +12346,8 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 
 ### 下一步
 dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-447 分支 → 实现助手与四处接线 → 判据 → 定向 → 负向 → dev check → 合并。
+
+### D-A-446 门禁与收口（2026-11-30）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da446-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1013 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。日志中 CK-02 `FAILED` 行为负向探针预期输出，非阶段失败。
+- 实现提交 `f22241c`（`useMetadata.js` + 判据），决策 `17f8bf6`，证据笔记 `454d4b3`，D-A-447 计划 `5d7e8d7`。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希 → 切 D-A-447 分支。
