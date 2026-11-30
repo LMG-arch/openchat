@@ -12663,3 +12663,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现（提交 `8b899da`）：`ServerIdentityStore.load()` 增加 `isUsableKeyPair()`（EC 解析 + 私钥签名 / 公钥验签探针），不可用 → null → 既有 `IdentityStoreException` fail-closed；不覆盖文件。
 - 判据 `ServerIdentityStoreTest` 11 → **13**（公钥字节损坏、公钥来自另一安装）；定向 **13 / 0**（`da458-target.log`）；负向守卫改 `if (false)` → **恰 2 FAILED / 13**（`da458-negative.log`），`cmp RESTORED_IDENTICAL`；全模块 **97 / 0 / 0**（95 → +2，`da458-full.log`）。
 - **下一步**：`dev check` 运行中（`da458-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
+
+### D-A-458 续跑交接（2026-12-01，新会话）
+- 首轮 `da458-dc.log` 在第 4 阶段后被截断（仅 3 段 PASS），弃用；实现与判据已完成并提交（`8b899da` / `6a0eda4`）。
+- **下一步（唯一）**：后台重跑 `dev check` → 成功则补 D-A-458 门禁证据 → commit → 合回 develop → 补记合并哈希。之后继续终态加固（D-A-459）；下一 T 仍为 T-P8-02（B-004 缺席）。
