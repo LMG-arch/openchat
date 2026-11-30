@@ -225,9 +225,13 @@ class OpenchatServerService : Service() {
             else -> Unit
         }
         persistState()
+        // This failure's reason is the only diagnostic the user sees: it must replace any
+        // address notice left by an earlier command and must survive later network
+        // callbacks, which re-render the notification from the field (D-A-460/D-A-461).
+        addressNotice = reason
         // Keep the foreground notification visible with a restart action so the user sees
         // the failure; the service stays alive only until the user stops it.
-        postNotification(ServerNotifications.forState(lifecycle.state, addressNotice))
+        postNotification(ServerNotifications.forFailure(lifecycle.state, reason))
     }
 
     private fun configureStore(intent: Intent) {

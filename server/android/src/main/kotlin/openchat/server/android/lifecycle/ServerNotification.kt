@@ -70,6 +70,16 @@ object ServerNotifications {
         )
     }
 
+    /**
+     * The notification for a start that did not reach RUNNING. The reason is the only
+     * diagnostic the user gets, so it travels in the subText instead of whatever address
+     * notice an earlier command left behind (D-A-461).
+     */
+    fun forFailure(
+        state: ServerLifecycleState,
+        reason: String,
+    ): ServerNotificationModel = forState(state, addressNotice = reason)
+
     private fun model(
         title: String,
         text: String,
