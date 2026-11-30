@@ -410,7 +410,7 @@ class AccountDeletionService(
         if (storageKeys.isEmpty()) return
         val mediaDir = db.dataRoot.mediaDir
         storageKeys.forEach { key ->
-            runCatching { java.nio.file.Files.deleteIfExists(mediaDir.resolve(key)) }
+            runCatching { java.nio.file.Files.deleteIfExists(openchat.core.media.MediaStorageKey.resolveWithin(mediaDir, key)) }
         }
     }
 
