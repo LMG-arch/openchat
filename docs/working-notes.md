@@ -11949,3 +11949,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - 下轮候选（已初查，待证实）：`BackupService.mediaSources()` 用 `Files.walk` + `Files.isRegularFile`（默认跟随链接）收集 `media/originals`，若其中文件为指向数据根外的符号链接，备份包会读入外部文件内容；与 D-A-433 同族（数据根边界 / 外部可控文件系统状态）。先写探针测试坐实，再决定修复面。
+
+### D-A-433 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-restore-symlink-datadir` 以 `d73bc24`（计划与笔记）/ `73d8559`（实现 + 判据）/ `3c7db91`（门禁重跑笔记）/ `9892cc3`（门禁证据与进度）合回 `develop`，合并提交 **`2f72c31`**。
+- 门禁 `da433-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动。工作树零未提交改动。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：`BackupService.mediaSources()` 对数据根内符号链接的跟随读取（先证实用例再修）；或继续审计存储 / 生命周期边界。不得放宽 AC / CT。
