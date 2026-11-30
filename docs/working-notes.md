@@ -11487,3 +11487,34 @@ banWithResolution precondition；serverCheckToken / selectServer 登录目标串
 ## 2026-11-30 D-A-423 收口
 - D-A-423 已合回 `develop`（合并 `1fd6a50`：`0d2a0be` 实现+判据 / `dc6d33f` 门禁证据与进度）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮继续沿「空值 / 读取失败 / 边界」同类面审计：优先核对备份包清单中的路径字段（`manifest` 内 `entry.path` / `database.path`）是否可能逃出包目录（`resolve` 后 `startsWith(packageDir)` 守卫），先证实再修。
+
+## 2026-11-30 D-A-424 开工：恢复清单路径未做包含校验，可越出包目录 / 暂存目录（无 T 编号，终态质量加固；D-A-421/422/423 边界同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-restore-path-guard`。
+
+### 已确认事实（读源码）
+- `RestoreService.readAndVerify()`：`packageDir.resolve(entry.path)`，`stagePackage()`：`mediaRoot.resolve(entry.path.replace('\','/'))`，`verifyRestored()`：`dataRoot.mediaDir.resolve(entry.path.replace('\','/'))`——三处均直接使用清单字符串，**无相对性 / 包含校验**。
+- 清单由包内 `manifest.json` 提供，是恢复侧唯一入口；路径含 `../` 或绝对路径时，`resolve` 后越出包目录 / 暂存目录：可读取包外任意文件，更可在解包阶段向暂存目录之外**写任意文件**；`installStaged` 与 `verifyRestored` 同样可越出 `media/originals`。
+- 现有 `RestoreServiceTest` 只覆盖跨平台 `/` 相对路径（D-A-151），未覆盖恶意 / 损坏清单路径。
+- 与 D-A-421/422/423 已确立的「路径边界必须机械校验、越界即拒绝」原则同族。
+
+### 决定（最保守，纯 backup 模块）
+- 新增 `ManifestPathGuard`：`problem(raw, base)` 纯函数——空 / 空白、非法路径、绝对路径、`resolve().normalize()` 后不 `startsWith(base)`、或等于 base 本身，均返回明确原因；`firstProblem(manifest, packageBase, mediaBase)` 逐项检查 `database.path`、每个 `media[].path`（相对媒体目录）与每个 `media[].chunks[].path`（相对包目录），返回带字段名的首个问题。
+- `RestoreService.restore()` 预检阶段（版本判定之后、`BackupVerifier` 之前）调用该守卫，任一问题即 `RestoreException(rolledBack=false)`，**先于任何解包 / 保护备份 / 数据改动**。
+- 三处路径解析改用私有 `resolveWithin(base, raw, label)`（守卫失败即抛），作为纵深防御；正常路径解析语义与既有恢复流程一律不变。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（新增 `RestorePathTraversalTest`）
+- ① `media[].path="../../escaped.bin"` → 预检拒绝（消息含「清单路径不安全」与字段名），包外无新文件、数据根零改动。
+- ② `database.path="../openchat.db"` → 拒绝。
+- ③ `media[].chunks[].path="../../chunk.bin"` → 拒绝。
+- ④ 绝对路径 `/etc/passwd` 作为 chunk 路径 → 拒绝。
+- ⑤ 纯函数回归：`originals/a.bin` 安全返回 null；`a/../../b` 返回原因。
+- ⑥ 正常相对路径清单通过路径守卫、随后因包内文件缺失在「校验」阶段失败（消息不含「清单路径不安全」，证明不误伤）。
+- 负向：移除预检调用 → ①～④ 红（落入其它异常或包外写入）；还原后逐字节一致。
+- 定向 `:server:backup:test --tests ...RestorePathTraversalTest` → 全量 backup 模块 → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+落盘笔记/决策 → 实现 `ManifestPathGuard` + `RestoreService` 接入 → 增判据 → 定向（局部 SDK 子 shell）→ 负向 → 全量 → `dev check` → 证据 → commit → 合回 develop。
