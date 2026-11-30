@@ -78,6 +78,20 @@ class ServerRuntimeTest {
     }
 
     @Test
+    fun `failed start releases the partially started engine`() {
+        // D-A-459: start() may throw after the engine already acquired the port or
+        // threads; the runtime must stop that engine instead of only dropping it.
+        val engine = FakeEngine(failOnStart = true)
+        val runtime = KtorAndroidServerRuntime { _, _ -> engine }
+
+        val result = runtime.start(address, module)
+
+        assertEquals(ServerStartResult.Failed("端口被占用"), result)
+        assertFalse(runtime.running)
+        assertEquals(1, engine.stopped)
+    }
+
+    @Test
     fun `stop releases the engine and allows a new start`() {
         val first = FakeEngine()
         val second = FakeEngine()
