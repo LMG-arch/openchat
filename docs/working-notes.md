@@ -11802,3 +11802,11 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 同族「外部可控数据进入路径解析」已修：D-A-421 tmp 符号链接、D-A-424 恢复清单路径、D-A-425 清单表名、D-A-426 server_id 认领路径、D-A-428/429 storage_key、D-A-430 校验侧清单路径。
 - 下轮候选：继续审计备份 / 恢复与存储层边界，或从代码审计找新可复现缺陷；先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-431 开工：校验快照路径绕过 ManifestPathGuard
+
+- 任务：无 T 编号，终态质量加固（T-P8-02 仍因 B-004 缺席）。
+- 已确认事实：`BackupVerifier.checkSnapshotTables`（第 192-257 行）第 197 行仍 `packageDir.resolve(manifest.database.path)` 后 `readPlain` 读入、写入临时文件并打开 SQLite；`checkFile` 的 D-A-430 守卫只影响 database 那一项，不阻止随后无条件调用的快照核对。包外路径存在时会被真实读取并当作数据库打开（包外文件为合法 SQLite 时 `database.tables` 甚至可通过），D-A-430 残余面。
+- 决定：`checkSnapshotTables` 在创建临时文件 / 读取之前调用 `ManifestPathGuard.problem(manifest.database.path, packageDir)`，越界直接返回 failed `BackupCheck("database.tables", false, "清单路径越界（…），未打开快照")`；正常包语义不变。
+- 判据：扩展 `BackupVerifierPathGuardTest` 新增用例——把包内数据库复制到包外，清单 `database.path` 改为该外部绝对路径（存在且合法 SQLite），断言 `database.tables` 为 failed 且含「越界」，并断言 detail 不含 `integrity_check ok`（证明未打开）。先写用例跑红（当前无守卫 → `database.tables` passed），再加守卫跑绿；全量 backup → dev check。
+- 下一步：写用例 → 先红 → 实现 → 绿 → 全量 → 门禁 → 合回。
