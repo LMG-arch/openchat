@@ -153,6 +153,10 @@ class BackupVerifier(private val manifestReader: (Path) -> BackupManifest = { di
     }
 
     private fun checkFile(packageDir: Path, entry: BackupFile, key: SecretKeySpec?, label: String): BackupCheck {
+        // 清单路径不可信（D-A-430）：越界即判该项失败，不把包外文件读进来做哈希 / 解密
+        ManifestPathGuard.problem(entry.path, packageDir)?.let {
+            return BackupCheck(label, false, "清单路径越界（${it}）：${entry.path}")
+        }
         val path = packageDir.resolve(entry.path)
         if (!Files.isRegularFile(path)) {
             return BackupCheck(label, false, "缺少文件：${entry.path}")

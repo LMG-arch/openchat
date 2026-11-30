@@ -11776,3 +11776,16 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 先落盘本笔记与 decisions-auto → commit；再读 backup 测试夹具 → 写实现与判据 → 定向 / 负向 / 全量 / 门禁。
+
+## 2026-11-30 D-A-430 实现与判据完成：校验侧清单路径未接入 ManifestPathGuard
+
+### 实现
+- `BackupVerifier.checkFile` 在 `packageDir.resolve(entry.path)` 前接入 `ManifestPathGuard.problem(entry.path, packageDir)`：越界即返回 failed `BackupCheck`（「清单路径越界（…）」），不读取该文件、不抛异常打死整批。
+- 覆盖面：`verify` 第 111 行 `checkFile(database)`、第 120 行 `checkFile(chunk)` 已守卫，故第 126 行 `readPlain(packageDir.resolve(chunk.path))` 只在同名路径已通过守卫后执行；即 database.path / media[].chunks[].path 全部受控。
+- 判据：`BackupVerifierPathGuardTest` **4 项**（合法包全绿；database.path 越界 → failed + 包外文件字节不被读入；chunk.path 越界 → failed；database.path 绝对路径 → failed）。定向 **4 / 0**（`da430-target2.log` EXIT=0）。
+- **先红后绿**：移除守卫 → **3 FAILED / 4**（`da430-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **6 套件 / 46 tests / 0 failures / 0 errors**（42 → +4，`da430-full.log` EXIT=0）。
+- 判据夹具事实：`newDb` 内部已 seed 身份，`validPackage` 不能重复 seed（id=1 主键冲突）；须 `newDb(root).use{}` 关闭连接，否则 Windows WAL 锁导致清理失败。
+
+### 下一步
+`dev check`（后台 da430-dc.log）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
