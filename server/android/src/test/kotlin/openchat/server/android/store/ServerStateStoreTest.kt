@@ -183,6 +183,41 @@ class ServerStateStoreTest {
     }
 
     @Test
+    fun `duplicate message ids in the outbox are fail-closed and never rewritten`() {
+        Files.createDirectories(root().outboxFile.parent)
+        // Both lines decode, but the message id is the queue key: accepting both
+        // would invent a second entry for one message (D-A-455).
+        Files.write(
+            root().outboxFile,
+            (
+                "msg-1|PENDING|-\n" +
+                    "msg-1|DELIVERED|7\n"
+                ).toByteArray(),
+        )
+        val before = Files.readAllBytes(root().outboxFile)
+
+        val store = OutboxStore(root())
+        val problem = store.inspect()
+        assertTrue(problem is OutboxLoad.Unreadable)
+        val reason = (problem as OutboxLoad.Unreadable).reason
+        assertTrue(reason.contains("第 2 行"), "the diagnosis must point at the duplicate line: $reason")
+        assertTrue(reason.contains("msg-1"), "the diagnosis must name the duplicated id: $reason")
+        assertTrue(store.load().isEmpty())
+        val outcome = store.recoverOnStartup()
+        assertNotNull(outcome.readError, "a duplicate-keyed queue must be reported, not silently merged")
+        assertTrue(outcome.entries.isEmpty())
+        assertArrayEquals(
+            before,
+            Files.readAllBytes(root().outboxFile),
+            "the ambiguous outbox must be left byte-identical",
+        )
+        val leftovers = Files.list(root().serverDirectory).use { stream ->
+            stream.filter { it.fileName.toString().endsWith(".tmp") }.toList()
+        }
+        assertTrue(leftovers.isEmpty(), "no recovery write may happen: $leftovers")
+    }
+
+    @Test
     fun `blank lines do not poison an otherwise valid outbox`() {
         Files.createDirectories(root().outboxFile.parent)
         Files.write(

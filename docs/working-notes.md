@@ -12586,3 +12586,6 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **决定**：把「重复 messageId」与「无法解析行」同列为 `OutboxLoad.Unreadable`，保持文件逐字节不变、拒绝启动；不静默去重、不丢行。`inspect()` 单点修改，`parseLine` / `recoverOnStartup` / `OutboxStore.save` 不动。
 - **已排除**：`configureStore` 的 `DataRootSelection.choose` 对非法显式根抛 `DataRootViolation` 会穿透 `onStartCommand`，但显式根仅由本进程 `startIntent` / 通知 action 传入且均校验过，现有调用点不可达（`startIntent` 数据根参数无外部入口），按 D-A-438 口径不加守卫，仅记录。
 - **下一步**：先在 `server/android` 测试里加 1 项（重复 messageId → Unreadable、不抛、文件不变），先红后绿，再全模块 + dev check。
+- **实现 + 判据完成**：`OutboxStore.inspect()` 增加重复 messageId 检测（`seenIds` 集合；`duplicate` / `firstDuplicateLine` / `duplicateId`），与 malformed 同列 `OutboxLoad.Unreadable`，reason 点名「第 N 行 + 消息号」；文件保持原样。新增测试 `duplicate message ids in the outbox are fail-closed and never rewritten`（1 项）。
+- 定向 `:server:android:testDebugUnitTest --tests ServerStateStoreTest` **18 / 0**（`da455-target.log`，EXIT=0）；负向把 `duplicate > 0` 改 `duplicate < 0` → **恰 1 FAILED / 18**（`da455-negative.log`，EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **90 / 0 / 0**（89 → +1，`da455-full.log`，EXIT=0）。
+- **下一步**：commit → 跑 `dev check` → 合回 develop → 补记哈希。
