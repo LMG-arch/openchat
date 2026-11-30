@@ -1002,3 +1002,4 @@
 - 判据 `GovernanceTest`「复用 request_id 两次错误口令登录 → 两次 OCH-2001、审计恰一行」；定向 PASSED，负向恰新用例 FAILED（cmp RESTORED_IDENTICAL）。
 - 实现 `7547b13` / 文档 `cb33692`；`dev check` ALL 13 GREEN / EXIT=0（`da441-dc.log`，unit 974/0，contract 23/0，CK-13 1012 文件零命中）。
 - 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- D-A-441 合回 `develop` 合并提交 **`fc7edfd`**。下一任务编号 **T-P8-02**（B-004 缺席）。

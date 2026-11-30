@@ -12168,3 +12168,9 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da441-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1012 文件**零命中；CK-14 OK；13 段逐段 `[PASS]`）。日志中 CK-02 / privacy `FAILED` 行为守卫负向探针预期输出，非阶段失败。
 - 工作树零未提交改动（证据提交前）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。
+
+### D-A-441 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-d-a441-audit-mask`（`270d4f1` / `7547b13` / `cb33692` / `8361dc9`）合回 `develop`，合并提交 **`fc7edfd`**。
+- `dev check` 证据 `da441-dc.log`（ALL 13 GREEN / EXIT=0）取自合并前同工作树；零未提交改动。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：governance 两步写跨请求竞态（D-A-439 交接点名、未审计）；账号级异步只读缓存 stale-response 残余；先证实再修，不得放宽 AC / CT。
