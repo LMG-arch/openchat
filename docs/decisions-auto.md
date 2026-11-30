@@ -5820,3 +5820,4 @@
 - **依据**：规格 v1.1.3 唯一数据根要求 AC-24、规则 6；手册调用约定中 `stopIntent` 不携带根。显式根（未来调用方传入）与已配置根均可安全落盘，全新无根进程无任何可信状态可写，最保守行为是只清理通知。
 - **判据**：`DataRootSelectionTest` 新增 2 项纯函数用例；先红后绿（去掉 `|| current != null` → 恰 1 项 FAILED，逐字节还原后全绿）。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改 intent extra 与 `DataRootSelection.choose` 既有优先级。
+- **判据实测**：定向 **7 / 0**；负向令 `stopMayPersist` 恒真 → **恰 1 FAILED**（`stop in a fresh process without a root may not persist state`），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **87 / 0 / 0**。`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da452-dc.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1017 文件**零命中；CK-14 OK）。
