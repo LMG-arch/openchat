@@ -12320,3 +12320,29 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - 负向：删除接线行 → 该用例 **FAILED**（其余 15 PASSED）；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**，`git status` 零残留，重跑 16/16 OK。
 - 决策已登记 `docs/decisions-auto.md` D-A-446（提交 `17f8bf6`）。
 - 下一步：`dev check`（`da446-dc.log`）→ 门禁证据 → 更新进度 → 合回 develop → 补记合并哈希。
+
+## 2026-11-30 D-A-447 开工计划：成功路径审计写冲突（承接审查交接 SUGGESTION-1）
+
+### 任务口径
+- 无 T 编号（T-P8-02 仍受 B-004 缺席）；承接 `docs/working-notes.md` 2026-11-30 21:51 审查交接 SUGGESTION-1。
+- 分支拟用 `feature/T-P8-08-d-a447-success-audit`，从 `develop`（含 D-A-446 合并）切出。
+- 零契约改动：不新增错误码 / 路由 / 字段 / 事件 / 迁移；不放宽 AC / CT。
+
+### 已坐实事实（本轮已读源码）
+- 四处成功路径审计仍是裸 `db.transaction { audit.record(...) }`，位于业务提交之后：
+  - `server/jvm/.../AuthRoutes.kt:163-164`（真人注册）、`:214-215`（真人登录）、`:280-281`（Agent 自助注册）。
+  - `server/jvm/.../GovernanceRoutes.kt:341-342`（管理员登录成功）。
+- 失败路径已由 D-A-441 的 `recordFailureAuditQuietly`（`AuditWriteSupport.kt:15`）兜底；成功路径未兜底 → 同族不对称。
+- 触发模型：调用方复用 `X-Openchat-Request-Id`（契约允许），同一 request_id 二次成功认证时 `api_request.request_id` UNIQUE 冲突 → SQLException 冒泡 → OCH-7002；而 `DeviceSessionService.issue` 已落库，明文 token 随错误响应丢失（孤儿会话）。
+- `GovernanceRoutes.kt:433/487/530`（处置 / 封禁 / 解封）与业务同事务，冲突即整体回滚，**不改**。
+
+### 决定（最保守）
+1. `AuditWriteSupport.kt` 新增 `recordSuccessAuditQuietly(db, audit, record)`：与 failure 版同型 try/catch，写失败仅 stderr（前缀区分 "success audit write skipped"），不阻断 `call.respondEnvelope`。
+2. 上述四处成功审计块改用该助手；分事务结构不变（不触碰 D-A-125 取舍）。
+3. 判据（先红后绿）：
+   - `GovernanceTest` 新增：同一 request_id 先以正确口令登录成功（200 + 非空 admin_token），同 request_id 再登录一次 → 仍 200 + 非空 admin_token；`api_request` 按该 request_id 计数恰 1。
+   - `AppRoutesTest`（或既有 auth 测试）新增真人登录同型场景：同一 request_id 两次成功登录 → 两次均 200 + 非空 access_token；`device_session` 新增一行；`api_request` 恰一行。
+   - 负向：将一处成功审计还原裸 `audit.record` → 同 request_id 第二次回 OCH-7002 判红，`cmp` 还原一致。
+
+### 下一步
+dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-447 分支 → 实现助手与四处接线 → 判据 → 定向 → 负向 → dev check → 合并。
