@@ -11670,3 +11670,31 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 ## 2026-11-30 D-A-427 收口
 - D-A-427 已合回 `develop`（合并 `238b494`：`454d465` 计划与笔记 / `d6f2d70` 实现+判据 / `63cbe5f` 测试证据 / `51ffa7d` 门禁证据与决策）；工作树零未提交改动。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下轮候选：继续「外部输入 / 失败路径」同族——核对配置快照键值回写路径、或存储层「部分状态当作空状态」剩余面；先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-428 开工：媒体 storage_key 未校验直接拼入数据目录路径（无 T 编号，终态质量加固；D-A-424 / D-A-426 路径边界同族）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-config-snapshot-audit`（原候选「配置快照回写路径」经核实不成立：`configSnapshot()` 只写入备份包，`RestoreService` 无任何回写路径；改为本项）。
+
+### 已确认事实（读源码）
+- `media_asset.storage_key` 在库内由服务端生成为 `originals/<media_id>`（`MediaService.requestUpload` 写 `STORAGE_PREFIX + mediaId`），但读取侧把库值当可信：
+  - `MediaService.completeUpload` 第 201 行 `mediaDir.resolve(asset.storageKey)` 后 `Files.write`；
+  - `MediaService.readContent` 第 279 行同形 `Files.readAllBytes`；
+  - `MediaService.delete` 第 323 行 `Files.deleteIfExists`；
+  - `AccountDeletionService.deleteMediaFiles` 第 413 行同形删除。
+- 数据库内容并非天然可信：恢复功能接受外部备份包，攻击者 / 损坏包可重算清单哈希后携带任意 `storage_key`（`../`、绝对路径、`..\`），恢复后上述四处分别变成**任意文件覆盖 / 读取 / 删除**（相对 `OCH_DATA_DIR/media`）。与 D-A-424「清单路径机械校验」、D-A-426「库内 server_id 拼路径校验」同族。
+
+### 决定（最保守，core 模块）
+- 新增 `MediaStorageKey`：`problem(raw)` 拒绝空白 / 超长 / NUL / 反斜杠 / 绝对路径 / 不以 `originals/` 开头 / 含空段、`.`、`..`；`resolveWithin(mediaDir, raw)` 再 `normalize()` 校验落在 `mediaDir` 之内且不等于它，不满足即 `IllegalStateException`（平台错误，消息含「受控存储键不安全」与 OCH-7005，不回显原值）。
+- 上述四处解析统一改走 `resolveWithin`；`completeUpload` 在 try 之前解析，避免 catch 删除越界目标。正常 `originals/<uuid>` 语义逐字节不变。
+- 不改路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT。
+
+### 判据计划（新增 `MediaStorageKeyGuardTest`）
+- ① 纯函数正反例（正常键 null；`../`、绝对路径、反斜杠、空段、非 `originals/` 前缀、空白、超长非 null）。
+- ② `resolveWithin` 越界抛错、正常键解析到 mediaDir 内。
+- ③ 已完成资产把 `storage_key` 改成 `../outside.bin` → `readContent` 拒绝且不返回包外内容。
+- ④ pending 资产改成越界键 → `completeUpload` 拒绝，包外同名文件字节不变（原实现会覆盖）。
+- ⑤ `AccountDeletionService.deleteMediaFiles` 收到越界键 → 包外文件仍在；正常键仍被删除。
+- 负向：把四处解析还原为直接 `resolve` → ③④⑤ 红；还原后逐字节一致。
+- 定向 `:server:core:test --tests ...MediaStorageKeyGuardTest` → 全量 core → `dev check` → 证据 → commit → 合回 develop。
