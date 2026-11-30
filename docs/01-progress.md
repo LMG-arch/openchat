@@ -1015,3 +1015,4 @@
 - **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`da443-dc.log`；`dev test unit: OK (974 test(s), 0 failed)`；`dev test contract: OK (23 test(s), 0 failed)`；CK-13 扫描面 **1013 文件**零命中；CK-14 OK；逐段 13 `[PASS]`）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一任务编号：**T-P8-02**（B-004 真机缺失，缺席不伪造），无其它未解决阻塞。
+- D-A-443 合回 `develop` 合并提交 **`38b3d42`**。
