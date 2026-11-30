@@ -12035,3 +12035,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 
 ### 下一步
 读 `MediaService.kt` 完整上传路径与媒体 ID 生成点 → 写实现或 triage 结论。
+
+### D-A-437 实现 / 判据 / 负向完成（2026-11-30）
+- 核实：`MediaService.completeUpload()` 的 `Files.write(target, content)` 默认覆盖是 KDoc 第 43-46 行文档化的「提交失败残留文件重传自愈（REPLACE_EXISTING）」契约；`media_id` / `storage_key` 均服务端生成，客户端不可预置。改 `CREATE_NEW` 会把自愈路径变成永久 `FileAlreadyExistsException` 死路 → **零生产代码改动**。
+- 判据：`MediaServiceTest` 新增 1 项 `residual file from uncommitted completion is atomically replaced on retransmission`（预置更长残留 → 重传成功、盘上字节逐字节等于本次内容、事件恰一条；同时锁住覆盖与截断）。
+- 定向 `:server:core:test --tests "openchat.core.media.MediaServiceTest"` **7 / 0**（`da437-target.log` EXIT=0）；负向临时改 `CREATE_NEW + WRITE` → **1 FAILED**（恰为新用例，`da437-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全量 `:server:core:test --rerun-tasks` **27 套件 / 203 tests / 0 failures**（`da437-full.log` EXIT=0）。
+- 下一步：`dev check`（`da437-dc.log`）→ 门禁证据 → 进度 / 决策 → 合回 develop。
