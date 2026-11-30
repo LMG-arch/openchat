@@ -12542,3 +12542,9 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 实现 → 判据 → 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → `dev check` → 决策/进度 → commit → 合回 develop。
+
+### D-A-453 实现与判据完成（2026-12-01）
+- 实现（提交 `2710421`）：`OutboxStore` 新增 `writeLines` seam；`recoverOnStartup()` 的 `Loaded` 分支 `runCatching { save(...) }`，失败返回 `RecoveryOutcome(readError = "未确认队列无法重写…")`，走既有 `handleStart` fail-closed 通道。
+- 判据 `ServerStateStoreTest` 新增 1 项（写失败 → readError 非空、entries 空、原文件逐字节不变、不抛异常）；定向 **16 / 0**（`da453-target2.log`）。
+- **先红后绿**：临时改回裸 `save(...)` → 恰新用例 **1 FAILED**（`da453-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **88 / 0 / 0**（87 → +1，`da453-full.log` EXIT=0）。
+- `dev check` 运行中（`da453-dc.log`）。**下一步**：门禁证据 → commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
