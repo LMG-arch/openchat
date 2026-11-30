@@ -12052,3 +12052,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 截断后 `git status` 干净，无残留测试夹具。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 下一步：commit 门禁证据与进度 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### D-A-437 合并哈希补记（2026-11-30）
+- 分支 `feature/T-P8-08-media-upload-create-new` 以 `110aca3` / `7e27a51` / `69f6ce7` / `f00b052` / `31a4031` / `b90e190` 合回 `develop`，合并提交 **`d850fc6`**。
+- 门禁 `da437-dc4.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据。工作树零未提交改动。
+- **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
+- 下轮候选：继续终态质量加固，候选面——`server/core` 上传请求重复 / 并发 `requestUpload` 的幂等与配额一致性；`server/registration` 邀请码并发消费；`web/console` 其它页面的晚到响应 / 令牌过期残余。先证实再修，不得放宽 AC / CT。
