@@ -38,6 +38,7 @@ class RestoreService(private val dataRoot: DataRoot) {
         val manifest = BackupService.readManifestOf(options.packageDir)
         checkFormatVersion(manifest)
         checkSchemaVersion(manifest)
+        checkManifestPaths(manifest, options.packageDir)
         if (dataRoot.isInsideRoot(options.packageDir)) {
             throw RestoreException(
                 "备份包目录位于数据根目录之内（OCH_DATA_DIR=${dataRoot.path}）：${options.packageDir}；" +
@@ -196,6 +197,23 @@ class RestoreService(private val dataRoot: DataRoot) {
         }
     }
 
+    /**
+     * 清单路径守卫（D-A-424）：清单里的 `path` 全部来自包内 `manifest.json`，
+     * 含 `..` 或绝对路径时 `resolve` 会越出包目录 / 暂存目录，可读包外文件、
+     * 甚至在解包阶段写任意文件。预检阶段一次性全检，**先于任何保护备份与解包**。
+     */
+    private fun checkManifestPaths(manifest: BackupManifest, packageDir: Path) {
+        val problem = ManifestPathGuard.firstProblem(
+            manifest,
+            packageBase = packageDir,
+            mediaBase = dataRoot.mediaDir,
+        ) ?: return
+        throw RestoreException(
+            "清单路径不安全，未改动任何现有数据：$problem；清单路径必须是目标目录之内的相对路径",
+            rolledBack = false,
+        )
+    }
+
     private fun deriveKey(manifest: BackupManifest, passphrase: String?): SecretKeySpec? =
         if (manifest.encryption.enabled) {
             val salt = manifest.encryption.salt_base64
@@ -308,7 +326,7 @@ class RestoreService(private val dataRoot: DataRoot) {
 
         val mediaRoot = Files.createDirectories(staging.resolve("media"))
         for (entry in manifest.media) {
-            val target = mediaRoot.resolve(entry.path.replace('\\', '/'))
+            val target = resolveWithin(mediaRoot, entry.path, "媒体文件")
             Files.createDirectories(target.parent)
             Files.newOutputStream(target).use { output ->
                 for (chunk in entry.chunks) {
@@ -326,8 +344,18 @@ class RestoreService(private val dataRoot: DataRoot) {
         return Staged(databaseFile = dbTarget, mediaRoot = mediaRoot)
     }
 
+    /**
+     * 在 [base] 之内解析清单路径（纵深防御：预检已全检，这里再兜一层，
+     * 保证任何调用顺序下都不会向基准目录之外读写）。
+     */
+    private fun resolveWithin(base: Path, raw: String, label: String): Path {
+        val issue = ManifestPathGuard.problem(raw, base)
+            ?: return base.toAbsolutePath().normalize().resolve(raw.replace('\\', '/')).normalize()
+        throw RestoreException("$label 路径不安全：${raw}（$issue）", rolledBack = false)
+    }
+
     private fun readAndVerify(packageDir: Path, entry: BackupFile, key: SecretKeySpec?): ByteArray {
-        val path = packageDir.resolve(entry.path)
+        val path = resolveWithin(packageDir, entry.path, "备份文件")
         if (!Files.isRegularFile(path)) {
             throw RestoreException("备份包缺少文件：${entry.path}", rolledBack = false)
         }
@@ -500,7 +528,7 @@ class RestoreService(private val dataRoot: DataRoot) {
 
         val mediaMismatches = mutableListOf<String>()
         for (entry in manifest.media) {
-            val target = dataRoot.mediaDir.resolve(entry.path.replace('\\', '/'))
+            val target = resolveWithin(dataRoot.mediaDir, entry.path, "媒体文件")
             if (!Files.isRegularFile(target)) {
                 mediaMismatches.add("${entry.path} 缺失")
                 continue
