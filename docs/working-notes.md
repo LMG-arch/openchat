@@ -11744,3 +11744,9 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 全量 `:server:core:test --rerun-tasks` **27 套件 / 202 tests / 0 failures / 0 errors**（200 → +2，`da429-full.log` EXIT=0）。
 - 判据设计事实：M024 schema CHECK 的 `NOT GLOB '*[..]*'` 按字符类实际拒绝任何含 `.` 的 storage_key，故越界用例文件名不带扩展名。
 - 下一步：`dev check`（后台 `da429-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记合并哈希。
+
+### D-A-429 门禁与收口（2026-11-30）
+- 首轮 `da429-dc.log` 仅 3 段 `[PASS]` 无收尾行（会话中断）；重跑 `da429-dc3.log` 完整通过。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da429-dc3.log`；unit **974 / 0**；contract **23 / 0**；CK-13 扫描面 **1008 文件** 零命中；CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 下一步：commit 门禁证据 → 合回 `develop` → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
