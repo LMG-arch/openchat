@@ -3,7 +3,7 @@
 // 把 [MetadataLoadController] 的快照绑定到 Vue ref，供总览 / 注册配置 /
 // 服务器设置三页共用；重试与晚到响应判定都在纯 ESM 控制器里完成，本文件只做
 // 「快照 → ref」的桥接，便于 node 判据直接测控制器而无需渲染组件。
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { fetchServerMetadata } from '../api/client.js'
 import { MetadataLoadController } from '../api/metadataLoad.js'
 
@@ -25,6 +25,10 @@ export function useMetadata(fetchMetadata = () => fetchServerMetadata()) {
   function dispose() {
     disposed = true
   }
+
+  // D-A-446：三页经 `<component :is>` 切换时旧组件会卸载；若不在卸载时停写，
+  // 晚到的快照仍会写入已卸载组件的 ref，`disposed` 守卫形同虚设。setup 内注册。
+  onUnmounted(dispose)
 
   return { state, load, dispose }
 }

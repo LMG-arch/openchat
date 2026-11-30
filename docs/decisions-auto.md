@@ -5752,3 +5752,10 @@
 - **决定**：无高影响可复现缺陷。被取消批次末尾的瞬时 UI 写不触持久化、不跨账号写服务器 / 本地，按 D-A-435 不新增守卫；仅登记甄别结论。
 - **影响**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **后续候选**：`web/console` 其余页面晚到响应残余；Android 进程重启时 `AccountScopedStore` 恢复顺序。
+
+## D-A-446 控制台元信息 composable 卸载守卫从未接线（2026-11-30，无 T 编号，终态质量加固）
+
+- **问题**：`web/console/src/composables/useMetadata.js` 定义了 `disposed` 标志与 `dispose()`（注释声明「组件卸载后不再写 ref」），但 `dispose` 只被 `return` 导出，全仓库无任何调用点；`disposed` 恒为 `false`。三页经 `<component :is>` 切换时旧组件卸载，晚到快照仍会写入已卸载组件的 ref。属工程规则 5「冗余死代码」及源码注释中的文档化保证不成立。
+- **决定**：在 `useMetadata()` setup 内调用 `onUnmounted(dispose)` 完成接线（Vue 官方要求在 setup 同步阶段注册），使卸载后 `load()` 的晚到快照不再写 ref；`MetadataLoadController` 的单调 seq 与重试语义不变。仅改 `useMetadata.js` 与扩展既有源码守卫测试，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据**：`test_composable_bridges_snapshot_and_guards_disposal` 新增断言——整行匹配 `onUnmounted(dispose)` 独立语句、`import { onUnmounted, ref }` 存在。先红后绿：移除接线 → 该用例 FAILED（其余 15 项 PASSED），还原后 `cmp` 逐字节一致、16/16 OK。
+- **依据**：Vue 3 `onUnmounted` 仅在 setup 同步阶段可注册；D-A-435「最保守 ≠ 无边界加码」——本项是死代码修复而非新增行为，故接线而不改动控制器逻辑。
