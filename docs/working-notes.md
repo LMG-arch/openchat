@@ -12014,3 +12014,24 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 分支 `feature/T-P8-08-d-a436-triage`（`b8cb3b1`）合回 `develop`，合并提交 **`ce8b2d2`**。仅文档改动，无代码 / 契约 / AC / CT 变更。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：`server/backup` 恢复对「数据根内普通目录被并发替换为链接」的 TOCTOU 窗口（先证实再修）；`MediaService` 上传写文件是否用 CREATE_NEW 防覆盖（先证实）。
+
+## 2026-11-30 D-A-437 开工：媒体上传落盘覆盖语义（无 T 编号，终态质量加固）
+
+### 任务口径
+- 计划书 80 个 T 任务除 T-P8-02（B-004 真机缺失，缺席不伪造）外全部完成；继续终态质量加固，不改 AC / CT / 契约。
+- 分支 `feature/T-P8-08-media-upload-create-new`。
+- 候选来自 D-A-436 收口笔记：「`MediaService` 上传写文件是否使用 CREATE_NEW 防覆盖（先证实）」。
+
+### 已确认事实（首次定位）
+- `server/core/src/main/kotlin/openchat/core/media/MediaService.kt:204` 使用 `Files.write(target, content)`（默认 CREATE + TRUNCATE_EXISTING + WRITE）——若目标已存在则原地截断覆盖。
+- 目标文件名由服务端生成（UUIDv7），正常路径不可预知；需先读完整写入路径与媒体 ID 生成 / 去重逻辑，证实是否存在可预置同名文件的实际覆盖面，再决定是否修复。
+- 同族守卫已在 `MediaStorageKeyGuardTest` / `TranscriptionServiceTest` 覆盖路径穿越与外部文件读取，本候选只关注「同名已存在」的落盘语义。
+
+### 判据计划（先证实后施工）
+- 先读 `MediaService` 上传 / 写入完整方法与媒体 ID 生成点，确认目标名是否全局唯一、是否存在先查后写或重试复用同名的路径。
+- 若确认存在可覆盖面：改为 `StandardOpenOption.CREATE_NEW`（或先 `Files.exists` fail-closed 并抛既有 `OCH-*` 媒体错误），新增判据：预置同名文件 → 上传失败且原文件字节不变；正常上传回归。
+- 若证实不可达（ID 每次新生成且无重试复用）：按 D-A-435 / D-A-436「最保守 ≠ 无边界加码」只写 triage 结论，零代码改动。
+- 定向 `:server:core:test` → `dev check` → 证据 → commit → 合回 develop。
+
+### 下一步
+读 `MediaService.kt` 完整上传路径与媒体 ID 生成点 → 写实现或 triage 结论。
