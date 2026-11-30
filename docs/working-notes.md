@@ -11810,3 +11810,11 @@ D-A-418~426 各主路径、identity 三件套部分缺失 fail-closed、outbox f
 - 决定：`checkSnapshotTables` 在创建临时文件 / 读取之前调用 `ManifestPathGuard.problem(manifest.database.path, packageDir)`，越界直接返回 failed `BackupCheck("database.tables", false, "清单路径越界（…），未打开快照")`；正常包语义不变。
 - 判据：扩展 `BackupVerifierPathGuardTest` 新增用例——把包内数据库复制到包外，清单 `database.path` 改为该外部绝对路径（存在且合法 SQLite），断言 `database.tables` 为 failed 且含「越界」，并断言 detail 不含 `integrity_check ok`（证明未打开）。先写用例跑红（当前无守卫 → `database.tables` passed），再加守卫跑绿；全量 backup → dev check。
 - 下一步：写用例 → 先红 → 实现 → 绿 → 全量 → 门禁 → 合回。
+
+### D-A-431 实现与判据完成（2026-11-30）
+- 实现：`BackupVerifier.checkSnapshotTables` 在 `packageDir.resolve(manifest.database.path)` 与创建临时文件之前调用 `ManifestPathGuard.problem(...)`；越界直接返回 failed `BackupCheck("database.tables", false, "清单路径越界（…），未打开快照：<原值>")`，不读取、不建临时文件、不打开 SQLite。
+- 判据：`BackupVerifierPathGuardTest` 新增 1 项（5 项总计）——把包内数据库复制到包外、清单 `database.path` 指向该存在的合法外部 SQLite；断言 `database.tables` failed、detail 含「越界」且不含 `integrity_check ok`，外部文件字节不变。
+- 定向 `:server:backup:test --tests "openchat.backup.BackupVerifierPathGuardTest" --rerun-tasks` **5 / 0**（`da431-target.log` EXIT=0）。
+- 负向：移除守卫 → **1 FAILED / 5**（恰为新用例，`da431-negative.log` EXIT=1）；`cmp` **RESTORED_IDENTICAL**。
+- 全量 `:server:backup:test --rerun-tasks` **6 套件 / 47 tests / 0 failures / 0 errors**（46 → +1，`da431-full.log` EXIT=0）。
+- 下一步：`dev check` → 门禁证据 → commit → 合回 develop → 补记合并哈希。
