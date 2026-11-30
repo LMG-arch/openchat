@@ -12174,3 +12174,11 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - `dev check` 证据 `da441-dc.log`（ALL 13 GREEN / EXIT=0）取自合并前同工作树；零未提交改动。
 - **下一任务编号 T-P8-02**（B-004 真机缺失，按纪律缺席不伪造）。
 - 下轮候选：governance 两步写跨请求竞态（D-A-439 交接点名、未审计）；账号级异步只读缓存 stale-response 残余；先证实再修，不得放宽 AC / CT。
+
+## 2026-11-30 D-A-442 governance 两步写跨请求竞态甄别（无 T 编号，无代码改动）
+
+- 候选：D-A-439 交接点名的 governance 两步写竞态（banAccount / liftBan / recordAction 先读后写）。
+- 证据：`SqliteDatabase.transaction` 持公平 `ReentrantLock`（单写者串行），且单 JDBC 连接使事务内 `db.connection` 读到本事务未提交状态；`recordAction` / `liftBan` 均用条件 UPDATE + `executeUpdate()==0` 兜底；写与审计同事务。
+- 结论：现模型下无可复现竞态 → triage only，零代码改动，登记 D-A-442。
+- 下一步：commit → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：账号级异步只读缓存 stale-response 残余（Android）；先证实再修。
