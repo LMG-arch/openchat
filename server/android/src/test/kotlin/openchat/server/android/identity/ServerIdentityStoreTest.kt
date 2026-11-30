@@ -115,6 +115,38 @@ class ServerIdentityStoreTest {
         snapshot(directory) shouldBe before
     }
 
+    @Test
+    fun `corrupt public key bytes fail closed and leave every file untouched`() {
+        val directory = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        // Readable but not a parseable EC key: the store must not publish a fingerprint
+        // derived from garbage as if the identity were intact (D-A-458).
+        File(directory, "identity-public.x509").writeBytes(byteArrayOf(1, 2, 3, 4, 5))
+        val before = snapshot(directory)
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        snapshot(directory) shouldBe before
+        directory.list()?.size shouldBe 3
+    }
+
+    @Test
+    fun `public key from another install fails closed instead of rotating the fingerprint`() {
+        val directory = tempDir()
+        val foreign = tempDir()
+        ServerIdentityStore(directory).loadOrCreate()
+        ServerIdentityStore(foreign).loadOrCreate()
+        // A well-formed public key that does not match this install's private key would
+        // change the published fingerprint, silently rotating the trust root (D-A-458).
+        File(directory, "identity-public.x509")
+            .writeBytes(File(foreign, "identity-public.x509").readBytes())
+        val before = snapshot(directory)
+
+        assertThrows<IdentityStoreException> { ServerIdentityStore(directory).loadOrCreate() }
+
+        snapshot(directory) shouldBe before
+    }
+
     private fun snapshot(directory: File): Map<String, List<Byte>> =
         directory.listFiles().orEmpty().associate { it.name to it.readBytes().toList() }
 
