@@ -12446,3 +12446,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da450-dc2.log`；13 段逐段 `[PASS]`；unit **974 / 0**；contract **23 / 0**；CK-13 全量扫描 OK；CK-14 OK）。
 - 前两次后台运行（`da450-dc.log`）因会话结束被中断，第三次以前台轮询等待跑完。
 - **下一步**：commit 决策与笔记 → 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### D-A-450 合并哈希补记（2026-12-01）
+- 分支 `feature/T-P8-08-d-a450-restore-session` 以 `94bb45d`（计划）/ `e207756`（实现 + 判据）/ `aa8aa66`（决策与门禁）合回 `develop`，合并提交 **`5a0af5c`**。
+- 工作树零未提交改动；下一 T 仍为 **T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下轮候选：`stopIntent` 新进程默认根（调用约定）；控制台其余页面晚到响应残余；存储层继续扫读。
