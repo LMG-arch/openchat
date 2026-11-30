@@ -12397,3 +12397,12 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 读 `OpenchatServerService.kt` 100-160 确认 START 重入路径 → 决定实现或 triage → 判据 → 定向 → 负向 → dev check → 合回 develop。
+
+### D-A-449 甄别修正与实现完成（2026-12-01）
+- **原假设被证伪**：`handleStart` 在 `phase == RUNNING` 时已前置幂等短路（`OpenchatServerService.kt:101-104`），且 `onStartCommand` 主线程串行、`runtime.start` 同步返回，STARTING 期间不可重入 → 服务重入停服不成立。
+- **新坐实缺陷**：`configureStore` 对缺 `EXTRA_DATA_ROOT` 的命令一律回退默认根；`stopIntent` / `restartIntent` 不带该 extra，服务已用自定义根时会把 `stateStore` / `outboxStore` 指向默认根 → STOPPED 写错根、真实根残留 RUNNING 被下次读成异常停止，START 路径还会在错误根恢复 / 回写队列（数据分散到两个根，违背规则 6 / AC-24）。
+- **实现**：新增 `store/DataRootSelection.kt`（显式非空 > 已配置 > 默认），`configureStore` 委托之；未改 Intent/API/契约。
+- **判据**：`DataRootSelectionTest` 5 项；定向 `:server:android:testDebugUnitTest --tests DataRootSelectionTest` **5 / 0 BUILD SUCCESSFUL**；负向忽略 current → **恰 2 项 FAILED**（缺失 / 空白），`cmp RESTORED_IDENTICAL` 后重跑 5 / 0；全模块 **85 / 0**。
+- 提交 `68e3f1a`（实现 + 判据）；决策 D-A-449 已登记。
+- **下一步**：提交决策 / 笔记 → 合回 develop → 补记哈希。下一 T 仍为 **T-P8-02**（B-004 缺席）。
+- **后续候选**：`stopIntent` 在服务被回收后的全新进程仍取默认根（调用约定问题）；控制台其余页面晚到响应残余；Android 进程重启时 `AccountScopedStore` 恢复顺序。
