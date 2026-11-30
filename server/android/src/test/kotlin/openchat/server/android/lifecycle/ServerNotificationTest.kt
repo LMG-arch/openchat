@@ -87,6 +87,36 @@ class ServerNotificationTest {
     }
 
     @Test
+    fun `failure notification carries this start's reason as its notice`() {
+        val reason = "启动失败：端口 8080 已被占用"
+        val model = ServerNotifications.forFailure(state(ServerPhase.FAILED), reason)
+
+        assertEquals(reason, model.addressNotice)
+        assertEquals(ServerNotificationAction.RESTART, model.action)
+        assertTrue(model.visible)
+        assertTrue(model.text.contains("数据与未确认队列已保留"))
+    }
+
+    @Test
+    fun `failure reason replaces a stale address notice`() {
+        val stale = "网络地址 192.168.1.20:8080 已不可用"
+        val reason = "监听地址无效或缺失，无法启动"
+        // The earlier notice is not an input: forFailure only ever shows this reason.
+        val model = ServerNotifications.forFailure(state(ServerPhase.FAILED), reason)
+
+        assertEquals(reason, model.addressNotice)
+        assertNotEquals(stale, model.addressNotice)
+    }
+
+    @Test
+    fun `failure notification for a non-failed phase matches the plain state model`() {
+        val reason = "服务模块尚未装配，无法启动（模式入口尚未接入）"
+        val expected = ServerNotifications.forState(state(ServerPhase.STARTING), addressNotice = reason)
+
+        assertEquals(expected, ServerNotifications.forFailure(state(ServerPhase.STARTING), reason))
+    }
+
+    @Test
     fun `notification channel name is stable and distinct from other ids`() {
         assertTrue(ServerNotifications.CHANNEL_NAME.isNotBlank())
         assertNotEquals("", ServerNotifications.CHANNEL_ID)

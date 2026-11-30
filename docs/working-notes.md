@@ -12783,3 +12783,11 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-460 门禁完成（2026-12-01）
 - `dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da460-dc3.log`；unit 974 / 0、contract 23 / 0、CK-08 702 文件、CK-13 扫描面 1017 文件零命中、CK-14 OK）。dc.log / dc2.log 为 10 分钟后台时限截断，弃用。
 - **下一步**：commit 门禁证据 → 合回 `develop`（--no-ff）→ 补记哈希 → 新分支 `feature/T-P8-08-d-a461-failed-reason` pop stash 实现 D-A-461。
+
+### D-A-461 落分支与验证（2026-12-01）
+- 分支 `feature/T-P8-08-d-a461-failed-reason`（自 develop 含 D-A-460 合并 ff55c59）：
+  - `2bc6386` 决策记录 / `bc4beff` 定向结果与门禁续跑笔记 / `9755715` D-A-460 门禁证据 / `ff55c59` D-A-460 合并 / `3ce4722` D-A-461 实现+判据。
+- 实现：`ServerNotifications.forFailure(state, reason)`；`enterFailed` 先 `addressNotice = reason` 再 `postNotification(forFailure(...))`。
+- 判据：`ServerNotificationTest` 9 → **12**；定向 **12 / 0 / 0**（`da461-target.log` / `da461-target2.log` EXIT=0）；负向（forFailure 忽略 reason 退回 forState）→ **3 FAILED / 12**（`da461-negative.log`，三条新用例全红，属同一 seam，预期）；全模块 **104 / 0 / 0**（`da461-full.log` EXIT=0）。
+- **下一步**：`dev check` 后台运行中（`da461-dc.log`）→ 通过后 commit 门禁证据 → 更新 01-progress → 合回 `develop`（--no-ff）→ 补记哈希。
+- 下一任务编号仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
