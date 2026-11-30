@@ -12215,3 +12215,23 @@ STATUS 17:36:44 新鲜；loop PID 16088 = loop.ps1 -FullAuto 真身（命令行�
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da443-dc.log`；unit 974/0、contract 23/0、CK-13 1013 文件零命中、13 `[PASS]`）。
 - 下一步：提交进度 → 合回 `develop` → 补记合并哈希。下一任务编号仍为 **T-P8-02**（B-004 缺席）。
 - D-A-443 已合回 `develop`，合并提交 **`38b3d42`**；工作树在本提交后零未提交改动。
+
+## 2026-11-30 D-A-444 开工：账号级异步只读缓存 stale-response 残余甄别（无 T 编号，无代码改动）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席约束；承接 D-A-439 / D-A-441 收口点名的「账号级异步只读缓存 stale-response 残余（Android）」候选，先证实再修。
+- 分支 `feature/T-P8-08-d-a444-stale-cache`。
+
+### 已证实事实（读 `client/android/.../ui/AppViewModel.kt` 与 `data/AccountScopedStore.kt`）
+- `AppViewModel` 共 42 处 `scope.launch`；所有账号级**只读加载**均按「单调递增 token + activeAccount.key 双条件」判定归属后才写 UI：`ownsProfile` / `ownsRelations` / `ownsConversationList` / `ownsMessagePage` / `ownsMomentFeed` / `ownsMomentDetail` / `ownsPersonalSpace` / `ownsGroupList` / `ownsGroupDetail` / `ownsComposerDraft` / `ownsAccountStatusLoad` / `ownsAccountDeletionLoad` / `ownsVoicePlayback`；晚到响应一律 `return@launch` 丢弃。
+- `resetTransientState()` 在账号切换 / 登出路径统一 bump 全部 token（含 `accountStatusLoadToken` 706、`accountDeletionLoadToken` 708、`voicePlaybackToken`、`serverCheckToken` 等），并清空账号级瞬态状态；`profileSubmit.end()` 仅在 token 仍归属时释放。
+- `loadCredential()` 为**同步**本地读（`credentials.load()`），无异步晚到面。
+- `AccountScopedStore`：`put/get/getFor/remove/clearActive` 全部 `@Synchronized`；`getFor` 在 activeKey 为空或与请求 account 不一致时抛 `CrossAccountAccessException`；`clearActive` 以整前缀删除，原子清空本账号命名空间；`activate` / `deactivate` 同步切换。`VoiceClipCache` 已由 D-A-436 判定无跨账号残余（键为全局唯一 media_id，切换时 `clear()`，读写 `@Synchronized`）。
+
+### 结论（最保守，D-A-435「最保守 ≠ 无边界加码」）
+- 未发现可复现的账号级异步只读缓存 stale-response 缺陷；现有 token + accountKey 双守卫与 AccountScopedStore 强制边界已闭合该面。
+- 本轮 **零生产代码 / 零测试 / 零契约 / 零 AC / CT 改动**，登记 D-A-444 triage 结论。
+
+### 下一步
+- 仅文档：`docs/decisions-auto.md`（D-A-444）、本笔记、`docs/01-progress.md` 追加一条 → commit → 合回 `develop` → 补记合并哈希。
+- 下轮候选：`client/android` 异步**写**路径（草稿保存 / 媒体上传 / 语音上传）在账号切换瞬间的落盘归属（先证实是否均在写前校验 accountKey）；`web/console` 其余页面的晚到响应残余。先证实再修，不得放宽 AC / CT。
