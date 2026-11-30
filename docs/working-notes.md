@@ -12675,3 +12675,35 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-458 合并哈希补记（2026-12-01）
 - 分支 `feature/T-P8-08-d-a458-keypair-validation` 以 `093a8df`（计划）/ `8b899da`（实现+判据）/ `6a0eda4`（决策/进度）/ `1df6e7e`（续跑交接）/ `6cd43f7`（门禁证据）合回 `develop`，合并提交 **`2866eff`**；工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一轮继续终态质量加固（D-A-459）。
+
+
+## 审查交接 2026-12-01 06:17（增量审查：基线 4fd2eea → 审查 HEAD 1df6e7e；审查期间 agent 已合回 develop 8541ea6）
+
+### 边界声明（必读）
+- 本交接**不新增 T 任务、不改三件套文档版本、不放宽任何 AC / CT / 契约**。
+- 下面 SUGGESTION-1 修复全程仅改 Kotlin 源码与单测，零契约 / 路由 / 错误码 / 字段 / 事件 / 迁移改动。
+- 「待裁决观察项」涉及契约与信任模型，**不在本轮自行改动**，仅登记请裁决；如裁定要修须先走契约登记。
+- 排在 D-A-458 之后处理；下一 T 仍按工程口径为 T-P8-02（B-004 缺席，不伪造）。
+
+### 本轮审查范围与闭合验证
+- 六组源码改动逐条交叉验证，除下列 1 条外均闭合、无回归：
+  - D-A-453（2710421 outbox 重写失败不崩）：`runCatching{save}` 捕获写失败转 readError，target 全程未触碰、byte-identical 成立；残留 .tmp 不被 inspect 读取、下次 save 覆盖自愈。闭合。
+  - D-A-454（0c72d9a 损坏 state 不崩）：`Properties.load` 的两类 unchecked（malformed \u → IllegalArgumentException、SecurityException）均捕获；其后 parse 链 `ServerAddress.parse` 用 toIntOrNull + 范围校验、toLongOrNull / toBooleanStrictOrNull 均不抛逃逸。闭合。
+  - D-A-455（7abb3bf 重复 messageId fail-closed）：生产 outbox 唯一写入点 `recoverOnStartup`，recover 不改 messageId 集合，重复只能来自磁盘损坏 / 手工编辑，fail-closed 正确；测试含文件逐字节不变 + 无 .tmp 残留。闭合。
+  - D-A-457（b6412ef 非 v7 server_id fail-closed）：`newServerId` 生成规范小写 v7 UUID，`isUuidV7`（version==7 且 toString()==原文）不误伤自身。闭合。
+  - D-A-458（8b899da 不可用密钥对 fail-closed）：`isUsableKeyPair` 以 EC 解析 + 私钥签名/公钥验签探针，secp256r1 的 PKCS8/X509 可往返验证，不误伤自身；公钥损坏 / 异装公钥均抛 IdentityStoreException。闭合。
+- 去重提醒：D-A-419/403 outbox 读失败、D-A-452/449 数据根归属、D-A-420/427 身份完整性 fail-closed 均既往判定闭合，勿重复。
+
+### SUGGESTION-1（BLOCKER 候选，可裁定升级）——D-A-456 让 FAILED 通知失去唯一的失败原因展示
+- **file:line**：`server/android/.../service/OpenchatServerService.kt:370-376`（refreshNetwork 无条件覆盖 addressNotice）、`:119`（handleStart 用 startAddressNotice 初始化）；`.../lifecycle/ServerNotification.kt:65-70`（FAILED 分支 text 固定、不含 lastError，原因只在 addressNotice/subText）；`.../lifecycle/ServerLifecycle.kt:102,132`（startFailed/crash 置 bound=null）。
+- **现象**：FAILED 态通知的失败原因只经 `addressNotice`（subText）呈现——`startAddressNotice(restored)` 的语义就是「上次 FAILED 的 lastError」。`startFailed`/`crash` 均把 `bound` 置 null；此时任何 `ConnectivityManager` 回调（`onAvailable`/`onLost`/`onLinkPropertiesChanged`，:352-357）触发 `refreshNetwork()`，`AddressChangeDetector.evaluate(null, snapshot)` 直接返回 `None`（AddressChange.kt:29），`.notificationText()` = null → `addressNotice` 被清成 null → `postNotification(forState(FAILED, null))` 的 subText 为空。用户看到「已异常停止」但看不到上次失败原因。
+- **为何是真 bug（可复现）**：D-A-456 之前 refreshNetwork 只在 `notice is Changed` 时赋值，None 保留原值，FAILED 的 subText 不丢；D-A-456 改成无条件覆盖后，网络事件（切 Wi-Fi / 开关热点 / 链路变化，手机常态）即可抹掉 FAILED 原因。这是新提交引入的行为回归，不是设计权衡：修复目标「接口恢复要清旧地址提示」只对 RUNNING 有意义，不该波及 FAILED。
+- **具体修复**：`refreshNetwork()` 仅在 `lifecycle.state.phase` 为 RUNNING/STARTING 时用 `evaluate(...).notificationText()` 覆盖 `addressNotice`；FAILED / STOPPING 态保留既有值（FAILED 的原因来自 `startAddressNotice`，不应被网络回调清除）。可在 `refreshNetwork` 开头加 `if (lifecycle.state.phase == FAILED || lifecycle.state.phase == STOPPING) { refreshNotification(); return }`，或把判定收进 `addressNotice` 更新条件。零契约改动。
+- **建议负向单测**：新增 `ServerNotificationAddressTest`——构造 `phase=FAILED, lastError="上次运行未正常停止"` 的 state，`addressNotice=startAddressNotice(state)`，断言经一次「None 地址评估」路径后 FAILED 通知 model 的 `addressNotice` 仍等于 lastError；负向把 phase 守卫去掉应恰 1 例 FAILED（真红先于绿）。若 refreshNetwork 难以直接注入，可把「是否更新 addressNotice」抽成纯函数 `shouldRefreshAddressNotice(phase)` 并对 false 分支断言。
+
+### 待裁决观察项（不自行改，登记请裁决）
+- **server_id 与密钥对无密码学绑定**：`ServerIdentityStore.load()`（ServerIdentityStore.kt:60-75）分别校验 server_id 为 v7 与 keypair 可用，但二者之间无绑定。手工把 A 安装的 `server_id.txt` 拷入 B 的密钥目录（三个文件各自合法）→ `loadOrCreate` 接受并发布 `ServerIdentity(A 的 id, B 的指纹)`；metadata 据此对外发布（MetadataServerModule 消费 serverId + certFingerprint），relay 以 server_id 为注册键，错配会污染对端按 server_id 缓存的指纹 / 触发 OCH-4006 冲突误判。与 D-A-457/458 同一威胁模型（磁盘损坏 / 手工编辑），是「各文件单独合法、整体错配」的遗漏面。
+- 修复需新增绑定语义（如创建时用私钥对 server_id 签名并持久化、load 验签；或由公钥派生 id），**触及身份格式与契约、信任根语义**，故不在本轮改，登记待裁决。若裁定为设计权衡（本机目录被手工错配不在威胁内）请明确记入决策，后续勿重复审计。
+
+### 交接状态
+- 本轮交接 1 条修复项（SUGGESTION-1）+ 1 条待裁决登记；其余 5 组已闭合，0 条重复交接。
