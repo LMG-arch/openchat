@@ -12632,3 +12632,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现（提交 `b6412ef`）：`ServerIdentityStore.load()` 增加 `isUuidV7()` 校验（版本 7 + 规范小写原文逐字符相等），非法 → null → 既有 `IdentityStoreException` fail-closed；不覆盖文件。
 - 判据 `ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID）；定向 **11 / 0**（`da457-target.log`）；负向守卫改 `if (false)` → **恰 2 FAILED / 11**（`da457-negative.log`），`cmp RESTORED_IDENTICAL`；全模块 **95 / 0 / 0**（`da457-full.log`）。
 - **下一步**：`dev check` 运行中（`da457-dc.log`）→ 门禁证据 → commit → 合回 develop → 补记哈希。
+
+### D-A-457 门禁完成（2026-12-01）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da457-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。首轮 `da457-dc.log` 后台时限中断只到第 3 阶段，弃用。
+- **下一步**：commit 门禁证据 → 合回 `develop`（`--no-ff`）→ 补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）；下一轮继续终态质量加固。

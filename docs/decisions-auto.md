@@ -5863,3 +5863,4 @@
 - **依据**：规格 v1.1.3 AC-24 / 规则 2；生成路径 `newServerId` 保证 v7，非法值只能来自磁盘损坏或人工编辑；空白值原有测试已覆盖，本决定补齐「可读但非法」面。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；不改生成器、不改文件完整性逻辑、不新增文件格式。
 - **判据实测**：`ServerIdentityStoreTest` 9 → **11**（非 UUID 文本、v4 UUID → 均抛 `IdentityStoreException` 且三文件逐字节不变）；定向 **11 / 0**（`D:/work/toolchain/tmp/da457-target.log` EXIT=0）；**先红后绿**：守卫改 `if (false)` → 恰 **2 FAILED / 11**（`da457-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **95 / 0 / 0**（93 → +2，`da457-full.log` EXIT=0）。
+- **门禁证据**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da457-dc2.log`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 分支 `feature/T-P8-08-d-a457-server-id-validate` 0 tag）。首轮 `da457-dc.log` 后台时限处中断只到第 3 阶段，弃用。
