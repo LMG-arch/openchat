@@ -13200,3 +13200,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 首轮 `da473-dc.log` 在 [7/13] 单元阶段 `FAILED, gate exit 4 (969 test(s), 224 failed)` 后按 R16 停止：失败项全为 `git init` / `git ls-files` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败；日志中 `server/sample/Bad.kt` 的 CK-08 `FAILED exit 4` 为负向自测探针预期输出（工作树 `git status` 干净、该路径不存在）。按既往环境瞬时口径弃用该轮。
 - 已用子 shell 局部 env（python313 + `PYTHONPATH` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da473-dc2.log`（脚本 `D:/work/toolchain/run-devcheck-da473.sh`）。
 - **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 门禁第二轮（dc2）仍为环境瞬时失败
+- `da473-dc2.log`：`Ran 974 tests in 641.277s` → `FAILED (failures=66, errors=6)`，72 项全部为 `AssertionError: 3221225794 != 0/1/2` 及 `git ... returned non-zero exit status 3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的夹具环境失败；`dev test unit: FAILED, gate exit 4 (974 test(s), 72 failed)` 后 R16 停止。非代码失败（定向 12/0、全模块 client/android 338/0 已过）。按既有环境瞬时口径弃用。
+- 内存 7.1GB 可用 / 16GB、java+python 进程 5 个，无资源耗尽迹象；按既往做法重跑。后台命令在 600s 上限被杀，本轮改用 7200000ms 上限重跑 → `D:/work/toolchain/tmp/da473-dc3.log`。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
