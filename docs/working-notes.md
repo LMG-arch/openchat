@@ -13397,3 +13397,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：仅在 `probeLoopback` 的「全部尝试耗尽且仍为本流程所有」分支，先 `_state.update { it.copy(localServerRunning = false) }` 再 `failMode(...)`。服务计划 / 偏好 / modeInit 不变（仍 COMBINED + FAILED）；后续切 CLIENT_ONLY 依据 `previous.startsLocalServer` 仍会尝试停止，不依赖该标志。SERVER_ONLY 无探测，维持「start 无错误即可信」的 D-A-478 口径。
 - **判据计划**：`ModeSwitchServerTest` 新增 1 项：COMBINED + 恒失败探测 → 初始 running=true，探测耗尽后 modeInit=FAILED、running=false、事实视图 `NOT_STARTED`。先红后绿：删除新增的 `localServerRunning=false` 行 → 该用例失败。
 - **下一步**：定向跑 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-479 实现与定向证据（门禁重跑中）
+- `AppViewModel.selectMode` 的 `probeLoopback` 在「全部尝试耗尽且仍为本流程所有」分支先 `_state.update { it.copy(localServerRunning = false) }` 再 `failMode(...)`；服务计划 / 偏好 / modeInit 不变，SERVER_ONLY 路径不受影响。
+- 定向 `ModeSwitchServerTest` **21 / 0 / 0**（`da479-target.log` EXIT=0）。
+- **先红后绿**：临时删除新增的 `localServerRunning = false` 行 → 恰 **1 FAILED**（`a failed loopback probe stops claiming a listening combined server`，`da479-negative.log` EXIT=1），还原后定向全绿。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **356 / 0 / 0**（355 → +1）、BUILD SUCCESSFUL（`da479-full.log` EXIT=0）。
+- 首轮门禁 `da479-dc.log` EXIT=4：13 failures + 4 errors 全部为 `git ... exit 3221225794`（0xC0000142 宿主 DLL 初始化失败）的夹具故障，另有未跟踪残留 `server/sample/Bad.kt` / `leak.md`（当前均不存在、`git ls-files` 无记录、工作树干净），按 D-A-478 同口径弃用并重跑（`da479-dc2.log`）。
+- 第二轮门禁 `da479-dc2.log` 仍 EXIT=4：`dev test unit: FAILED, gate exit 4 (974 test(s), 77 failed)`，日志内 69 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败均为 `git init -q` / `git ls-files` 夹具环境瞬时故障；另有 `server/sample/Bad.kt` / `leak.md` 负向自测探针预期输出（当前不存在、工作树干净）。按既往口径弃用，已子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da479-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da479-dc3.sh`）。
