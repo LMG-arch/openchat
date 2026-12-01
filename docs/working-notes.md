@@ -13420,3 +13420,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：把 VM 所有权上移到 Application 级容器：新增纯 `ProcessSingleton<T>`（懒创建 + 双重检查，JVM 可测），`AppContainer.viewModel` 经它缓存；`OpenchatRoot` 改用 `container.viewModel`，不再 `remember` 创建。VM 构造参数全部来自容器 / appContext，无新增依赖；进程死亡时容器与 VM 一同重建，语义不变。不改导航 / 会话 / 模式逻辑。
 - **判据计划**：新增 `ProcessSingletonTest` 2 项（同一实例且工厂只调用一次；并发首次访问只创建一次）。定向 → 先红后绿（令 get() 每次 create）→ 全模块 + assembleDebug → `dev check` → 决策 / 进度 → commit → 合回 develop。
 - **下一步**：落实现与测试。
+
+### 2026-12-02 D-A-481 实现与测试证据（门禁进行中）
+- 新增 `ProcessSingleton<T>`（`@Volatile` 缓存 + `synchronized` 双重检查，工厂只调用一次）；`AppContainer` 新增 `viewModelSingleton` 并暴露 `val viewModel: AppViewModel`；`OpenchatRoot` 改用 `container.viewModel`，不再 `remember { AppViewModel(...) }`。AppViewModel 构造参数全部取自容器，无新增依赖；未改导航 / 会话 / 模式逻辑。
+- 新增 `ProcessSingletonTest` 2 项（同一实例且工厂一次；8 线程并发首次访问仍只创建一次）。定向 **2 / 0 / 0**（`da481-target.log` EXIT=0）。
+- **先红后绿**：`get()` 改为每次 `create()` → **2 tests completed, 2 failed**（`da481-target.log` EXIT=1）；`git checkout --` 还原后工作树干净。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **358 / 0 / 0**（356 → +2）、BUILD SUCCESSFUL（`da481-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da481.sh` 后台运行中 → `D:/work/toolchain/tmp/da481-dc.log`。
