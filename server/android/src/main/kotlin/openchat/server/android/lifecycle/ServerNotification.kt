@@ -78,7 +78,15 @@ object ServerNotifications {
     fun forFailure(
         state: ServerLifecycleState,
         reason: String,
-    ): ServerNotificationModel = forState(state, addressNotice = reason)
+    ): ServerNotificationModel {
+        // A start can fail before the lifecycle ever leaves STOPPED: an invalid or missing
+        // listen address is discovered before `lifecycle.start` (D-A-466). The stopped
+        // state model is hidden, so posting it would cancel the startup notice, drop the
+        // service out of the foreground and leave the user with neither a diagnostic nor
+        // a way to stop the service. Render a visible failure instead.
+        if (!forState(state).visible) return preStartFailure(reason)
+        return forState(state, addressNotice = reason)
+    }
 
     /**
      * The notification posted the instant a start/restart command arrives, before any
@@ -118,6 +126,18 @@ object ServerNotifications {
      */
     fun shouldRefreshNotification(phase: ServerPhase, explicitlyStopped: Boolean): Boolean =
         !explicitlyStopped && phase != ServerPhase.STOPPED
+
+    /**
+     * Visible failure for a start that failed before the lifecycle could enter FAILED
+     * (D-A-466). It keeps the restart action and the reason so the user can retry or stop
+     * from the management page instead of being left with a silently cancelled notice.
+     */
+    private fun preStartFailure(reason: String): ServerNotificationModel = model(
+        title = "星语手机服务器启动失败",
+        text = "未能启动：请在应用内检查监听地址后重试",
+        action = ServerNotificationAction.RESTART,
+        addressNotice = reason,
+    )
 
     private fun model(
         title: String,
