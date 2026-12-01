@@ -12810,3 +12810,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 落骨架（函数 + 服务接线 + 2 条判据）→ 定向 → 负向 → 全模块 → dev check → commit → 合回 develop。
+
+### D-A-462 实现与判据完成（2026-12-01）
+- 实现（提交 `0cd5e3f`）：`AddressChange.kt` 新增 `startedAddressNotice(previous) = null`；`OpenchatServerService` 的 `ServerStartResult.Started` 分支在 `persistState()` / `refreshNotification()` 前 `addressNotice = startedAddressNotice(addressNotice)`；不改 STARTING / FAILED 语义与 `nextAddressNotice`。
+- 判据 `AddressChangeTest` 11 → **13**（FAILED 继承原因经成功启动清除、实时地址提示经成功启动清除）；定向 **13 / 0 / 0**（`da462-target.log` EXIT=0）；负向函数改为返回 `previous` → **恰 2 FAILED / 13**（`da462-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **106 / 0 / 0**（104 → +2，`da462-full.log` EXIT=0）。
+- **下一步**：`dev check` 后台运行中（`da462-dc.log`）→ 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
