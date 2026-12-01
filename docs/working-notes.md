@@ -12817,3 +12817,27 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **下一步**：`dev check` 后台运行中（`da462-dc.log`）→ 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - **门禁完成**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da462-dc.log`；unit 974 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1017 文件零命中、CK-14 OK，13 段逐段 [PASS]、零 [FAIL]）。下一步：更新 01-progress → commit 门禁证据 → 合回 develop（--no-ff）→ 补记合并哈希。
 - **合并完成**：`feature/T-P8-08-d-a462-running-notice` 合回 `develop`，合并提交 **`b0666e6`**；工作树零未提交改动。下一轮继续终态质量加固，候选：restart / stop 通知动作意图路径；下一 T 仍为 T-P8-02（B-004 缺席）。
+
+## 2026-12-01 D-A-463 计划：Android 13+ 从未请求通知权限，前台服务通知不可见（无 T 编号）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 Android 装配终态加固（T-P7-03 面）。分支 `feature/T-P8-08-d-a463-notification-permission`。零契约改动；不放宽 AC / CT。
+
+### 已坐实事实
+- `server/android/src/main/AndroidManifest.xml` 声明 `POST_NOTIFICATIONS`，但全仓库 `client/android` / `app/android` / `server/android` 均无 `POST_NOTIFICATIONS` 的运行时请求代码（grep 仅 manifest 命中）。
+- Android 13（API 33）+ 未授权时，前台服务仍可运行但其常驻通知不会显示；用户在通知栏看不到运行状态、也无法使用通知上的「停止 / 重新启动」动作，与 AC-24「可见、用户可控的手机服务器」不符。
+- 现有图库 / 麦克风权限均在与用户操作对应的 Compose 处用 `rememberLauncherForActivityResult(RequestPermission())` 请求，可复用同一模式。
+
+### 决定（最保守）
+1. 新增纯函数 `ServerNotificationPermission.requiredPermission(sdkInt)`：API ≥ 33 返回 `android.Manifest.permission.POST_NOTIFICATIONS`，否则 null；可 JVM 单测。
+2. 在启动手机服务器的两个入口（运行模式页「选择此模式」、手机服务器页「启动 / 重启」）先检查权限：需要且未授予时发起系统请求，回调后无论授予与否都继续启动（拒绝只意味着通知不可见，不应阻断服务器运行，符合既有「权限拒绝只禁用相关能力」口径）。
+3. 不改 `ModeRuntime` / ViewModel 接口、不改通知模型、不改 manifest。
+
+### 下一步
+落骨架（纯函数 + 两处 UI 接线 + 2 条判据）→ `:client:android:testDebugUnitTest --tests "*ServerNotificationPermissionTest"` → 负向 → `:client:android:testDebugUnitTest` → `:app:android:assembleDebug` 编译验证 → dev check → commit → 合回 develop。
+
+### D-A-463 实现与判据完成（2026-12-01）
+- 实现：`ServerNotificationPermission.requiredPermission(sdkInt)`（API ≥ 33 → `POST_NOTIFICATIONS`，否则 null）；`OpenchatRoot.kt` 新增 `rememberServerStartAction(vm, mode)`：需要且未授予时 `RequestPermission` 拉起，回调（无论结果）执行 `vm.selectMode(mode)`；不授予不阻断启动；接线到运行模式页「选择此模式」与手机服务器页「启动 / 重启」。
+- 判据 `ServerNotificationPermissionTest` **2 / 0**（定向 `da463-target.log` EXIT=0）；负向 `requiredPermission` 恒 null → **恰 1 FAILED / 2**（`da463-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **326 / 0 / 0**（`da463-full.log` EXIT=0）；`:app:android:assembleDebug` 成功（同一 log）。
+- **门禁完成**：`dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da463-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1019 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`；中段 CK-02 FAILED 两行来自既有负向探针）。
+- **下一步**：commit 门禁证据与进度 → 合回 `develop`（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

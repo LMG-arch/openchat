@@ -5906,3 +5906,12 @@
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT / 通知文案 / 布局 / 动作改动；仅 Kotlin 源码与单测。
 - **判据实测**：`AddressChangeTest` 11 → **13**（FAILED 继承原因经成功启动清除、实时地址提示经成功启动清除）；定向 **13 / 0 / 0**（`D:/work/toolchain/tmp/da462-target.log` EXIT=0）；**先红后绿**：`startedAddressNotice` 临时改为返回 `previous` → 恰 **2 FAILED / 13**（`da462-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **106 / 0 / 0**（104 → +2，`da462-full.log` EXIT=0）。
 - **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da462-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。
+
+## D-A-463 Android 13+ 从未请求 POST_NOTIFICATIONS，前台服务通知不可见（2026-12-01，无 T 编号，Android 装配终态加固 / T-P7-03 面；AC-24）
+
+- **问题**：`server/android/src/main/AndroidManifest.xml` 声明了 `POST_NOTIFICATIONS`，但同一 manifest 也声明了前台服务；全仓库 `client/android` / `app/android` / `server/android` 均无该权限的运行时请求代码（grep 仅 manifest 命中）。Android 13（API 33）起 `POST_NOTIFICATIONS` 是运行时权限，未授予时前台服务仍运行但其常驻通知被系统隐藏：用户看不到运行状态，也无法使用通知上的「停止 / 重新启动」动作，与 AC-24「可见、用户可控的手机服务器」不符。
+- **决定**：① 新增纯函数 `ServerNotificationPermission.requiredPermission(sdkInt)`：API ≥ 33 返回 `Manifest.permission.POST_NOTIFICATIONS`，否则 null（可 JVM 单测）；② `OpenchatRoot.kt` 新增 `rememberServerStartAction(vm, mode)`：需要且未授予时用 `rememberLauncherForActivityResult(RequestPermission())` 拉起系统请求，回调中无论授予与否都执行 `vm.selectMode(mode)`；已授予或无需授权则直接执行；③ 接线到两个启动入口——运行模式页「选择此模式 / 重新应用此模式」与手机服务器页「启动 / 重启手机服务器」。
+- **依据**：拒绝通知权限不应阻断服务器运行（既有「权限拒绝只禁用相关能力」口径），故请求与启动解耦、以启动为准；复用图库 / 麦克风权限同款 Compose 模式，避免引入新依赖或 Activity 改动。零契约、零 manifest 改动。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT / 通知模型 / manifest 改动；仅 Kotlin 源码与单测。
+- **判据实测**：`ServerNotificationPermissionTest` **2 / 0**（API 32 → null；API 33 / 36 → `POST_NOTIFICATIONS`）；定向 **2 / 0**（`D:/work/toolchain/tmp/da463-target.log` EXIT=0）；**先红后绿**：`requiredPermission` 临时恒返回 null → 恰 **1 FAILED / 2**（`da463-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest` **326 / 0 / 0**（`da463-full.log` EXIT=0），`:app:android:assembleDebug` 成功。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `DC_EXIT=0`**（`D:/work/toolchain/tmp/da463-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1019 文件**零命中、CK-14 OK）。
