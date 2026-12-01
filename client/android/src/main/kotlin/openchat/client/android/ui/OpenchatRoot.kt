@@ -1356,7 +1356,11 @@ private fun rememberServerStartAction(vm: AppViewModel, mode: AppRunMode): () ->
 private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
     val startActions = AppRunMode.entries.associateWith { rememberServerStartAction(vm, it) }
     PageColumn(title = "星语 · 运行模式") {
-        LabeledValue("当前模式", state.runModePlan.mode.label)
+        // D-A-478: on cold start the plan is only the saved preference; say so rather
+        // than implying the seeded serving mode is already running (AC-24).
+        val modeValue = state.runModePlan.mode.label +
+            if (state.runModePlan.startsLocalServer && !state.localServerRunning) "（本进程未启动）" else ""
+        LabeledValue("当前模式", modeValue)
         LabeledValue("初始化状态", state.modeInit.label)
         LabeledValue("上次状态", state.lastModeStatus ?: "暂无记录")
         MessageBanner(state.modeMessage)
@@ -1405,7 +1409,9 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
     // D-A-477: an explicit stop falls back to client-only, and this page is also reachable
     // from mode selection under a client-only plan. Never name an address or a reach
     // scope for a plan that starts no local server (AC-24).
-    val facts = ServerHostFacts.of(plan)
+    // D-A-478: the seeded cold-start plan is not a running server; only a confirmed
+    // start/restart in this process may turn the address into a fact.
+    val facts = ServerHostFacts.of(plan, running = state.localServerRunning)
     val startServer = rememberServerStartAction(vm, plan.mode)
     PageColumn(title = "手机服务器") {
         LabeledValue("运行状态", state.modeInit.label)

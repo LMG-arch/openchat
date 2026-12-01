@@ -28,6 +28,7 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerCheckGateway
 import openchat.client.android.data.SessionController
 import openchat.client.android.mode.AppRunMode
+import openchat.client.android.mode.LoopbackEndpoint
 import openchat.client.android.mode.ModeInitStatus
 import openchat.client.android.mode.ModeRuntime
 import openchat.client.android.mode.ServerHostFacts
@@ -70,6 +71,30 @@ class ModeSwitchServerTest {
         vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
         vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
         vm.state.value.screen shouldBe AppScreen.ServerSelection
+        vm.state.value.localServerRunning shouldBe false
+    }
+
+    @Test
+    fun `a cold start seeds the saved serving mode without claiming it is running`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        preferences.choose(AppRunMode.SERVER_ONLY)
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime, preferences = preferences)
+
+        // D-A-478: init restores the saved choice but starts nothing, so the management
+        // page must not name a listening address for it.
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        vm.state.value.localServerRunning shouldBe false
+        runtime.started shouldBe 0
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        vm.state.value.localServerRunning shouldBe true
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe "0.0.0.0:${LoopbackEndpoint.DEFAULT_PORT}"
     }
 
     @Test

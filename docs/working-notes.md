@@ -13377,3 +13377,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守，仅修正事实陈述，不引入启动期副作用）**：`AppState` 新增 `localServerRunning: Boolean = false`（本进程是否已成功启动/重启本地服务器）。`selectMode` 在 `start/restart` 返回 null 后置 true；切 CLIENT_ONLY 且停止成功置 false；停止失败 / 启动失败保持原值（失败不改变已确认态）。`stopLocalServer` 成功置 false。`init` 保持 false（不在 ViewModel 构造期自动开监听器，避免未经用户动作暴露端口）。`ServerHostFacts.of(plan, port, running)`：`!startsLocalServer` → 既有「仅客户端模式」文案；`startsLocalServer && !running` → 「未监听任何端口（服务器尚未在本进程启动）」/「不对外开放：服务器尚未启动」；`running` → 既有地址文案。`ServerHostScreen` 传 `state.localServerRunning`；模式选择页「当前模式」在服务计划未运行时追加「（本进程未启动）」。
 - **判据计划**：`ServerHostFactsTest` 4 → 6（新增：服务计划未启动不命名地址；CLIENT_ONLY 且 running 也不命名）；`ModeSwitchServerTest` 追加冷启动播种断言（init 后 plan=SERVER_ONLY 但 `localServerRunning=false`，事实视图为未监听；成功启动后为命名）。先红后绿：令 `of` 忽略 `running` → 新用例失败。
 - **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-478 实现与定向证据（全模块 / 门禁进行中）
+- `AppState` 新增 `localServerRunning = false`；`selectMode` 仅在 `start/restart` 无错误后置 true，成功切 CLIENT_ONLY（含无旧服务）置 false，失败路径保持原值；`stopLocalServer` 成功置 false；`init` 不自动启动、保持 false。
+- `ServerHostFacts.of(plan, port, running=false)`：`!startsLocalServer` → 既有仅客户端文案；`startsLocalServer && !running` → `NOT_STARTED`「未监听任何端口（服务器尚未在本进程启动）」/ `NOT_OPEN`「不对外开放：服务器尚未启动」；running → 既有地址文案。`ServerHostScreen` 传 `state.localServerRunning`；模式选择页「当前模式」在服务计划未运行时追加「（本进程未启动）」。
+- 定向 `ServerHostFactsTest` 6 + `ModeSwitchServerTest` 20 = **26 / 0 / 0**（`da478-target.log` EXIT=0）。
+- **先红后绿**：删除 `if (!running)` 早返回 → 恰 **2 FAILED**（facts「a serving plan that was never started names no listener」+ 冷启动播种用例，`da478-negative.log` EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` 后台运行中 → `da478-full.log`。
