@@ -13303,3 +13303,30 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 决策写入 `docs/decisions-auto.md`（D-A-475 条目），进度断点卡已更新。
 - 分支 `feature/T-P8-08-d-a475-stop-mode-preference` 已 `--no-ff` 合回 `develop`，合并提交 **`194c58a`**（分支提交链 `292dfd0` / `33bf0b3` / `580a55d` / `8d364f5` / `1a7ae0b` / `fd44b88`）。工作树零未提交改动。
 - **下一步**：无 T 任务可推进——下一任务编号仍为 **T-P8-02**（受 B-004 真机缺失阻塞，缺席不伪造）。后续轮次继续从增量审查 / 缺陷审计中选取无 T 编号的加固项，一次一项，落盘即提交。候选新面（审查交接 2026-12-01 23:22）：① 前台通知在缺失 `EXTRA_USER_INITIATED` 的外部 / 重投递命令早返回分支的边界（当前不可达）；② `selectMode` 失败回滚未触及的其它派生缓存；③ device 偏好与服务端实际绑定态的持续一致性（D-A-475 已处理显式停止面，可审「异常退出 / 崩溃后偏好与真实绑定态」）。
+
+## 2026-12-02 D-A-476 计划：拒绝会话的账号切换必须放弃已激活的空命名空间（无 T 编号，Android 客户端；D-A-450 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接审查交接 2026-12-01 23:22 之后的会话恢复家族复核。
+- **分支**：`feature/T-P8-08-d-a476-switch-refused-session`。零契约 / AC / CT 改动。
+- **可复现缺陷**：`AppViewModel.switchAccount()` 调用 `sessions.switchTo()`；后者先 `activate(key)`（关闭旧 live、激活目标命名空间、写 `lastActive`）再读存储会话，缺失 / 无法解析 / 已过期时返回 false。`switchAccount` 只按 false 落到 Auth 页，**不放弃已激活的空命名空间**：`sessions.activeAccount` 与 `state.activeAccount` 仍指向该账号，`scoped.active` 非空，但没有任何可用会话 / live 通道；且 `lastActive` 被改写成这个无会话账号，下次冷启动 D-A-450 自动恢复会先尝试它再失败放弃，用户明明还有一个有效会话的账号却无法被自动恢复。D-A-450 已在 `restoreStoredSession()` 对同一情形 `abandonActiveSession()`，`switchAccount` 遗漏。
+- **决定（最保守）**：进入 `switchAccount` 时快照 `previousKey = sessions.activeAccount?.key`；`restored == false` **且** `sessions.activeAccount?.key == account.key`（证明 `activate` 确实成功、只是会话被拒）时 `runCatching { sessions.abandonActiveSession() }`，并在有 `previousKey` 时 `runCatching { registry.setLastActive(previousKey) }`。不擦除任何已存会话 / 草稿；不改变成功路径；不改 resetTransientState 语义。
+- **判据计划**：新增 `AccountSwitchRefusedSessionTest` 3 项：①无会话切换 → Auth + state/sessions activeAccount null + scoped.active null + live 0 + 失败文案含「重新登录」+ lastActive 回到 alice + alice 会话仍可读；②过期会话切换 → 同上；③有有效会话切换 → Home + activeAccount bob + lastActive bob + live 1（回归守卫）。
+- **下一步**：改 `switchAccount()` → 加测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
+
+### 2026-12-02 D-A-476 实现与测试证据（门禁进行中）
+- `AppViewModel.switchAccount()`：调用 `sessions.switchTo` 前快照 `previousKey`；`restored == false && sessions.activeAccount?.key == account.key` 时 `runCatching { sessions.abandonActiveSession() }`，有 `previousKey` 再 `runCatching { registry.setLastActive(previousKey) }`；不擦除已存会话 / 草稿，不改成功路径 / resetTransientState。
+- 新增 `AccountSwitchRefusedSessionTest` 3 项：①无会话拒绝 → Auth / state 与 sessions activeAccount null / scoped.active null / live 0 / lastActive 回 alice / alice 会话仍可读；②过期会话拒绝 → 同上；③有效会话成功切换 → Home / bob active / lastActive bob / live 1。
+- 既有 `MediaSendJobCancellationTest`「switching accounts cancels an in-flight image upload」原断言拒绝切换后 activeAccount 非空（旧缺陷态），按 D-A-476 语义改为 `activeAccount shouldBe null`，取消上传断言不变。
+- 定向 `AccountSwitchRefusedSessionTest` **3 / 0 / 0**（`da476-target.log` EXIT=0）；**先红后绿**：`refusedTarget` 置 false → 恰 **2 FAILED / 3**（EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **347 / 0 / 0**（344 → +3）、BUILD SUCCESSFUL（`da476-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da476.sh` 后台运行 → `D:/work/toolchain/tmp/da476-dc.log`；通过后补 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-02 D-A-476 门禁首轮（dc）环境瞬时失败，改跑 dc2
+- `da476-dc.log`：unit 阶段 `dev test unit: FAILED, gate exit 4 (969 test(s), 214 failed)`，日志内 206 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败命令为 `git ls-files` / `git --no-replace-objects ls-files` 等夹具调用；非代码缺陷（定向 3/0、全模块 client/android 347/0 已过）。`server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
+- 按既往环境瞬时口径弃用 dc，子 shell 局部 env 重跑 → `D:/work/toolchain/tmp/da476-dc2.log`（脚本 `D:/work/toolchain/run-devcheck-da476-dc2.sh`）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-02 D-A-476 门禁通过（da476-dc2.log）与收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da476-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-08 704 文件、CK-13 扫描面 **1023 文件**零命中、CK-14 OK）。`da476-dc.log`（214 failed）为 `git ls-files` 0xC0000142 宿主瞬时假红，弃用。
+- 决策写入 `docs/decisions-auto.md`，进度断点卡已更新；下一步 commit → `--no-ff` 合回 develop → 补记合并哈希。
+- **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选 D-A-477：`ServerHostScreen` 在 `runModePlan` 不启动本地服务器（显式停止后 / 仅客户端计划）时仍显示「监听地址 127.0.0.1:17650 / 仅本机回环」，与 AC-24 不得虚报运行状态相悖；计划抽纯函数事实视图并加 JVM 判据。
