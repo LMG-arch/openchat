@@ -12795,3 +12795,18 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-461 合并完成（2026-12-01）
 - 合并提交 **`6a7f010`**；门禁 `da461-dc.log` ALL 13 STAGES GREEN / EXIT=0。工作树零未提交改动。
 - **下一步**：从 `develop` 开新 `feature/T-P8-08-d-a462-*`，继续「先证实再修」的终态质量加固；下一候选：Android 前台服务生命周期 / 通知动作（restart / stop 意图）与存储层部分状态判定同族的其余面。T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造。
+
+## 2026-12-01 D-A-462 计划：启动成功后 RUNNING 通知仍显示上次失败原因（无 T 编号）
+
+### 已坐实事实
+- `handleStart` 以 `startAddressNotice(restored)` 把上一次 FAILED 的 `lastError` 写入 `addressNotice`（STARTING 阶段展示合理）。
+- `runtime.start` 成功 → `lifecycle.started` → `refreshNotification()` 直接 `forState(RUNNING, addressNotice)`；只有 `refreshNetwork()`（网络回调）才会经 `nextAddressNotice` 把 live phase 的提示清成评估结果。
+- 网络稳定时没有回调触发，RUNNING 通知 subText 会一直显示「启动失败：端口被占用」等上一次失败原因，与「运行中」标题矛盾。
+
+### 决定（最保守）
+1. `AddressChange.kt` 新增纯函数 `startedAddressNotice(previous: String?): String?`，语义：成功绑定后上一次尝试的提示不再描述本次运行，返回 null；不改 STARTING / FAILED 语义，不改 D-A-456 / D-A-460 的 `nextAddressNotice`。
+2. 服务 `ServerStartResult.Started` 分支在 `refreshNotification()` 前 `addressNotice = startedAddressNotice(addressNotice)`；成功路径其余不变。
+3. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；判据 `AddressChangeTest` 11 → 13，先红后绿。
+
+### 下一步
+落骨架（函数 + 服务接线 + 2 条判据）→ 定向 → 负向 → 全模块 → dev check → commit → 合回 develop。
