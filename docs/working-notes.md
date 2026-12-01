@@ -12891,3 +12891,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现：`ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped)`（显式停止后一律 false，否则仅 STOPPED false）；服务新增 `explicitlyStopped`：START / RESTART 命令置 false，`handleStop()` 入口置 true，`refreshNotification()` 改用它。不改生命周期类型 / 持久化语义（FAILED 仍落盘）/ 通知文案，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - 判据 `ServerNotificationTest` 14 → **20**（显式停止后 FAILED/RUNNING/STARTING 均不刷新、未停止时 FAILED 仍刷新、STOPPED 永不刷新、刷新决策与模型可见性一致表）。定向 **20 / 0 / 0**（`da465-target.log` / `da465-target2.log` EXIT=0）；负向令函数忽略 `explicitlyStopped` → **恰 3 FAILED / 20**（`da465-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **114 / 0 / 0**（108 → +6，`da465-full.log` EXIT=0）。
 - **下一步**：`dev check` → 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）；D-A-466 候选：失败发生在 `lifecycle.start` 之前（如地址缺失）时 `forFailure` 渲染 STOPPED 隐藏模型，通知被取消且失败原因不可见。
+
+### D-A-465 门禁重跑（2026-12-01）
+- 首轮 `da465-dc.log` 前 11 阶段全 `[PASS]`，阶段 12（CK-13）暖启动 `git ls-files` 返回 `3221225794`（0xC0000142，Windows DLL 初始化失败，环境瞬时）导致 `stage crashed`；按既往口径弃用该轮。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `da465-dc2.log`。
+- **下一步**：dc2 通过 → 门禁证据写入 01-progress / decisions-auto → commit → 合回 `develop`（--no-ff）→ 补记合并哈希。
