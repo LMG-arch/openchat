@@ -12816,3 +12816,4 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 判据 `AddressChangeTest` 11 → **13**（FAILED 继承原因经成功启动清除、实时地址提示经成功启动清除）；定向 **13 / 0 / 0**（`da462-target.log` EXIT=0）；负向函数改为返回 `previous` → **恰 2 FAILED / 13**（`da462-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **106 / 0 / 0**（104 → +2，`da462-full.log` EXIT=0）。
 - **下一步**：`dev check` 后台运行中（`da462-dc.log`）→ 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
 - **门禁完成**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da462-dc.log`；unit 974 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1017 文件零命中、CK-14 OK，13 段逐段 [PASS]、零 [FAIL]）。下一步：更新 01-progress → commit 门禁证据 → 合回 develop（--no-ff）→ 补记合并哈希。
+- **合并完成**：`feature/T-P8-08-d-a462-running-notice` 合回 `develop`，合并提交 **`b0666e6`**；工作树零未提交改动。下一轮继续终态质量加固，候选：restart / stop 通知动作意图路径；下一 T 仍为 T-P8-02（B-004 缺席）。
