@@ -13127,3 +13127,42 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 **下轮候选新面（未坐实）**：① D-A-472 候选——服务 ACTION_STOP / ACTION_START 快速连切时 `stopSelf()` 与前台启动竞态（agent 已登记，勿抢）；② `selectMode` 失败回滚只改 in-memory plan、不改 `modeInit` 与 `screen` 的一致性（stop 失败后 screen 已置 ServerSelection 但 plan 回滚为 SERVER_ONLY，UI 文案「当前模式」与屏幕是否自洽，需坐实是否真 bug）；③ 其它 device 级偏好与 plan 脱节的重启播种面。
 
 **证据**：基线 `5158f32`、审查 HEAD `1004e61`；门禁 `da470-dc3.log` / `da471-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）；client/android 335 tests / 0 failures。
+
+## 2026-12-01 D-A-472 开工：ACTION_STOP 的 stopSelf() 丢弃已排队的新 START（无 T 编号，Android 前台服务生命周期；AC-24）
+
+### 任务口径
+- 承接上轮交接候选「服务 ACTION_STOP / ACTION_START 快速连切时 stopSelf() 与前台启动竞态」。分支 `feature/T-P8-08-d-a472-stop-start-race`。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `handleStop()` 末尾调用无参 `stopSelf()`（OpenchatServerService.kt:250）。无参版本等价于 `stopService`，**不检查是否还有更新的 start 请求**；`stopSelfResult(startId)` 才是「仅当本次 STOP 仍是最新 start 请求时才停」的安全版本。
+- 快速连切 `SERVER_ONLY → CLIENT_ONLY → COMBINED` 时，主线程顺序处理两条命令：STOP 的 `onStartCommand` 内执行 `stopSelf()`，而 COMBINED 的 `ACTION_RESTART` 已经由 `startForegroundService` 提交给 AMS（更晚的 start 记录已在队列中）。`stopSelf()` 会结束服务；随后排队的新 START 仍会被投递并启动服务器，但 AMS 的 `STOP_SERVICE` 消息排在它之后触发 `onDestroy` → `runtime.stop()`，刚绑定的端口被立刻拆掉，UI 以为重绑成功而实际无服务。
+- `onStartCommand` 的其它失败/未知路径已经使用 `stopSelf(startId)`（:91 / :112），只有 `handleStop` 用了无参版本，属遗漏而非有意设计。
+- `stopForeground(STOP_FOREGROUND_REMOVE)` + `notificationManager.cancel` 在 `handleStop` 中无条件执行；若服务因更新 START 而保留，则不应提前拆除前台通知与 FGS 状态。
+
+### 决定（最保守）
+1. `handleStop(startId: Int)`：用 `stopSelfResult(startId)` 取平台答案；仅当返回 true（本次 STOP 仍是最新 start）才 `stopForeground(REMOVE)` + `cancel` 并结束服务。
+2. 返回 false 表示已有更新 start 排队，服务保持存活与前台状态，由该命令自己渲染启动通知；不改生命周期类型 / 持久化语义 / 通知文案 / action / PendingIntent。
+3. 纯函数 `ServerStopPolicy.removeForegroundNotification(stopSelfResult: Boolean): Boolean` 承载该判定，服务接线，JVM 可测；判据 `ServerStopPolicyTest` 2 项（true → 移除；false → 保留，交由排队 START）。
+4. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 下一步
+落骨架（纯函数 + 服务接线 + 2 条判据）→ 定向 → 负向还原（恒 true）→ 全模块 `:server:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-472 实现与判据完成
+- 实现提交 `1b7e707`：`handleStop(startId)` 改用 `stopSelfResult(startId)`；仅当 true 才 `stopForeground(REMOVE)` + `cancel`（抽 `removeForegroundNotification()`），false 时保持服务与前台状态，交由排队 START 渲染；判定经纯函数 `ServerStopPolicy.removeForegroundNotification`。
+- 判据 `ServerStopPolicyTest` **2 / 0 / 0**（`da472-target.log` EXIT=0）；负向恒 true → 恰 **1 FAILED / 2**（`da472-negative.log` EXIT=1）；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **119 / 0 / 0**（117 → +2，`da472-full.log` EXIT=0）。
+- **下一步**：`dev check`（`D:/work/toolchain/tmp/da472-dc.log`，后台运行中）→ 门禁证据 → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-472 门禁首轮环境失败与重跑
+- 首轮 `da472-dc.log` 在单元阶段 `FAILED (failures=2, errors=2)` 结束，四项均为 `git log --no-replace-objects` / `git ls-files` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败，非代码失败（`:server:android` 全量 119 / 0 已过）。按既往环境瞬时口径弃用该轮。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`）后台重跑 → `D:/work/toolchain/tmp/da472-dc2.log`。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
+
+### 2026-12-01 D-A-472 门禁续跑（dc3 截断 → dc4）
+- `da472-dc3.log` 与 `da472-dc2.log` 均在扫描段无终结行截断（会话中断 / 后台时限），按既往环境口径弃用；无进程残留。
+- 已用子 shell 局部 env（venv 的 python313 + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`）后台重跑 → `D:/work/toolchain/tmp/da472-dc4.log`（脚本 `D:/work/toolchain/run-devcheck-da472.sh`）。
+- **下一步**：轮询 dc4 末段确认 ALL 13 STAGES GREEN / EXIT=0 → 补决策与进度 → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-01 D-A-472 门禁通过（da472-dc4.log）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由齐、CK-10 135 路由 / 63 CLI、CK-08 **704 文件**、CK-13 扫描面 **1022 文件**零命中、CK-14 OK）。
+- decisions-auto（D-A-472 门禁实测）与 01-progress 已补。**下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
