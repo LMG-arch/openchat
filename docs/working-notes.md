@@ -13170,3 +13170,23 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-472 合并哈希
 - 分支 `feature/T-P8-08-d-a472-stop-start-race`（`c0b7a57` / `1b7e707` / `c520b6f` / `213e092` / `80bf1fc` / `2fdec7d`）以 `--no-ff` 合回 `develop`，合并提交 **`2121660`**；门禁 `da472-dc4.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 server/android **119 tests / 0 failures**。工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下轮候选（审查交接 19:13 未坐实项）：`selectMode` 失败回滚后 `modeInit` / `screen` 与回滚 plan 的自洽性；device 级偏好与 plan 脱节的重启播种面。按「先证实再修」，不得放宽 AC / CT。
+
+## 2026-12-01 D-A-473 开工：失败的运行模式切换必须回滚屏幕，否则失败提示不可见（无 T 编号，Android 客户端运行模式 UI；AC-24）
+
+### 任务口径
+- 承接上轮审查交接候选②「`selectMode` 失败回滚后 `modeInit` / `screen` 与回滚 plan 的自洽性」。分支 `feature/T-P8-08-d-a473-failure-screen-rollback`。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `selectMode` 先乐观更新 `screen = ServerHost/ServerSelection`，失败分支只回滚 `runModePlan`，`screen` 停留在目标页。
+- `ServerSelectionScreen`（OpenchatRoot.kt:133-175）**不渲染 `state.modeMessage` / `modeInit`**：`SERVER_ONLY → CLIENT_ONLY` 停止失败时，用户被送到服务器选择页，界面无任何失败提示，而 `0.0.0.0` 监听器仍在运行——静默失败，与 AC-24「失败不得虚报」相悖。
+- 启动失败时同样停留在 `ServerHost`，且该页用 `plan.bindHost ?: LoopbackEndpoint.HOST` 推断地址：回滚为 CLIENT_ONLY 后仍显示「监听地址 127.0.0.1:7443」，属虚报。
+- 首轮乐观更新清空 `modeMetadata`；回滚 plan 而不回滚 metadata 会让仍在运行的 COMBINED 服务器 ID / 指纹在管理页显示为「启动后由服务器公布」。
+
+### 决定（最保守）
+1. `selectMode` 进入时快照 `previousPlan` / `previousScreen` / `previousMetadata`；三个失败分支统一调用 `rollbackMode(...)` 恢复三者，再 `failMode(...)`（保持 FAILED 状态与失败文案）。
+2. 成功路径行为零改动（客户端模式成功仍进入 `ServerSelection`）。
+3. 新增判据：失败后 `screen` 回到来源页（该页渲染 `MessageBanner`）、失败后保留 COMBINED 的 `modeMetadata`；`ModeSwitchServerTest` 9 → **12**。
+4. 零路由 / 字段 / 错误码 / 事件 / 契约 / AC / CT 改动。
+
+### 下一步
+落实现 → 定向 → 负向还原（去掉 screen 回滚）→ 全模块 `:client:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
