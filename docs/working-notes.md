@@ -12863,3 +12863,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现：`ServerNotifications.forStartup()`（可见 / ongoing / 「正在启动，请稍候」/ STOP / 无 addressNotice）+ `forCommand(state, startsServer)`；`onStartCommand` 在 `handleX` 前对 ACTION_START / ACTION_RESTART 发 forStartup，其余 action 保持 forState。ACTION_STOP 仍不 startForeground。
 - 判据 `ServerNotificationTest` 12 → **14**（新增 forStartup 全属性、STOPPED 过滤 + forCommand 两分支；后者覆盖服务接线的决策 seam）；定向 **14 / 0 / 0**（`da464-target.log` EXIT=0）；负向 `forCommand` 恒 `forState(state)` → **恰 1 FAILED / 14**（`da464-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **108 / 0 / 0**（106 → +2，`da464-full.log` EXIT=0）。
 - **门禁完成**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`da464-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1019 文件**零命中、CK-14 OK）。**下一步**：commit 门禁证据 → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；下一候选 D-A-465：通知 restart / stop 动作意图路径核查。
+
+### D-A-464 合并完成（2026-12-01）
+- 合并提交 **`c6aa199`**；门禁 `da464-dc.log` ALL 13 STAGES GREEN / EXIT=0。工作树零未提交改动。
+- **下一步**：从 `develop` 开 `feature/T-P8-08-d-a465-*`，核查通知 restart / stop 动作的 PendingIntent / action 路由路径（是否重复 start、stop 是否漏清通知、restart 是否在无运行时可恢复）。下一 T 仍为 T-P8-02（B-004 缺席）。
