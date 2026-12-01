@@ -12977,3 +12977,34 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 核查结论：上述两个交接候选均无可达缺陷（详见 `docs/decisions-auto.md` D-A-467）。新线索「RUNNING 时异根 START」经核查不可达：生产接线无调用方传 dataRoot；UI 固定默认端口且只走 `AndroidModeRuntime.startLocalServer`。登记为设计权衡，不写代码。
 - 合并提交 **`025dea9`**（feature/T-P8-08-d-a467-failure-phase → develop，--no-ff）；合并前分支含 `e01aa47` / `bf2f5e3` / `da482e5` / `490aa33`。本补记经 `feature/T-P8-08-d-a467-merge-note` 合回。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一候选（新审计面，未开工）：Android 客户端 `ServerNotificationPermission` / 通知渠道创建在 API 26 以下与缺失渠道的降级路径；或服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序（若复核证明可达缺陷再开分支，先落核查笔记）。
+
+## 2026-12-01 D-A-468 开工：切换运行模式不停止/不重启已运行的本地服务器（无 T 编号，Android 客户端运行模式路径；AC-24）
+
+### 任务口径
+- 分支 `feature/T-P8-08-d-a468-mode-switch-server`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 已坐实事实
+- `ModeSelectionScreen` 的三种模式入口都调用 `AppViewModel.selectMode(mode)`（`OpenchatRoot.kt:1332-1377`），运行中也可从 `ServerHost` 返回该页再选别的模式。
+- `selectMode` 在 `!plan.startsLocalServer` 分支只更新状态并 `restoreStoredSession()`，从不调用 `runtime.stopLocalServer()`（`AppViewModel.kt:1035-1039`）。因此从 SERVER_ONLY / COMBINED 切到 CLIENT_ONLY 后，前台服务继续监听（SERVER_ONLY 时是 `0.0.0.0` 局域网可达），而界面显示「仅客户端：本机不监听任何端口」。
+- 两个「会启动服务器」的模式互切（SERVER_ONLY↔COMBINED）也只调用一次 `startLocalServer`；服务 `handleStart` 在 RUNNING 时幂等早返回（`OpenchatServerService.kt:121-124`），监听地址仍是旧模式的（切到 COMBINED 仍对局域网暴露 0.0.0.0）。
+- 服务已支持单条 `ACTION_RESTART` 原子重启（先停 runtime 再按新地址启动），无需 STOP+START 两条意图竞态。
+
+### 决定（最保守）
+1. `ModeRuntime` 新增 `restartLocalServer(bindHost, port)`；`AndroidModeRuntime` 映射到现有 `OpenchatServerService.restartIntent`，不新增服务 action / 契约。
+2. `selectMode`：新计划不启动服务器且旧计划启动过 → 直接调用 `runtime.stopLocalServer()`（失败 `failMode`），否则保持「未启动本地服务器」；新旧计划都启动但 `bindHost` 不同 → `restartLocalServer`，相同 → 原 `startLocalServer`（幂等重应用）。
+3. 不改 `RunModePlan` / 模式定义 / 端口默认值 / `stopLocalServer()` 公共入口 / 通知语义。
+
+### 下一步
+落实现 + 新增 `ModeSwitchServerTest`（模式切换判据）→ 定向 → 负向还原 → 全模块 → `dev check` → 决策与进度 → 合回 develop。
+
+### 2026-12-01 D-A-468 实现与判据完成
+- 实现提交 `23496c7`：`ModeRuntime.restartLocalServer` + `AndroidModeRuntime.restartIntent` 映射；`AppViewModel.selectMode` 切到不启动服务器的模式时停服、两种服务模式互切按 `bindHost` 变更加原子重启；原 `startLocalServer` 幂等路径保留。
+- 判据 `ModeSwitchServerTest` 新增 6 项：切 CLIENT_ONLY 停服 / 冷启动 CLIENT_ONLY 不触平台 / SERVER_ONLY→COMBINED 重绑 127.0.0.1:17650 / COMBINED→SERVER_ONLY 重绑 0.0.0.0 / 同模式重选仍走幂等 START / 停服失败显式 FAILED。`ModeProbeStaleResponseTest` 的假 runtime 补 `restartLocalServer`。
+- 定向 **6 / 0 / 0**（`da468-target.log` EXIT=0）；负向还原旧 `selectMode`（不停止 / 不重启）→ **恰 4 FAILED / 6**（`da468-target.log` 覆盖，失败项为两个重绑 + 切停服 + 失败明示），`cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **332 / 0 / 0**、`:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da468-full.log` EXIT=0）。
+- **下一步**：`dev check` 结果（`D:/work/toolchain/tmp/da468-dc.log`）→ 补门禁证据到 01-progress / working-notes → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-468 门禁重跑
+- 首轮 `da468-dc.log` 仅 3 段 `[PASS]` 后输出中断（无 ALL 13 / 无 EXIT 行，进程已不在），按既往环境瞬时口径弃用。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da468-dc2.log`。
+- **门禁完成**：`da468-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1020 文件零命中、CK-14 OK；13 段逐段 `[PASS]`）。
+- **下一步**：decisions-auto「判据实测 / 门禁实测」与 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。

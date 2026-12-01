@@ -272,6 +272,11 @@ class ModeProbeStaleResponseTest {
             return null
         }
 
+        override fun restartLocalServer(bindHost: String, port: Int): String? {
+            started++
+            return null
+        }
+
         override fun stopLocalServer(): String? {
             stopped++
             return null

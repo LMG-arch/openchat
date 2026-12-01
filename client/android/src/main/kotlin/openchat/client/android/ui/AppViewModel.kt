@@ -1023,6 +1023,7 @@ class AppViewModel(
         val probeToken = ++modeProbeToken
         modePreferences?.choose(mode)
         val plan = mode.plan(port)
+        val previous = _state.value.runModePlan
         _state.update {
             it.copy(
                 runModePlan = plan,
@@ -1033,7 +1034,19 @@ class AppViewModel(
             )
         }
         if (!plan.startsLocalServer) {
-            recordModeStatus("${mode.label}：未启动本地服务器")
+            // D-A-468: client-only promises that this device listens on nothing. A server
+            // requested by the previous mode keeps running (and in server-only mode is
+            // reachable from the LAN) until it is explicitly stopped here.
+            if (previous.startsLocalServer) {
+                val error = modeRuntime?.stopLocalServer()
+                if (error != null) {
+                    failMode("停止前台服务失败：$error")
+                    return
+                }
+                recordModeStatus("${mode.label}：已请求停止本地服务器")
+            } else {
+                recordModeStatus("${mode.label}：未启动本地服务器")
+            }
             restoreStoredSession()
             return
         }
@@ -1042,7 +1055,14 @@ class AppViewModel(
             return
         }
         val bindHost = plan.bindHost ?: LoopbackEndpoint.HOST
-        val error = runtime.startLocalServer(bindHost, port)
+        // D-A-468: the service ignores a start while it is already RUNNING, so switching
+        // between the two serving modes would keep the old bind host — leaving a wildcard
+        // listener exposed after the UI says loopback-only. Restart on the new address.
+        val error = if (previous.startsLocalServer && previous.bindHost != bindHost) {
+            runtime.restartLocalServer(bindHost, port)
+        } else {
+            runtime.startLocalServer(bindHost, port)
+        }
         if (error != null) {
             failMode("启动前台服务失败：$error")
             return

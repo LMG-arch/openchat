@@ -21,6 +21,12 @@ class AndroidModeRuntime(context: Context) : ModeRuntime {
         null
     }.getOrElse { it.message ?: it::class.java.simpleName }
 
+    override fun restartLocalServer(bindHost: String, port: Int): String? = runCatching {
+        val intent = OpenchatServerService.restartIntent(appContext, ServerAddress(bindHost, port))
+        appContext.startForegroundService(intent)
+        null
+    }.getOrElse { it.message ?: it::class.java.simpleName }
+
     override fun stopLocalServer(): String? = runCatching {
         appContext.startService(OpenchatServerService.stopIntent(appContext))
         null
