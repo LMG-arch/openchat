@@ -13320,3 +13320,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `AccountSwitchRefusedSessionTest` **3 / 0 / 0**（`da476-target.log` EXIT=0）；**先红后绿**：`refusedTarget` 置 false → 恰 **2 FAILED / 3**（EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **347 / 0 / 0**（344 → +3）、BUILD SUCCESSFUL（`da476-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da476.sh` 后台运行 → `D:/work/toolchain/tmp/da476-dc.log`；通过后补 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-02 D-A-476 门禁首轮（dc）环境瞬时失败，改跑 dc2
+- `da476-dc.log`：unit 阶段 `dev test unit: FAILED, gate exit 4 (969 test(s), 214 failed)`，日志内 206 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败命令为 `git ls-files` / `git --no-replace-objects ls-files` 等夹具调用；非代码缺陷（定向 3/0、全模块 client/android 347/0 已过）。`server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
+- 按既往环境瞬时口径弃用 dc，子 shell 局部 env 重跑 → `D:/work/toolchain/tmp/da476-dc2.log`（脚本 `D:/work/toolchain/run-devcheck-da476-dc2.sh`）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
