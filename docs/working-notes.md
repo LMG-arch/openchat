@@ -13008,3 +13008,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da468-dc2.log`。
 - **门禁完成**：`da468-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1020 文件零命中、CK-14 OK；13 段逐段 `[PASS]`）。
 - **下一步**：decisions-auto「判据实测 / 门禁实测」与 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-468 合并完成
+- 合并提交 **`0134532`**（feature/T-P8-08-d-a468-mode-switch-server → develop，--no-ff）；门禁 `da468-dc2.log` ALL 13 STAGES GREEN / EXIT=0；分支含 `ed4423a` / `23496c7` / `c859b31` / `0816b14` / `8447d01`。
+- 工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下一候选（未开工）：服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序；或 Android 通知渠道 / POST_NOTIFICATIONS 在 API 26 以下与缺失渠道的降级路径（先落核查笔记，证实可达缺陷再改码）。
