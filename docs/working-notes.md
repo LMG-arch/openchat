@@ -13085,3 +13085,24 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-470 合并哈希
 - 分支 `feature/T-P8-08-d-a470-stop-rollback` 以 `7c6445f` / `a95df50` / `0cc3a73` / `8fa6f3a` 合回 `develop`，合并提交 **`83cfcad`**；门禁 `da470-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **333 tests / 0 failures**。
 - **下一步**：开 D-A-471 分支 `feature/T-P8-08-d-a471-start-failure-rollback`，先核查 `selectMode` 的 `modeRuntime == null` 与 start/restart 错误分支是否同样不回滚 `runModePlan`，证实可达后按 D-A-470 模式修复 + 先红后绿判据。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 核查与实现计划
+- 核查确认（AppViewModel.kt:1059-1075）：`selectMode` 在 `modeRuntime == null`（:1059-1062）与 `startLocalServer`/`restartLocalServer` 返回错误（:1072-1075）两个分支都只 `failMode`，不回滚 :1027-1035 已提交的 `runModePlan`，与 D-A-470 同构（失败分支必须回滚未经确认的计划态）。
+- 可达危害：用户从 CLIENT_ONLY 选 SERVER_ONLY，启动失败（后台限制等）后 plan 仍 SERVER_ONLY；再选 CLIENT_ONLY 时 `previous.startsLocalServer == true` → 调 `stopLocalServer()` 停止一个从未启动的服务；若停止也失败，D-A-470 回滚把 plan 钉死在 SERVER_ONLY 并 FAILED，客户端模式被永久阻塞，且 UI 误以为在提供服务。
+- 决定：两个失败分支都先 `runModePlan = previous` 再 `failMode`；不新增独立「实际绑定态」字段（最小改动、可 JVM 单测）；不改 `modePreferences.choose` 落盘（偏好是用户意图，非运行态；初始 plan 由偏好播种属既有设计，不在本项扩大）。
+- 判据计划 `ModeSwitchServerTest` 7 → **9**：①startError + stopError 下 SERVER_ONLY 启动失败后 plan 仍 CLIENT_ONLY，再选 CLIENT_ONLY 不调 stop（stopped==0）且 IDLE；②`modeRuntime == null` 时选 SERVER_ONLY 失败后 plan 仍 CLIENT_ONLY。负向：移除两处回滚 → 两例红。
+- 零契约 / AC / CT；边界仅 `AppViewModel.selectMode` 与 `ModeSwitchServerTest`。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 实现与判据完成
+- 实现提交 `d61ffef`：两个失败分支（`modeRuntime == null`、`startLocalServer`/`restartLocalServer` 返回错误）先回滚 `runModePlan = previous` 再 `failMode`。
+- 判据 `ModeSwitchServerTest` 7 → **9**（启动失败后 plan 保持 CLIENT_ONLY 且再选 CLIENT_ONLY 不停服；`modeRuntime == null` 时 plan 保持 CLIENT_ONLY）；定向 **9 / 0 / 0**（`da471-target.log`）；负向删除两处回滚 → 恰 **2 FAILED / 9**（`da471-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **335 / 0 / 0**（333 → +2）+ `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da471-full.log` EXIT=0）。
+- **下一步**：`dev check`（`da471-dc.log`，后台运行中）→ 补门禁证据到 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 门禁首轮环境失败与重跑
+- 首轮 `da471-dc.log` 在单元阶段以 `FAILED (failures=88, errors=11)` 结束：全部为 `git init` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败，非代码失败（`:client:android` 全量 335 / 0 已过）。按既往环境瞬时口径弃用该轮。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da471-dc2.log`。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
+
+### 2026-12-01 D-A-471 门禁通过（da471-dc3.log）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、CK-13 扫描面 1020 文件零命中、CK-14 OK）。`da471-dc.log` / `da471-dc2.log` 均为 `git init` 返回 0xC0000142 的环境瞬时假红，弃用。
+- **下一步**：decisions-auto / 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 开 D-A-472。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
