@@ -13292,3 +13292,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `ModeSwitchServerTest` **18 / 0 / 0**（`da475-target.log` EXIT=0）；**先红后绿**：删除新增的 `choose` + `runModePlan` 两行 → **恰 2 FAILED / 18**（`da475-negative.log` / `da475-target.log` EXIT=1），备份还原后 `cmp` **BOTH_RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **344 / 0 / 0**（341 → +3）、BUILD SUCCESSFUL（`da475-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da475.sh` 后台运行中 → `D:/work/toolchain/tmp/da475-dc.log`。
+
+### 2026-12-02 D-A-475 门禁首两轮环境瞬时失败（dc / dc2），改跑 dc3
+- `da475-dc.log`：unit 阶段 `FAILED, gate exit 4 (974 test(s), 108 failed)`；`da475-dc2.log`：`FAILED, gate exit 4 (969 test(s), 224 failed)`。两轮失败项均为 `git init -q` / `git ls-files -z` / `git --no-replace-objects ...` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）及由此派生的 `AssertionError: 3221225794 != 0` / `Lists differ` 夹具失败，非代码缺陷（D-A-475 定向 18/0、全模块 client/android 344/0 已过）。日志中 `server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
+- 按既往环境瞬时口径弃用 dc / dc2；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da475-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da475-dc3.sh`）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
