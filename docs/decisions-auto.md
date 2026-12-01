@@ -5942,3 +5942,12 @@
 - **边界**：不改生命周期类型 / 状态迁移 / 持久化语义（STOPPED 仍原样落盘）/ 通知渠道 / ID / STOP 与 RESTART 的 PendingIntent 语义；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；仅 `ServerNotification.kt` 与单测。
 - **判据实测**：`ServerNotificationTest` 20 → **22**（STOPPED 下 forFailure 可见 / ongoing / 非 HIDDEN 且携带原因；RESTART 动作、标题含「启动失败」、text 含「监听地址」且不含「已送达」）；定向 **22 / 0 / 0**（`D:/work/toolchain/tmp/da466-target.log` EXIT=0）；**先红后绿**：还原旧一行 `forFailure` → 恰 **2 FAILED / 22**（`da466-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **116 / 0 / 0**（114 → +2，`da466-full.log` EXIT=0）。
 - **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da466-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由**、CK-08 **702 文件**、CK-13 扫描面 **1019 文件**零命中、CK-14 OK）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-467 通知失败模型相位语义与 action dataRoot 归属核查（2026-12-01，无 T 编号，Android 前台服务通知路径；核查结论：无可达缺陷，零代码改动）
+
+- **问题（审查交接候选）**：① `ServerNotifications.forFailure` 在非 FAILED 相位沿用手势模型（STARTING 文案「正在启动」+ STOP 动作、STOPPING 文案「正在停止」+ NONE 动作），失败原因只进 subText，语义不一致；② 通知 STOP / RESTART 动作的 PendingIntent 携带 `dataRoot`，需核实 STOP 后进程重建或跨根时是否写错根。
+- **核查事实①**：`OpenchatServerService.handleStart` 的 `LifecycleChange.Rejected` 分支只可能在 `lifecycle.start` 被拒时进入，而 `ServerLifecycle.start` 仅拒绝 STARTING / RUNNING / STOPPING；RUNNING 在 `handleStart` 入口已早返回。STARTING 时 `enterFailed` 走 `startFailed` → `FAILED`，随后 `forFailure(FAILED)` 文案正确；STOPPING 在该服务中只存在于 `handleStop` 内 `stop()` → `stopped()` 的同步片段，且 `ServerStateStore.load()` 把持久化的 STARTING / RUNNING / STOPPING 一律归一为 FAILED（:39-45），进程重建后不可能以 STOPPING 进入 `onStartCommand`。因此运行期 `forFailure` 只可能收到 STOPPED（D-A-466 已修）或 FAILED（文案与动作均正确）。**无可达缺陷**。
+- **核查事实②**：`actionPendingIntent` 在 `configureStore` 之后构建（`onStartCommand` 先 :87 `configureStore`，再 :97 `postNotification`），携带本进程已确定的根；每次重建通知都以 `FLAG_UPDATE_CURRENT` 覆盖旧 PendingIntent，不会遗留旧根。STOP 入口 `AndroidModeRuntime` 使用 `startService`（非 `startForegroundService`），新进程收到 null intent 时 :82 直接 `stopSelf`、不触碰任何根。生产接线中 `startIntent` 的 `dataRoot` 参数无调用方传入，`configureStore` 在 RUNNING 时收到异根 START 的场景不可达。**无缺陷**。
+- **未改动事项（记录为设计权衡，不写代码）**：`handleStart` 在 RUNNING 时对重复 START 幂等早返回；UI 侧 `selectMode` 固定使用默认端口且只经 `AndroidModeRuntime.startLocalServer`（不传 dataRoot），故「运行中换端口 / 换根」在当前接线下不可达；若未来 UI 增加端口或根选择，需要另行设计「先停后启」的显式转换，而不是在本轮无证据改动状态机。
+- **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1 的保守裁决——无可达路径的语义瑕疵不改，避免无判据改动引入回归；结论与证据写入本文件供事后复核。
+- **边界**：零源码改动、零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
