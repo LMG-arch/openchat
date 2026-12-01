@@ -13240,3 +13240,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `rollbackMode(...)` 首行新增 `modePreferences?.choose(previous.mode)`（AppViewModel.kt:1187），三条同步失败路径（停止失败 / 启动-重启失败 / 无运行时）回滚 plan 的同时恢复设备级偏好；异步回环探测失败不回滚（START 已被接受，保留目标偏好与 plan 一致，符合 D-A-471 语义）。
 - `ModeSwitchServerTest` 12 → **15**：①停止失败后内存偏好与重新从 store 读出的偏好均为 SERVER_ONLY；②启动失败后两者均保持 CLIENT_ONLY；③无运行时失败后新 `ModePreferences(store)`（模拟重启播种）读出 CLIENT_ONLY。测试 helper 新增 `store` / `preferences` 参数。
 - 下一步：定向测试 → 负向还原（删 `choose(previous.mode)`）→ 全模块 `:client:android:testDebugUnitTest --rerun-tasks` + `:app:android:assembleDebug` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop。
+
+### 2026-12-01 D-A-474 测试证据（门禁进行中）
+- 定向 `ModeSwitchServerTest` **15 / 0 / 0**（`da474-target.log` EXIT=0）。
+- 先红后绿：删除 `choose(previous.mode)` 行 → **3 FAILED / 15**、`da474-target.log` EXIT=1；`git checkout --` 还原后工作树干净（与 a926e7a 逐字节一致）。
+- 全模块 `:client:android:testDebugUnitTest --rerun-tasks` **341 / 0 / 0**（原 338 + 新增 3）、`:app:android:assembleDebug` BUILD SUCCESSFUL（`da474-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da474.sh` 后台运行中 → `D:/work/toolchain/tmp/da474-dc.log`。通过后补 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
