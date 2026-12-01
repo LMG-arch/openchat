@@ -13330,3 +13330,36 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da476-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-08 704 文件、CK-13 扫描面 **1023 文件**零命中、CK-14 OK）。`da476-dc.log`（214 failed）为 `git ls-files` 0xC0000142 宿主瞬时假红，弃用。
 - 决策写入 `docs/decisions-auto.md`，进度断点卡已更新；下一步 commit → `--no-ff` 合回 develop → 补记合并哈希。
 - **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选 D-A-477：`ServerHostScreen` 在 `runModePlan` 不启动本地服务器（显式停止后 / 仅客户端计划）时仍显示「监听地址 127.0.0.1:17650 / 仅本机回环」，与 AC-24 不得虚报运行状态相悖；计划抽纯函数事实视图并加 JVM 判据。
+
+## 2026-12-02 D-A-477 计划：手机服务器管理页在非服务计划下仍虚报监听地址（无 T 编号，Android 客户端；AC-24 / D-A-473 / D-A-475 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接 D-A-475 显式停止成功面：修复后 plan / 偏好回落到 CLIENT_ONLY，但 `ServerHostScreen` 仍以 `plan.bindHost ?: LoopbackEndpoint.HOST` 显示「监听地址 127.0.0.1:17650」「访问范围 仅本机回环 127.0.0.1」，而服务已停止 / 计划不启动任何监听——与 D-A-473 已判定为虚报的失败路径同型，违背 AC-24「不得虚报运行状态」。该页也可从模式选择页在 CLIENT_ONLY 计划下直接进入，属可达路径。
+- **分支**：`feature/T-P8-08-d-a477-server-host-address`。零契约 / AC / CT 改动。
+- **决定（最保守）**：新增纯函数事实视图 `ServerHostFacts.of(plan, port)`：`startsLocalServer == false` → 「未监听任何端口（当前为仅客户端模式）」/「不对外开放：当前为仅客户端模式」；否则按既有口径输出 `bindHost:port` 与回环 / 局域网范围。`ServerHostScreen` 改用该事实视图。不改导航 / 计划 / 偏好 / 通知 / 服务端。
+- **判据计划**：新增 `ServerHostFactsTest` 4 项（CLIENT_ONLY 不虚报；SERVER_ONLY 0.0.0.0 + 局域网；COMBINED 127.0.0.1 + 仅本机；自定义端口）；`ModeSwitchServerTest` 追加 1 项：显式停止成功后从 `state.runModePlan` 派生的事实视图为「未监听」。先红后绿：令 `of` 忽略 `startsLocalServer` → 相关用例失败。
+- **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+## 审查交接 2026-12-02 03:30（第三十一轮 · 火眼眼增量只读审查）
+
+**边界**：不新增 T 任务、不改三件套文档版本、不放宽任何 AC / CT / 契约；需改契约的发现一律停下登记待裁决。本轮无此类发现。全程只读审查源码，未改任何业务代码。
+
+**范围**：基线 `6aac3c8` → 审查 HEAD `fc6a8f4`（当前分支 `feature/T-P8-08-d-a477-server-host-address`），共 20 个新提交。含业务源码仅两组：D-A-475（`33bf0b3`）、D-A-476（`fa63116`），均为 AppViewModel.kt；`9c056a9` 是上轮交接提交，其余 17 个为计划 / 决策 / 门禁 / 合并哈希 / 台账文档。工作区另有 agent 在办 D-A-477 的 WIP（OpenchatRoot.kt / ModeSwitchServerTest.kt / 新增 ServerHostFacts.kt / ServerHostFactsTest.kt），只读观察、未干预、不纳入本轮。
+
+**结论：两组源码改动交叉验证全部闭合，本轮 0 条真实缺陷、0 条交接修复项。**
+
+- **D-A-476（`fa63116`，跨账号隔离面）**：`switchAccount()` 快照 `previousKey`，`!restored && sessions.activeAccount?.key == account.key` 时 `abandonActiveSession()` + `setLastActive(previousKey)`。主审 + 独立复核逐项确认：①`activate()` 唯一抛错点 `registry.find` 在命名空间切换前，早抛时 activeAccount 仍为旧账号、判据 false 不误 abandon；`openLive` 抛错时命名空间已是目标、判据 true 正确 abandon（AppViewModel.kt:2632 / SessionController.kt:33,66-77）。②`previousKey` 取自当时持有效会话的活跃账号，登出为 null 不回退，冷启动据此恢复有效账号，无串号。③`resetTransientState()` 全程不动 `sessions.activeAccount`，快照时机正确（:657-770）。④落 Auth 后 `selectedServer`=目标服，`login()` 经 `currentServer()` 发往目标 baseUrl、`ownsAuth` 阻断迟到结果，无 A/B 凭据错发（:979-980,1228,1304-1305）。⑤`AccountScopedStore` 按 active namespace + `getFor` key 双重校验，abandon 后 deactivate，B 读不到 A 数据。⑥`AccountSwitchRefusedSessionTest` 3 项含活体断言（lastActive 回 alice、alice 会话仍可读、成功切保持 bob）、先红后绿 2 FAILED/3；`MediaSendJobCancellationTest` 断言改 `activeAccount shouldBe null` 与新语义一致。闭合无回归。
+- **D-A-475（`33bf0b3`，模式切换面）**：`stopLocalServer()` 成功回退 plan / 偏好到 CLIENT_ONLY，失败仍 `failMode` 不动 plan。确认：①与 `selectMode` 的 `rollbackMode` 成功路径同收敛到 `CLIENT_ONLY.plan()`，失败侧一回滚一保留，语义一致无冲突（:1121-1125 / :1054-1055）。②停止页另有「进入客户端」入口，`restoreStoredSession` 的 `activeAccount != null` 早返回不受影响（:993,1432）。③`ModePreferences.choose()` 用 `putStringBestEffort`（D-A-350）不崩，生产装配恒注入非 null runtime（OpenchatApplication.kt:15）。④入口 `modeProbeToken++` 使在途 loopback 探测被 `ownsModeProbe` 拒止、不复活 READY（:1111,D-A-377）。⑤`ModeSwitchServerTest` 3 项含新实例读回 store 的活体断言、先红后绿证明非空保证。闭合无回归。
+
+**agent 在办（勿重复交接）**：D-A-477 正修 `ServerHostScreen` 在非服务计划下虚报监听地址（工作区已改 OpenchatRoot.kt + 新增 ServerHostFacts.kt），属 agent 主动实施范围，本轮不重复登记。
+
+**去重提醒**：D-A-475/476 全组、模式切换失败回滚 / 偏好同步家族、stale-response 全家族（23 令牌）、拒绝会话 abandon（D-A-450/476）、账号级跨隔离、成功审计静默、data root、会话恢复、符号链接守卫、治理两步写均已判定闭合，勿重复审计。
+
+**下轮候选（未坐实）**：D-A-477 合回 develop 后先验闭合（注意本轮审查 HEAD `fc6a8f4` 在 D-A-477 feature 分支上，下轮 `fc6a8f4..HEAD` 会看到它的落地提交）；`restoreStoredSession` 的 `registry.find(key) ?: return` 早返回残留 lastActive（疑设计权衡）；governance 两步写跨请求竞态。若 agent 已修上述面，下轮先验证闭合再找新面。
+
+### 2026-12-02 D-A-477 实现与测试证据（门禁进行中）
+- 新增 `client/android/.../mode/ServerHostFacts.kt`：纯函数事实视图 `ServerHostFacts.of(plan, port = LoopbackEndpoint.DEFAULT_PORT)`；`startsLocalServer == false` → `NOT_LISTENING`「未监听任何端口（当前为仅客户端模式）」/ `NOT_REACHABLE`「不对外开放：当前为仅客户端模式」；否则沿用 `bindHost ?: LoopbackEndpoint.HOST` + `port`，`0.0.0.0` → 「局域网可达（需同一网络）」，其余 → 「仅本机回环 127.0.0.1」。
+- `OpenchatRoot.ServerHostScreen` 改用 `ServerHostFacts.of(plan)`，不再在非服务计划下命名地址 / 访问范围；导航 / 计划 / 偏好 / 通知 / 服务端零改动。
+- 新增 `ServerHostFactsTest` **4 项**（CLIENT_ONLY 不虚报；SERVER_ONLY 通配 + 局域网；COMBINED 回环；自定义端口）；`ModeSwitchServerTest` 18 → **19**（显式停止后仍停留 ServerHost，其事实视图必须为「未监听」）。
+- 定向 **23 / 0 / 0**（`da477-target.log` EXIT=0，ServerHostFactsTest 4 + ModeSwitchServerTest 19）；**先红后绿**：删除 `startsLocalServer` 早返回 → 恰 **2 FAILED**（client-only 用例 + 显式停止用例，`da477-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **352 / 0 / 0**（347 → +5）、BUILD SUCCESSFUL（`da477-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da477.sh` 后台运行中 → `D:/work/toolchain/tmp/da477-dc.log`。
