@@ -13147,3 +13147,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 
 ### 下一步
 落骨架（纯函数 + 服务接线 + 2 条判据）→ 定向 → 负向还原（恒 true）→ 全模块 `:server:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-472 实现与判据完成
+- 实现提交 `1b7e707`：`handleStop(startId)` 改用 `stopSelfResult(startId)`；仅当 true 才 `stopForeground(REMOVE)` + `cancel`（抽 `removeForegroundNotification()`），false 时保持服务与前台状态，交由排队 START 渲染；判定经纯函数 `ServerStopPolicy.removeForegroundNotification`。
+- 判据 `ServerStopPolicyTest` **2 / 0 / 0**（`da472-target.log` EXIT=0）；负向恒 true → 恰 **1 FAILED / 2**（`da472-negative.log` EXIT=1）；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **119 / 0 / 0**（117 → +2，`da472-full.log` EXIT=0）。
+- **下一步**：`dev check`（`D:/work/toolchain/tmp/da472-dc.log`，后台运行中）→ 门禁证据 → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
