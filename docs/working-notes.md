@@ -13274,3 +13274,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 1. D-A-472 合回 develop 后，前台通知在「缺失 `EXTRA_USER_INITIATED` 的外部 / 重投递命令」早返回分支遗留的边界（UI 与通知 action 均带该 extra，当前不可达；若后续新增外部入口需复核）。
 2. `selectMode` 失败回滚只改 runModePlan / screen / modeMetadata / modePreferences，未触及 `modeInit`/屏幕导航的其它派生缓存（当前来源页渲染路径已自洽）。
 3. device 偏好跨进程重启播种与服务端实际绑定态的持续一致性（agent 已就 D-A-474 处理同步失败面）。
+- **门禁通过（2026-12-01）**：`da474-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 974/0、contract 23/0、契约 144 文件复现、CK-13 1022 文件零命中）。决策与进度已写入 `decisions-auto.md` / `01-progress.md`；下一步 `--no-ff` 合回 develop 并补记合并哈希，之后下一任务仍为 T-P8-02（B-004 真机缺失）。
