@@ -13205,3 +13205,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da473-dc2.log`：`Ran 974 tests in 641.277s` → `FAILED (failures=66, errors=6)`，72 项全部为 `AssertionError: 3221225794 != 0/1/2` 及 `git ... returned non-zero exit status 3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的夹具环境失败；`dev test unit: FAILED, gate exit 4 (974 test(s), 72 failed)` 后 R16 停止。非代码失败（定向 12/0、全模块 client/android 338/0 已过）。按既有环境瞬时口径弃用。
 - 内存 7.1GB 可用 / 16GB、java+python 进程 5 个，无资源耗尽迹象；按既往做法重跑。后台命令在 600s 上限被杀，本轮改用 7200000ms 上限重跑 → `D:/work/toolchain/tmp/da473-dc3.log`。
 - **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 门禁第三轮（dc3）仍为同一环境瞬时失败，改跑 dc4
+- `da473-dc3.log`：`Ran 974 tests in 413.880s` → `FAILED (failures=129, errors=41)`，失败模式与 dc/dc2 完全同族（`git init -q` 返回 `3221225794` = 0xC0000142 STATUS_DLL_INIT_FAILED）；`dev test unit: FAILED, gate exit 4 (974 test(s), 170 failed)` 后 R16 停止；`server/sample/Bad.kt` 的 CK-08 FAILED 仍是负向自测探针预期输出。三轮失败项数 224 → 72 → 170 波动、改动面零源码差异，判定为宿主机进程创建瞬时故障，非代码缺陷。
+- 手动探针：新建空目录执行 `git init -q` → `init_exit=0`、`git version 2.55.0.windows.3`，证明故障仅出现在门禁高并发时段。
+- 继续按既往口径重跑 → `D:/work/toolchain/tmp/da473-dc4.log`（脚本 `D:/work/toolchain/run-devcheck-da473.sh`，输出名已改 dc4）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
