@@ -152,7 +152,42 @@ class ModeSwitchServerTest {
         vm.state.value.runModePlan.bindHost shouldBe "127.0.0.1"
     }
 
-    private fun viewModel(runtime: ModeRuntime): AppViewModel {
+    @Test
+    fun `a failed start keeps the previous plan so client-only is not blocked`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(
+            startError = "后台服务拒绝启动",
+            stopError = "后台服务拒绝停止",
+        )
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        runtime.started shouldBe 1
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+
+        // Without the rollback this switch would see a serving plan and try to stop a
+        // server that never started; that stop fails and strands the user in server mode.
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        runtime.stopped shouldBe 0
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+    }
+
+    @Test
+    fun `a missing runtime keeps the previous plan`(): Unit = runBlocking {
+        val vm = viewModel(runtime = null)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.modeMessage.shouldBeInstanceOf<UiState.Failure>()
+            .message.contains("没有可用的前台服务运行时") shouldBe true
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+    }
+
+    private fun viewModel(runtime: ModeRuntime?): AppViewModel {
         val store = InMemoryKeyValueStore()
         val scoped = AccountScopedStore(store)
         val registry = Registry(InMemoryKeyValueStore())

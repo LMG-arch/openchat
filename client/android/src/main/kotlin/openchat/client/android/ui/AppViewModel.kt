@@ -1057,6 +1057,10 @@ class AppViewModel(
             return
         }
         val runtime = modeRuntime ?: run {
+            // D-A-471: no start was even attempted, so the plan must stay on the last
+            // confirmed state; otherwise a later client-only switch would try to stop a
+            // server that never started.
+            _state.update { it.copy(runModePlan = previous) }
             failMode("当前环境没有可用的前台服务运行时，无法启动手机服务器")
             return
         }
@@ -1070,6 +1074,10 @@ class AppViewModel(
             runtime.startLocalServer(bindHost, port)
         }
         if (error != null) {
+            // D-A-471: the start/restart failed, so the service is not confirmed running on
+            // this plan. Rolling the plan back keeps the next switch comparing against the
+            // last confirmed state instead of treating a failed start as a live server.
+            _state.update { it.copy(runModePlan = previous) }
             failMode("启动前台服务失败：$error")
             return
         }
