@@ -13102,3 +13102,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 首轮 `da471-dc.log` 在单元阶段以 `FAILED (failures=88, errors=11)` 结束：全部为 `git init` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败，非代码失败（`:client:android` 全量 335 / 0 已过）。按既往环境瞬时口径弃用该轮。
 - 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da471-dc2.log`。
 - **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
+
+### 2026-12-01 D-A-471 门禁通过（da471-dc3.log）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、CK-13 扫描面 1020 文件零命中、CK-14 OK）。`da471-dc.log` / `da471-dc2.log` 均为 `git init` 返回 0xC0000142 的环境瞬时假红，弃用。
+- **下一步**：decisions-auto / 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 开 D-A-472。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
