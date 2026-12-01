@@ -12964,3 +12964,11 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 1. 读 `ServerNotificationTest.kt` 与 `OpenchatServerService.kt` 的 `enterFailed` 调用点，确认 `forFailure` 可达相位。
 2. 最保守修复方向：`forFailure` 仅在 `phase == FAILED` 时复用 `forState`（其文案已声明异常停止 + RESTART），其它相位统一渲染可见失败模型（沿用 D-A-466 `preStartFailure` 语义，rename 为 `failure` 或复用）。
 3. 先红后绿 + 负向还原，跑定向与全模块，再 `dev check`。
+
+### D-A-467 核查结论（2026-12-01）
+- 候选①「forFailure 非 FAILED 相位语义」：`OpenchatServerService.handleStart` 的 `Rejected` 分支（:144）仅可能在 `STARTING` / `STOPPING` 时触发；`enterFailed` 对 `STARTING` 走 `startFailed` → `FAILED`，对 `STOPPING` 不改状态。但 `ServerStateStore.load()` 把 `STARTING` / `RUNNING` / `STOPPING` 全部归一为 `FAILED`（:39-45），服务内 `STOPPING` 仅在 `handleStop` 同步路径短暂存在，`RUNNING` 在 `handleStart` :121 已早返回；因此 `forFailure` 运行期只可能收到 `STOPPED`（D-A-466 已修）或 `FAILED`（文案已正确）。**结论：无可达缺陷，不修改，避免无证据改动。**
+- 候选②「通知 action PendingIntent 的 dataRoot 归属」：`actionPendingIntent` 在 `configureStore` 之后构建（:97 调用 `postNotification`，:87 先 `configureStore`），携带当前进程已确定的根；STOP 入口 `AndroidModeRuntime` 用 `startService`（非 `startForegroundService`），进程重建为 null intent 时 :82 直接 `stopSelf`。**结论：无缺陷。**
+
+### D-A-467 新线索（待实现）
+- `onStartCommand` 每条命令都先 `configureStore(command)`（:87）再按 action 分发。若服务已 `RUNNING`（根 A）时收到携带根 B 的 `ACTION_START`，`handleStart` 在 :121 早返回，但 `stateStore` / `outboxStore` 已被切到根 B；此后 `handleStop` / `onDestroy` 的 `persistState()` 会把生命周期写入根 B 的状态文件，造成跨根状态污染，而运行期仍服务根 A。
+- 下一步：读 `DataRootSelection.choose/stopMayPersist` 与 `configureStore` 全貌，确认最保守修法（活跃期遇到不同根时拒绝切换，或在切换前保持既有根）。
