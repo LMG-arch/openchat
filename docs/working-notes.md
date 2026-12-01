@@ -13077,3 +13077,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 可达危害假设：冷启动 SERVER_ONLY 启动失败（`startForegroundService` 后台限制抛错，`AndroidModeRuntime` 返回错误串）→ plan 仍 SERVER_ONLY、实际无服务；随后选 CLIENT_ONLY 时 `previous.startsLocalServer == true` → 调 `stopLocalServer()`（同样 `startService`，可抛错）→ 失败则 D-A-470 回滚 plan=CLIENT_ONLY 前的 SERVER_ONLY 并 FAILED，客户端模式被一个从未启动的服务持续阻塞。
 - 待核实：`failMode` 对 screen / modeInit 的处理；负向判据设计（start 失败后 `runModePlan.mode` 应保持 previous；runtime null 分支同理）；是否与 `modePreferences.choose(mode)` 已先行落盘产生新的计划态/偏好脱节（D-A-470 已存在，需一并评估最保守处理）。
 - 纪律：先落核查笔记 + 新分支 `feature/T-P8-08-d-a471-start-failure-rollback`，证实可达缺陷再改码；零契约 / AC / CT。
+
+### 2026-12-01 D-A-470 门禁通过，待合并
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da470-dc3.log`，PASS=13；unit 974 / 0、contract 23 / 0、契约 144、CK-10 135 路由 / 63 CLI、CK-08 702、CK-13 1020 零命中、CK-14 OK）。`da470-dc2.log` 无 EXIT 行（中断）已弃用。
+- **下一步**：decisions-auto / 01-progress / working-notes 补记 → commit → `--no-ff` 合回 develop → 建合并注记分支补哈希 → 开 D-A-471。
