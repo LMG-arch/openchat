@@ -13190,3 +13190,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 
 ### 下一步
 落实现 → 定向 → 负向还原（去掉 screen 回滚）→ 全模块 `:client:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 实现与判据完成
+- 实现提交 `6019418`：`selectMode` 进入时快照 `previousPlan` / `previousScreen` / `previousMetadata`；三个失败分支统一 `rollbackMode(...)` 恢复 plan + 来源屏 + 元数据后再 `failMode`；成功路径不变。`StartupSessionRestoreTest` 的 COMBINED 用例原先未注入 `ModeRuntime`（实际走启动失败路径却断言目标页），补 `AlwaysStartedRuntime` 使其真正验证「成功选择后停留在服务器页且不自动恢复会话」，其余断言原样保留。
+- 判据 `ModeSwitchServerTest` 9 → **12**：①停服失败后 `screen` 回到来源页（`ModeSelection`）、plan 仍 SERVER_ONLY、FAILED + 失败文案；②启动失败后 `screen` 仍 `ModeSelection`、plan 仍 CLIENT_ONLY；③COMBINED 就绪后停服失败保留 `modeMetadata` 与 `ServerHost` 屏。定向 **12 / 0 / 0**（`da473-target.log` EXIT=0）；**先红后绿**：`rollbackMode` 只回滚 plan → 恰 **3 FAILED / 12**（`da473-negative.log` EXIT=1），还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **338 / 0 / 0**（335 → +3）+ `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da473-full2.log` EXIT=0；首个 `da473-full.log` 有无关时序用例 `MediaSendJobCancellationTest` 1 项假红，单跑 **0 FAILED**、重跑全量通过）。
+- **下一步**：等 `dev check`（`D:/work/toolchain/tmp/da473-dc.log`，后台运行中）→ 门禁证据 → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
