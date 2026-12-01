@@ -56,6 +56,12 @@ class OpenchatServerService : Service() {
     /** True when this command's root is explicit or already known in this process (D-A-452). */
     private var stopMayPersist = false
 
+    /**
+     * The user explicitly stopped the server. The FAILED state is kept for the next start,
+     * so connectivity callbacks must not render it again (D-A-465).
+     */
+    private var explicitlyStopped = false
+
     private var notificationManager: NotificationManager? = null
     private var addressNotice: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -86,6 +92,8 @@ class OpenchatServerService : Service() {
         // get the explicit visible startup notice (D-A-464); other actions keep the
         // state model so stop still removes a running notification.
         val startsServer = command.action == ACTION_START || command.action == ACTION_RESTART
+        // A new start attempt re-enables notification refreshes after an explicit stop.
+        if (startsServer) explicitlyStopped = false
         postNotification(ServerNotifications.forCommand(lifecycle.state, startsServer))
 
         return when (command.action) {
@@ -199,6 +207,9 @@ class OpenchatServerService : Service() {
     }
 
     private fun handleStop(): Int {
+        // Set before any callback can run: the FAILED phase below survives the stop, and a
+        // connectivity callback must not post its model back into the notification shade.
+        explicitlyStopped = true
         runtime.stop()
         when (lifecycle.state.phase) {
             ServerPhase.STARTING, ServerPhase.RUNNING -> {
@@ -409,7 +420,8 @@ class OpenchatServerService : Service() {
     }.getOrDefault(emptySet())
 
     private fun refreshNotification() {
-        if (lifecycle.state.phase == ServerPhase.STOPPED) return
+        val phase = lifecycle.state.phase
+        if (!ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped)) return
         postNotification(ServerNotifications.forState(lifecycle.state, addressNotice))
     }
 

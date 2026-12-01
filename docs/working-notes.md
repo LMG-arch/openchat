@@ -12867,3 +12867,33 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-464 合并完成（2026-12-01）
 - 合并提交 **`c6aa199`**；门禁 `da464-dc.log` ALL 13 STAGES GREEN / EXIT=0。工作树零未提交改动。
 - **下一步**：从 `develop` 开 `feature/T-P8-08-d-a465-*`，核查通知 restart / stop 动作的 PendingIntent / action 路由路径（是否重复 start、stop 是否漏清通知、restart 是否在无运行时可恢复）。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+## 2026-12-01 D-A-465 计划：FAILED 态下用户停止后，网络回调把通知重新拉起（无 T 编号，通知动作 / 生命周期路径审计）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-463 / D-A-464 的 Android 前台服务通知路径。分支 `feature/T-P8-08-d-a465-notification-intents`（自 develop `acf80f6`）。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实（代码阅读）
+- `handleStop()` 在 `ServerPhase.FAILED` 分支只 `persistState()`，**不改变 lifecycle 状态**（注释「Already failed」），随后 `stopForeground(STOP_FOREGROUND_REMOVE)` + `notificationManager.cancel(...)` + `stopSelf()`。
+- `refreshNotification()` 的唯一守卫是 `if (lifecycle.state.phase == ServerPhase.STOPPED) return`；FAILED 不满足。
+- `onCreate` 注册 `registerDefaultNetworkCallback`，`onAvailable` / `onLost` / `onLinkPropertiesChanged` → `refreshNetwork()` → `refreshNotification()`；回调在 ConnectivityManager 线程触发，可在 `handleStop` 取消通知之后、`onDestroy` 反注册之前到达。
+- 结果：用户在 FAILED 通知上点「停止」（或运维页调用 stop）后，一次网络变更回调就把 FAILED 模型重新 `startForeground`——已停止的服务通知复活；`nextAddressNotice(FAILED, ...)`（D-A-460）还会保留失败原因，正好让通知看起来「仍在运行且失败」。
+
+### 决定（最保守）
+1. `ServerNotifications` 新增纯函数 `shouldRefreshNotification(phase, explicitlyStopped)`：显式停止后一律不再刷新（false），否则仅 STOPPED 不刷新（沿用现状）。
+2. 服务新增 `explicitlyStopped` 字段：`onStartCommand` 对 ACTION_START / ACTION_RESTART 置 false；`handleStop()` 入口置 true。`refreshNotification()` 改用该函数；不改生命周期类型、不改持久化语义（FAILED 仍原样落盘，下次启动仍能看到上次失败原因）、零通知文案变更。
+3. 判据 `ServerNotificationTest` 14 → 19：显式停止后 FAILED / RUNNING / STARTING 均不刷新；未显式停止时 FAILED 仍刷新（D-A-460 语义不变）；STOPPED 始终不刷新。先红后绿（令函数忽略 explicitlyStopped → 显式停止用例 FAILED）。
+
+### 下一步
+落骨架（纯函数 + 服务接线 + 5 条判据）→ 定向 `:server:android:testDebugUnitTest --tests "*ServerNotificationTest"` → 负向 → 全模块 → dev check → commit → 合回 develop。
+
+### D-A-465 实现与判据完成（2026-12-01）
+- 实现：`ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped)`（显式停止后一律 false，否则仅 STOPPED false）；服务新增 `explicitlyStopped`：START / RESTART 命令置 false，`handleStop()` 入口置 true，`refreshNotification()` 改用它。不改生命周期类型 / 持久化语义（FAILED 仍落盘）/ 通知文案，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 判据 `ServerNotificationTest` 14 → **20**（显式停止后 FAILED/RUNNING/STARTING 均不刷新、未停止时 FAILED 仍刷新、STOPPED 永不刷新、刷新决策与模型可见性一致表）。定向 **20 / 0 / 0**（`da465-target.log` / `da465-target2.log` EXIT=0）；负向令函数忽略 `explicitlyStopped` → **恰 3 FAILED / 20**（`da465-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **114 / 0 / 0**（108 → +6，`da465-full.log` EXIT=0）。
+- **下一步**：`dev check` → 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）；D-A-466 候选：失败发生在 `lifecycle.start` 之前（如地址缺失）时 `forFailure` 渲染 STOPPED 隐藏模型，通知被取消且失败原因不可见。
+
+### D-A-465 门禁重跑（2026-12-01）
+- 首轮 `da465-dc.log` 前 11 阶段全 `[PASS]`，阶段 12（CK-13）暖启动 `git ls-files` 返回 `3221225794`（0xC0000142，Windows DLL 初始化失败，环境瞬时）导致 `stage crashed`；按既往口径弃用该轮。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `da465-dc2.log`。
+- **门禁完成**：`da465-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1019 文件零命中、CK-14 OK）。
+- **下一步**：commit 门禁证据 → 合回 `develop`（--no-ff）→ 补记合并哈希 → 更新断点。
