@@ -1180,6 +1180,11 @@ class AppViewModel(
      * screen is what makes the failure visible where the user triggered it.
      */
     private fun rollbackMode(previous: RunModePlan, screen: AppScreen, metadata: ServerMetadata?) {
+        // D-A-474: selectMode persists the user's target mode before the runtime answers.
+        // A synchronous failure rolls the in-memory plan back, so the device-level choice
+        // must follow it; otherwise the next process seeds a plan (and a "current mode")
+        // that never took effect — e.g. client-only while a wildcard server keeps running.
+        modePreferences?.choose(previous.mode)
         _state.update {
             it.copy(runModePlan = previous, screen = screen, modeMetadata = metadata)
         }
