@@ -5905,3 +5905,4 @@
 - **依据**：地址提示只应描述当前运行；成功绑定已证明本次地址可用，旧失败原因必为陈旧信息；清除动作不依赖网络回调到达。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT / 通知文案 / 布局 / 动作改动；仅 Kotlin 源码与单测。
 - **判据实测**：`AddressChangeTest` 11 → **13**（FAILED 继承原因经成功启动清除、实时地址提示经成功启动清除）；定向 **13 / 0 / 0**（`D:/work/toolchain/tmp/da462-target.log` EXIT=0）；**先红后绿**：`startedAddressNotice` 临时改为返回 `previous` → 恰 **2 FAILED / 13**（`da462-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **106 / 0 / 0**（104 → +2，`da462-full.log` EXIT=0）。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da462-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。
