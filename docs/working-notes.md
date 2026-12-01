@@ -13081,3 +13081,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-470 门禁通过，待合并
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da470-dc3.log`，PASS=13；unit 974 / 0、contract 23 / 0、契约 144、CK-10 135 路由 / 63 CLI、CK-08 702、CK-13 1020 零命中、CK-14 OK）。`da470-dc2.log` 无 EXIT 行（中断）已弃用。
 - **下一步**：decisions-auto / 01-progress / working-notes 补记 → commit → `--no-ff` 合回 develop → 建合并注记分支补哈希 → 开 D-A-471。
+
+### 2026-12-01 D-A-470 合并哈希
+- 分支 `feature/T-P8-08-d-a470-stop-rollback` 以 `7c6445f` / `a95df50` / `0cc3a73` / `8fa6f3a` 合回 `develop`，合并提交 **`83cfcad`**；门禁 `da470-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **333 tests / 0 failures**。
+- **下一步**：开 D-A-471 分支 `feature/T-P8-08-d-a471-start-failure-rollback`，先核查 `selectMode` 的 `modeRuntime == null` 与 start/restart 错误分支是否同样不回滚 `runModePlan`，证实可达后按 D-A-470 模式修复 + 先红后绿判据。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
