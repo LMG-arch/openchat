@@ -13060,3 +13060,24 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 
 ### 2026-12-01 D-A-469 合并哈希
 - 分支 `feature/T-P8-08-d-a469-ondestroy-order` 以 `12a1781`（计划与分支状态）/ `c267372`（实现 + 判据）/ `8b7c301`（实现与测试记录）/ `5158f32`（决策与进度）/ `803c6c5`（审查交接）/ `947f1b9`（门禁证据与进度）合回 `develop`，合并提交 **`34fb8dd`**。门禁 `da469-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动；全量 server/android **117 tests / 0 failures**。
+
+### 2026-12-01 D-A-470 实现与判据完成
+- 实现：`selectMode` 切 CLIENT_ONLY 时若 `stopLocalServer()` 返回错误，先 `runModePlan = previous` 再 `failMode`，使下次切换仍按 `previous.startsLocalServer/bindHost` 走 `restartLocalServer` 原子重绑（堵住 SERVER_ONLY wildcard 暴露）。
+- 判据 `ModeSwitchServerTest` 6 → **7**（stop 失败后 plan 仍 SERVER_ONLY；再切 COMBINED → `started==1`、`restarted==1`、`lastRestartHost==127.0.0.1`、plan.bindHost 127.0.0.1）。
+- 定向 **7 / 0 / 0**（`da470-target.log` EXIT=0）；负向去掉回滚 → **恰 1 FAILED / 7**（`da470-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- **下一步**：全模块 `:client:android:testDebugUnitTest` + `:app:android:assembleDebug` → `dev check`（13 段）→ decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-470 续跑：全模块通过，门禁重跑中
+- 已完成：定向 `ModeSwitchServerTest` **7 / 0 / 0**（`da470-target.log`）；负向去掉回滚 → **1 FAILED / 7**（`da470-negative.log`）；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **333 / 0 / 0** + `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da470-full.log`）。
+- 首轮 `da470-dc.log`（16:09 起）输出中断无终结行，按既往环境瞬时口径弃用；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da470-dc2.log`。
+- **下一步**：读 `da470-dc2.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-01 D-A-471 候选预记（未开工，待 D-A-470 合并后启动）
+- 线索：`AppViewModel.selectMode` 在 `modeRuntime == null`（:1059-1062）与 `startLocalServer` / `restartLocalServer` 返回错误（:1072-1075）两个失败分支都只 `failMode(...)`，不回滚 :1027-1035 已提交的 `runModePlan`。与审查交接 SUGGESTION-1 / D-A-470 同构（失败分支必须回滚未经确认的计划态）。
+- 可达危害假设：冷启动 SERVER_ONLY 启动失败（`startForegroundService` 后台限制抛错，`AndroidModeRuntime` 返回错误串）→ plan 仍 SERVER_ONLY、实际无服务；随后选 CLIENT_ONLY 时 `previous.startsLocalServer == true` → 调 `stopLocalServer()`（同样 `startService`，可抛错）→ 失败则 D-A-470 回滚 plan=CLIENT_ONLY 前的 SERVER_ONLY 并 FAILED，客户端模式被一个从未启动的服务持续阻塞。
+- 待核实：`failMode` 对 screen / modeInit 的处理；负向判据设计（start 失败后 `runModePlan.mode` 应保持 previous；runtime null 分支同理）；是否与 `modePreferences.choose(mode)` 已先行落盘产生新的计划态/偏好脱节（D-A-470 已存在，需一并评估最保守处理）。
+- 纪律：先落核查笔记 + 新分支 `feature/T-P8-08-d-a471-start-failure-rollback`，证实可达缺陷再改码；零契约 / AC / CT。
+
+### 2026-12-01 D-A-470 门禁通过，待合并
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da470-dc3.log`，PASS=13；unit 974 / 0、contract 23 / 0、契约 144、CK-10 135 路由 / 63 CLI、CK-08 702、CK-13 1020 零命中、CK-14 OK）。`da470-dc2.log` 无 EXIT 行（中断）已弃用。
+- **下一步**：decisions-auto / 01-progress / working-notes 补记 → commit → `--no-ff` 合回 develop → 建合并注记分支补哈希 → 开 D-A-471。

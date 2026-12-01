@@ -133,6 +133,25 @@ class ModeSwitchServerTest {
             .message.contains("后台服务拒绝停止") shouldBe true
     }
 
+    @Test
+    fun `a failed stop keeps the serving plan so the next switch still rebinds`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+
+        vm.selectMode(AppRunMode.COMBINED)
+
+        runtime.started shouldBe 1
+        runtime.restarted shouldBe 1
+        runtime.lastRestartHost shouldBe "127.0.0.1"
+        vm.state.value.runModePlan.bindHost shouldBe "127.0.0.1"
+    }
+
     private fun viewModel(runtime: ModeRuntime): AppViewModel {
         val store = InMemoryKeyValueStore()
         val scoped = AccountScopedStore(store)
