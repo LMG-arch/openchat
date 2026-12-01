@@ -13106,3 +13106,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-471 门禁通过（da471-dc3.log）
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、CK-13 扫描面 1020 文件零命中、CK-14 OK）。`da471-dc.log` / `da471-dc2.log` 均为 `git init` 返回 0xC0000142 的环境瞬时假红，弃用。
 - **下一步**：decisions-auto / 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 开 D-A-472。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 合并哈希
+- 合并提交 **`69c0651`**（feature/T-P8-08-d-a471-start-failure-rollback → develop，--no-ff）；门禁 `da471-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **335 / 0**。
+- **下一步**：开 D-A-472，候选为服务 `ACTION_STOP` 与 `ACTION_START` 快速连切时 `stopSelf()` 与前台启动的竞态（先落核查笔记，证实可达缺陷再改码）。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
