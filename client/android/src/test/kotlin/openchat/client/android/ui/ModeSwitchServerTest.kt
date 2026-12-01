@@ -264,6 +264,60 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `stopping the server returns plan and device preference to client-only`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime, preferences = preferences)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.stopLocalServer()
+
+        // D-A-475: the stop succeeded, so nothing is listening. The confirmed plan must
+        // not keep claiming a serving mode, and the next process must not seed one.
+        runtime.stopped shouldBe 1
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        vm.state.value.runModePlan.startsLocalServer shouldBe false
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.modeMetadata shouldBe null
+        preferences.mode.value shouldBe AppRunMode.CLIENT_ONLY
+        ModePreferences(store).mode.value shouldBe AppRunMode.CLIENT_ONLY
+    }
+
+    @Test
+    fun `a failed stop keeps the serving plan and the device preference`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime, preferences = preferences)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.stopLocalServer()
+
+        // The wildcard server may still be running; rolling the plan back here would
+        // claim nothing is listening over a live listener (D-A-470 family).
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        vm.state.value.runModePlan.startsLocalServer shouldBe true
+        preferences.mode.value shouldBe AppRunMode.SERVER_ONLY
+        ModePreferences(store).mode.value shouldBe AppRunMode.SERVER_ONLY
+    }
+
+    @Test
+    fun `stopping a combined server keeps the client available`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        vm.stopLocalServer()
+
+        runtime.stopped shouldBe 1
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        vm.state.value.runModePlan.clientEnabled shouldBe true
+        vm.state.value.screen shouldBe AppScreen.ServerHost
+    }
+
+    @Test
     fun `a failed start leaves the device preference on the previous mode`(): Unit = runBlocking {
         val store = InMemoryKeyValueStore()
         val preferences = ModePreferences(store)

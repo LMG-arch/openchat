@@ -1114,9 +1114,15 @@ class AppViewModel(
             failMode("停止前台服务失败：$error")
             return
         }
+        // D-A-475: the stop succeeded, so nothing is listening any more. The confirmed
+        // plan and the device-level choice fall back to client-only together; otherwise
+        // the management page keeps claiming a serving mode (with a LAN address) that no
+        // runtime backs, and the next process seeds a plan for a server the user stopped.
+        modePreferences?.choose(AppRunMode.CLIENT_ONLY)
         recordModeStatus("已请求停止手机服务器")
         _state.update {
             it.copy(
+                runModePlan = AppRunMode.CLIENT_ONLY.plan(),
                 modeInit = ModeInitStatus.IDLE,
                 modeMetadata = null,
                 modeMessage = UiState.Content("已请求停止手机服务器"),
