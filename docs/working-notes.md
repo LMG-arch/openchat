@@ -13325,3 +13325,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da476-dc.log`：unit 阶段 `dev test unit: FAILED, gate exit 4 (969 test(s), 214 failed)`，日志内 206 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败命令为 `git ls-files` / `git --no-replace-objects ls-files` 等夹具调用；非代码缺陷（定向 3/0、全模块 client/android 347/0 已过）。`server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
 - 按既往环境瞬时口径弃用 dc，子 shell 局部 env 重跑 → `D:/work/toolchain/tmp/da476-dc2.log`（脚本 `D:/work/toolchain/run-devcheck-da476-dc2.sh`）。
 - **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-02 D-A-476 门禁通过（da476-dc2.log）与收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da476-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-08 704 文件、CK-13 扫描面 **1023 文件**零命中、CK-14 OK）。`da476-dc.log`（214 failed）为 `git ls-files` 0xC0000142 宿主瞬时假红，弃用。
+- 决策写入 `docs/decisions-auto.md`，进度断点卡已更新；下一步 commit → `--no-ff` 合回 develop → 补记合并哈希。
+- **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选 D-A-477：`ServerHostScreen` 在 `runModePlan` 不启动本地服务器（显式停止后 / 仅客户端计划）时仍显示「监听地址 127.0.0.1:17650 / 仅本机回环」，与 AC-24 不得虚报运行状态相悖；计划抽纯函数事实视图并加 JVM 判据。
