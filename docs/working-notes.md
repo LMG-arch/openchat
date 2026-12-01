@@ -13368,3 +13368,12 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da477-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK）。
 - 分支 `feature/T-P8-08-d-a477-server-host-address` 以 `5c1f3e1` / `83bea83` `--no-ff` 合回 `develop`，合并提交 **`aa2122a`**。工作树零未提交改动。
 - **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：冷启动播种的服务计划与实际监听态一致性（`init` 是否自动启动服务 / 页面是否在未运行时命名地址）。
+
+## 2026-12-02 D-A-478 计划：冷启动播种的服务计划不得虚报监听（无 T 编号，Android 客户端；AC-24 / D-A-477 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接 D-A-477 之后的「冷启动播种计划 vs 实际监听态」候选。
+- **分支**：`feature/T-P8-08-d-a478-cold-start-plan`。零契约 / AC / CT 改动。
+- **可复现缺陷**：`AppViewModel.init` 只把 `runModePlan` 从 `ModePreferences` 播种为上次选择（可能是 SERVER_ONLY / COMBINED），但本进程**从未调用** `modeRuntime.startLocalServer`（全仓仅 `selectMode` 调用）。此时 `ServerHostFacts.of(plan)` 仅看 `plan.startsLocalServer == true` 就命名 `0.0.0.0:17650` / `127.0.0.1:17650` 与访问范围，实际无任何监听——与 D-A-473 / D-A-475 已判定为虚报的失败路径同型，违背 AC-24。冷启动后直接进入「手机服务器管理」即可达。
+- **决定（最保守，仅修正事实陈述，不引入启动期副作用）**：`AppState` 新增 `localServerRunning: Boolean = false`（本进程是否已成功启动/重启本地服务器）。`selectMode` 在 `start/restart` 返回 null 后置 true；切 CLIENT_ONLY 且停止成功置 false；停止失败 / 启动失败保持原值（失败不改变已确认态）。`stopLocalServer` 成功置 false。`init` 保持 false（不在 ViewModel 构造期自动开监听器，避免未经用户动作暴露端口）。`ServerHostFacts.of(plan, port, running)`：`!startsLocalServer` → 既有「仅客户端模式」文案；`startsLocalServer && !running` → 「未监听任何端口（服务器尚未在本进程启动）」/「不对外开放：服务器尚未启动」；`running` → 既有地址文案。`ServerHostScreen` 传 `state.localServerRunning`；模式选择页「当前模式」在服务计划未运行时追加「（本进程未启动）」。
+- **判据计划**：`ServerHostFactsTest` 4 → 6（新增：服务计划未启动不命名地址；CLIENT_ONLY 且 running 也不命名）；`ModeSwitchServerTest` 追加冷启动播种断言（init 后 plan=SERVER_ONLY 但 `localServerRunning=false`，事实视图为未监听；成功启动后为命名）。先红后绿：令 `of` 忽略 `running` → 新用例失败。
+- **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
