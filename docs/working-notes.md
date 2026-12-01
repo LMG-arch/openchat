@@ -13363,3 +13363,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 **23 / 0 / 0**（`da477-target.log` EXIT=0，ServerHostFactsTest 4 + ModeSwitchServerTest 19）；**先红后绿**：删除 `startsLocalServer` 早返回 → 恰 **2 FAILED**（client-only 用例 + 显式停止用例，`da477-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **352 / 0 / 0**（347 → +5）、BUILD SUCCESSFUL（`da477-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da477.sh` 后台运行中 → `D:/work/toolchain/tmp/da477-dc.log`。
+
+### 2026-12-02 D-A-477 门禁通过（da477-dc.log）与收口
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da477-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK）。
+- 分支 `feature/T-P8-08-d-a477-server-host-address` 以 `5c1f3e1` / `83bea83` `--no-ff` 合回 `develop`，合并提交 **`aa2122a`**。工作树零未提交改动。
+- **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：冷启动播种的服务计划与实际监听态一致性（`init` 是否自动启动服务 / 页面是否在未运行时命名地址）。
