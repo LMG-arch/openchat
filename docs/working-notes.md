@@ -13057,3 +13057,6 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da469-dc2.log`；unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1020 文件零命中、CK-14 OK）。
 - decisions-auto「门禁实测」与 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希。
 - 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。审查交接（803c6c5）SUGGESTION-1：D-A-468 stop 失败不回滚 `runModePlan` 致后续 COMBINED 重绑被 RUNNING 早返回忽略（wildcard 暴露）；D-A-469 合并后开 D-A-470 处理。
+
+### 2026-12-01 D-A-469 合并哈希
+- 分支 `feature/T-P8-08-d-a469-ondestroy-order` 以 `12a1781`（计划与分支状态）/ `c267372`（实现 + 判据）/ `8b7c301`（实现与测试记录）/ `5158f32`（决策与进度）/ `803c6c5`（审查交接）/ `947f1b9`（门禁证据与进度）合回 `develop`，合并提交 **`34fb8dd`**。门禁 `da469-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动；全量 server/android **117 tests / 0 failures**。
