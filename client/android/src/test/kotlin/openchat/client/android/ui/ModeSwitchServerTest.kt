@@ -19,6 +19,7 @@ import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.InMemoryKeyValueStore
 import openchat.client.android.data.LiveConnection
+import openchat.client.android.data.ModePreferences
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
@@ -244,11 +245,58 @@ class ModeSwitchServerTest {
         vm.state.value.screen shouldBe AppScreen.ServerHost
     }
 
+    @Test
+    fun `a failed stop restores the device preference to the serving mode`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime, preferences = preferences)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        // The plan is rolled back because the wildcard server is still running. The
+        // device-level choice must follow it; otherwise the next process seeds a
+        // client-only plan (and claims nothing is listening) over that same server.
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        preferences.mode.value shouldBe AppRunMode.SERVER_ONLY
+        ModePreferences(store).mode.value shouldBe AppRunMode.SERVER_ONLY
+    }
+
+    @Test
+    fun `a failed start leaves the device preference on the previous mode`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        val runtime = RecordingModeRuntime(startError = "后台服务拒绝启动")
+        val vm = viewModel(runtime, preferences = preferences)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        preferences.mode.value shouldBe AppRunMode.CLIENT_ONLY
+        ModePreferences(store).mode.value shouldBe AppRunMode.CLIENT_ONLY
+    }
+
+    @Test
+    fun `a missing runtime does not persist a mode that never ran`(): Unit = runBlocking {
+        val store = InMemoryKeyValueStore()
+        val preferences = ModePreferences(store)
+        val vm = viewModel(runtime = null, preferences = preferences)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        // Simulate the next launch seeding the plan from the persisted preference.
+        ModePreferences(store).mode.value shouldBe AppRunMode.CLIENT_ONLY
+    }
+
     private fun viewModel(
         runtime: ModeRuntime?,
         probes: ServerCheckGateway = HangingProbes,
+        store: InMemoryKeyValueStore = InMemoryKeyValueStore(),
+        preferences: ModePreferences = ModePreferences(store),
     ): AppViewModel {
-        val store = InMemoryKeyValueStore()
         val scoped = AccountScopedStore(store)
         val registry = Registry(InMemoryKeyValueStore())
         val sessions = SessionController(
@@ -270,6 +318,7 @@ class ModeSwitchServerTest {
             scope = scope,
             serverChecks = probes,
             modeRuntime = runtime,
+            modePreferences = preferences,
         )
     }
 
