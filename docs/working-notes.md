@@ -13275,3 +13275,12 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 2. `selectMode` 失败回滚只改 runModePlan / screen / modeMetadata / modePreferences，未触及 `modeInit`/屏幕导航的其它派生缓存（当前来源页渲染路径已自洽）。
 3. device 偏好跨进程重启播种与服务端实际绑定态的持续一致性（agent 已就 D-A-474 处理同步失败面）。
 - **门禁通过（2026-12-01）**：`da474-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 974/0、contract 23/0、契约 144 文件复现、CK-13 1022 文件零命中）。决策与进度已写入 `decisions-auto.md` / `01-progress.md`；下一步 `--no-ff` 合回 develop 并补记合并哈希，之后下一任务仍为 T-P8-02（B-004 真机缺失）。
+
+## 2026-12-02 D-A-475 计划：显式停止后运行模式计划与设备偏好必须回落到客户端模式（无 T 编号）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造）；承接审查交接 2026-12-01 23:22 候选③「device 偏好跨进程重启播种与服务端实际绑定态的持续一致性」。
+- **分支**：`feature/T-P8-08-d-a475-stop-mode-preference`。零契约 / AC / CT 改动。
+- **可复现缺陷**：`AppViewModel.stopLocalServer()` 成功停止后只把 `modeInit = IDLE`、`modeMetadata = null`、写状态文案，**不更新 `runModePlan`，也不更新 `modePreferences`**。项目自身不变量（D-A-470/471 建立）：`runModePlan` = 最后一次被运行时确认的计划态。显式停止后服务已不在运行，plan 却仍宣称 `startsLocalServer=true`；设备偏好仍停在 serving，进程重启 `init` 按偏好播种 serving plan。用户在服务器管理页看到「运行模式：服务器模式 / 监听地址 0.0.0.0:7443 / 访问范围：局域网可达」而实际无监听（AC-24 不得虚报状态）；重启后再 `selectMode(CLIENT_ONLY)` 会对一个从未运行的 serving plan 再发一次停止。
+- **决定**：停止成功后 `modePreferences?.choose(AppRunMode.CLIENT_ONLY)` 并把 `runModePlan = AppRunMode.CLIENT_ONLY.plan()`；停止失败维持既有 `failMode`（plan / 偏好不动，服务可能仍在跑）。不改 screen、不改服务端、不改契约。
+- **判据计划**：`ModeSwitchServerTest` 15 → 18：①成功停止后 plan / 偏好 / 重启播种均为 CLIENT_ONLY 且 stopped==1；②停止失败后 plan / 偏好仍 SERVER_ONLY、modeInit=FAILED；③COMBINED 成功停止后 clientEnabled 保持 true。
+- **下一步**：改 `AppViewModel.stopLocalServer()` → 加三条测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
