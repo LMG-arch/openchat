@@ -1094,3 +1094,4 @@
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da479-dc3.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件、CK-10 135 路由 / 63 CLI、CK-08 704 文件、CK-13 扫描面 1025 文件零命中、CK-14 OK）。前两轮 `dc` / `dc2` 为 0xC0000142 宿主瞬时假红，按既往口径弃用。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一加固候选：`restoreStoredSession` 的 `registry.find(key) ?: return` 早返回残留 lastActive（审查交接 2026-12-02 候选，先甄别是否设计权衡）。
+- **D-A-479 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a479-probe-failure-listening` 合回 `develop`，合并提交 **`6e23b24`**；门禁 `da479-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
