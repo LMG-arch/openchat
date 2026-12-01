@@ -25,6 +25,7 @@ import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.client.android.mode.AppRunMode
+import openchat.client.android.mode.ModeRuntime
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -162,7 +163,17 @@ class StartupSessionRestoreTest {
         store = fixture.store,
         momentDrafts = MomentDraftStore(fixture.scoped),
         scope = scope,
+        // D-A-473: selecting a serving mode must actually succeed here; without a
+        // runtime the switch now rolls the screen back and this test would only be
+        // observing a failed start rather than the host page it wants to check.
+        modeRuntime = AlwaysStartedRuntime,
     )
+
+    private object AlwaysStartedRuntime : ModeRuntime {
+        override fun startLocalServer(bindHost: String, port: Int): String? = null
+        override fun restartLocalServer(bindHost: String, port: Int): String? = null
+        override fun stopLocalServer(): String? = null
+    }
 
     private class Fixture(
         val store: KeyValueStore,

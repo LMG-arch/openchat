@@ -1023,7 +1023,10 @@ class AppViewModel(
         val probeToken = ++modeProbeToken
         modePreferences?.choose(mode)
         val plan = mode.plan(port)
-        val previous = _state.value.runModePlan
+        val before = _state.value
+        val previous = before.runModePlan
+        val previousScreen = before.screen
+        val previousMetadata = before.modeMetadata
         _state.update {
             it.copy(
                 runModePlan = plan,
@@ -1045,7 +1048,10 @@ class AppViewModel(
                     // the next switch to a serving mode would compare against the
                     // client-only plan and send a plain start the RUNNING service ignores,
                     // leaving the wildcard listener exposed.
-                    _state.update { it.copy(runModePlan = previous) }
+                    // D-A-473: also restore the origin screen. The client-only target is
+                    // the server-selection page, which renders no mode banner, so keeping
+                    // it would hide this failure while a LAN-wide server keeps running.
+                    rollbackMode(previous, previousScreen, previousMetadata)
                     failMode("停止前台服务失败：$error")
                     return
                 }
@@ -1059,8 +1065,10 @@ class AppViewModel(
         val runtime = modeRuntime ?: run {
             // D-A-471: no start was even attempted, so the plan must stay on the last
             // confirmed state; otherwise a later client-only switch would try to stop a
-            // server that never started.
-            _state.update { it.copy(runModePlan = previous) }
+            // server that never started. D-A-473: restore the origin screen too, so the
+            // failure lands on a page that renders it (and the server-host page never
+            // shows a listen address derived from a rolled-back plan).
+            rollbackMode(previous, previousScreen, previousMetadata)
             failMode("当前环境没有可用的前台服务运行时，无法启动手机服务器")
             return
         }
@@ -1077,7 +1085,8 @@ class AppViewModel(
             // D-A-471: the start/restart failed, so the service is not confirmed running on
             // this plan. Rolling the plan back keeps the next switch comparing against the
             // last confirmed state instead of treating a failed start as a live server.
-            _state.update { it.copy(runModePlan = previous) }
+            // D-A-473: restore the origin screen and its metadata with the plan.
+            rollbackMode(previous, previousScreen, previousMetadata)
             failMode("启动前台服务失败：$error")
             return
         }
@@ -1163,6 +1172,18 @@ class AppViewModel(
     }
 
     private fun ownsModeProbe(probeToken: Int): Boolean = probeToken == modeProbeToken
+
+    /**
+     * D-A-473: a failed mode switch restores the whole confirmed view — plan, origin
+     * screen and the still-live server's metadata — before the failure is reported.
+     * The target screens do not all render [UiState.modeMessage]; restoring the origin
+     * screen is what makes the failure visible where the user triggered it.
+     */
+    private fun rollbackMode(previous: RunModePlan, screen: AppScreen, metadata: ServerMetadata?) {
+        _state.update {
+            it.copy(runModePlan = previous, screen = screen, modeMetadata = metadata)
+        }
+    }
 
     private fun failMode(message: String) {
         recordModeStatus(message)
