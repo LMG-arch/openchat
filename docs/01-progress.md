@@ -1095,3 +1095,8 @@
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一加固候选：`restoreStoredSession` 的 `registry.find(key) ?: return` 早返回残留 lastActive（审查交接 2026-12-02 候选，先甄别是否设计权衡）。
 - **D-A-479 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a479-probe-failure-listening` 合回 `develop`，合并提交 **`6e23b24`**；门禁 `da479-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-480 甄别：restoreStoredSession 早返回不清理 lastActive（无 T 编号，triage only）
+- 核实 `Registry.removeAccount` 全仓无调用点；`AppViewModel.removeServer` 对被移除服务器上的活跃账号先 `signOut()`（`SessionController.signOut` 已 `clearLastActive()`），其余情况下 `lastActive` 恒等于活跃账号；`Registry.find` 在索引不可解析时同样返回 null（D-A-409），此时清除标记会在一次瞬时解码失败后永久丢失仍可恢复的账号。
+- **决定**：不新增清除逻辑，保持 fail-closed；可读且确实缺失的账号仅来自外部篡改 / 旧版本残留，代价仅为每次冷启动一次本地读取并落登录页，重新登录后 `activate()` 自愈。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-480。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。

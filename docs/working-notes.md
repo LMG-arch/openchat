@@ -13407,3 +13407,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 第二轮门禁 `da479-dc2.log` 仍 EXIT=4：`dev test unit: FAILED, gate exit 4 (974 test(s), 77 failed)`，日志内 69 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败均为 `git init -q` / `git ls-files` 夹具环境瞬时故障；另有 `server/sample/Bad.kt` / `leak.md` 负向自测探针预期输出（当前不存在、工作树干净）。按既往口径弃用，已子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da479-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da479-dc3.sh`）。
 - **门禁通过（da479-dc3.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK。`da479-dc.log`（13F+4E）/ `da479-dc2.log`（77F、69 处 0xC0000142）均为宿主 `git init` / `git ls-files` 瞬时夹具假红，按既往口径弃用。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a479-probe-failure-listening` 以 `317343d` / `8d6de64` / `8958838` / `76f7970` 经 `--no-ff` 合回 `develop`，合并提交 **`6e23b24`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-480 甄别：restoreStoredSession 早返回不清理 lastActive（无 T 编号，triage only）
+- 核实 `removeAccount` 无调用点、`removeServer` 对活跃服务器先 `signOut()`（已 `clearLastActive`）、其余情况 `lastActive` 恒等于活跃账号；`Registry.find` 在索引不可读时同样返回 null（D-A-409），此时清除标记会在瞬时解码失败后永久丢失可恢复账号。判定为设计权衡，不新增清除逻辑。详见 `docs/decisions-auto.md` D-A-480。
+- **下一加固候选**：`restoreStoredSession` 成功恢复后只更新 state，不复核 `sessions.activeAccount` 与 `selectedServer` 的服务器一致性（若 `lastActive` 的 serverId 与活跃账号不匹配会怎样）——先甄别；或继续从审查交接 2026-12-01 23:22 候选①②中选取。
