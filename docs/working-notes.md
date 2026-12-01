@@ -13284,3 +13284,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定**：停止成功后 `modePreferences?.choose(AppRunMode.CLIENT_ONLY)` 并把 `runModePlan = AppRunMode.CLIENT_ONLY.plan()`；停止失败维持既有 `failMode`（plan / 偏好不动，服务可能仍在跑）。不改 screen、不改服务端、不改契约。
 - **判据计划**：`ModeSwitchServerTest` 15 → 18：①成功停止后 plan / 偏好 / 重启播种均为 CLIENT_ONLY 且 stopped==1；②停止失败后 plan / 偏好仍 SERVER_ONLY、modeInit=FAILED；③COMBINED 成功停止后 clientEnabled 保持 true。
 - **下一步**：改 `AppViewModel.stopLocalServer()` → 加三条测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
+
+### 2026-12-02 D-A-475 实现与测试证据（门禁进行中）
+- `AppViewModel.stopLocalServer()` 成功分支在 `recordModeStatus` 前 `modePreferences?.choose(AppRunMode.CLIENT_ONLY)`，状态更新同时 `runModePlan = AppRunMode.CLIENT_ONLY.plan()`；停止失败分支保持 `failMode`（plan / 偏好不动，服务可能仍在跑）。
+- 边角：`stopLocalServer` 在 plan 已是 CLIENT_ONLY 时早返回（无运行时启动），不触发本修复；显式停止只可能来自 serving plan，语义自洽。
+- `ModeSwitchServerTest` 15 → **18**：①SERVER_ONLY 成功停止后 `stopped==1`、plan CLIENT_ONLY / `startsLocalServer=false`、`modeInit=IDLE`、metadata null、内存与重新读出的偏好均 CLIENT_ONLY；②停止失败后 plan / 偏好仍 SERVER_ONLY、`modeInit=FAILED`；③COMBINED 成功停止后 plan CLIENT_ONLY 且 `clientEnabled=true`、屏幕保持 `ServerHost`。
+- 定向 `ModeSwitchServerTest` **18 / 0 / 0**（`da475-target.log` EXIT=0）；**先红后绿**：删除新增的 `choose` + `runModePlan` 两行 → **恰 2 FAILED / 18**（`da475-negative.log` / `da475-target.log` EXIT=1），备份还原后 `cmp` **BOTH_RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **344 / 0 / 0**（341 → +3）、BUILD SUCCESSFUL（`da475-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da475.sh` 后台运行中 → `D:/work/toolchain/tmp/da475-dc.log`。
