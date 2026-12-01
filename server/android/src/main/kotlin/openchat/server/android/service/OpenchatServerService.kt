@@ -24,6 +24,7 @@ import openchat.server.android.lifecycle.ServerLifecycle
 import openchat.server.android.lifecycle.ServerNotificationAction
 import openchat.server.android.lifecycle.ServerNotifications
 import openchat.server.android.lifecycle.ServerPhase
+import openchat.server.android.lifecycle.ServerStopPolicy
 import openchat.server.android.runtime.AndroidServerRuntime
 import openchat.server.android.runtime.KtorAndroidServerRuntime
 import openchat.server.android.runtime.ServerMetadataRuntime
@@ -107,7 +108,7 @@ class OpenchatServerService : Service() {
         return when (command.action) {
             ACTION_START -> handleStart(command)
             ACTION_RESTART -> handleRestart(command)
-            ACTION_STOP -> handleStop()
+            ACTION_STOP -> handleStop(startId)
             else -> {
                 stopSelf(startId)
                 START_NOT_STICKY
@@ -218,7 +219,7 @@ class OpenchatServerService : Service() {
         return handleStart(restartIntent)
     }
 
-    private fun handleStop(): Int {
+    private fun handleStop(startId: Int): Int {
         // Set before any callback can run: the FAILED phase below survives the stop, and a
         // connectivity callback must not post its model back into the notification shade.
         explicitlyStopped = true
@@ -239,7 +240,17 @@ class OpenchatServerService : Service() {
         // (D-A-452): the write would land in the default root while the real root keeps
         // its stale RUNNING record. Only clean up the notification in that case.
         if (stopMayPersist) persistState()
-        // The user explicitly stopped the server: remove the ongoing notification.
+        // stopSelfResult only ends the service while this stop is still the latest start
+        // request. A newer start already queued (fast mode switch) owns the service and
+        // needs the foreground status it is about to re-render, so the foreground
+        // notification is only removed when the service is really ending (D-A-472).
+        if (ServerStopPolicy.removeForegroundNotification(stopSelfResult(startId))) {
+            removeForegroundNotification()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun removeForegroundNotification() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -247,8 +258,6 @@ class OpenchatServerService : Service() {
             stopForeground(true)
         }
         notificationManager?.cancel(ServerNotifications.NOTIFICATION_ID)
-        stopSelf()
-        return START_NOT_STICKY
     }
 
     private fun enterFailed(reason: String) {
