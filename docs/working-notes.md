@@ -12977,3 +12977,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 核查结论：上述两个交接候选均无可达缺陷（详见 `docs/decisions-auto.md` D-A-467）。新线索「RUNNING 时异根 START」经核查不可达：生产接线无调用方传 dataRoot；UI 固定默认端口且只走 `AndroidModeRuntime.startLocalServer`。登记为设计权衡，不写代码。
 - 合并提交 **`025dea9`**（feature/T-P8-08-d-a467-failure-phase → develop，--no-ff）；合并前分支含 `e01aa47` / `bf2f5e3` / `da482e5` / `490aa33`。本补记经 `feature/T-P8-08-d-a467-merge-note` 合回。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一候选（新审计面，未开工）：Android 客户端 `ServerNotificationPermission` / 通知渠道创建在 API 26 以下与缺失渠道的降级路径；或服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序（若复核证明可达缺陷再开分支，先落核查笔记）。
+
+## 2026-12-01 D-A-468 开工：切换运行模式不停止/不重启已运行的本地服务器（无 T 编号，Android 客户端运行模式路径；AC-24）
+
+### 任务口径
+- 分支 `feature/T-P8-08-d-a468-mode-switch-server`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 已坐实事实
+- `ModeSelectionScreen` 的三种模式入口都调用 `AppViewModel.selectMode(mode)`（`OpenchatRoot.kt:1332-1377`），运行中也可从 `ServerHost` 返回该页再选别的模式。
+- `selectMode` 在 `!plan.startsLocalServer` 分支只更新状态并 `restoreStoredSession()`，从不调用 `runtime.stopLocalServer()`（`AppViewModel.kt:1035-1039`）。因此从 SERVER_ONLY / COMBINED 切到 CLIENT_ONLY 后，前台服务继续监听（SERVER_ONLY 时是 `0.0.0.0` 局域网可达），而界面显示「仅客户端：本机不监听任何端口」。
+- 两个「会启动服务器」的模式互切（SERVER_ONLY↔COMBINED）也只调用一次 `startLocalServer`；服务 `handleStart` 在 RUNNING 时幂等早返回（`OpenchatServerService.kt:121-124`），监听地址仍是旧模式的（切到 COMBINED 仍对局域网暴露 0.0.0.0）。
+- 服务已支持单条 `ACTION_RESTART` 原子重启（先停 runtime 再按新地址启动），无需 STOP+START 两条意图竞态。
+
+### 决定（最保守）
+1. `ModeRuntime` 新增 `restartLocalServer(bindHost, port)`；`AndroidModeRuntime` 映射到现有 `OpenchatServerService.restartIntent`，不新增服务 action / 契约。
+2. `selectMode`：新计划不启动服务器且旧计划启动过 → 直接调用 `runtime.stopLocalServer()`（失败 `failMode`），否则保持「未启动本地服务器」；新旧计划都启动但 `bindHost` 不同 → `restartLocalServer`，相同 → 原 `startLocalServer`（幂等重应用）。
+3. 不改 `RunModePlan` / 模式定义 / 端口默认值 / `stopLocalServer()` 公共入口 / 通知语义。
+
+### 下一步
+落实现 + 新增 `ModeSwitchServerTest`（模式切换判据）→ 定向 → 负向还原 → 全模块 → `dev check` → 决策与进度 → 合回 develop。
