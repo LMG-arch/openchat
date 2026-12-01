@@ -66,6 +66,7 @@ import openchat.client.android.media.formatVoiceDuration
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.LoopbackEndpoint
 import openchat.client.android.mode.ModeInitStatus
+import openchat.client.android.mode.ServerHostFacts
 import openchat.client.android.mode.ServerNotificationPermission
 import openchat.client.android.moments.MomentFeed
 import openchat.client.android.ui.theme.LocalThemeDefinition
@@ -1401,17 +1402,16 @@ private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
 @Composable
 private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
     val plan = state.runModePlan
-    val bindHost = plan.bindHost ?: LoopbackEndpoint.HOST
-    val port = LoopbackEndpoint.DEFAULT_PORT
+    // D-A-477: an explicit stop falls back to client-only, and this page is also reachable
+    // from mode selection under a client-only plan. Never name an address or a reach
+    // scope for a plan that starts no local server (AC-24).
+    val facts = ServerHostFacts.of(plan)
     val startServer = rememberServerStartAction(vm, plan.mode)
     PageColumn(title = "手机服务器") {
         LabeledValue("运行状态", state.modeInit.label)
         LabeledValue("运行模式", plan.mode.label)
-        LabeledValue("监听地址", "$bindHost:$port")
-        LabeledValue(
-            "访问范围",
-            if (bindHost == "0.0.0.0") "局域网可达（需同一网络）" else "仅本机回环 127.0.0.1",
-        )
+        LabeledValue("监听地址", facts.listeningAddress)
+        LabeledValue("访问范围", facts.reach)
         LabeledValue("存储", "数据统一收拢在手机服务器数据根目录内，备份输出目录在根目录之外")
         LabeledValue("常驻通知", "运行期间显示不可隐藏的通知；异常停止不会误报消息已送达")
         LabeledValue("服务器 ID", state.modeMetadata?.serverId ?: "启动后由服务器公布")

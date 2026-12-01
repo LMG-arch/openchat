@@ -30,6 +30,7 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.ModeInitStatus
 import openchat.client.android.mode.ModeRuntime
+import openchat.client.android.mode.ServerHostFacts
 import openchat.contracts.model.FederationStatus
 import openchat.contracts.model.MediaLimits
 import openchat.contracts.model.RegistrationPolicy
@@ -282,6 +283,22 @@ class ModeSwitchServerTest {
         vm.state.value.modeMetadata shouldBe null
         preferences.mode.value shouldBe AppRunMode.CLIENT_ONLY
         ModePreferences(store).mode.value shouldBe AppRunMode.CLIENT_ONLY
+    }
+
+    @Test
+    fun `an explicit stop leaves no listening address on the server page`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.stopLocalServer()
+
+        // D-A-477: the page stays on ServerHost, so its address and reach rows must be
+        // derived from the stopped plan. Naming 127.0.0.1:17650 here would claim a
+        // listener that does not exist (AC-24).
+        val facts = ServerHostFacts.of(vm.state.value.runModePlan)
+        facts.listeningAddress shouldBe ServerHostFacts.NOT_LISTENING
+        facts.reach shouldBe ServerHostFacts.NOT_REACHABLE
     }
 
     @Test
