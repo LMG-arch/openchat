@@ -12944,3 +12944,7 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现 + 判据已提交 `d401f76`；决策记录已提交 `556e12c`。
 - 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台启动 `dev check` → `D:/work/toolchain/tmp/da466-dc.log`。
 - **下一步**：读 `da466-dc.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0，补 decisions-auto「门禁实测」行与 01-progress 记录，commit，`--no-ff` 合回 develop，补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### 2026-12-01 D-A-466 合并完成
+- 合并提交 **`90a20fa`**；门禁 `da466-dc.log` ALL 13 STAGES GREEN / EXIT=0；全量 server/android 116 tests / 0 failures。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。下一候选（审查交接）：验证 `forFailure` 在非 FAILED 相位的 text / action 语义一致性；通知 action PendingIntent 在 STOP 后进程重建的 dataRoot 归属。
