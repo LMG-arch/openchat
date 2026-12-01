@@ -117,6 +117,31 @@ class ServerNotificationTest {
     }
 
     @Test
+    fun `pre-start failure stays visible although the lifecycle is still stopped`() {
+        // An invalid/missing listen address fails before lifecycle.start, so the phase is
+        // still STOPPED. Its state model is hidden; posting it would cancel the startup
+        // notice and hide the only diagnostic from the user (D-A-466).
+        val reason = "监听地址无效或缺失，无法启动"
+        val model = ServerNotifications.forFailure(state(ServerPhase.STOPPED), reason)
+
+        assertFalse(ServerNotifications.forState(state(ServerPhase.STOPPED)).visible)
+        assertTrue(model.visible)
+        assertTrue(model.ongoing)
+        assertNotEquals(ServerNotificationModel.HIDDEN, model)
+        assertEquals(reason, model.addressNotice)
+    }
+
+    @Test
+    fun `pre-start failure offers restart and names the problem without claiming success`() {
+        val model = ServerNotifications.forFailure(state(ServerPhase.STOPPED), "监听地址无效或缺失，无法启动")
+
+        assertEquals(ServerNotificationAction.RESTART, model.action)
+        assertTrue(model.title.contains("启动失败"))
+        assertTrue(model.text.contains("监听地址"))
+        assertFalse(model.text.contains("已送达"))
+    }
+
+    @Test
     fun `startup notice is visible before any state is loaded`() {
         val model = ServerNotifications.forStartup()
 

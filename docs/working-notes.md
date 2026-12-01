@@ -12917,3 +12917,30 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 治理两步写（GovernanceRoutes.kt:421-538 / ModerationService.kt:84-94/251-252/314-326）：同事务 + 公平写锁 + 单连接 + 条件更新兜底；幂等键仅审计为已登记设计权衡（D-A-395/397/448），D-A-442/448 结论成立。
 
 **去重提醒（勿重复交接）**：通知家族 D-A-459~465、成功审计静默、data root 生命周期、会话过期恢复、stale-response 全家族、草稿 best-effort、媒体发送 job 取消、符号链接守卫家族、治理两步写、`restoreStoredSession` 均已判定闭合 / 无缺陷。D-A-466（失败发生在 `lifecycle.start` 之前时 `forFailure` 渲染 STOPPED 隐藏模型、通知取消且失败原因不可见）agent 已主动开分支实施，本轮不重复作为缺陷交接，下轮先验证其闭合再找新面（候选：`forFailure` 在非 FAILED 相位 text 与 action 语义一致性、通知 action PendingIntent 在 STOP 后进程重建的 dataRoot 归属）。
+
+## 2026-12-01 D-A-466 实现与判据完成（无 T 编号，Android 前台服务通知路径；T-P8-02 仍受 B-004 缺席）
+
+### 任务口径
+- 承接 D-A-465；分支 `feature/T-P8-08-d-a466-prestart-failure`（含审查交接 `f6ab733`）。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `handleStart` 在 `parseAddress(intent) == null` 时调用 `enterFailed("监听地址无效或缺失，无法启动")`，此时生命周期仍是 STOPPED（全新进程或 STOP 后再启动），`enterFailed` 的 `when` 不改状态。
+- `forFailure(STOPPED, reason)` 旧实现 = `forState(STOPPED, reason)` = `HIDDEN`；`postNotification` 对不可见模型只 `cancel`，不 `startForeground`。结果：用户刚点启动，启动通知被取消、服务退出前台、失败原因完全不可见，服务仍以普通后台服务存活。
+- 该路径不经 `lifecycle.start`，因此 `startFailed` / `crash` 都不可用，不能靠状态迁移修复（改状态机面过大）。
+
+### 决定（最保守）
+1. `ServerNotifications.forFailure`：当 `forState(state)` 不可见（即 STOPPED）时返回可见的 `preStartFailure(reason)`；其余相位保持原行为（`forFailure(STARTING)` 与 `forState(STARTING, reason)` 相等的既有判据不变）。
+2. `preStartFailure` 模型：标题「星语手机服务器启动失败」、text「未能启动：请在应用内检查监听地址后重试」、ongoing、action RESTART、`addressNotice = reason`；不声称送达。
+3. 服务零改动（`enterFailed` 已统一调用 `forFailure`）；不改生命周期类型 / 持久化语义 / 通知渠道；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+### 判据
+- `ServerNotificationTest` 20 → **22**：STOPPED 下 forFailure 可见 / ongoing / 非 HIDDEN 且携带原因；RESTART 动作、标题含「启动失败」、text 含「监听地址」且不含「已送达」。
+- 定向 **22 / 0 / 0**（`da466-target.log` EXIT=0）；负向还原旧一行实现 → **恰 2 FAILED / 22**（`da466-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **116 / 0 / 0**（114 → +2，`da466-full.log` EXIT=0）。
+
+### 下一步
+`dev check` → 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### 2026-12-01 续跑状态（D-A-466）
+- 实现 + 判据已提交 `d401f76`；决策记录已提交 `556e12c`。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台启动 `dev check` → `D:/work/toolchain/tmp/da466-dc.log`。
+- **下一步**：读 `da466-dc.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0，补 decisions-auto「门禁实测」行与 01-progress 记录，commit，`--no-ff` 合回 develop，补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
