@@ -1108,3 +1108,4 @@
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da481-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件、CK-07 135 路由、CK-10 135 路由 / 63 CLI、CK-08 704 文件、CK-13 扫描面 1027 文件零命中、CK-14 OK）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-481 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a481-process-viewmodel` 以 `2738d96`（实现）/ `187ca42`（测试证据）/ `8a8fb36`（决策）/ `6c69aa8`（门禁证据与进度）/ `ccf613f`（门禁结果笔记）经 `--no-ff` 合回 `develop`，合并提交 **`7bb7066`**。门禁 `da481-dc.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **358 tests / 0 failures**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
