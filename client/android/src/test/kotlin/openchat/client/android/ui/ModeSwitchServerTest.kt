@@ -9,7 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import openchat.client.android.core.ApiResult
 import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountScopedStore
@@ -27,6 +29,9 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.ModeInitStatus
 import openchat.client.android.mode.ModeRuntime
+import openchat.contracts.model.FederationStatus
+import openchat.contracts.model.MediaLimits
+import openchat.contracts.model.RegistrationPolicy
 import openchat.contracts.model.ServerMetadata
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -187,7 +192,62 @@ class ModeSwitchServerTest {
         vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
     }
 
-    private fun viewModel(runtime: ModeRuntime?): AppViewModel {
+    @Test
+    fun `a failed stop keeps the origin screen so the failure is visible`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.go(AppScreen.ModeSelection)
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        // The client-only target is the server-selection page, which renders no mode
+        // banner. Staying there would hide the failure while the wildcard listener
+        // keeps running; the origin page shows both the failed status and the message.
+        vm.state.value.screen shouldBe AppScreen.ModeSelection
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.modeMessage.shouldBeInstanceOf<UiState.Failure>()
+            .message.contains("后台服务拒绝停止") shouldBe true
+    }
+
+    @Test
+    fun `a failed start keeps the origin screen so the failure is visible`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(startError = "后台服务拒绝启动")
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        // A rolled-back plan must not leave the user on the server-host page, which
+        // would render a listen address derived from the client-only plan.
+        vm.state.value.screen shouldBe AppScreen.ModeSelection
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+    }
+
+    @Test
+    fun `a failed stop keeps the live combined server metadata`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime, probes = ReadyProbes)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(5_000) { while (vm.state.value.modeInit != ModeInitStatus.READY) delay(10) }
+        val live = vm.state.value.modeMetadata
+        live?.serverId shouldBe "srv-d-a-473"
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        // The optimistic update clears the metadata; rolling the plan back without it
+        // would make the management page deny the id of the server still running.
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.COMBINED
+        vm.state.value.modeMetadata shouldBe live
+        vm.state.value.screen shouldBe AppScreen.ServerHost
+    }
+
+    private fun viewModel(
+        runtime: ModeRuntime?,
+        probes: ServerCheckGateway = HangingProbes,
+    ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val scoped = AccountScopedStore(store)
         val registry = Registry(InMemoryKeyValueStore())
@@ -208,7 +268,7 @@ class ModeSwitchServerTest {
             store = store,
             momentDrafts = MomentDraftStore(scoped),
             scope = scope,
-            serverChecks = HangingProbes,
+            serverChecks = probes,
             modeRuntime = runtime,
         )
     }
@@ -250,6 +310,28 @@ class ModeSwitchServerTest {
     /** Combined mode probes the loopback endpoint; keep it pending so no state races the assertions. */
     private object HangingProbes : ServerCheckGateway {
         override suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> = awaitCancellation()
+    }
+
+    /** Answers the loopback probe so a combined server can reach READY with metadata. */
+    private object ReadyProbes : ServerCheckGateway {
+        override suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> =
+            ApiResult.Success(
+                ServerMetadata(
+                    serverId = "srv-d-a-473",
+                    displayName = "本机手机服务器",
+                    baseUrl = baseUrl,
+                    certFingerprint = "ff",
+                    serverVersion = "1.0.0",
+                    contractVersion = "1.0.0",
+                    federation = FederationStatus(enabled = false, disabledNoticeEnabled = true),
+                    registration = RegistrationPolicy(selfEnabled = true),
+                    media = MediaLimits(
+                        maxFileBytes = 1_048_576,
+                        maxVoiceSeconds = 60,
+                        storageBytesPerAccount = 1_048_576,
+                    ),
+                ),
+            )
     }
 }
 

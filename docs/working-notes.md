@@ -13170,3 +13170,44 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-472 合并哈希
 - 分支 `feature/T-P8-08-d-a472-stop-start-race`（`c0b7a57` / `1b7e707` / `c520b6f` / `213e092` / `80bf1fc` / `2fdec7d`）以 `--no-ff` 合回 `develop`，合并提交 **`2121660`**；门禁 `da472-dc4.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 server/android **119 tests / 0 failures**。工作树零未提交改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下轮候选（审查交接 19:13 未坐实项）：`selectMode` 失败回滚后 `modeInit` / `screen` 与回滚 plan 的自洽性；device 级偏好与 plan 脱节的重启播种面。按「先证实再修」，不得放宽 AC / CT。
+
+## 2026-12-01 D-A-473 开工：失败的运行模式切换必须回滚屏幕，否则失败提示不可见（无 T 编号，Android 客户端运行模式 UI；AC-24）
+
+### 任务口径
+- 承接上轮审查交接候选②「`selectMode` 失败回滚后 `modeInit` / `screen` 与回滚 plan 的自洽性」。分支 `feature/T-P8-08-d-a473-failure-screen-rollback`。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `selectMode` 先乐观更新 `screen = ServerHost/ServerSelection`，失败分支只回滚 `runModePlan`，`screen` 停留在目标页。
+- `ServerSelectionScreen`（OpenchatRoot.kt:133-175）**不渲染 `state.modeMessage` / `modeInit`**：`SERVER_ONLY → CLIENT_ONLY` 停止失败时，用户被送到服务器选择页，界面无任何失败提示，而 `0.0.0.0` 监听器仍在运行——静默失败，与 AC-24「失败不得虚报」相悖。
+- 启动失败时同样停留在 `ServerHost`，且该页用 `plan.bindHost ?: LoopbackEndpoint.HOST` 推断地址：回滚为 CLIENT_ONLY 后仍显示「监听地址 127.0.0.1:7443」，属虚报。
+- 首轮乐观更新清空 `modeMetadata`；回滚 plan 而不回滚 metadata 会让仍在运行的 COMBINED 服务器 ID / 指纹在管理页显示为「启动后由服务器公布」。
+
+### 决定（最保守）
+1. `selectMode` 进入时快照 `previousPlan` / `previousScreen` / `previousMetadata`；三个失败分支统一调用 `rollbackMode(...)` 恢复三者，再 `failMode(...)`（保持 FAILED 状态与失败文案）。
+2. 成功路径行为零改动（客户端模式成功仍进入 `ServerSelection`）。
+3. 新增判据：失败后 `screen` 回到来源页（该页渲染 `MessageBanner`）、失败后保留 COMBINED 的 `modeMetadata`；`ModeSwitchServerTest` 9 → **12**。
+4. 零路由 / 字段 / 错误码 / 事件 / 契约 / AC / CT 改动。
+
+### 下一步
+落实现 → 定向 → 负向还原（去掉 screen 回滚）→ 全模块 `:client:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 实现与判据完成
+- 实现提交 `6019418`：`selectMode` 进入时快照 `previousPlan` / `previousScreen` / `previousMetadata`；三个失败分支统一 `rollbackMode(...)` 恢复 plan + 来源屏 + 元数据后再 `failMode`；成功路径不变。`StartupSessionRestoreTest` 的 COMBINED 用例原先未注入 `ModeRuntime`（实际走启动失败路径却断言目标页），补 `AlwaysStartedRuntime` 使其真正验证「成功选择后停留在服务器页且不自动恢复会话」，其余断言原样保留。
+- 判据 `ModeSwitchServerTest` 9 → **12**：①停服失败后 `screen` 回到来源页（`ModeSelection`）、plan 仍 SERVER_ONLY、FAILED + 失败文案；②启动失败后 `screen` 仍 `ModeSelection`、plan 仍 CLIENT_ONLY；③COMBINED 就绪后停服失败保留 `modeMetadata` 与 `ServerHost` 屏。定向 **12 / 0 / 0**（`da473-target.log` EXIT=0）；**先红后绿**：`rollbackMode` 只回滚 plan → 恰 **3 FAILED / 12**（`da473-negative.log` EXIT=1），还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **338 / 0 / 0**（335 → +3）+ `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da473-full2.log` EXIT=0；首个 `da473-full.log` 有无关时序用例 `MediaSendJobCancellationTest` 1 项假红，单跑 **0 FAILED**、重跑全量通过）。
+- **下一步**：等 `dev check`（`D:/work/toolchain/tmp/da473-dc.log`，后台运行中）→ 门禁证据 → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 门禁首轮环境失败与重跑
+- 首轮 `da473-dc.log` 在 [7/13] 单元阶段 `FAILED, gate exit 4 (969 test(s), 224 failed)` 后按 R16 停止：失败项全为 `git init` / `git ls-files` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败；日志中 `server/sample/Bad.kt` 的 CK-08 `FAILED exit 4` 为负向自测探针预期输出（工作树 `git status` 干净、该路径不存在）。按既往环境瞬时口径弃用该轮。
+- 已用子 shell 局部 env（python313 + `PYTHONPATH` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da473-dc2.log`（脚本 `D:/work/toolchain/run-devcheck-da473.sh`）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 门禁第二轮（dc2）仍为环境瞬时失败
+- `da473-dc2.log`：`Ran 974 tests in 641.277s` → `FAILED (failures=66, errors=6)`，72 项全部为 `AssertionError: 3221225794 != 0/1/2` 及 `git ... returned non-zero exit status 3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的夹具环境失败；`dev test unit: FAILED, gate exit 4 (974 test(s), 72 failed)` 后 R16 停止。非代码失败（定向 12/0、全模块 client/android 338/0 已过）。按既有环境瞬时口径弃用。
+- 内存 7.1GB 可用 / 16GB、java+python 进程 5 个，无资源耗尽迹象；按既往做法重跑。后台命令在 600s 上限被杀，本轮改用 7200000ms 上限重跑 → `D:/work/toolchain/tmp/da473-dc3.log`。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 门禁第三轮（dc3）仍为同一环境瞬时失败，改跑 dc4
+- `da473-dc3.log`：`Ran 974 tests in 413.880s` → `FAILED (failures=129, errors=41)`，失败模式与 dc/dc2 完全同族（`git init -q` 返回 `3221225794` = 0xC0000142 STATUS_DLL_INIT_FAILED）；`dev test unit: FAILED, gate exit 4 (974 test(s), 170 failed)` 后 R16 停止；`server/sample/Bad.kt` 的 CK-08 FAILED 仍是负向自测探针预期输出。三轮失败项数 224 → 72 → 170 波动、改动面零源码差异，判定为宿主机进程创建瞬时故障，非代码缺陷。
+- 手动探针：新建空目录执行 `git init -q` → `init_exit=0`、`git version 2.55.0.windows.3`，证明故障仅出现在门禁高并发时段。
+- 继续按既往口径重跑 → `D:/work/toolchain/tmp/da473-dc4.log`（脚本 `D:/work/toolchain/run-devcheck-da473.sh`，输出名已改 dc4）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
