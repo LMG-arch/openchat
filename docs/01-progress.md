@@ -1101,3 +1101,10 @@
 - **决定**：不新增清除逻辑，保持 fail-closed；可读且确实缺失的账号仅来自外部篡改 / 旧版本残留，代价仅为每次冷启动一次本地读取并落登录页，重新登录后 `activate()` 自愈。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-480。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-480 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a480-stale-last-active`（`35f223a` 甄别文档）合回 `develop`，合并提交 **`d399154`**。仅文档改动，无需重跑门禁。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-481 Activity 重建丢弃 AppViewModel 但保留 Application 级会话（无 T 编号，Android 客户端）
+- **问题 / 决定**：`OpenchatRoot` 以 `remember { AppViewModel(...) }` 创建 UI 状态，配置变更重建 Activity / composition 会生成新 VM，而 Application 级 `SessionController` 仍保留活跃账号与 live 连接，导致用户被踢回模式选择页且旧轮询悬挂。修复：新增 `ProcessSingleton<T>`，`AppContainer` 缓存并暴露 `viewModel`，`OpenchatRoot` 改用 `container.viewModel`；不改导航 / 会话 / 模式逻辑。详见 `docs/decisions-auto.md` D-A-481。
+- **判据**：新增 `ProcessSingletonTest` **2 / 0 / 0**（同一实例且工厂一次；8 线程并发只创建一次）；定向 **2 / 0 / 0**（`da481-target.log`）；先红后绿令 `get()` 每次 `create()` → **2 FAILED / 2**，还原后工作树干净；全模块 **358 / 0 / 0**（356 → +2，`da481-full.log`）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da481-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件、CK-07 135 路由、CK-10 135 路由 / 63 CLI、CK-08 704 文件、CK-13 扫描面 1027 文件零命中、CK-14 OK）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。

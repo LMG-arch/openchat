@@ -17,7 +17,10 @@ import openchat.client.android.data.SessionController
 import openchat.client.android.data.SharedPreferencesKeyValueStore
 import openchat.client.android.data.SyncPollingConnection
 import openchat.client.android.data.ThemePreferences
+import openchat.client.android.media.AndroidVoicePlayer
+import openchat.client.android.media.AndroidVoiceRecorder
 import openchat.client.android.mode.ModeRuntime
+import openchat.client.android.ui.AppViewModel
 
 /**
  * Manual dependency container (kept explicit instead of a DI framework).
@@ -61,4 +64,30 @@ class AppContainer(
             )
         },
     )
+
+    private val viewModelSingleton = ProcessSingleton {
+        AppViewModel(
+            api = api,
+            sessions = sessions,
+            registry = registry,
+            drafts = drafts,
+            credentials = agentCredentials,
+            network = network,
+            store = store,
+            momentDrafts = momentDrafts,
+            scope = scope,
+            voiceRecorder = AndroidVoiceRecorder(appContext),
+            voicePlayer = AndroidVoicePlayer(appContext),
+            modePreferences = modePreferences,
+            modeRuntime = modeRuntime,
+        )
+    }
+
+    /**
+     * UI state belongs to the process, not to one Activity: a configuration change
+     * recreates the composition but must not rebuild the view model while the
+     * Application-scoped [sessions] keep the active account and live connection
+     * (D-A-481).
+     */
+    val viewModel: AppViewModel get() = viewModelSingleton.get()
 }
