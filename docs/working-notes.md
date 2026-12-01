@@ -13052,3 +13052,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 建议负向验证：ModeSwitchServerTest 增例——SERVER_ONLY(start 成功) → CLIENT_ONLY(stopError 非 null，断言 modeInit=FAILED 且 `runModePlan.mode` 仍 SERVER_ONLY) → COMBINED(断言 `runtime.restarted==1`、`lastRestartHost==127.0.0.1`、`started` 不再增)；负向先红（不回滚时 restarted=0）后绿。
 
 去重提醒：D-A-466/468/469 主路径、成功审计静默、data root 生命周期、会话恢复、stale-response 家族、草稿 best-effort、媒体 job 取消、符号链接守卫、通知 FAILED 原因家族（含 preStartFailure 语义）均已判定无缺陷，勿重复。下轮候选（未坐实）：serving→client→serving 快速连切的 stopSelf/start 竞态；通知 action PendingIntent 在 STOP 后进程重建的 dataRoot 归属。
+
+### 2026-12-01 D-A-469 门禁完成与合并
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da469-dc2.log`；unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1020 文件零命中、CK-14 OK）。
+- decisions-auto「门禁实测」与 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。审查交接（803c6c5）SUGGESTION-1：D-A-468 stop 失败不回滚 `runModePlan` 致后续 COMBINED 重绑被 RUNNING 早返回忽略（wildcard 暴露）；D-A-469 合并后开 D-A-470 处理。
