@@ -173,6 +173,14 @@ data class AppState(
     val screen: AppScreen = AppScreen.ModeSelection,
     /** Run-mode plan for this process (T-P7-03 / spec C31, C34). */
     val runModePlan: RunModePlan = AppRunMode.CLIENT_ONLY.plan(),
+    /**
+     * Whether this process has successfully started (or restarted) the local server.
+     *
+     * D-A-478: [runModePlan] is seeded from the persisted preference on cold start, but
+     * no server is started in that constructor path. Only a confirmed start may be
+     * reported as a listening state (AC-24).
+     */
+    val localServerRunning: Boolean = false,
     val modeInit: ModeInitStatus = ModeInitStatus.IDLE,
     val modeMetadata: ServerMetadata? = null,
     val modeMessage: UiState<String>? = null,
@@ -1059,6 +1067,8 @@ class AppViewModel(
             } else {
                 recordModeStatus("${mode.label}：未启动本地服务器")
             }
+            // D-A-478: confirmed client-only means nothing is listening in this process.
+            _state.update { it.copy(localServerRunning = false) }
             restoreStoredSession()
             return
         }
@@ -1090,6 +1100,9 @@ class AppViewModel(
             failMode("启动前台服务失败：$error")
             return
         }
+        // D-A-478: only a start/restart that returned no error may be reported as a
+        // listening server; the seeded cold-start plan alone is not evidence.
+        _state.update { it.copy(localServerRunning = true) }
         recordModeStatus("${mode.label}：已请求启动手机服务器（$bindHost:$port）")
         val loopback = plan.loopbackBaseUrl
         if (plan.clientEnabled && loopback != null) {
@@ -1123,6 +1136,7 @@ class AppViewModel(
         _state.update {
             it.copy(
                 runModePlan = AppRunMode.CLIENT_ONLY.plan(),
+                localServerRunning = false,
                 modeInit = ModeInitStatus.IDLE,
                 modeMetadata = null,
                 modeMessage = UiState.Content("已请求停止手机服务器"),
