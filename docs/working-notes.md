@@ -12897,3 +12897,23 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `da465-dc2.log`。
 - **门禁完成**：`da465-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1019 文件零命中、CK-14 OK）。
 - **合并完成（2026-12-01）**：合并提交 **`f23306b`**；门禁 `da465-dc2.log` ALL 13 STAGES GREEN / EXIT=0；工作树零未提交改动。下一 T 仍为 T-P8-02（B-004 缺席）；下一候选 D-A-466（失败发生在 `lifecycle.start` 之前时 `forFailure` 渲染 STOPPED 隐藏模型，通知被取消且失败原因不可见）。
+
+## 审查交接 2026-12-01 10:47
+
+**边界**：本段为只读增量审查记录，不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；本轮无需改契约事项，无待裁决登记。
+
+**审查范围**：基线 `1df6e7e` → 审查 HEAD `f23306b`（develop），新提交中含源码改动的是通知家族 D-A-459~465 共 7 组（server/android 前台服务通知生命周期 + client/android 通知权限）。审查期间 agent 已推进到 `feature/T-P8-08-d-a466-prestart-failure`（HEAD `f506565`）。
+
+**交叉验证结论：0 条新缺陷，无需修复交接项。**
+- 上轮交接 SUGGESTION-1（refreshNetwork 清 FAILED subText）已闭合：D-A-460 `nextAddressNotice` 在 FAILED 保留 current；D-A-461 `enterFailed` 写 `addressNotice` 并新增 `forFailure` seam；D-A-465 `shouldRefreshNotification` 阻止显式停止后网络回调把通知重新拉起。三处负向均先红后绿，无回归。
+- D-A-459：`created.start()` 抛错时内层 `runCatching { created.stop() }` 释放已部分启动的引擎后原样重抛，端口 / 线程不泄漏。
+- D-A-462：成功绑定后 `startedAddressNotice = null` 清掉上一轮失败原因，RUNNING 通知不再长期显示陈旧错误。
+- D-A-463：`rememberServerStartAction` 在 API>=33 且未授予 POST_NOTIFICATIONS 时先请求再启动，回调无论结果都 `selectMode`，不阻断服务器；运行模式页与手机服务器页两个入口已接线。
+- D-A-464：`forStartup()` 保证在 state/outbox I/O 之前 `startForeground`，消除慢盘 / 大 outbox 越过前台启动窗口被系统杀进程的风险；STOP 路径仍不 startForeground。
+- D-A-465：`explicitlyStopped` 在 STOP 置 true、START/RESTART 置 false，`refreshNotification` 全相位覆盖（STOPPED 永不刷新、FAILED 未停止仍刷新），负向 3 项真红。
+
+**深度复核（无缺陷）**：
+- `restoreStoredSession()`（AppViewModel.kt:992-1001）：四处早返回均在 `switchTo`/`activate` 之前，失败路径 `abandonActiveSession()` 清理内存态；进程重启内存态全新；切换器取 `registry.accounts()` 而非 `lastActive`。无残留不可用账号、无跨账号污染。
+- 治理两步写（GovernanceRoutes.kt:421-538 / ModerationService.kt:84-94/251-252/314-326）：同事务 + 公平写锁 + 单连接 + 条件更新兜底；幂等键仅审计为已登记设计权衡（D-A-395/397/448），D-A-442/448 结论成立。
+
+**去重提醒（勿重复交接）**：通知家族 D-A-459~465、成功审计静默、data root 生命周期、会话过期恢复、stale-response 全家族、草稿 best-effort、媒体发送 job 取消、符号链接守卫家族、治理两步写、`restoreStoredSession` 均已判定闭合 / 无缺陷。D-A-466（失败发生在 `lifecycle.start` 之前时 `forFailure` 渲染 STOPPED 隐藏模型、通知取消且失败原因不可见）agent 已主动开分支实施，本轮不重复作为缺陷交接，下轮先验证其闭合再找新面（候选：`forFailure` 在非 FAILED 相位 text 与 action 语义一致性、通知 action PendingIntent 在 STOP 后进程重建的 dataRoot 归属）。
