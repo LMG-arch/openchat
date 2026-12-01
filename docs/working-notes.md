@@ -13297,3 +13297,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da475-dc.log`：unit 阶段 `FAILED, gate exit 4 (974 test(s), 108 failed)`；`da475-dc2.log`：`FAILED, gate exit 4 (969 test(s), 224 failed)`。两轮失败项均为 `git init -q` / `git ls-files -z` / `git --no-replace-objects ...` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）及由此派生的 `AssertionError: 3221225794 != 0` / `Lists differ` 夹具失败，非代码缺陷（D-A-475 定向 18/0、全模块 client/android 344/0 已过）。日志中 `server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
 - 按既往环境瞬时口径弃用 dc / dc2；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da475-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da475-dc3.sh`）。
 - **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-02 D-A-475 门禁通过（da475-dc3.log）与合并哈希
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da475-dc3.log`；unit **974 / 0**、contract **23 / 0**、契约 **144 文件**逐字节复现、CK-07 **135 路由**、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 **1022 文件**零命中、CK-14 OK）。`da475-dc.log`（108 failed）/ `da475-dc2.log`（224 failed）均为 `git init` 0xC0000142 环境瞬时假红，按既往口径弃用。
+- 决策写入 `docs/decisions-auto.md`（D-A-475 条目），进度断点卡已更新。
+- 分支 `feature/T-P8-08-d-a475-stop-mode-preference` 已 `--no-ff` 合回 `develop`，合并提交 **`194c58a`**（分支提交链 `292dfd0` / `33bf0b3` / `580a55d` / `8d364f5` / `1a7ae0b` / `fd44b88`）。工作树零未提交改动。
+- **下一步**：无 T 任务可推进——下一任务编号仍为 **T-P8-02**（受 B-004 真机缺失阻塞，缺席不伪造）。后续轮次继续从增量审查 / 缺陷审计中选取无 T 编号的加固项，一次一项，落盘即提交。候选新面（审查交接 2026-12-01 23:22）：① 前台通知在缺失 `EXTRA_USER_INITIATED` 的外部 / 重投递命令早返回分支的边界（当前不可达）；② `selectMode` 失败回滚未触及的其它派生缓存；③ device 偏好与服务端实际绑定态的持续一致性（D-A-475 已处理显式停止面，可审「异常退出 / 崩溃后偏好与真实绑定态」）。
