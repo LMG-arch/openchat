@@ -13166,3 +13166,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-472 门禁通过（da472-dc4.log）
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由齐、CK-10 135 路由 / 63 CLI、CK-08 **704 文件**、CK-13 扫描面 **1022 文件**零命中、CK-14 OK）。
 - decisions-auto（D-A-472 门禁实测）与 01-progress 已补。**下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-472 合并哈希
+- 分支 `feature/T-P8-08-d-a472-stop-start-race`（`c0b7a57` / `1b7e707` / `c520b6f` / `213e092` / `80bf1fc` / `2fdec7d`）以 `--no-ff` 合回 `develop`，合并提交 **`2121660`**；门禁 `da472-dc4.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 server/android **119 tests / 0 failures**。工作树零未提交改动。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下轮候选（审查交接 19:13 未坐实项）：`selectMode` 失败回滚后 `modeInit` / `screen` 与回滚 plan 的自洽性；device 级偏好与 plan 脱节的重启播种面。按「先证实再修」，不得放宽 AC / CT。
