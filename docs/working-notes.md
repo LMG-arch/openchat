@@ -12835,3 +12835,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 落骨架（纯函数 + 两处 UI 接线 + 2 条判据）→ `:client:android:testDebugUnitTest --tests "*ServerNotificationPermissionTest"` → 负向 → `:client:android:testDebugUnitTest` → `:app:android:assembleDebug` 编译验证 → dev check → commit → 合回 develop。
+
+### D-A-463 实现与判据完成（2026-12-01）
+- 实现：`ServerNotificationPermission.requiredPermission(sdkInt)`（API ≥ 33 → `POST_NOTIFICATIONS`，否则 null）；`OpenchatRoot.kt` 新增 `rememberServerStartAction(vm, mode)`：需要且未授予时 `RequestPermission` 拉起，回调（无论结果）执行 `vm.selectMode(mode)`；不授予不阻断启动；接线到运行模式页「选择此模式」与手机服务器页「启动 / 重启」。
+- 判据 `ServerNotificationPermissionTest` **2 / 0**（定向 `da463-target.log` EXIT=0）；负向 `requiredPermission` 恒 null → **恰 1 FAILED / 2**（`da463-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **326 / 0 / 0**（`da463-full.log` EXIT=0）；`:app:android:assembleDebug` 成功（同一 log）。
+- **下一步**：`dev check` 后台运行中（`da463-dc.log`，`b0c2r2k3b`）→ 通过后 commit 门禁证据 → 更新 01-progress / decisions-auto → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。

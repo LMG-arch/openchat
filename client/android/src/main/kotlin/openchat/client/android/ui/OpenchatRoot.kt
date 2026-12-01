@@ -66,6 +66,7 @@ import openchat.client.android.media.formatVoiceDuration
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.LoopbackEndpoint
 import openchat.client.android.mode.ModeInitStatus
+import openchat.client.android.mode.ServerNotificationPermission
 import openchat.client.android.moments.MomentFeed
 import openchat.client.android.ui.theme.LocalThemeDefinition
 import openchat.client.android.ui.theme.ThemeAppearance
@@ -1320,11 +1321,39 @@ private fun parseAccountIds(raw: String): List<String> =
 // ------------------------------------------------------------------ run mode
 
 /**
+ * Starts a mode, first asking for the notification permission the on-going phone-server
+ * notification needs on Android 13+ (D-A-463).
+ *
+ * Starting is never blocked on the grant: a denial only hides the notification, while
+ * refusing to start would remove the server entirely. The request therefore runs first and
+ * the start follows either way.
+ */
+@Composable
+private fun rememberServerStartAction(vm: AppViewModel, mode: AppRunMode): () -> Unit {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        vm.selectMode(mode)
+    }
+    return {
+        val required = ServerNotificationPermission.requiredPermission(Build.VERSION.SDK_INT)
+        when {
+            required == null -> vm.selectMode(mode)
+            context.checkSelfPermission(required) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED -> vm.selectMode(mode)
+            else -> permission.launch(required)
+        }
+    }
+}
+
+/**
  * Startup and mode-selection page (T-P7-03 / spec 9.2): three entries, the current
  * initialization state and the last status persisted by the previous run.
  */
 @Composable
 private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
+    val startActions = AppRunMode.entries.associateWith { rememberServerStartAction(vm, it) }
     PageColumn(title = "星语 · 运行模式") {
         LabeledValue("当前模式", state.runModePlan.mode.label)
         LabeledValue("初始化状态", state.modeInit.label)
@@ -1339,7 +1368,7 @@ private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
                     Text(mode.label, style = MaterialTheme.typography.titleMedium)
                     Text(mode.description, style = MaterialTheme.typography.bodySmall)
                     Button(
-                        onClick = { vm.selectMode(mode) },
+                        onClick = { startActions.getValue(mode)() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (mode == state.runModePlan.mode) "重新应用此模式" else "选择此模式")
@@ -1374,6 +1403,7 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
     val plan = state.runModePlan
     val bindHost = plan.bindHost ?: LoopbackEndpoint.HOST
     val port = LoopbackEndpoint.DEFAULT_PORT
+    val startServer = rememberServerStartAction(vm, plan.mode)
     PageColumn(title = "手机服务器") {
         LabeledValue("运行状态", state.modeInit.label)
         LabeledValue("运行模式", plan.mode.label)
@@ -1390,7 +1420,7 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
         MessageBanner(state.modeMessage)
         if (plan.startsLocalServer) {
             Button(
-                onClick = { vm.selectMode(plan.mode) },
+                onClick = startServer,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("启动 / 重启手机服务器") }
             OutlinedButton(
