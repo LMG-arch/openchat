@@ -17,6 +17,7 @@ import openchat.server.android.lifecycle.AddressChangeDetector
 import openchat.server.android.lifecycle.LifecycleChange
 import openchat.server.android.lifecycle.nextAddressNotice
 import openchat.server.android.lifecycle.startAddressNotice
+import openchat.server.android.lifecycle.startedAddressNotice
 import openchat.server.android.lifecycle.NetworkSnapshot
 import openchat.server.android.lifecycle.ServerAddress
 import openchat.server.android.lifecycle.ServerLifecycle
@@ -149,6 +150,10 @@ class OpenchatServerService : Service() {
         return when (val result = runtime.start(address, module)) {
             is ServerStartResult.Started -> {
                 lifecycle.started(result.address)
+                // A notice inherited from the failed previous attempt no longer describes
+                // the server that just bound successfully; drop it before re-rendering
+                // so the RUNNING notification does not keep showing that error (D-A-462).
+                addressNotice = startedAddressNotice(addressNotice)
                 persistState()
                 refreshNotification()
                 START_NOT_STICKY
