@@ -13412,3 +13412,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 核实 `removeAccount` 无调用点、`removeServer` 对活跃服务器先 `signOut()`（已 `clearLastActive`）、其余情况 `lastActive` 恒等于活跃账号；`Registry.find` 在索引不可读时同样返回 null（D-A-409），此时清除标记会在瞬时解码失败后永久丢失可恢复账号。判定为设计权衡，不新增清除逻辑。详见 `docs/decisions-auto.md` D-A-480。
 - **下一加固候选**：`restoreStoredSession` 成功恢复后只更新 state，不复核 `sessions.activeAccount` 与 `selectedServer` 的服务器一致性（若 `lastActive` 的 serverId 与活跃账号不匹配会怎样）——先甄别；或继续从审查交接 2026-12-01 23:22 候选①②中选取。
 - **合并（2026-12-02）**：D-A-480 以 `35f223a` 经 `--no-ff` 合回 `develop`，合并提交 **`d399154`**。仅文档改动。
+
+## 2026-12-02 D-A-481 计划：Activity 重建会丢弃 AppViewModel 但保留 Application 级会话（无 T 编号，Android 客户端）
+
+- **分支**：`feature/T-P8-08-d-a481-process-viewmodel`。零契约 / 路由 / 字段 / AC / CT 改动。
+- **可复现缺陷**：`OpenchatRoot` 用 `remember { AppViewModel(...) }` 创建 VM；`MainActivity` 未声明 `configChanges`，旋转 / uiMode 等配置变更会重建 Activity 与 composition → 新 VM。`AppContainer`（Application 级）里的 `SessionController` 仍保留 `activeAccount` 与 live 连接，而新 VM 的 `_state.activeAccount=null`、`screen` 回到 ModeSelection：用户无操作被踢回模式选择页，且旧 live 轮询连接在后台悬挂；若此后选 SERVER_ONLY/COMBINED 不会调用 `restoreStoredSession`，悬挂连接直到进程结束。与 `AppContainer` 注释「One instance per process」及 D-A-450 会话恢复语义相悖。
+- **决定（最保守）**：把 VM 所有权上移到 Application 级容器：新增纯 `ProcessSingleton<T>`（懒创建 + 双重检查，JVM 可测），`AppContainer.viewModel` 经它缓存；`OpenchatRoot` 改用 `container.viewModel`，不再 `remember` 创建。VM 构造参数全部来自容器 / appContext，无新增依赖；进程死亡时容器与 VM 一同重建，语义不变。不改导航 / 会话 / 模式逻辑。
+- **判据计划**：新增 `ProcessSingletonTest` 2 项（同一实例且工厂只调用一次；并发首次访问只创建一次）。定向 → 先红后绿（令 get() 每次 create）→ 全模块 + assembleDebug → `dev check` → 决策 / 进度 → commit → 合回 develop。
+- **下一步**：落实现与测试。
