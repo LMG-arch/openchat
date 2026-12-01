@@ -13235,3 +13235,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 
 ### 下一步
 落实现 → 定向 → 负向还原（去掉 `choose(previous.mode)`）→ 全模块 `:client:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop。
+
+### 2026-12-01 D-A-474 实现与判据（进行中）
+- `rollbackMode(...)` 首行新增 `modePreferences?.choose(previous.mode)`（AppViewModel.kt:1187），三条同步失败路径（停止失败 / 启动-重启失败 / 无运行时）回滚 plan 的同时恢复设备级偏好；异步回环探测失败不回滚（START 已被接受，保留目标偏好与 plan 一致，符合 D-A-471 语义）。
+- `ModeSwitchServerTest` 12 → **15**：①停止失败后内存偏好与重新从 store 读出的偏好均为 SERVER_ONLY；②启动失败后两者均保持 CLIENT_ONLY；③无运行时失败后新 `ModePreferences(store)`（模拟重启播种）读出 CLIENT_ONLY。测试 helper 新增 `store` / `preferences` 参数。
+- 下一步：定向测试 → 负向还原（删 `choose(previous.mode)`）→ 全模块 `:client:android:testDebugUnitTest --rerun-tasks` + `:app:android:assembleDebug` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop。
