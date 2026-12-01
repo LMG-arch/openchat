@@ -13092,3 +13092,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 决定：两个失败分支都先 `runModePlan = previous` 再 `failMode`；不新增独立「实际绑定态」字段（最小改动、可 JVM 单测）；不改 `modePreferences.choose` 落盘（偏好是用户意图，非运行态；初始 plan 由偏好播种属既有设计，不在本项扩大）。
 - 判据计划 `ModeSwitchServerTest` 7 → **9**：①startError + stopError 下 SERVER_ONLY 启动失败后 plan 仍 CLIENT_ONLY，再选 CLIENT_ONLY 不调 stop（stopped==0）且 IDLE；②`modeRuntime == null` 时选 SERVER_ONLY 失败后 plan 仍 CLIENT_ONLY。负向：移除两处回滚 → 两例红。
 - 零契约 / AC / CT；边界仅 `AppViewModel.selectMode` 与 `ModeSwitchServerTest`。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 实现与判据完成
+- 实现提交 `d61ffef`：两个失败分支（`modeRuntime == null`、`startLocalServer`/`restartLocalServer` 返回错误）先回滚 `runModePlan = previous` 再 `failMode`。
+- 判据 `ModeSwitchServerTest` 7 → **9**（启动失败后 plan 保持 CLIENT_ONLY 且再选 CLIENT_ONLY 不停服；`modeRuntime == null` 时 plan 保持 CLIENT_ONLY）；定向 **9 / 0 / 0**（`da471-target.log`）；负向删除两处回滚 → 恰 **2 FAILED / 9**（`da471-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **335 / 0 / 0**（333 → +2）+ `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da471-full.log` EXIT=0）。
+- **下一步**：`dev check`（`da471-dc.log`，后台运行中）→ 补门禁证据到 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
