@@ -12,6 +12,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
 import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountScopedStore
@@ -387,6 +388,25 @@ class ModeSwitchServerTest {
         ModePreferences(store).mode.value shouldBe AppRunMode.CLIENT_ONLY
     }
 
+    @Test
+    fun `a failed loopback probe stops claiming a listening combined server`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime, probes = FailingProbes)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        // The start command was accepted, so it may be treated as possibly listening
+        // until the probe answers.
+        vm.state.value.localServerRunning shouldBe true
+
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        // D-A-479: exhausting every loopback probe proves nothing answers on the
+        // address, so the server page must stop naming it (AC-24, D-A-473/477/478).
+        vm.state.value.localServerRunning shouldBe false
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
+    }
+
     private fun viewModel(
         runtime: ModeRuntime?,
         probes: ServerCheckGateway = HangingProbes,
@@ -455,6 +475,12 @@ class ModeSwitchServerTest {
     /** Combined mode probes the loopback endpoint; keep it pending so no state races the assertions. */
     private object HangingProbes : ServerCheckGateway {
         override suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> = awaitCancellation()
+    }
+
+    /** Every loopback probe fails, as when the embedded server never binds the port. */
+    private object FailingProbes : ServerCheckGateway {
+        override suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> =
+            ApiResult.Failure(ApiFailure.Network("连接被拒绝"))
     }
 
     /** Answers the loopback probe so a combined server can reach READY with metadata. */
