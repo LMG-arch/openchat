@@ -13162,3 +13162,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da472-dc3.log` 与 `da472-dc2.log` 均在扫描段无终结行截断（会话中断 / 后台时限），按既往环境口径弃用；无进程残留。
 - 已用子 shell 局部 env（venv 的 python313 + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`）后台重跑 → `D:/work/toolchain/tmp/da472-dc4.log`（脚本 `D:/work/toolchain/run-devcheck-da472.sh`）。
 - **下一步**：轮询 dc4 末段确认 ALL 13 STAGES GREEN / EXIT=0 → 补决策与进度 → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-01 D-A-472 门禁通过（da472-dc4.log）
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由齐、CK-10 135 路由 / 63 CLI、CK-08 **704 文件**、CK-13 扫描面 **1022 文件**零命中、CK-14 OK）。
+- decisions-auto（D-A-472 门禁实测）与 01-progress 已补。**下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
