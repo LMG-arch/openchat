@@ -13210,4 +13210,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da473-dc3.log`：`Ran 974 tests in 413.880s` → `FAILED (failures=129, errors=41)`，失败模式与 dc/dc2 完全同族（`git init -q` 返回 `3221225794` = 0xC0000142 STATUS_DLL_INIT_FAILED）；`dev test unit: FAILED, gate exit 4 (974 test(s), 170 failed)` 后 R16 停止；`server/sample/Bad.kt` 的 CK-08 FAILED 仍是负向自测探针预期输出。三轮失败项数 224 → 72 → 170 波动、改动面零源码差异，判定为宿主机进程创建瞬时故障，非代码缺陷。
 - 手动探针：新建空目录执行 `git init -q` → `init_exit=0`、`git version 2.55.0.windows.3`，证明故障仅出现在门禁高并发时段。
 - 继续按既往口径重跑 → `D:/work/toolchain/tmp/da473-dc4.log`（脚本 `D:/work/toolchain/run-devcheck-da473.sh`，输出名已改 dc4）。
-- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-473 收口（dc4 全绿，已合回 develop）
+- `da473-dc4.log`：**ALL 13 STAGES GREEN / EXIT=0**，unit **974 / 0**、contract **23 / 0**、契约 144 文件复现、CK-07 135 路由、CK-13 1022 文件零命中。dc / dc2 / dc3 的环境假红（`git init` 0xC0000142）已按既往口径在 decisions-auto 记明弃用。
+- 决策与门禁证据写入 `docs/decisions-auto.md`（D-A-473 条目）；断点卡补记完成情况与合并哈希。
+- 分支 `feature/T-P8-08-d-a473-failure-screen-rollback` 已 `--no-ff` 合回 `develop`，合并提交 **`46ec9c2`**（分支提交链 `e8e8f6d` / `6019418` / `d8d55f4` / `0b6cedc` / `08c6514` / `87c611c` / `f5efd64`）。
+- **下一步**：无 T 任务可推进——下一任务编号仍为 **T-P8-02**（受 B-004 真机缺失阻塞，缺席不伪造）。后续轮次继续从增量审查 / 缺陷审计中选取无 T 编号的加固项，一次一项，落盘即提交。
