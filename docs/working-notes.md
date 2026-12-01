@@ -13384,3 +13384,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `ServerHostFactsTest` 6 + `ModeSwitchServerTest` 20 = **26 / 0 / 0**（`da478-target.log` EXIT=0）。
 - **先红后绿**：删除 `if (!running)` 早返回 → 恰 **2 FAILED**（facts「a serving plan that was never started names no listener」+ 冷启动播种用例，`da478-negative.log` EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` 后台运行中 → `da478-full.log`。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **355 / 0 / 0**（352 → +3）、BUILD SUCCESSFUL（`da478-full.log` EXIT=0）。决策已写入 `docs/decisions-auto.md`。
+- 门禁 `run-devcheck-da478.sh` 后台运行中 → `D:/work/toolchain/tmp/da478-dc.log`。
