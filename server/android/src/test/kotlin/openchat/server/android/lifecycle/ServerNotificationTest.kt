@@ -117,6 +117,30 @@ class ServerNotificationTest {
     }
 
     @Test
+    fun `startup notice is visible before any state is loaded`() {
+        val model = ServerNotifications.forStartup()
+
+        assertTrue(model.visible)
+        assertTrue(model.ongoing)
+        assertEquals(ServerNotificationAction.STOP, model.action)
+        assertEquals(ServerNotifications.NOTIFICATION_ID, model.notificationId)
+        assertEquals(null, model.addressNotice)
+        assertTrue(model.text.contains("正在启动"))
+    }
+
+    @Test
+    fun `startup notice stays visible even though a fresh process is stopped`() {
+        // A start command arrives while the in-memory lifecycle is still STOPPED; posting
+        // that state model would only cancel the notification and never call
+        // startForeground before the state/outbox I/O (D-A-464).
+        assertFalse(ServerNotifications.forState(state(ServerPhase.STOPPED)).visible)
+        assertTrue(ServerNotifications.forStartup().visible)
+
+        assertTrue(ServerNotifications.forCommand(state(ServerPhase.STOPPED), startsServer = true).visible)
+        assertFalse(ServerNotifications.forCommand(state(ServerPhase.STOPPED), startsServer = false).visible)
+    }
+
+    @Test
     fun `notification channel name is stable and distinct from other ids`() {
         assertTrue(ServerNotifications.CHANNEL_NAME.isNotBlank())
         assertNotEquals("", ServerNotifications.CHANNEL_ID)

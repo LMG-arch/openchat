@@ -12858,3 +12858,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 落骨架（纯函数 + 服务接线 + 2 条判据）→ 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → dev check → commit → 合回 develop。
+
+### D-A-464 实现与判据完成（2026-12-01）
+- 实现：`ServerNotifications.forStartup()`（可见 / ongoing / 「正在启动，请稍候」/ STOP / 无 addressNotice）+ `forCommand(state, startsServer)`；`onStartCommand` 在 `handleX` 前对 ACTION_START / ACTION_RESTART 发 forStartup，其余 action 保持 forState。ACTION_STOP 仍不 startForeground。
+- 判据 `ServerNotificationTest` 12 → **14**（新增 forStartup 全属性、STOPPED 过滤 + forCommand 两分支；后者覆盖服务接线的决策 seam）；定向 **14 / 0 / 0**（`da464-target.log` EXIT=0）；负向 `forCommand` 恒 `forState(state)` → **恰 1 FAILED / 14**（`da464-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **108 / 0 / 0**（106 → +2，`da464-full.log` EXIT=0）。
+- **下一步**：`dev check` 后台运行中（`da464-dc.log`）→ 通过后记录门禁证据 → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
