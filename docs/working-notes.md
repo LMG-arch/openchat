@@ -13330,3 +13330,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da476-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-08 704 文件、CK-13 扫描面 **1023 文件**零命中、CK-14 OK）。`da476-dc.log`（214 failed）为 `git ls-files` 0xC0000142 宿主瞬时假红，弃用。
 - 决策写入 `docs/decisions-auto.md`，进度断点卡已更新；下一步 commit → `--no-ff` 合回 develop → 补记合并哈希。
 - **下一 T 仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选 D-A-477：`ServerHostScreen` 在 `runModePlan` 不启动本地服务器（显式停止后 / 仅客户端计划）时仍显示「监听地址 127.0.0.1:17650 / 仅本机回环」，与 AC-24 不得虚报运行状态相悖；计划抽纯函数事实视图并加 JVM 判据。
+
+## 2026-12-02 D-A-477 计划：手机服务器管理页在非服务计划下仍虚报监听地址（无 T 编号，Android 客户端；AC-24 / D-A-473 / D-A-475 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接 D-A-475 显式停止成功面：修复后 plan / 偏好回落到 CLIENT_ONLY，但 `ServerHostScreen` 仍以 `plan.bindHost ?: LoopbackEndpoint.HOST` 显示「监听地址 127.0.0.1:17650」「访问范围 仅本机回环 127.0.0.1」，而服务已停止 / 计划不启动任何监听——与 D-A-473 已判定为虚报的失败路径同型，违背 AC-24「不得虚报运行状态」。该页也可从模式选择页在 CLIENT_ONLY 计划下直接进入，属可达路径。
+- **分支**：`feature/T-P8-08-d-a477-server-host-address`。零契约 / AC / CT 改动。
+- **决定（最保守）**：新增纯函数事实视图 `ServerHostFacts.of(plan, port)`：`startsLocalServer == false` → 「未监听任何端口（当前为仅客户端模式）」/「不对外开放：当前为仅客户端模式」；否则按既有口径输出 `bindHost:port` 与回环 / 局域网范围。`ServerHostScreen` 改用该事实视图。不改导航 / 计划 / 偏好 / 通知 / 服务端。
+- **判据计划**：新增 `ServerHostFactsTest` 4 项（CLIENT_ONLY 不虚报；SERVER_ONLY 0.0.0.0 + 局域网；COMBINED 127.0.0.1 + 仅本机；自定义端口）；`ModeSwitchServerTest` 追加 1 项：显式停止成功后从 `state.runModePlan` 派生的事实视图为「未监听」。先红后绿：令 `of` 忽略 `startsLocalServer` → 相关用例失败。
+- **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
