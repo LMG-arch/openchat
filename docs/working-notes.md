@@ -13013,3 +13013,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 合并提交 **`0134532`**（feature/T-P8-08-d-a468-mode-switch-server → develop，--no-ff）；门禁 `da468-dc2.log` ALL 13 STAGES GREEN / EXIT=0；分支含 `ed4423a` / `23496c7` / `c859b31` / `0816b14` / `8447d01`。
 - 工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下一候选（未开工）：服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序；或 Android 通知渠道 / POST_NOTIFICATIONS 在 API 26 以下与缺失渠道的降级路径（先落核查笔记，证实可达缺陷再改码）。
+
+## 2026-12-01 D-A-469 开工：服务 onDestroy 期间网络回调仍可刷新 / 重发前台通知（无 T 编号，Android 前台服务生命周期；AC-24）
+
+### 任务口径
+- 分支 `feature/T-P8-08-d-a469-ondestroy-order`；承接 D-A-465 / D-A-468 交接候选「onDestroy 反注册网络回调与 stopForeground 的先后顺序」。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `OpenchatServerService.onDestroy()`（:110-118）顺序为：若 `lifecycle.state.isActive` → `runtime.stop()` → `lifecycle.crash(...)` → `persistState()`；之后才 `unregisterNetworkCallback()`，最后 `super.onDestroy()`。
+- `ConnectivityManager.NetworkCallback` 在 ConnectivityManager 自己的线程上回调；`refreshNetwork()` → `refreshNotification()` → `postNotification()` → `startForeground()` 全链路可从该线程进入。`unregisterNetworkCallback()` 不等待已在执行的回调，且被放在可能阻塞的 `runtime.stop()` 之后，窗口很大。
+- `shouldRefreshNotification(phase, explicitlyStopped)`（D-A-465）只拦「用户显式停止」与 STOPPED；系统销毁服务（active → crash → FAILED）时 `explicitlyStopped == false`，FAILED 恰好允许刷新。
+- 因此 onDestroy 开始后、反注册生效前（甚至反注册时已在执行的回调），一次网络变更仍会 `startForeground` 重新发布/更新前台通知；此时服务正在销毁，通知归属与生命周期不再一致（平台侧可能忽略、也可能留下无主常驻通知，OEM 行为不一）。D-A-465 只覆盖了「用户显式停止」路径，未覆盖「服务被销毁」路径。
+
+### 决定（最保守，可 JVM 单测）
+1. `ServerNotifications.shouldRefreshNotification` 增加第三参数 `destroying: Boolean = false`；`destroying` 为真时一律不刷新（覆盖 RUNNING / STARTING / STOPPING / FAILED），默认值保持既有调用与 20 项判据语义不变。
+2. 服务新增 `@Volatile private var destroying = false`；`onDestroy()` 第一行置 true，第二行 `unregisterNetworkCallback()`，然后才 `runtime.stop()` / `crash` / `persistState`，最后 `super.onDestroy()`。先关刷新、再断回调源、最后做有阻塞的清理。
+3. `refreshNotification()` 把 `destroying` 传入判定；不在 onDestroy 中新增 `stopForeground`（用户显式停止路径已 `stopForeground(REMOVE)`，系统销毁路径由平台回收，避免与平台语义冲突）。不改生命周期类型 / 持久化语义 / 通知文案 / 渠道 / ID / PendingIntent / action。
+
+### 下一步
+落实现 + `ServerNotificationTest` 新增 destroying 判据 → 定向 → 负向还原（去掉 `!destroying`）→ 全模块 → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
