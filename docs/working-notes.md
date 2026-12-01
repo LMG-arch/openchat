@@ -13467,3 +13467,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 **去重提醒**：D-A-477/478/479/481 四组主路径、D-A-480/482 triage、`ProcessSingleton` DCL、`ServerHostFacts.of` 四组合、selectMode 回滚家族均已判定闭合勿重复。agent 复核另提两条已排除、勿再报：① `ServerHostFactsTest` 用 `Any()` 无法观测并发可见性——`ProcessSingletonTest` 目标是"只创建一次/同一实例"（正确目标），可见性非其职责，DCL 已独立核实正确；② SERVER_ONLY「start 返回 null 即宣称监听」的运行时面已由 D-A-483 WIP 的 `live.collect` 覆盖，agent 在办勿抢。
 
 **下轮候选（未坐实）**：D-A-483 合回 develop 后先验闭合（`3e8e574..HEAD` 会看到其落地提交，注意 `e742a26` 与上轮交接提交落在历史线上）；`rollbackMode` 之后 `modeInit`/`screen` 派生缓存一致性；governance 两步写跨请求竞态。若 agent 已修上列项，先验证闭合再找新面。
+
+### 2026-12-02 D-A-483 实现与定向证据（门禁重跑中）
+- `:server:android` 新增 `ServerLiveState`（`MutableStateFlow<Boolean>`，服务为唯一写者）；`OpenchatServerService` 在绑定成功 / 重复启动时 `markRunning()`，在 STOP、绑定失败、销毁时 `markStopped()`。
+- `ModeRuntime` 新增默认 `localServerRunning: StateFlow<Boolean>? = null`（既有假实现零改动）；`AndroidModeRuntime` 返回 `ServerLiveState.running`；`AppViewModel.init` 收集该流并同步 `state.localServerRunning`，覆盖「启动意图已接受」的乐观值。`app/android/build.gradle.kts` 增补 `kotlinx.coroutines.core`。
+- 新增 `ServerLiveStateTest` 1 项（false → markRunning true → markStopped false）；`ModeSwitchServerTest` 新增 1 项「通知 STOP 后收回地址」。定向 41 任务 BUILD SUCCESSFUL（`da483-target.log` EXIT=0）；**先红后绿**：删除 init 收集 → 新用例 FAILED（`da483-negative.log` EXIT=1）；全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da483-full.log` EXIT=0），测试结果合计 **479 / 0 / 0**。
+- 首轮 `dev check`（`da483-dc.log`）遇宿主并发探针夹具 `server/sample/Bad.kt` 与 174 项瞬时失败（与 D-A-478/479/481 同型）；该文件当前不存在且无 git 记录，工作树干净后重跑 `da483-dc2.log`，进行中。
+- **下一步**：门禁通过后写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
