@@ -12867,3 +12867,22 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-464 合并完成（2026-12-01）
 - 合并提交 **`c6aa199`**；门禁 `da464-dc.log` ALL 13 STAGES GREEN / EXIT=0。工作树零未提交改动。
 - **下一步**：从 `develop` 开 `feature/T-P8-08-d-a465-*`，核查通知 restart / stop 动作的 PendingIntent / action 路由路径（是否重复 start、stop 是否漏清通知、restart 是否在无运行时可恢复）。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+## 2026-12-01 D-A-465 计划：FAILED 态下用户停止后，网络回调把通知重新拉起（无 T 编号，通知动作 / 生命周期路径审计）
+
+### 任务口径
+- T-P8-02 仍受 B-004 缺席；承接 D-A-463 / D-A-464 的 Android 前台服务通知路径。分支 `feature/T-P8-08-d-a465-notification-intents`（自 develop `acf80f6`）。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实（代码阅读）
+- `handleStop()` 在 `ServerPhase.FAILED` 分支只 `persistState()`，**不改变 lifecycle 状态**（注释「Already failed」），随后 `stopForeground(STOP_FOREGROUND_REMOVE)` + `notificationManager.cancel(...)` + `stopSelf()`。
+- `refreshNotification()` 的唯一守卫是 `if (lifecycle.state.phase == ServerPhase.STOPPED) return`；FAILED 不满足。
+- `onCreate` 注册 `registerDefaultNetworkCallback`，`onAvailable` / `onLost` / `onLinkPropertiesChanged` → `refreshNetwork()` → `refreshNotification()`；回调在 ConnectivityManager 线程触发，可在 `handleStop` 取消通知之后、`onDestroy` 反注册之前到达。
+- 结果：用户在 FAILED 通知上点「停止」（或运维页调用 stop）后，一次网络变更回调就把 FAILED 模型重新 `startForeground`——已停止的服务通知复活；`nextAddressNotice(FAILED, ...)`（D-A-460）还会保留失败原因，正好让通知看起来「仍在运行且失败」。
+
+### 决定（最保守）
+1. `ServerNotifications` 新增纯函数 `shouldRefreshNotification(phase, explicitlyStopped)`：显式停止后一律不再刷新（false），否则仅 STOPPED 不刷新（沿用现状）。
+2. 服务新增 `explicitlyStopped` 字段：`onStartCommand` 对 ACTION_START / ACTION_RESTART 置 false；`handleStop()` 入口置 true。`refreshNotification()` 改用该函数；不改生命周期类型、不改持久化语义（FAILED 仍原样落盘，下次启动仍能看到上次失败原因）、零通知文案变更。
+3. 判据 `ServerNotificationTest` 14 → 19：显式停止后 FAILED / RUNNING / STARTING 均不刷新；未显式停止时 FAILED 仍刷新（D-A-460 语义不变）；STOPPED 始终不刷新。先红后绿（令函数忽略 explicitlyStopped → 显式停止用例 FAILED）。
+
+### 下一步
+落骨架（纯函数 + 服务接线 + 5 条判据）→ 定向 `:server:android:testDebugUnitTest --tests "*ServerNotificationTest"` → 负向 → 全模块 → dev check → commit → 合回 develop。
