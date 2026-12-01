@@ -12886,3 +12886,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 落骨架（纯函数 + 服务接线 + 5 条判据）→ 定向 `:server:android:testDebugUnitTest --tests "*ServerNotificationTest"` → 负向 → 全模块 → dev check → commit → 合回 develop。
+
+### D-A-465 实现与判据完成（2026-12-01）
+- 实现：`ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped)`（显式停止后一律 false，否则仅 STOPPED false）；服务新增 `explicitlyStopped`：START / RESTART 命令置 false，`handleStop()` 入口置 true，`refreshNotification()` 改用它。不改生命周期类型 / 持久化语义（FAILED 仍落盘）/ 通知文案，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- 判据 `ServerNotificationTest` 14 → **20**（显式停止后 FAILED/RUNNING/STARTING 均不刷新、未停止时 FAILED 仍刷新、STOPPED 永不刷新、刷新决策与模型可见性一致表）。定向 **20 / 0 / 0**（`da465-target.log` / `da465-target2.log` EXIT=0）；负向令函数忽略 `explicitlyStopped` → **恰 3 FAILED / 20**（`da465-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **114 / 0 / 0**（108 → +6，`da465-full.log` EXIT=0）。
+- **下一步**：`dev check` → 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）；D-A-466 候选：失败发生在 `lifecycle.start` 之前（如地址缺失）时 `forFailure` 渲染 STOPPED 隐藏模型，通知被取消且失败原因不可见。

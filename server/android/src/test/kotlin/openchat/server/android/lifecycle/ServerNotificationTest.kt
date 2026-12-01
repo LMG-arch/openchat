@@ -141,6 +141,63 @@ class ServerNotificationTest {
     }
 
     @Test
+    fun `stopped phase never refreshes the notification`() {
+        assertFalse(ServerNotifications.shouldRefreshNotification(ServerPhase.STOPPED, explicitlyStopped = false))
+        assertFalse(ServerNotifications.shouldRefreshNotification(ServerPhase.STOPPED, explicitlyStopped = true))
+    }
+
+    @Test
+    fun `failed phase still refreshes while the user has not stopped it`() {
+        // D-A-460: a connectivity callback must be able to re-render the failure notice
+        // (with its preserved reason) while the failed server is still on screen.
+        assertTrue(ServerNotifications.shouldRefreshNotification(ServerPhase.FAILED, explicitlyStopped = false))
+    }
+
+    @Test
+    fun `explicit stop suppresses refreshes in the failed phase`() {
+        // handleStop keeps the FAILED state for the next start, so without this guard a
+        // late connectivity callback would startForeground the notification back into the
+        // shade after the user explicitly stopped the server (D-A-465).
+        assertFalse(ServerNotifications.shouldRefreshNotification(ServerPhase.FAILED, explicitlyStopped = true))
+    }
+
+    @Test
+    fun `explicit stop suppresses refreshes while running and starting`() {
+        assertFalse(ServerNotifications.shouldRefreshNotification(ServerPhase.RUNNING, explicitlyStopped = true))
+        assertFalse(ServerNotifications.shouldRefreshNotification(ServerPhase.STARTING, explicitlyStopped = true))
+    }
+
+    @Test
+    fun `live phases refresh while no explicit stop happened`() {
+        assertTrue(ServerNotifications.shouldRefreshNotification(ServerPhase.STARTING, explicitlyStopped = false))
+        assertTrue(ServerNotifications.shouldRefreshNotification(ServerPhase.RUNNING, explicitlyStopped = false))
+        // STOPPING is transient inside handleStop; before an explicit stop it may refresh.
+        assertTrue(ServerNotifications.shouldRefreshNotification(ServerPhase.STOPPING, explicitlyStopped = false))
+    }
+
+    @Test
+    fun `refresh decision follows model visibility unless the user stopped the server`() {
+        listOf(
+            ServerPhase.STOPPED,
+            ServerPhase.STARTING,
+            ServerPhase.RUNNING,
+            ServerPhase.STOPPING,
+            ServerPhase.FAILED,
+        ).forEach { phase ->
+            val visible = ServerNotifications.forState(state(phase, bound = address)).visible
+            assertEquals(
+                visible,
+                ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped = false),
+                "refresh must follow visibility before an explicit stop for $phase",
+            )
+            assertFalse(
+                ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped = true),
+                "no refresh after an explicit stop for $phase",
+            )
+        }
+    }
+
+    @Test
     fun `notification channel name is stable and distinct from other ids`() {
         assertTrue(ServerNotifications.CHANNEL_NAME.isNotBlank())
         assertNotEquals("", ServerNotifications.CHANNEL_ID)

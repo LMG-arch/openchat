@@ -106,6 +106,19 @@ object ServerNotifications {
         startsServer: Boolean,
     ): ServerNotificationModel = if (startsServer) forStartup() else forState(state)
 
+    /**
+     * Whether a notification refresh may (re-)post the foreground notification.
+     *
+     * A stopped lifecycle has no visible model, but an abnormal [ServerPhase.FAILED] state
+     * does — and it is deliberately kept on disk after the user stops the server so the next
+     * start stays honest. A connectivity callback arriving after the explicit stop would
+     * therefore render that state again and `startForeground` the notification the user just
+     * dismissed. Refresh is suppressed for the rest of this service instance; only a new
+     * start/restart command clears the flag (D-A-465).
+     */
+    fun shouldRefreshNotification(phase: ServerPhase, explicitlyStopped: Boolean): Boolean =
+        !explicitlyStopped && phase != ServerPhase.STOPPED
+
     private fun model(
         title: String,
         text: String,
