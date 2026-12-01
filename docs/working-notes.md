@@ -13032,3 +13032,9 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 落实现 + `ServerNotificationTest` 新增 destroying 判据 → 定向 → 负向还原（去掉 `!destroying`）→ 全模块 → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-469 实现与判据完成
+- 实现提交 `c267372`：`shouldRefreshNotification(phase, explicitlyStopped, destroying = false)`；服务新增 `@Volatile destroying`，`onDestroy()` 首行置 true、随后立即 `unregisterNetworkCallback()`，再做 `runtime.stop()` / `crash` / `persistState`；`refreshNotification()` 传入 `destroying`。
+- 判据 `ServerNotificationTest` 22 → **23**（destroying 为真时全部 6 个相位均不刷新）；定向 **23 / 0 / 0**（`da469-target.log` EXIT=0）；负向：去掉 `!destroying` → 恰 **1 FAILED / 23**（`da469-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **117 / 0 / 0**（116 → +1，依据 `server/android/build/test-results/testDebugUnitTest` 汇总；`da469-full.log` EXIT=0）。
+- 首轮 `dev check`（`da469-dc.log`）仅 3 段 `[PASS]` 后输出中断（无 ALL 13 / 无 EXIT 行），按既往环境瞬时口径弃用；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da469-dc2.log`。
+- **下一步**：门禁结果 → 补 decisions-auto D-A-469 / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
