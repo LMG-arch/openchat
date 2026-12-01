@@ -1040,6 +1040,12 @@ class AppViewModel(
             if (previous.startsLocalServer) {
                 val error = modeRuntime?.stopLocalServer()
                 if (error != null) {
+                    // D-A-470: the stop failed, so the previous server is still listening
+                    // (in server-only mode on the wildcard). Keep the old plan; otherwise
+                    // the next switch to a serving mode would compare against the
+                    // client-only plan and send a plain start the RUNNING service ignores,
+                    // leaving the wildcard listener exposed.
+                    _state.update { it.copy(runModePlan = previous) }
                     failMode("停止前台服务失败：$error")
                     return
                 }

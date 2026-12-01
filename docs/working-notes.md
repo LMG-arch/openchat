@@ -13060,3 +13060,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 
 ### 2026-12-01 D-A-469 合并哈希
 - 分支 `feature/T-P8-08-d-a469-ondestroy-order` 以 `12a1781`（计划与分支状态）/ `c267372`（实现 + 判据）/ `8b7c301`（实现与测试记录）/ `5158f32`（决策与进度）/ `803c6c5`（审查交接）/ `947f1b9`（门禁证据与进度）合回 `develop`，合并提交 **`34fb8dd`**。门禁 `da469-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动；全量 server/android **117 tests / 0 failures**。
+
+### 2026-12-01 D-A-470 实现与判据完成
+- 实现：`selectMode` 切 CLIENT_ONLY 时若 `stopLocalServer()` 返回错误，先 `runModePlan = previous` 再 `failMode`，使下次切换仍按 `previous.startsLocalServer/bindHost` 走 `restartLocalServer` 原子重绑（堵住 SERVER_ONLY wildcard 暴露）。
+- 判据 `ModeSwitchServerTest` 6 → **7**（stop 失败后 plan 仍 SERVER_ONLY；再切 COMBINED → `started==1`、`restarted==1`、`lastRestartHost==127.0.0.1`、plan.bindHost 127.0.0.1）。
+- 定向 **7 / 0 / 0**（`da470-target.log` EXIT=0）；负向去掉回滚 → **恰 1 FAILED / 7**（`da470-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
+- **下一步**：全模块 `:client:android:testDebugUnitTest` + `:app:android:assembleDebug` → `dev check`（13 段）→ decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
