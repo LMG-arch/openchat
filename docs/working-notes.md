@@ -13388,3 +13388,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 门禁 `run-devcheck-da478.sh` 后台运行中 → `D:/work/toolchain/tmp/da478-dc.log`。
 - **门禁通过（da478-dc2.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK。首轮 `da478-dc.log`（unit 911 / 248 failed、CK-08 扫到未跟踪的 `server/sample/Bad.kt`）为宿主侧并发探针夹具 / 瞬时故障：该文件当前不存在且 `git ls-files` 无记录，工作树干净，按既往口径弃用重跑。
 - **下一步**：提交门禁证据与进度 → `--no-ff` 合回 `develop` → 补合并哈希 → 开 D-A-479。
+- **合并（2026-12-02）**：`b4d90ed` 之后以 `--no-ff` 合回 `develop`，合并提交 **`0eaea27`**；本补记随该合并落地。工作树零未提交改动。
