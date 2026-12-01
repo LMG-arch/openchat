@@ -13002,3 +13002,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 判据 `ModeSwitchServerTest` 新增 6 项：切 CLIENT_ONLY 停服 / 冷启动 CLIENT_ONLY 不触平台 / SERVER_ONLY→COMBINED 重绑 127.0.0.1:17650 / COMBINED→SERVER_ONLY 重绑 0.0.0.0 / 同模式重选仍走幂等 START / 停服失败显式 FAILED。`ModeProbeStaleResponseTest` 的假 runtime 补 `restartLocalServer`。
 - 定向 **6 / 0 / 0**（`da468-target.log` EXIT=0）；负向还原旧 `selectMode`（不停止 / 不重启）→ **恰 4 FAILED / 6**（`da468-target.log` 覆盖，失败项为两个重绑 + 切停服 + 失败明示），`cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **332 / 0 / 0**、`:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da468-full.log` EXIT=0）。
 - **下一步**：`dev check` 结果（`D:/work/toolchain/tmp/da468-dc.log`）→ 补门禁证据到 01-progress / working-notes → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-468 门禁重跑
+- 首轮 `da468-dc.log` 仅 3 段 `[PASS]` 后输出中断（无 ALL 13 / 无 EXIT 行，进程已不在），按既往环境瞬时口径弃用。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `D:/work/toolchain/tmp/da468-dc2.log`。
+- **下一步**：读 `da468-dc2.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0，补 decisions-auto「判据实测 / 门禁实测」与 01-progress，commit，`--no-ff` 合回 develop，补记合并哈希。
