@@ -260,7 +260,9 @@ class MediaSendJobCancellationTest {
         vm.state.value.pickedImages shouldBe emptyList()
         vm.state.value.sending shouldBe false
         vm.state.value.outgoing shouldBe emptyList()
-        vm.state.value.activeAccount?.displayName shouldNotBe null
+        // D-A-476: Bob has no stored session here, so the refused switch
+        // abandons the empty namespace instead of leaving it active.
+        vm.state.value.activeAccount shouldBe null
     }
 
     /**

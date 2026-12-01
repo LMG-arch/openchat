@@ -2619,9 +2619,21 @@ class AppViewModel(
         }
         resetTransientState()
         _state.update { it.copy(submitting = true, actionMessage = null) }
+        val previousKey = sessions.activeAccount?.key
         val switched = runCatching { sessions.switchTo(account.key, server.baseUrl) }
         val restored = switched.getOrDefault(false)
         val failure = switched.exceptionOrNull()
+        // switchTo activates the namespace before it can read the stored
+        // session, so a refused restore leaves that empty namespace active with
+        // no live channel (D-A-476, same family as D-A-450). Abandon it and put
+        // the last-active marker back on the account that still has a usable
+        // session; otherwise a cold start would try this dead account first and
+        // give up while another account could have been restored.
+        val refusedTarget = !restored && sessions.activeAccount?.key == account.key
+        if (refusedTarget) {
+            runCatching { sessions.abandonActiveSession() }
+            if (previousKey != null) runCatching { registry.setLastActive(previousKey) }
+        }
         _state.update {
             it.copy(
                 submitting = false,

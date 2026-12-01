@@ -13312,3 +13312,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：进入 `switchAccount` 时快照 `previousKey = sessions.activeAccount?.key`；`restored == false` **且** `sessions.activeAccount?.key == account.key`（证明 `activate` 确实成功、只是会话被拒）时 `runCatching { sessions.abandonActiveSession() }`，并在有 `previousKey` 时 `runCatching { registry.setLastActive(previousKey) }`。不擦除任何已存会话 / 草稿；不改变成功路径；不改 resetTransientState 语义。
 - **判据计划**：新增 `AccountSwitchRefusedSessionTest` 3 项：①无会话切换 → Auth + state/sessions activeAccount null + scoped.active null + live 0 + 失败文案含「重新登录」+ lastActive 回到 alice + alice 会话仍可读；②过期会话切换 → 同上；③有有效会话切换 → Home + activeAccount bob + lastActive bob + live 1（回归守卫）。
 - **下一步**：改 `switchAccount()` → 加测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
+
+### 2026-12-02 D-A-476 实现与测试证据（门禁进行中）
+- `AppViewModel.switchAccount()`：调用 `sessions.switchTo` 前快照 `previousKey`；`restored == false && sessions.activeAccount?.key == account.key` 时 `runCatching { sessions.abandonActiveSession() }`，有 `previousKey` 再 `runCatching { registry.setLastActive(previousKey) }`；不擦除已存会话 / 草稿，不改成功路径 / resetTransientState。
+- 新增 `AccountSwitchRefusedSessionTest` 3 项：①无会话拒绝 → Auth / state 与 sessions activeAccount null / scoped.active null / live 0 / lastActive 回 alice / alice 会话仍可读；②过期会话拒绝 → 同上；③有效会话成功切换 → Home / bob active / lastActive bob / live 1。
+- 既有 `MediaSendJobCancellationTest`「switching accounts cancels an in-flight image upload」原断言拒绝切换后 activeAccount 非空（旧缺陷态），按 D-A-476 语义改为 `activeAccount shouldBe null`，取消上传断言不变。
+- 定向 `AccountSwitchRefusedSessionTest` **3 / 0 / 0**（`da476-target.log` EXIT=0）；**先红后绿**：`refusedTarget` 置 false → 恰 **2 FAILED / 3**（EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **347 / 0 / 0**（344 → +3）、BUILD SUCCESSFUL（`da476-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da476.sh` 后台运行 → `D:/work/toolchain/tmp/da476-dc.log`；通过后补 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
