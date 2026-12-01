@@ -13437,3 +13437,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **结论**：成功路径无需额外一致性校验；早返回分支不清理 lastActive 已由 D-A-480 裁定为 fail-closed 设计权衡。零代码 / 契约 / AC / CT 改动。
 - **下一步**：写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
 - **合并（2026-12-02）**：D-A-482 以 `7e8ab77` / `90eff4f` 经 `--no-ff` 合回 `develop`，合并提交 **`ea20989`**。仅文档改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-483 计划：通知 STOP 或启动失败后 AppViewModel 仍宣称监听（无 T 编号，Android 客户端；AC-24 / D-A-473/477/478/479 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。分支 `feature/T-P8-08-d-a483-live-server-state`。零契约 / 路由 / 字段 / AC / CT 改动。
+- **可复现缺陷**：常驻通知的 STOP action 直接投递 `ACTION_STOP` 给 `OpenchatServerService`，服务停止并移除前台通知，**不经过 AppViewModel**；`state.localServerRunning` 仍为 `true`，`ServerHostFacts` 继续显示「监听地址 127.0.0.1:17650 / 仅本机回环」。同理 SERVER_ONLY 启动意图被接受后服务侧绑定失败（`enterFailed`），VM 无从得知，仍宣称监听。均为可达路径（启动后从通知栏 STOP；或端口占用启动失败后打开手机服务器页），违背 AC-24「不得虚报运行状态」。
+- **决定（最保守，只增加只读事实通道）**：在 `:server:android` 新增进程内 `ServerLiveState`（`MutableStateFlow<Boolean>` + `markRunning/markStopped`），由 `OpenchatServerService` 在真实绑定成功 / 停止 / 失败 / 销毁时更新；`ModeRuntime` 新增默认 `localServerRunning: StateFlow<Boolean>? = null` 只读属性（既有测试假实现零改动），`AndroidModeRuntime` 返回 `ServerLiveState.running`；`AppViewModel.init` 在注入 runtime 有该流时收集并同步 `state.localServerRunning`（覆盖 D-A-478 的「启动意图已接受」乐观值，以真实生命周期为准）。不新增启动副作用、不改导航 / 计划 / 偏好 / 通知 / 服务端行为。
+- **判据计划**：`ModeSwitchServerTest.RecordingModeRuntime` 增加可选注入流；新增 1 项：SERVER_ONLY 启动后 `localServerRunning=true`，模拟通知 STOP（流置 false）后 VM 置 false 且事实视图 `NOT_STARTED`。`:server:android` 新增 `ServerLiveStateTest`（初始 false、markRunning/markStopped 跟随）。先红后绿：删除 init 收集 → 新用例失败。
+- **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
