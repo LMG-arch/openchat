@@ -13275,3 +13275,25 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 2. `selectMode` 失败回滚只改 runModePlan / screen / modeMetadata / modePreferences，未触及 `modeInit`/屏幕导航的其它派生缓存（当前来源页渲染路径已自洽）。
 3. device 偏好跨进程重启播种与服务端实际绑定态的持续一致性（agent 已就 D-A-474 处理同步失败面）。
 - **门禁通过（2026-12-01）**：`da474-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 974/0、contract 23/0、契约 144 文件复现、CK-13 1022 文件零命中）。决策与进度已写入 `decisions-auto.md` / `01-progress.md`；下一步 `--no-ff` 合回 develop 并补记合并哈希，之后下一任务仍为 T-P8-02（B-004 真机缺失）。
+
+## 2026-12-02 D-A-475 计划：显式停止后运行模式计划与设备偏好必须回落到客户端模式（无 T 编号）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞，缺席不伪造）；承接审查交接 2026-12-01 23:22 候选③「device 偏好跨进程重启播种与服务端实际绑定态的持续一致性」。
+- **分支**：`feature/T-P8-08-d-a475-stop-mode-preference`。零契约 / AC / CT 改动。
+- **可复现缺陷**：`AppViewModel.stopLocalServer()` 成功停止后只把 `modeInit = IDLE`、`modeMetadata = null`、写状态文案，**不更新 `runModePlan`，也不更新 `modePreferences`**。项目自身不变量（D-A-470/471 建立）：`runModePlan` = 最后一次被运行时确认的计划态。显式停止后服务已不在运行，plan 却仍宣称 `startsLocalServer=true`；设备偏好仍停在 serving，进程重启 `init` 按偏好播种 serving plan。用户在服务器管理页看到「运行模式：服务器模式 / 监听地址 0.0.0.0:7443 / 访问范围：局域网可达」而实际无监听（AC-24 不得虚报状态）；重启后再 `selectMode(CLIENT_ONLY)` 会对一个从未运行的 serving plan 再发一次停止。
+- **决定**：停止成功后 `modePreferences?.choose(AppRunMode.CLIENT_ONLY)` 并把 `runModePlan = AppRunMode.CLIENT_ONLY.plan()`；停止失败维持既有 `failMode`（plan / 偏好不动，服务可能仍在跑）。不改 screen、不改服务端、不改契约。
+- **判据计划**：`ModeSwitchServerTest` 15 → 18：①成功停止后 plan / 偏好 / 重启播种均为 CLIENT_ONLY 且 stopped==1；②停止失败后 plan / 偏好仍 SERVER_ONLY、modeInit=FAILED；③COMBINED 成功停止后 clientEnabled 保持 true。
+- **下一步**：改 `AppViewModel.stopLocalServer()` → 加三条测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
+
+### 2026-12-02 D-A-475 实现与测试证据（门禁进行中）
+- `AppViewModel.stopLocalServer()` 成功分支在 `recordModeStatus` 前 `modePreferences?.choose(AppRunMode.CLIENT_ONLY)`，状态更新同时 `runModePlan = AppRunMode.CLIENT_ONLY.plan()`；停止失败分支保持 `failMode`（plan / 偏好不动，服务可能仍在跑）。
+- 边角：`stopLocalServer` 在 plan 已是 CLIENT_ONLY 时早返回（无运行时启动），不触发本修复；显式停止只可能来自 serving plan，语义自洽。
+- `ModeSwitchServerTest` 15 → **18**：①SERVER_ONLY 成功停止后 `stopped==1`、plan CLIENT_ONLY / `startsLocalServer=false`、`modeInit=IDLE`、metadata null、内存与重新读出的偏好均 CLIENT_ONLY；②停止失败后 plan / 偏好仍 SERVER_ONLY、`modeInit=FAILED`；③COMBINED 成功停止后 plan CLIENT_ONLY 且 `clientEnabled=true`、屏幕保持 `ServerHost`。
+- 定向 `ModeSwitchServerTest` **18 / 0 / 0**（`da475-target.log` EXIT=0）；**先红后绿**：删除新增的 `choose` + `runModePlan` 两行 → **恰 2 FAILED / 18**（`da475-negative.log` / `da475-target.log` EXIT=1），备份还原后 `cmp` **BOTH_RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **344 / 0 / 0**（341 → +3）、BUILD SUCCESSFUL（`da475-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da475.sh` 后台运行中 → `D:/work/toolchain/tmp/da475-dc.log`。
+
+### 2026-12-02 D-A-475 门禁首两轮环境瞬时失败（dc / dc2），改跑 dc3
+- `da475-dc.log`：unit 阶段 `FAILED, gate exit 4 (974 test(s), 108 failed)`；`da475-dc2.log`：`FAILED, gate exit 4 (969 test(s), 224 failed)`。两轮失败项均为 `git init -q` / `git ls-files -z` / `git --no-replace-objects ...` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）及由此派生的 `AssertionError: 3221225794 != 0` / `Lists differ` 夹具失败，非代码缺陷（D-A-475 定向 18/0、全模块 client/android 344/0 已过）。日志中 `server/sample/Bad.kt` 的 CK-08 FAILED 为负向自测探针预期输出。
+- 按既往环境瞬时口径弃用 dc / dc2；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da475-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da475-dc3.sh`）。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
