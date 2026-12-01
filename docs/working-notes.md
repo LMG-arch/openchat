@@ -13427,3 +13427,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **先红后绿**：`get()` 改为每次 `create()` → **2 tests completed, 2 failed**（`da481-target.log` EXIT=1）；`git checkout --` 还原后工作树干净。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **358 / 0 / 0**（356 → +2）、BUILD SUCCESSFUL（`da481-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da481.sh` 后台运行中 → `D:/work/toolchain/tmp/da481-dc.log`。
+- **门禁通过（da481-dc.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-10 135 路由 / 63 CLI、CK-08 704 文件、CK-13 扫描面 **1027 文件**零命中、CK-14 OK。决策与进度已写入 `docs/decisions-auto.md` / `docs/01-progress.md`。
+- **下一步**：`--no-ff` 合回 `develop` → 补记合并哈希 → 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
