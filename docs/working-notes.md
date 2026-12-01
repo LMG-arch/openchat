@@ -12895,4 +12895,5 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-465 门禁重跑（2026-12-01）
 - 首轮 `da465-dc.log` 前 11 阶段全 `[PASS]`，阶段 12（CK-13）暖启动 `git ls-files` 返回 `3221225794`（0xC0000142，Windows DLL 初始化失败，环境瞬时）导致 `stage crashed`；按既往口径弃用该轮。
 - 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台重跑 → `da465-dc2.log`。
-- **下一步**：dc2 通过 → 门禁证据写入 01-progress / decisions-auto → commit → 合回 `develop`（--no-ff）→ 补记合并哈希。
+- **门禁完成**：`da465-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1019 文件零命中、CK-14 OK）。
+- **下一步**：commit 门禁证据 → 合回 `develop`（--no-ff）→ 补记合并哈希 → 更新断点。
