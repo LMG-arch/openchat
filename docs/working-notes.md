@@ -12939,3 +12939,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 
 ### 下一步
 `dev check` → 门禁证据 → 更新 01-progress / decisions-auto → commit → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+### 2026-12-01 续跑状态（D-A-466）
+- 实现 + 判据已提交 `d401f76`；决策记录已提交 `556e12c`。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME` + `OPENCHATCTL_JAVA_HOME` + `GRADLE_USER_HOME` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR`）后台启动 `dev check` → `D:/work/toolchain/tmp/da466-dc.log`。
+- **下一步**：读 `da466-dc.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0，补 decisions-auto「门禁实测」行与 01-progress 记录，commit，`--no-ff` 合回 develop，补记合并哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
