@@ -118,6 +118,27 @@ class AddressChangeTest {
     }
 
     @Test
+    fun `a successful start clears the notice inherited from the failed attempt`() {
+        // The RUNNING notification must not keep showing why the previous attempt failed;
+        // no network callback is guaranteed to arrive and clear it (D-A-462).
+        val inherited = startAddressNotice(
+            ServerLifecycleState(phase = ServerPhase.FAILED, lastError = "启动失败：端口被占用"),
+        )
+
+        assertEquals(null, startedAddressNotice(inherited))
+    }
+
+    @Test
+    fun `a successful start clears a live address notice`() {
+        val changed = AddressChangeDetector.evaluate(
+            previous = bound,
+            snapshot = NetworkSnapshot(bound = null, localAddresses = setOf("10.0.0.5")),
+        )
+
+        assertEquals(null, startedAddressNotice(changed.notificationText()))
+    }
+
+    @Test
     fun `a starting run adopts the current address notice`() {
         val changed = AddressChangeDetector.evaluate(
             previous = bound,

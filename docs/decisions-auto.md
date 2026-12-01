@@ -5897,3 +5897,12 @@
 - **依据**：失败原因是用户唯一可得的诊断信息，且 `lastError` 已含同一字符串；显式参数避免字段时序依赖，纯函数可直接单测。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / 通知文案 / 布局 / 动作改动；仅 Kotlin 源码与单测。
 - **判据计划**：`ServerNotificationTest` 新增 FAILED + reason → `addressNotice == reason`、`action == RESTART`、`text` 不变；非 FAILED phase 委托 `forState`。先红后绿：`forFailure` 临时改为 `forState(state, null)` → 新用例 FAILED，恢复后逐字节相同。
+
+## D-A-462 启动成功后 RUNNING 通知仍显示上次失败原因（2026-12-01，无 T 编号，Android 前台服务通知生命周期；D-A-461 同族）
+
+- **问题**：`handleStart` 以 `startAddressNotice(restored)` 把上一次 FAILED 的 `lastError` 写入 `addressNotice`（STARTING 阶段展示合理）。`runtime.start` 成功后 `lifecycle.started` → `refreshNotification()` 直接用 `forState(RUNNING, addressNotice)` 重新渲染；只有 `refreshNetwork()`（网络回调）才会经 `nextAddressNotice` 用实时评估结果覆盖。网络稳定时没有回调触发，RUNNING 通知的 subText 会一直显示「启动失败：端口被占用」等上一次失败原因，与「运行中」标题矛盾（D-A-461 让失败原因进入 subText 后该残留更显眼）。
+- **决定**：`AddressChange.kt` 新增纯函数 `startedAddressNotice(previous) = null`，语义为「成功绑定后，上一次尝试的提示不再描述本次运行」；服务 `ServerStartResult.Started` 分支在 `persistState()` / `refreshNotification()` 前执行 `addressNotice = startedAddressNotice(addressNotice)`。不改 STARTING / FAILED 语义，不改 D-A-456 / D-A-460 的 `nextAddressNotice`。
+- **依据**：地址提示只应描述当前运行；成功绑定已证明本次地址可用，旧失败原因必为陈旧信息；清除动作不依赖网络回调到达。
+- **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT / 通知文案 / 布局 / 动作改动；仅 Kotlin 源码与单测。
+- **判据实测**：`AddressChangeTest` 11 → **13**（FAILED 继承原因经成功启动清除、实时地址提示经成功启动清除）；定向 **13 / 0 / 0**（`D:/work/toolchain/tmp/da462-target.log` EXIT=0）；**先红后绿**：`startedAddressNotice` 临时改为返回 `previous` → 恰 **2 FAILED / 13**（`da462-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **106 / 0 / 0**（104 → +2，`da462-full.log` EXIT=0）。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da462-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1017 文件**零命中、CK-14 OK）。

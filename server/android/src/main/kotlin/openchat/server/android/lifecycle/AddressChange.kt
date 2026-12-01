@@ -86,3 +86,15 @@ fun nextAddressNotice(
     ServerPhase.STARTING, ServerPhase.RUNNING -> evaluated.notificationText()
     ServerPhase.STOPPED, ServerPhase.STOPPING, ServerPhase.FAILED -> current
 }
+
+/**
+ * The address notice after a successful bind (D-A-462).
+ *
+ * A notice obtained from [startAddressNotice] explains why the previous attempt failed.
+ * Once this run has bound its address that message no longer describes the live server,
+ * so it must be dropped even before any network callback arrives; otherwise the RUNNING
+ * notification keeps claiming, for example, that the port is in use. Live notices are
+ * still produced and cleared by [nextAddressNotice].
+ */
+@Suppress("UNUSED_PARAMETER")
+fun startedAddressNotice(previous: String?): String? = null
