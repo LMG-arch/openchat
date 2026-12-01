@@ -13152,3 +13152,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 实现提交 `1b7e707`：`handleStop(startId)` 改用 `stopSelfResult(startId)`；仅当 true 才 `stopForeground(REMOVE)` + `cancel`（抽 `removeForegroundNotification()`），false 时保持服务与前台状态，交由排队 START 渲染；判定经纯函数 `ServerStopPolicy.removeForegroundNotification`。
 - 判据 `ServerStopPolicyTest` **2 / 0 / 0**（`da472-target.log` EXIT=0）；负向恒 true → 恰 **1 FAILED / 2**（`da472-negative.log` EXIT=1）；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **119 / 0 / 0**（117 → +2，`da472-full.log` EXIT=0）。
 - **下一步**：`dev check`（`D:/work/toolchain/tmp/da472-dc.log`，后台运行中）→ 门禁证据 → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-472 门禁首轮环境失败与重跑
+- 首轮 `da472-dc.log` 在单元阶段 `FAILED (failures=2, errors=2)` 结束，四项均为 `git log --no-replace-objects` / `git ls-files` 返回 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的测试夹具环境瞬时失败，非代码失败（`:server:android` 全量 119 / 0 已过）。按既往环境瞬时口径弃用该轮。
+- 已用子 shell 局部 env（venv-contract Python + `PYTHONPATH=D:/work/toolchain/pylib;D:/work/openchat/tools/openchatctl` + `OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` + `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` + `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` + `TMP/TEMP/TMPDIR/JAVA_IO_TMPDIR=D:/work/toolchain/tmp`）后台重跑 → `D:/work/toolchain/tmp/da472-dc2.log`。
+- **下一步**：确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
