@@ -53,8 +53,6 @@ import openchat.client.android.data.ProfileDraft
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.ThemePreferences
 import openchat.client.android.media.AndroidImageIntake
-import openchat.client.android.media.AndroidVoicePlayer
-import openchat.client.android.media.AndroidVoiceRecorder
 import openchat.client.android.media.GalleryPermission
 import openchat.client.android.media.ImagePickOutcome
 import openchat.client.android.media.MicrophoneAccess
@@ -79,24 +77,11 @@ import openchat.contracts.model.RelationView
 
 @Composable
 fun OpenchatRoot(container: AppContainer) {
-    val appContext = LocalContext.current.applicationContext
-    val vm = remember {
-        AppViewModel(
-            api = container.api,
-            sessions = container.sessions,
-            registry = container.registry,
-            drafts = container.drafts,
-            credentials = container.agentCredentials,
-            network = container.network,
-            store = container.store,
-            momentDrafts = container.momentDrafts,
-            scope = container.scope,
-            voiceRecorder = AndroidVoiceRecorder(appContext),
-            voicePlayer = AndroidVoicePlayer(appContext),
-            modePreferences = container.modePreferences,
-            modeRuntime = container.modeRuntime,
-        )
-    }
+    // D-A-481: the container owns one view model for the process. Building it in
+    // `remember` tied the UI state to the composition, so an Activity recreation
+    // (rotation / ui-mode change) silently reset it while the Application-scoped
+    // session kept the active account and live connection.
+    val vm = container.viewModel
     val state by vm.state.collectAsStateWithLifecycle()
 
     BackHandler(
