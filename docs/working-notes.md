@@ -13303,3 +13303,12 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 决策写入 `docs/decisions-auto.md`（D-A-475 条目），进度断点卡已更新。
 - 分支 `feature/T-P8-08-d-a475-stop-mode-preference` 已 `--no-ff` 合回 `develop`，合并提交 **`194c58a`**（分支提交链 `292dfd0` / `33bf0b3` / `580a55d` / `8d364f5` / `1a7ae0b` / `fd44b88`）。工作树零未提交改动。
 - **下一步**：无 T 任务可推进——下一任务编号仍为 **T-P8-02**（受 B-004 真机缺失阻塞，缺席不伪造）。后续轮次继续从增量审查 / 缺陷审计中选取无 T 编号的加固项，一次一项，落盘即提交。候选新面（审查交接 2026-12-01 23:22）：① 前台通知在缺失 `EXTRA_USER_INITIATED` 的外部 / 重投递命令早返回分支的边界（当前不可达）；② `selectMode` 失败回滚未触及的其它派生缓存；③ device 偏好与服务端实际绑定态的持续一致性（D-A-475 已处理显式停止面，可审「异常退出 / 崩溃后偏好与真实绑定态」）。
+
+## 2026-12-02 D-A-476 计划：拒绝会话的账号切换必须放弃已激活的空命名空间（无 T 编号，Android 客户端；D-A-450 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接审查交接 2026-12-01 23:22 之后的会话恢复家族复核。
+- **分支**：`feature/T-P8-08-d-a476-switch-refused-session`。零契约 / AC / CT 改动。
+- **可复现缺陷**：`AppViewModel.switchAccount()` 调用 `sessions.switchTo()`；后者先 `activate(key)`（关闭旧 live、激活目标命名空间、写 `lastActive`）再读存储会话，缺失 / 无法解析 / 已过期时返回 false。`switchAccount` 只按 false 落到 Auth 页，**不放弃已激活的空命名空间**：`sessions.activeAccount` 与 `state.activeAccount` 仍指向该账号，`scoped.active` 非空，但没有任何可用会话 / live 通道；且 `lastActive` 被改写成这个无会话账号，下次冷启动 D-A-450 自动恢复会先尝试它再失败放弃，用户明明还有一个有效会话的账号却无法被自动恢复。D-A-450 已在 `restoreStoredSession()` 对同一情形 `abandonActiveSession()`，`switchAccount` 遗漏。
+- **决定（最保守）**：进入 `switchAccount` 时快照 `previousKey = sessions.activeAccount?.key`；`restored == false` **且** `sessions.activeAccount?.key == account.key`（证明 `activate` 确实成功、只是会话被拒）时 `runCatching { sessions.abandonActiveSession() }`，并在有 `previousKey` 时 `runCatching { registry.setLastActive(previousKey) }`。不擦除任何已存会话 / 草稿；不改变成功路径；不改 resetTransientState 语义。
+- **判据计划**：新增 `AccountSwitchRefusedSessionTest` 3 项：①无会话切换 → Auth + state/sessions activeAccount null + scoped.active null + live 0 + 失败文案含「重新登录」+ lastActive 回到 alice + alice 会话仍可读；②过期会话切换 → 同上；③有有效会话切换 → Home + activeAccount bob + lastActive bob + live 1（回归守卫）。
+- **下一步**：改 `switchAccount()` → 加测试 → 定向跑 → 先红后绿负向 → 全模块 → `dev check`。
