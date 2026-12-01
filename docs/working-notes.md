@@ -13085,3 +13085,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-470 合并哈希
 - 分支 `feature/T-P8-08-d-a470-stop-rollback` 以 `7c6445f` / `a95df50` / `0cc3a73` / `8fa6f3a` 合回 `develop`，合并提交 **`83cfcad`**；门禁 `da470-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **333 tests / 0 failures**。
 - **下一步**：开 D-A-471 分支 `feature/T-P8-08-d-a471-start-failure-rollback`，先核查 `selectMode` 的 `modeRuntime == null` 与 start/restart 错误分支是否同样不回滚 `runModePlan`，证实可达后按 D-A-470 模式修复 + 先红后绿判据。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-471 核查与实现计划
+- 核查确认（AppViewModel.kt:1059-1075）：`selectMode` 在 `modeRuntime == null`（:1059-1062）与 `startLocalServer`/`restartLocalServer` 返回错误（:1072-1075）两个分支都只 `failMode`，不回滚 :1027-1035 已提交的 `runModePlan`，与 D-A-470 同构（失败分支必须回滚未经确认的计划态）。
+- 可达危害：用户从 CLIENT_ONLY 选 SERVER_ONLY，启动失败（后台限制等）后 plan 仍 SERVER_ONLY；再选 CLIENT_ONLY 时 `previous.startsLocalServer == true` → 调 `stopLocalServer()` 停止一个从未启动的服务；若停止也失败，D-A-470 回滚把 plan 钉死在 SERVER_ONLY 并 FAILED，客户端模式被永久阻塞，且 UI 误以为在提供服务。
+- 决定：两个失败分支都先 `runModePlan = previous` 再 `failMode`；不新增独立「实际绑定态」字段（最小改动、可 JVM 单测）；不改 `modePreferences.choose` 落盘（偏好是用户意图，非运行态；初始 plan 由偏好播种属既有设计，不在本项扩大）。
+- 判据计划 `ModeSwitchServerTest` 7 → **9**：①startError + stopError 下 SERVER_ONLY 启动失败后 plan 仍 CLIENT_ONLY，再选 CLIENT_ONLY 不调 stop（stopped==0）且 IDLE；②`modeRuntime == null` 时选 SERVER_ONLY 失败后 plan 仍 CLIENT_ONLY。负向：移除两处回滚 → 两例红。
+- 零契约 / AC / CT；边界仅 `AppViewModel.selectMode` 与 `ModeSwitchServerTest`。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
