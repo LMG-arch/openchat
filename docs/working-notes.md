@@ -12972,3 +12972,8 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 ### D-A-467 新线索（待实现）
 - `onStartCommand` 每条命令都先 `configureStore(command)`（:87）再按 action 分发。若服务已 `RUNNING`（根 A）时收到携带根 B 的 `ACTION_START`，`handleStart` 在 :121 早返回，但 `stateStore` / `outboxStore` 已被切到根 B；此后 `handleStop` / `onDestroy` 的 `persistState()` 会把生命周期写入根 B 的状态文件，造成跨根状态污染，而运行期仍服务根 A。
 - 下一步：读 `DataRootSelection.choose/stopMayPersist` 与 `configureStore` 全貌，确认最保守修法（活跃期遇到不同根时拒绝切换，或在切换前保持既有根）。
+
+### 2026-12-01 D-A-467 收口与合并完成
+- 核查结论：上述两个交接候选均无可达缺陷（详见 `docs/decisions-auto.md` D-A-467）。新线索「RUNNING 时异根 START」经核查不可达：生产接线无调用方传 dataRoot；UI 固定默认端口且只走 `AndroidModeRuntime.startLocalServer`。登记为设计权衡，不写代码。
+- 合并提交 **`025dea9`**（feature/T-P8-08-d-a467-failure-phase → develop，--no-ff）；合并前分支含 `e01aa47` / `bf2f5e3` / `da482e5` / `490aa33`。本补记经 `feature/T-P8-08-d-a467-merge-note` 合回。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一候选（新审计面，未开工）：Android 客户端 `ServerNotificationPermission` / 通知渠道创建在 API 26 以下与缺失渠道的降级路径；或服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序（若复核证明可达缺陷再开分支，先落核查笔记）。
