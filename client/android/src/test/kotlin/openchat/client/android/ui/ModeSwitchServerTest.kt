@@ -10,6 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import openchat.client.android.core.ApiFailure
@@ -407,6 +409,31 @@ class ModeSwitchServerTest {
             .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
     }
 
+    @Test
+    fun `a notification stop retracts the address the page was naming`(): Unit = runBlocking {
+        val live = MutableStateFlow(false)
+        val runtime = RecordingModeRuntime(live = live)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+
+        // The service bound the socket; this is the positive fact the page may render.
+        live.value = true
+        withTimeout(20_000) { while (!vm.state.value.localServerRunning) delay(10) }
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe "0.0.0.0:${LoopbackEndpoint.DEFAULT_PORT}"
+
+        // D-A-483: STOP from the ongoing notification reaches only the service. The view
+        // model must follow the service's live fact instead of keeping the optimistic
+        // "start was accepted" claim (AC-24, D-A-473/477/478/479).
+        live.value = false
+        withTimeout(20_000) { while (vm.state.value.localServerRunning) delay(10) }
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
+    }
+
     private fun viewModel(
         runtime: ModeRuntime?,
         probes: ServerCheckGateway = HangingProbes,
@@ -442,7 +469,10 @@ class ModeSwitchServerTest {
         private val startError: String? = null,
         private val restartError: String? = null,
         private val stopError: String? = null,
+        private val live: MutableStateFlow<Boolean>? = null,
     ) : ModeRuntime {
+        override val localServerRunning: StateFlow<Boolean>? get() = live
+
         var started: Int = 0
             private set
         var restarted: Int = 0

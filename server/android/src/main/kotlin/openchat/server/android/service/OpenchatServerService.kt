@@ -121,6 +121,8 @@ class OpenchatServerService : Service() {
         // teardown. An in-flight callback can outlive unregisterNetworkCallback, but it
         // will see destroying and leave the notification alone (D-A-469).
         destroying = true
+        // D-A-483: no listener can belong to this service once teardown starts.
+        ServerLiveState.markStopped()
         unregisterNetworkCallback()
         if (lifecycle.state.isActive) {
             runtime.stop()
@@ -132,6 +134,8 @@ class OpenchatServerService : Service() {
 
     private fun handleStart(intent: Intent): Int {
         if (lifecycle.state.phase == ServerPhase.RUNNING) {
+            // D-A-483: an ignored repeat start still means the existing listener is live.
+            ServerLiveState.markRunning()
             refreshNotification()
             return START_NOT_STICKY
         }
@@ -177,6 +181,9 @@ class OpenchatServerService : Service() {
         return when (val result = runtime.start(address, module)) {
             is ServerStartResult.Started -> {
                 lifecycle.started(result.address)
+                // D-A-483: the socket is bound; this is the only positive evidence the UI
+                // may render as "listening".
+                ServerLiveState.markRunning()
                 // A notice inherited from the failed previous attempt no longer describes
                 // the server that just bound successfully; drop it before re-rendering
                 // so the RUNNING notification does not keep showing that error (D-A-462).
@@ -224,6 +231,9 @@ class OpenchatServerService : Service() {
         // connectivity callback must not post its model back into the notification shade.
         explicitlyStopped = true
         runtime.stop()
+        // D-A-483: the notification STOP action reaches only the service, so the live
+        // fact must be cleared here for the UI to stop naming an address.
+        ServerLiveState.markStopped()
         when (lifecycle.state.phase) {
             ServerPhase.STARTING, ServerPhase.RUNNING -> {
                 lifecycle.stop()
@@ -262,6 +272,8 @@ class OpenchatServerService : Service() {
 
     private fun enterFailed(reason: String) {
         runtime.stop()
+        // D-A-483: a bind failure must retract any optimistic "start accepted" claim.
+        ServerLiveState.markStopped()
         when (lifecycle.state.phase) {
             ServerPhase.STARTING -> lifecycle.startFailed(reason)
             ServerPhase.RUNNING -> lifecycle.crash(reason)
