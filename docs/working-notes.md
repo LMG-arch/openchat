@@ -13110,3 +13110,20 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-01 D-A-471 合并哈希
 - 合并提交 **`69c0651`**（feature/T-P8-08-d-a471-start-failure-rollback → develop，--no-ff）；门禁 `da471-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **335 / 0**。
 - **下一步**：开 D-A-472，候选为服务 `ACTION_STOP` 与 `ACTION_START` 快速连切时 `stopSelf()` 与前台启动的竞态（先落核查笔记，证实可达缺陷再改码）。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 审查交接 2026-12-01 19:13
+
+**边界声明**：本段为增量审查记录，**不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约**；需改契约的停下登记待裁决（本轮无此类项）。
+
+**审查范围**：基线 `5158f32` → 审查 HEAD `1004e61`，共 18 个新提交（含上轮交接提交 `803c6c5` 与 D-A-469 合并注记）。源码改动仅 2 组：D-A-470（`7c6445f`，上轮交接「stop 失败不回滚 runModePlan」修复）、D-A-471（`d61ffef`，本轮新增 start 失败对称修复），均在 `AppViewModel.selectMode` + `ModeSwitchServerTest`。其余 16 个为计划/决策/门禁/合并/台账文档。
+
+**交接项：0 条**（本轮无确信缺陷需补单测+修复）。逐项交叉验证结论如下：
+
+- **D-A-470（上轮 SUGGESTION 交接项）已闭合**：client-only 切出时 `stopLocalServer()` 返回错误 → `_state.update { runModePlan = previous }` 在 `failMode` 之前执行（AppViewModel.kt:1048）。`RecordingModeRuntime(stopError)` 负向测试断言 plan 仍为 SERVER_ONLY 且再次切 COMBINED 走 restart→127.0.0.1（:133-152），防 wildcard 暴露意图成立。无回归。
+- **D-A-471（新对称修复）交叉验证成立**：`modeRuntime == null`（AppViewModel.kt:1063）与 `startLocalServer`/`restartLocalServer` 返回错误（:1080）两分支均在 `failMode` 前回滚 plan 到 previous。生产 `AndroidModeRuntime` 的 `start/restart/stop` 仅在 `startForegroundService` 抛异常时返回错误（Intent 派发失败，服务未变状态），故回滚到「上次确认态」语义正确；无自动启动路径（OpenchatApplication 只 install，不 start），回放不会造成 wildcard/loopback 误报。两条新增负向用例（启动失败后 plan 保持 CLIENT_ONLY 且再切 CLIENT_ONLY 不停服；runtime 缺失分支）配 335/0 全量 + 先红后绿证据，无虚假保证。
+- **`modePreferences.choose(mode)`（AppViewModel.kt:1024）先落盘请求模式** 与回滚后的 in-memory plan 存在短暂不一致（失败后偏好=请求模式、plan=previous）。核对 agent 决策记录已明确标注为**设计权衡**（「偏好是用户意图，非运行态；初始 plan 由偏好播种属既有设计」），且服务无自动启动、init 仅播种 plan/状态行，不构成 loopback/wildcard 危险方向误报，**按设计权衡不报为缺陷**。测试因 `modePreferences = null` 未覆盖该分支，仅登记为测试缺口观察项，非缺陷。
+- 去重：D-A-468/470/471 主路径、success 审计静默、data root 生命周期、启动会话恢复、stale-response 全家族、草稿 best-effort、媒体 job 取消、符号链接守卫、治理两步写、通知家族、server_id/密钥 fail-closed、outbox、身份写盘均已判定闭合，勿重复审计。
+
+**下轮候选新面（未坐实）**：① D-A-472 候选——服务 ACTION_STOP / ACTION_START 快速连切时 `stopSelf()` 与前台启动竞态（agent 已登记，勿抢）；② `selectMode` 失败回滚只改 in-memory plan、不改 `modeInit` 与 `screen` 的一致性（stop 失败后 screen 已置 ServerSelection 但 plan 回滚为 SERVER_ONLY，UI 文案「当前模式」与屏幕是否自洽，需坐实是否真 bug）；③ 其它 device 级偏好与 plan 脱节的重启播种面。
+
+**证据**：基线 `5158f32`、审查 HEAD `1004e61`；门禁 `da470-dc3.log` / `da471-dc3.log`（ALL 13 STAGES GREEN / EXIT=0）；client/android 335 tests / 0 failures。
