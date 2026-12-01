@@ -13246,3 +13246,31 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 先红后绿：删除 `choose(previous.mode)` 行 → **3 FAILED / 15**、`da474-target.log` EXIT=1；`git checkout --` 还原后工作树干净（与 a926e7a 逐字节一致）。
 - 全模块 `:client:android:testDebugUnitTest --rerun-tasks` **341 / 0 / 0**（原 338 + 新增 3）、`:app:android:assembleDebug` BUILD SUCCESSFUL（`da474-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da474.sh` 后台运行中 → `D:/work/toolchain/tmp/da474-dc.log`。通过后补 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。
+
+## 审查交接 2026-12-01 23:22（第三十轮，增量审查 / 火眼眼）
+
+**边界（务必遵守）**：本次交接**不新增 T 任务**、**不改三件套文档版本**、**不放宽 AC / CT / 契约**。所有条目均为源码终态加固的复核结论，零路由 / 字段 / 错误码 / 事件 / 契约 / AC / CT 改动。若认为必须改契约，请停下并登记为待裁决项，不要自行改动。
+
+### 审查范围
+- 基线 `1004e617` → 审查 HEAD `6aac3c85`（当前分支 `feature/T-P8-08-d-a474-mode-pref-rollback`），共 25 个新提交。
+- 含源码改动仅 3 组，其余为计划 / 决策 / 门禁 / 合并 / 台账文档：
+  - **D-A-472**（`1b7e707`）：`ServerStopPolicy.kt`（新增恒等纯函数）+ `OpenchatServerService.handleStop(startId)` 改用 `stopSelfResult(startId)` 决定何时移除前台通知。
+  - **D-A-473**（`6019418`）：`AppViewModel.selectMode` 同步失败回滚由仅恢复 plan 改为 `rollbackMode(previous, previousScreen, previousMetadata)`，连带恢复来源页与在跑服务器元数据。
+  - **D-A-474**（`a926e7a`）：`rollbackMode` 内新增 `modePreferences?.choose(previous.mode)`，设备级偏好随回滚同步。
+- 提交前工作区干净，未触碰 agent 未提交内容；审查全程只读源码。
+
+### 交叉验证结论：3 组主路径全部闭合，本轮 0 条真实缺陷、0 条交接修复项
+- **D-A-472**：`stopSelfResult(startId)` 语义正确——仅当本次 STOP 仍是最新 start 请求时停服并拆通知；快速 CLIENT_ONLY→COMBINED 有新 start 排队时返回 false，服务与通知存活，`onStartCommand` 开头 `startsServer` 复位 `explicitlyStopped`、新 START 经 `handleStart`（phase=STOPPED 不早返回）重新 `lifecycle.start`/`runtime.start`/`startForeground` 可正确重启。全服务停止点仅 `:92`/`:113`（`stopSelf(startId)`）与 `:247`（`stopSelfResult(startId)`），无遗留无参 `stopSelf()`。`ServerStopPolicy.removeForegroundNotification` 为恒等 seam，无隐藏逻辑。
+- **D-A-473**：乐观更新 5 字段（runModePlan / modeInit / modeMetadata / modeMessage / screen）；三条同步失败路径（停服失败 / 启动-重启失败 / 无运行时）均先 `rollbackMode` 后 `failMode`，`before = _state.value` 单次快照避免多次读竞态；modeInit=FAILED / modeMessage=Failure / lastModeStatus 由 failMode 显式改写为失败态属刻意设计（来源页 ModeSelection / ServerHost 渲染 `MessageBanner` 与 `modeInit.label`，失败可见），非遗漏。无页面渲染未回滚陈旧字段。
+- **D-A-474**：`choose(mode)`（:1024）与 `choose(previous.mode)`（:1187）严格后进先出，`previous` 来自进入时快照、selectMode 全程同步串行，无跨模式残留覆盖；`ModePreferences.choose` 为 best-effort 落盘，失败不影响会话内态。异步 `probeLoopback` 失败不回滚属设计权衡（START 已被服务接受、可能仍在运行，保留目标偏好与 plan 一致，符合 D-A-471 语义），不判缺陷。
+- 负向覆盖已存在且合理：`ServerStopPolicyTest`（true/false 双向）、`ModeSwitchServerTest` 12→15（停服失败屏幕/元数据/偏好、启动失败、runtime 缺失、重启播种）、`ModeProbeStaleResponseTest`（过期探测不污染新模式）；D-A-474 已先红后绿（删 `choose(previous.mode)` → 3 FAILED/15）并全模块 341/0/0，无虚假保证。
+
+### 去重提醒（后续勿重复交接同一 file:line）
+- D-A-472/473/474 三组主路径、模式切换失败回滚/偏好同步家族已判定闭合；stopSelfResult 有序停服、`rollbackMode`/`failMode` 字段分工、探测失败不回滚权衡均已审过。
+- 既往全家族仍有效：stale-response / 令牌失效点、成功与失败审计静默、data root 生命周期 / STOP 伪状态、通知地址提示 / FAILED 原因 / 启动前失败、符号链接守卫、存储 fail-closed、媒体 job 取消、草稿 best-effort、治理两步写、restoreStoredSession、会话可用性 D-A-408~412 等——均已判定无缺陷，勿重复审计。
+- 设计权衡勿报：deleteMomentDraft/discardMomentDraft 随机键与 fire-and-forget、clock skew 零容忍、addServer UI busy、TOCTOU、硬链接 inode 别名、偏好先落盘与内存态短暂脱节。
+
+### 下轮候选新面（未坐实，仅登记观察）
+1. D-A-472 合回 develop 后，前台通知在「缺失 `EXTRA_USER_INITIATED` 的外部 / 重投递命令」早返回分支遗留的边界（UI 与通知 action 均带该 extra，当前不可达；若后续新增外部入口需复核）。
+2. `selectMode` 失败回滚只改 runModePlan / screen / modeMetadata / modePreferences，未触及 `modeInit`/屏幕导航的其它派生缓存（当前来源页渲染路径已自洽）。
+3. device 偏好跨进程重启播种与服务端实际绑定态的持续一致性（agent 已就 D-A-474 处理同步失败面）。
