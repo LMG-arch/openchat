@@ -80,6 +80,32 @@ object ServerNotifications {
         reason: String,
     ): ServerNotificationModel = forState(state, addressNotice = reason)
 
+    /**
+     * The notification posted the instant a start/restart command arrives, before any
+     * state or outbox I/O (D-A-464).
+     *
+     * A fresh process starts in STOPPED, whose state model is hidden, so rendering the
+     * current state would cancel the notification and leave the first `startForeground`
+     * until after disk work — past the platform's foreground-start window on a slow device.
+     */
+    fun forStartup(): ServerNotificationModel = model(
+        title = "星语手机服务器",
+        text = "正在启动，请稍候",
+        action = ServerNotificationAction.STOP,
+        addressNotice = null,
+    )
+
+    /**
+     * The notification to post when a service command arrives, before it is handled
+     * (D-A-464). Start/restart commands use the visible startup notice even while the
+     * lifecycle is still STOPPED; other commands keep the current state model, so a stop
+     * still removes any running notification.
+     */
+    fun forCommand(
+        state: ServerLifecycleState,
+        startsServer: Boolean,
+    ): ServerNotificationModel = if (startsServer) forStartup() else forState(state)
+
     private fun model(
         title: String,
         text: String,

@@ -12842,3 +12842,24 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - **门禁完成**：`dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da463-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1019 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`；中段 CK-02 FAILED 两行来自既有负向探针）。
 - **合并完成**：`feature/T-P8-08-d-a463-notification-permission` 以 `b43c21c`（实现 + 判据）/ `56f214e`（决策）/ `c3a9d52`（门禁证据与进度）合回 `develop`，合并提交 **`9783d12`**；工作树零未提交改动。
 - **下一步**：开 D-A-464（restart / stop 通知动作意图路径核查与加固）。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+## 2026-12-01 D-A-464 计划：启动命令到达后未立即 startForeground（fresh 进程首条通知被 HIDDEN 取消）
+
+### 已坐实事实
+- `OpenchatServerService.onStartCommand`（:82-83）注释要求「Must post the foreground notification promptly, before any I/O or socket work」，但实际调用 `postNotification(ServerNotifications.forState(lifecycle.state))`；`ServerLifecycle` 初始 phase = STOPPED（`ServerLifecycle.kt:41/67`），而 `forState(STOPPED)` = `HIDDEN`，`postNotification` 对不可见模型只 `cancel`、**不调用 `startForeground`**（:287-289）。
+- 全新进程（或同进程已 STOP 后再启动）路径上，第一条真正 `startForeground` 出现在 `handleStart` :142（在 `stateStore.load` + `outboxStore.recoverOnStartup()` + `ServerMetadataRuntime.updateFor` + `persistState` 之后）或失败时 `enterFailed` :239。
+- `Context.startForegroundService` 要求服务在约 5 秒内 `startForeground`，否则系统以 `ForegroundServiceDidNotStartInTimeException` 杀进程；大 outbox 恢复 / 慢盘可越过该窗口。注释声明的不变量与实现不符。
+- ACTION_STOP 路径不应 `startForeground`（现状保持）。
+
+### 决定（最保守）
+1. `ServerNotifications` 新增 `forStartup()`：可见、ongoing、标题「星语手机服务器」、text「正在启动，请稍候」、action STOP、无 addressNotice。
+2. `onStartCommand` 在 `handleX` 之前：`ACTION_START` / `ACTION_RESTART` → `postNotification(forStartup())`（保证任何 I/O 前 startForeground）；其余 action 保持 `forState(lifecycle.state)`。
+3. 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；判据 `ServerNotificationTest` 12 → 14（forStartup 可见并带 STOP 动作、与 STOPPED 的 HIDDEN 鲜明区分；不声称已送达）。
+
+### 下一步
+落骨架（纯函数 + 服务接线 + 2 条判据）→ 定向 → 负向 → 全模块 `:server:android:testDebugUnitTest` → dev check → commit → 合回 develop。
+
+### D-A-464 实现与判据完成（2026-12-01）
+- 实现：`ServerNotifications.forStartup()`（可见 / ongoing / 「正在启动，请稍候」/ STOP / 无 addressNotice）+ `forCommand(state, startsServer)`；`onStartCommand` 在 `handleX` 前对 ACTION_START / ACTION_RESTART 发 forStartup，其余 action 保持 forState。ACTION_STOP 仍不 startForeground。
+- 判据 `ServerNotificationTest` 12 → **14**（新增 forStartup 全属性、STOPPED 过滤 + forCommand 两分支；后者覆盖服务接线的决策 seam）；定向 **14 / 0 / 0**（`da464-target.log` EXIT=0）；负向 `forCommand` 恒 `forState(state)` → **恰 1 FAILED / 14**（`da464-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 **108 / 0 / 0**（106 → +2，`da464-full.log` EXIT=0）。
+- **门禁完成**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`da464-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1019 文件**零命中、CK-14 OK）。**下一步**：commit 门禁证据 → 合回 develop（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；下一候选 D-A-465：通知 restart / stop 动作意图路径核查。

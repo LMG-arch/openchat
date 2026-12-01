@@ -80,7 +80,13 @@ class OpenchatServerService : Service() {
 
         configureStore(command)
         // Must post the foreground notification promptly, before any I/O or socket work.
-        postNotification(ServerNotifications.forState(lifecycle.state))
+        // A fresh process is STOPPED, whose state model is hidden, so a start command
+        // would not call startForeground until after state/outbox I/O — past the
+        // platform's foreground-start window on a slow device. Start commands therefore
+        // get the explicit visible startup notice (D-A-464); other actions keep the
+        // state model so stop still removes a running notification.
+        val startsServer = command.action == ACTION_START || command.action == ACTION_RESTART
+        postNotification(ServerNotifications.forCommand(lifecycle.state, startsServer))
 
         return when (command.action) {
             ACTION_START -> handleStart(command)
