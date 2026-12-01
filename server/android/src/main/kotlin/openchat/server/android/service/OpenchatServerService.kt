@@ -62,6 +62,14 @@ class OpenchatServerService : Service() {
      */
     private var explicitlyStopped = false
 
+    /**
+     * The service is being destroyed. Connectivity callbacks run on another thread and an
+     * already-dispatched one survives [unregisterNetworkCallback], so refreshes must be
+     * refused before the teardown work starts (D-A-469).
+     */
+    @Volatile
+    private var destroying = false
+
     private var notificationManager: NotificationManager? = null
     private var addressNotice: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -108,12 +116,16 @@ class OpenchatServerService : Service() {
     }
 
     override fun onDestroy() {
+        // Refuse refreshes first, then stop the callback source, then do the blocking
+        // teardown. An in-flight callback can outlive unregisterNetworkCallback, but it
+        // will see destroying and leave the notification alone (D-A-469).
+        destroying = true
+        unregisterNetworkCallback()
         if (lifecycle.state.isActive) {
             runtime.stop()
             lifecycle.crash("前台服务被系统终止，数据与未确认队列已保留")
             persistState()
         }
-        unregisterNetworkCallback()
         super.onDestroy()
     }
 
@@ -421,7 +433,7 @@ class OpenchatServerService : Service() {
 
     private fun refreshNotification() {
         val phase = lifecycle.state.phase
-        if (!ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped)) return
+        if (!ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped, destroying)) return
         postNotification(ServerNotifications.forState(lifecycle.state, addressNotice))
     }
 

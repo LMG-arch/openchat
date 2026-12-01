@@ -123,9 +123,17 @@ object ServerNotifications {
      * therefore render that state again and `startForeground` the notification the user just
      * dismissed. Refresh is suppressed for the rest of this service instance; only a new
      * start/restart command clears the flag (D-A-465).
+     *
+     * Once [destroying] is set the service is being torn down: a connectivity callback that
+     * is already running cannot be cancelled by unregistering it, and re-posting the
+     * foreground notification during destruction would leave a notice that no live service
+     * owns (D-A-469).
      */
-    fun shouldRefreshNotification(phase: ServerPhase, explicitlyStopped: Boolean): Boolean =
-        !explicitlyStopped && phase != ServerPhase.STOPPED
+    fun shouldRefreshNotification(
+        phase: ServerPhase,
+        explicitlyStopped: Boolean,
+        destroying: Boolean = false,
+    ): Boolean = !explicitlyStopped && !destroying && phase != ServerPhase.STOPPED
 
     /**
      * Visible failure for a start that failed before the lifecycle could enter FAILED

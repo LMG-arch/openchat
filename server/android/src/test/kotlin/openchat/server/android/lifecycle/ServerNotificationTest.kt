@@ -201,6 +201,23 @@ class ServerNotificationTest {
     }
 
     @Test
+    fun `destroying service never refreshes the notification`() {
+        // onDestroy flips the lifecycle to FAILED after an abnormal stop. A connectivity
+        // callback already in flight can still run after unregisterNetworkCallback, so the
+        // destroying flag must suppress refreshes in every phase (D-A-469).
+        ServerPhase.entries.forEach { phase ->
+            assertFalse(
+                ServerNotifications.shouldRefreshNotification(
+                    phase,
+                    explicitlyStopped = false,
+                    destroying = true,
+                ),
+                "destroying service must not refresh $phase",
+            )
+        }
+    }
+
+    @Test
     fun `refresh decision follows model visibility unless the user stopped the server`() {
         listOf(
             ServerPhase.STOPPED,

@@ -13013,3 +13013,47 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 合并提交 **`0134532`**（feature/T-P8-08-d-a468-mode-switch-server → develop，--no-ff）；门禁 `da468-dc2.log` ALL 13 STAGES GREEN / EXIT=0；分支含 `ed4423a` / `23496c7` / `c859b31` / `0816b14` / `8447d01`。
 - 工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下一候选（未开工）：服务 `onDestroy` 反注册网络回调与 `stopForeground` 的先后顺序；或 Android 通知渠道 / POST_NOTIFICATIONS 在 API 26 以下与缺失渠道的降级路径（先落核查笔记，证实可达缺陷再改码）。
+
+## 2026-12-01 D-A-469 开工：服务 onDestroy 期间网络回调仍可刷新 / 重发前台通知（无 T 编号，Android 前台服务生命周期；AC-24）
+
+### 任务口径
+- 分支 `feature/T-P8-08-d-a469-ondestroy-order`；承接 D-A-465 / D-A-468 交接候选「onDestroy 反注册网络回调与 stopForeground 的先后顺序」。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `OpenchatServerService.onDestroy()`（:110-118）顺序为：若 `lifecycle.state.isActive` → `runtime.stop()` → `lifecycle.crash(...)` → `persistState()`；之后才 `unregisterNetworkCallback()`，最后 `super.onDestroy()`。
+- `ConnectivityManager.NetworkCallback` 在 ConnectivityManager 自己的线程上回调；`refreshNetwork()` → `refreshNotification()` → `postNotification()` → `startForeground()` 全链路可从该线程进入。`unregisterNetworkCallback()` 不等待已在执行的回调，且被放在可能阻塞的 `runtime.stop()` 之后，窗口很大。
+- `shouldRefreshNotification(phase, explicitlyStopped)`（D-A-465）只拦「用户显式停止」与 STOPPED；系统销毁服务（active → crash → FAILED）时 `explicitlyStopped == false`，FAILED 恰好允许刷新。
+- 因此 onDestroy 开始后、反注册生效前（甚至反注册时已在执行的回调），一次网络变更仍会 `startForeground` 重新发布/更新前台通知；此时服务正在销毁，通知归属与生命周期不再一致（平台侧可能忽略、也可能留下无主常驻通知，OEM 行为不一）。D-A-465 只覆盖了「用户显式停止」路径，未覆盖「服务被销毁」路径。
+
+### 决定（最保守，可 JVM 单测）
+1. `ServerNotifications.shouldRefreshNotification` 增加第三参数 `destroying: Boolean = false`；`destroying` 为真时一律不刷新（覆盖 RUNNING / STARTING / STOPPING / FAILED），默认值保持既有调用与 20 项判据语义不变。
+2. 服务新增 `@Volatile private var destroying = false`；`onDestroy()` 第一行置 true，第二行 `unregisterNetworkCallback()`，然后才 `runtime.stop()` / `crash` / `persistState`，最后 `super.onDestroy()`。先关刷新、再断回调源、最后做有阻塞的清理。
+3. `refreshNotification()` 把 `destroying` 传入判定；不在 onDestroy 中新增 `stopForeground`（用户显式停止路径已 `stopForeground(REMOVE)`，系统销毁路径由平台回收，避免与平台语义冲突）。不改生命周期类型 / 持久化语义 / 通知文案 / 渠道 / ID / PendingIntent / action。
+
+### 下一步
+落实现 + `ServerNotificationTest` 新增 destroying 判据 → 定向 → 负向还原（去掉 `!destroying`）→ 全模块 → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-469 实现与判据完成
+- 实现提交 `c267372`：`shouldRefreshNotification(phase, explicitlyStopped, destroying = false)`；服务新增 `@Volatile destroying`，`onDestroy()` 首行置 true、随后立即 `unregisterNetworkCallback()`，再做 `runtime.stop()` / `crash` / `persistState`；`refreshNotification()` 传入 `destroying`。
+- 判据 `ServerNotificationTest` 22 → **23**（destroying 为真时全部 6 个相位均不刷新）；定向 **23 / 0 / 0**（`da469-target.log` EXIT=0）；负向：去掉 `!destroying` → 恰 **1 FAILED / 23**（`da469-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**；全模块 `:server:android:testDebugUnitTest --rerun-tasks` **117 / 0 / 0**（116 → +1，依据 `server/android/build/test-results/testDebugUnitTest` 汇总；`da469-full.log` EXIT=0）。
+- 首轮 `dev check`（`da469-dc.log`）仅 3 段 `[PASS]` 后输出中断（无 ALL 13 / 无 EXIT 行），按既往环境瞬时口径弃用；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da469-dc2.log`。
+- **下一步**：门禁结果 → 补 decisions-auto D-A-469 / 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+## 审查交接 2026-12-01 15:08
+边界声明：本段只交接审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；发现中无需改契约的裁决项，若后续确认需改契约则停下登记待裁决。承接 D-A-466/468/469，排在 agent 当前在办分支之后处理。
+
+审查范围：基线 f23306b → 审查 HEAD 5158f32（约 30 新提交），含源码 3 组：D-A-466（d401f76 启动前失败通知可见）、D-A-468（23496c7 模式切换停止/rebind）、D-A-469（c267372 onDestroy 抑制刷新）。逐项交叉验证：D-A-466 `forFailure` 在 STOPPED 相位返回可见 `preStartFailure`（ServerNotification.kt:78-90 / :130-137），RESTART 无地址时 `parseAddress` 回退 stateStore 后再失败属预期循环，无缺陷；D-A-469 `destroying` 在 onDestroy 首行置位、先于 `unregisterNetworkCallback` 与阻塞清理（OpenchatServerService.kt:118-130 / :433-436），6 相位全拦，无缺陷；D-A-468 rebind 主路径（AppViewModel.kt:1026/1040-1046/1061-1065 + ServerLifecycle.kt:71-88 允许 FAILED→STARTING + OpenchatServerService.kt:195-218）成立，但新引入一处状态脱节缺陷（下）。上轮 10:47 交接为 0 缺陷，无闭合项需验证。
+
+SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BLOCKER）
+- file:line：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1026-1045`（previous 捕获 / 状态先行 update / stop 失败分支）、`:1153-1158`（failMode 不回滚 runModePlan）、`:1061-1065`（rebind 判断）；`server/android/src/main/kotlin/openchat/server/android/service/OpenchatServerService.kt:133-136`（RUNNING 时 start 被忽略）；`app/android/src/main/kotlin/openchat/app/android/mode/AndroidModeRuntime.kt:24-29`（stopLocalServer runCatching，失败可达）。
+- 现象：SERVER_ONLY（wildcard 0.0.0.0）切 CLIENT_ONLY 时，`:1027-1035` 先把 `runModePlan` 改为 CLIENT_ONLY，再调 `stopLocalServer`；若 stop 失败（`:1041` 返回非 null；真机 SecurityException / 后台限制可达，ModeSwitchServerTest 的 `a failed stop is surfaced` 已用 stopError 模拟），`failMode` 只置 modeInit=FAILED，不回滚 `runModePlan`，服务仍在 wildcard RUNNING。此后用户切 COMBINED：`previous` 读作 CLIENT_ONLY（startsLocalServer=false）→ 走 `startLocalServer(127.0.0.1)`（`:1064`），服务端 `handleStart` 见 RUNNING 直接 `refreshNotification` 返回（:133-136），新地址被忽略 → UI 报「已请求启动 127.0.0.1」而实际仍 0.0.0.0 LAN 可达，正是 D-A-468 想堵的 wildcard 暴露。
+- 为何是真 bug：与历史第二轮 SUGGESTION-2「状态在可能失败的校验前提前提交」同构的反模式；失败分支未回滚计划态，使后续重绑判断基于错误前提；非设计权衡——设计意图就是 client-only 必须真正停服。
+- 具体修复：stop 失败时把 `runModePlan` 回滚为 `previous`（保留 screen=ServerSelection 与 FAILED 提示），使下次切换 `previous.startsLocalServer` 仍为 true 而走 `restartLocalServer` 原子重绑；或引入独立的「服务实际绑定态」字段，rebind 判断基于它而非计划态。零契约改动。
+- 建议负向验证：ModeSwitchServerTest 增例——SERVER_ONLY(start 成功) → CLIENT_ONLY(stopError 非 null，断言 modeInit=FAILED 且 `runModePlan.mode` 仍 SERVER_ONLY) → COMBINED(断言 `runtime.restarted==1`、`lastRestartHost==127.0.0.1`、`started` 不再增)；负向先红（不回滚时 restarted=0）后绿。
+
+去重提醒：D-A-466/468/469 主路径、成功审计静默、data root 生命周期、会话恢复、stale-response 家族、草稿 best-effort、媒体 job 取消、符号链接守卫、通知 FAILED 原因家族（含 preStartFailure 语义）均已判定无缺陷，勿重复。下轮候选（未坐实）：serving→client→serving 快速连切的 stopSelf/start 竞态；通知 action PendingIntent 在 STOP 后进程重建的 dataRoot 归属。
+
+### 2026-12-01 D-A-469 门禁完成与合并
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da469-dc2.log`；unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 1020 文件零命中、CK-14 OK）。
+- decisions-auto「门禁实测」与 01-progress 已补 → commit → `--no-ff` 合回 develop → 补记合并哈希。
+- 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。审查交接（803c6c5）SUGGESTION-1：D-A-468 stop 失败不回滚 `runModePlan` 致后续 COMBINED 重绑被 RUNNING 早返回忽略（wildcard 暴露）；D-A-469 合并后开 D-A-470 处理。
