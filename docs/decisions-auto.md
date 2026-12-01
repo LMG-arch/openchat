@@ -5914,3 +5914,4 @@
 - **依据**：拒绝通知权限不应阻断服务器运行（既有「权限拒绝只禁用相关能力」口径），故请求与启动解耦、以启动为准；复用图库 / 麦克风权限同款 Compose 模式，避免引入新依赖或 Activity 改动。零契约、零 manifest 改动。
 - **边界**：零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT / 通知模型 / manifest 改动；仅 Kotlin 源码与单测。
 - **判据实测**：`ServerNotificationPermissionTest` **2 / 0**（API 32 → null；API 33 / 36 → `POST_NOTIFICATIONS`）；定向 **2 / 0**（`D:/work/toolchain/tmp/da463-target.log` EXIT=0）；**先红后绿**：`requiredPermission` 临时恒返回 null → 恰 **1 FAILED / 2**（`da463-negative.log` EXIT=1），`cp` 还原后 `cmp` **RESTORED_IDENTICAL**；全模块 `:client:android:testDebugUnitTest` **326 / 0 / 0**（`da463-full.log` EXIT=0），`:app:android:assembleDebug` 成功。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `DC_EXIT=0`**（`D:/work/toolchain/tmp/da463-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **702 文件**、CK-13 扫描面 **1019 文件**零命中、CK-14 OK）。
