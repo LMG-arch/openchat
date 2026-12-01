@@ -1187,6 +1187,11 @@ class AppViewModel(
                 if (attempt < PROBE_ATTEMPTS - 1) delay(PROBE_DELAY_MS)
             }
             if (!ownsModeProbe(probeToken)) return@launch
+            // D-A-479: combined mode's probe is the strongest evidence about whether the
+            // loopback listener answers. Exhausting every attempt proves it does not, so
+            // the "running" fact must fall back too; otherwise the server page keeps
+            // naming 127.0.0.1:17650 for a server that never bound (AC-24, D-A-473/477/478).
+            _state.update { it.copy(localServerRunning = false) }
             failMode("回环探测失败：${lastFailure ?: "服务器未响应"}")
         }
     }

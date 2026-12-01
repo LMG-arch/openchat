@@ -13389,3 +13389,20 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过（da478-dc2.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK。首轮 `da478-dc.log`（unit 911 / 248 failed、CK-08 扫到未跟踪的 `server/sample/Bad.kt`）为宿主侧并发探针夹具 / 瞬时故障：该文件当前不存在且 `git ls-files` 无记录，工作树干净，按既往口径弃用重跑。
 - **下一步**：提交门禁证据与进度 → `--no-ff` 合回 `develop` → 补合并哈希 → 开 D-A-479。
 - **合并（2026-12-02）**：`b4d90ed` 之后以 `--no-ff` 合回 `develop`，合并提交 **`0eaea27`**；本补记随该合并落地。工作树零未提交改动。
+
+## 2026-12-02 D-A-479 计划：组合模式回环探测失败后不得继续宣称监听（无 T 编号，Android 客户端；AC-24 / D-A-473/477/478 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。分支 `feature/T-P8-08-d-a479-probe-failure-listening`，零契约 / AC / CT 改动。
+- **可复现缺陷**：`selectMode(COMBINED)` 在 `startLocalServer` 返回 null 后置 `localServerRunning = true`（D-A-478），随后 `probeLoopback` 重试 10 次（≈2.7s）。若全部失败（服务未绑定 / 端口占用 / 启动崩溃），`failMode` 只置 `modeInit=FAILED`，**不回退 `localServerRunning`**；`ServerHostFacts.of(plan, running=true)` 继续显示「监听地址 127.0.0.1:17650 / 仅本机回环」，而探测刚刚证明该地址无人应答——与 D-A-473/477/478 已判定为虚报的失败路径同型，违背 AC-24。
+- **决定（最保守）**：仅在 `probeLoopback` 的「全部尝试耗尽且仍为本流程所有」分支，先 `_state.update { it.copy(localServerRunning = false) }` 再 `failMode(...)`。服务计划 / 偏好 / modeInit 不变（仍 COMBINED + FAILED）；后续切 CLIENT_ONLY 依据 `previous.startsLocalServer` 仍会尝试停止，不依赖该标志。SERVER_ONLY 无探测，维持「start 无错误即可信」的 D-A-478 口径。
+- **判据计划**：`ModeSwitchServerTest` 新增 1 项：COMBINED + 恒失败探测 → 初始 running=true，探测耗尽后 modeInit=FAILED、running=false、事实视图 `NOT_STARTED`。先红后绿：删除新增的 `localServerRunning=false` 行 → 该用例失败。
+- **下一步**：定向跑 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-479 实现与定向证据（门禁重跑中）
+- `AppViewModel.selectMode` 的 `probeLoopback` 在「全部尝试耗尽且仍为本流程所有」分支先 `_state.update { it.copy(localServerRunning = false) }` 再 `failMode(...)`；服务计划 / 偏好 / modeInit 不变，SERVER_ONLY 路径不受影响。
+- 定向 `ModeSwitchServerTest` **21 / 0 / 0**（`da479-target.log` EXIT=0）。
+- **先红后绿**：临时删除新增的 `localServerRunning = false` 行 → 恰 **1 FAILED**（`a failed loopback probe stops claiming a listening combined server`，`da479-negative.log` EXIT=1），还原后定向全绿。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **356 / 0 / 0**（355 → +1）、BUILD SUCCESSFUL（`da479-full.log` EXIT=0）。
+- 首轮门禁 `da479-dc.log` EXIT=4：13 failures + 4 errors 全部为 `git ... exit 3221225794`（0xC0000142 宿主 DLL 初始化失败）的夹具故障，另有未跟踪残留 `server/sample/Bad.kt` / `leak.md`（当前均不存在、`git ls-files` 无记录、工作树干净），按 D-A-478 同口径弃用并重跑（`da479-dc2.log`）。
+- 第二轮门禁 `da479-dc2.log` 仍 EXIT=4：`dev test unit: FAILED, gate exit 4 (974 test(s), 77 failed)`，日志内 69 处 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED），失败均为 `git init -q` / `git ls-files` 夹具环境瞬时故障；另有 `server/sample/Bad.kt` / `leak.md` 负向自测探针预期输出（当前不存在、工作树干净）。按既往口径弃用，已子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da479-dc3.log`（脚本 `D:/work/toolchain/run-devcheck-da479-dc3.sh`）。
+- **门禁通过（da479-dc3.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**、CK-13 扫描面 **1025 文件**零命中、CK-14 OK。`da479-dc.log`（13F+4E）/ `da479-dc2.log`（77F、69 处 0xC0000142）均为宿主 `git init` / `git ls-files` 瞬时夹具假红，按既往口径弃用。
