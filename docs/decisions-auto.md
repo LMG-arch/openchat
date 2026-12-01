@@ -6074,3 +6074,9 @@
 - **边界**：新增 `client/android/.../ProcessSingleton.kt` 与 `ProcessSingletonTest.kt`；修改 `AppContainer.kt`（缓存 + 暴露 `viewModel`）与 `ui/OpenchatRoot.kt`（改用 `container.viewModel`）。不改 `MainActivity` 清单、不改 AppViewModel 内部逻辑。
 - **判据实测（2026-12-02）**：新增 `ProcessSingletonTest` **2 项**（同一实例且工厂只调用一次；8 线程并发首次访问仍只创建一次）。定向 **2 / 0 / 0**（`D:/work/toolchain/tmp/da481-target.log` EXIT=0）；**先红后绿**：`get()` 改为每次 `create()` → **2 FAILED / 2**（同日志 EXIT=1），`git checkout --` 还原后工作树干净；全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **358 / 0 / 0**（356 → +2）、BUILD SUCCESSFUL（`da481-full.log` EXIT=0）。
 - **门禁实测（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da481-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **974 / 0**、contract **23 / 0**、契约 **144 文件**逐字节复现、CK-07 **135 路由**齐、CK-10 **135 路由 / 63 CLI**、CK-08 **704 文件**无禁止能力、CK-13 扫描面 **1027 文件**零命中、CK-14 OK）。日志中 CK-02 的两条 FAILED 为负向自测探针的预期输出，随后正式复现校验通过。
+
+## 2026-12-02 D-A-482 `restoreStoredSession` 成功路径的账号 / 服务器一致性甄别（无 T 编号，Android 客户端；triage only，无代码改动）
+
+- **问题**：D-A-480 之后仍未复核的是成功路径——`lastActive` 的 `serverId` 与活跃账号、`selectedServer` 是否可能指向不同服务器。
+- **核实**：`Registry.find(key)` 以 `it.key == key` 全等匹配（Registry.kt:56），账号的 `key.serverId` 必与 `lastActive` 相同；`registry.servers().firstOrNull { it.serverId == key.serverId }` 取同一服务器的 profile；`sessions.switchTo(key, server.baseUrl)` 用该 baseUrl 建立 live；成功分支 `selectedServer = server`、`activeAccount = sessions.activeAccount ?: account`。三者在同一 `key.serverId` 下同源，不存在跨服务器错配路径。
+- **决定（最保守）**：不新增运行时一致性校验（只会在已同源的数据上重复计算）；早返回不清理 `lastActive` 维持 D-A-480 的 fail-closed 裁定。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

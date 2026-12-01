@@ -1109,3 +1109,7 @@
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-481 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a481-process-viewmodel` 以 `2738d96`（实现）/ `187ca42`（测试证据）/ `8a8fb36`（决策）/ `6c69aa8`（门禁证据与进度）/ `ccf613f`（门禁结果笔记）经 `--no-ff` 合回 `develop`，合并提交 **`7bb7066`**。门禁 `da481-dc.log`（ALL 13 STAGES GREEN / EXIT=0）覆盖全部改动；全量 client/android **358 tests / 0 failures**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-482 restoreStoredSession 成功路径账号 / 服务器一致性甄别（无 T 编号，triage only）
+- 核实 `Registry.find` 以 `key` 全等匹配、服务器 profile 按同一 `key.serverId` 取、`switchTo` 用该 baseUrl 建 live，成功分支 `selectedServer` / `activeAccount` / live 同源，无跨服务器错配路径；早返回不清理 `lastActive` 维持 D-A-480 fail-closed 裁定。零代码 / 契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-482。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
