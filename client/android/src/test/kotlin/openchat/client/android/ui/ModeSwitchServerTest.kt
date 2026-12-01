@@ -1,0 +1,213 @@
+package openchat.client.android.ui
+
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import openchat.client.android.core.ApiResult
+import openchat.client.android.core.UiState
+import openchat.client.android.data.AccountScopedStore
+import openchat.client.android.data.AgentCredentialStore
+import openchat.client.android.data.DraftStore
+import openchat.client.android.data.InMemoryKeyValueStore
+import openchat.client.android.data.LiveConnection
+import openchat.client.android.data.MomentDraftStore
+import openchat.client.android.data.NetworkMonitor
+import openchat.client.android.data.OpenchatApiClient
+import openchat.client.android.data.Registry
+import openchat.client.android.data.ServerAccountKey
+import openchat.client.android.data.ServerCheckGateway
+import openchat.client.android.data.SessionController
+import openchat.client.android.mode.AppRunMode
+import openchat.client.android.mode.ModeInitStatus
+import openchat.client.android.mode.ModeRuntime
+import openchat.contracts.model.ServerMetadata
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+
+/**
+ * D-A-468: switching run modes is how the user revokes or narrows the phone server's
+ * reach. Client-only must actually stop a server started by the previous mode, and a
+ * switch between the two serving modes must rebind (server-only is LAN-wide, combined is
+ * loopback-only). The service ignores a plain start while RUNNING, so the second case
+ * must go through the atomic restart command.
+ */
+class ModeSwitchServerTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @AfterEach
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    @Test
+    fun `switching to client-only stops the server started by the previous mode`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        runtime.started shouldBe 1
+        runtime.stopped shouldBe 0
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        runtime.stopped shouldBe 1
+        runtime.restarted shouldBe 0
+        runtime.started shouldBe 1
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.screen shouldBe AppScreen.ServerSelection
+    }
+
+    @Test
+    fun `client-only on a fresh process does not touch the platform runtime`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        runtime.started shouldBe 0
+        runtime.restarted shouldBe 0
+        runtime.stopped shouldBe 0
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+    }
+
+    @Test
+    fun `switching from server-only to combined rebinds to loopback`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.selectMode(AppRunMode.COMBINED)
+
+        runtime.started shouldBe 1
+        runtime.restarted shouldBe 1
+        runtime.lastRestartHost shouldBe "127.0.0.1"
+        runtime.lastRestartPort shouldBe 17650
+        vm.state.value.runModePlan.bindHost shouldBe "127.0.0.1"
+    }
+
+    @Test
+    fun `switching from combined to server-only rebinds to the wildcard`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        runtime.started shouldBe 1
+        runtime.restarted shouldBe 1
+        runtime.lastRestartHost shouldBe "0.0.0.0"
+        vm.state.value.runModePlan.bindHost shouldBe "0.0.0.0"
+    }
+
+    @Test
+    fun `re-applying the same serving mode is an idempotent start, not a restart`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime()
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        runtime.started shouldBe 2
+        runtime.restarted shouldBe 0
+    }
+
+    @Test
+    fun `a failed stop is surfaced instead of pretending the device is client-only`(): Unit = runBlocking {
+        val runtime = RecordingModeRuntime(stopError = "后台服务拒绝停止")
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+
+        runtime.stopped shouldBe 1
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        vm.state.value.modeMessage.shouldBeInstanceOf<UiState.Failure>()
+            .message.contains("后台服务拒绝停止") shouldBe true
+    }
+
+    private fun viewModel(runtime: ModeRuntime): AppViewModel {
+        val store = InMemoryKeyValueStore()
+        val scoped = AccountScopedStore(store)
+        val registry = Registry(InMemoryKeyValueStore())
+        val sessions = SessionController(
+            scoped,
+            registry,
+            connectionFactory = { key, _, _ -> ModeSwitchIdleConnection(key) },
+        )
+        return AppViewModel(
+            api = OpenchatApiClient(HttpClient(CIO)),
+            sessions = sessions,
+            registry = registry,
+            drafts = DraftStore(scoped),
+            credentials = AgentCredentialStore(scoped),
+            network = object : NetworkMonitor {
+                override fun isOnline(): Boolean = true
+            },
+            store = store,
+            momentDrafts = MomentDraftStore(scoped),
+            scope = scope,
+            serverChecks = HangingProbes,
+            modeRuntime = runtime,
+        )
+    }
+
+    private class RecordingModeRuntime(
+        private val startError: String? = null,
+        private val restartError: String? = null,
+        private val stopError: String? = null,
+    ) : ModeRuntime {
+        var started: Int = 0
+            private set
+        var restarted: Int = 0
+            private set
+        var stopped: Int = 0
+            private set
+        var lastRestartHost: String? = null
+            private set
+        var lastRestartPort: Int? = null
+            private set
+
+        override fun startLocalServer(bindHost: String, port: Int): String? {
+            started++
+            return startError
+        }
+
+        override fun restartLocalServer(bindHost: String, port: Int): String? {
+            restarted++
+            lastRestartHost = bindHost
+            lastRestartPort = port
+            return restartError
+        }
+
+        override fun stopLocalServer(): String? {
+            stopped++
+            return stopError
+        }
+    }
+
+    /** Combined mode probes the loopback endpoint; keep it pending so no state races the assertions. */
+    private object HangingProbes : ServerCheckGateway {
+        override suspend fun checkServer(baseUrl: String): ApiResult<ServerMetadata> = awaitCancellation()
+    }
+}
+
+private class ModeSwitchIdleConnection(override val key: ServerAccountKey) : LiveConnection {
+    override var isOpen: Boolean = false
+        private set
+
+    override fun open() {
+        isOpen = true
+    }
+
+    override fun close() {
+        isOpen = false
+    }
+}

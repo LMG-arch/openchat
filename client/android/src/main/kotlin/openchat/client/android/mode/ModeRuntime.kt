@@ -12,6 +12,13 @@ interface ModeRuntime {
     /** Requests a user-initiated foreground-service start; returns an error text or null. */
     fun startLocalServer(bindHost: String, port: Int): String?
 
+    /**
+     * Restarts an already-requested server on a new bind address (D-A-468). One atomic
+     * restart command replaces a stop/start pair, which could race the service's
+     * `stopSelf` and leave the new address never bound.
+     */
+    fun restartLocalServer(bindHost: String, port: Int): String?
+
     /** Requests the foreground service to stop; safe when it is not running. */
     fun stopLocalServer(): String?
 }
