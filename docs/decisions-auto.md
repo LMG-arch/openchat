@@ -5951,3 +5951,9 @@
 - **未改动事项（记录为设计权衡，不写代码）**：`handleStart` 在 RUNNING 时对重复 START 幂等早返回；UI 侧 `selectMode` 固定使用默认端口且只经 `AndroidModeRuntime.startLocalServer`（不传 dataRoot），故「运行中换端口 / 换根」在当前接线下不可达；若未来 UI 增加端口或根选择，需要另行设计「先停后启」的显式转换，而不是在本轮无证据改动状态机。
 - **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1 的保守裁决——无可达路径的语义瑕疵不改，避免无判据改动引入回归；结论与证据写入本文件供事后复核。
 - **边界**：零源码改动、零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-468 切换运行模式不停止 / 不重绑已运行的本地服务器（2026-12-01，无 T 编号，Android 客户端运行模式路径；AC-24 / T-P7-03 面）
+
+- **问题**：`AppViewModel.selectMode` 只在计划启动服务器时调用 `startLocalServer`，切到不启动服务器的模式（CLIENT_ONLY）时从不停止前台服务——SERVER_ONLY 下服务仍以 `0.0.0.0` 监听、局域网可达，而界面宣称「本机不监听任何端口」。两个「会启动服务器」的模式互切（SERVER_ONLY↔COMBINED）也只发一次 START，服务 `handleStart` 在 RUNNING 时幂等早返回，监听地址仍停留在旧模式的通配 / 回环，切换后 UI 与实际暴露面不一致。
+- **决定**：① `ModeRuntime` 新增 `restartLocalServer(bindHost, port)`，`AndroidModeRuntime` 映射到服务既有的单条 `ACTION_RESTART` 原子意图（先停 runtime 再按新地址启动），不新增服务 action / 契约 / 字段；② `selectMode` 在「新计划不启动服务器且旧计划启动过」时调用 `stopLocalServer()`，失败走 `failMode` 明示，不再假装已切换；③ 新旧计划都启动但 `bindHost` 不同 → `restartLocalServer`，相同 → 原 `startLocalServer`（保持幂等重应用）；④ 不改 `RunModePlan` / 模式定义 / 默认端口 / 公共 `stopLocalServer` 入口 / 服务通知语义。
+- **依据**：规格 v1.1.3 > 计划书 v1.0.2 > 手册 v1.0.1 的保守裁决——运行模式的用户可见承诺是「本机是否监听、对谁监听」，UI 文案与真实暴露面必须一致；复用已存在的原子 RESTART 避免 STOP+START 两条意图之间的 `stopSelf` 竞态（可能新地址永不绑定）。不引入新契约面，避免白名单扩张。
