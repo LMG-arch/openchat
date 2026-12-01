@@ -1100,3 +1100,4 @@
 - 核实 `Registry.removeAccount` 全仓无调用点；`AppViewModel.removeServer` 对被移除服务器上的活跃账号先 `signOut()`（`SessionController.signOut` 已 `clearLastActive()`），其余情况下 `lastActive` 恒等于活跃账号；`Registry.find` 在索引不可解析时同样返回 null（D-A-409），此时清除标记会在一次瞬时解码失败后永久丢失仍可恢复的账号。
 - **决定**：不新增清除逻辑，保持 fail-closed；可读且确实缺失的账号仅来自外部篡改 / 旧版本残留，代价仅为每次冷启动一次本地读取并落登录页，重新登录后 `activate()` 自愈。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-480。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-480 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a480-stale-last-active`（`35f223a` 甄别文档）合回 `develop`，合并提交 **`d399154`**。仅文档改动，无需重跑门禁。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。

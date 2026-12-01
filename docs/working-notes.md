@@ -13411,3 +13411,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ## 2026-12-02 D-A-480 甄别：restoreStoredSession 早返回不清理 lastActive（无 T 编号，triage only）
 - 核实 `removeAccount` 无调用点、`removeServer` 对活跃服务器先 `signOut()`（已 `clearLastActive`）、其余情况 `lastActive` 恒等于活跃账号；`Registry.find` 在索引不可读时同样返回 null（D-A-409），此时清除标记会在瞬时解码失败后永久丢失可恢复账号。判定为设计权衡，不新增清除逻辑。详见 `docs/decisions-auto.md` D-A-480。
 - **下一加固候选**：`restoreStoredSession` 成功恢复后只更新 state，不复核 `sessions.activeAccount` 与 `selectedServer` 的服务器一致性（若 `lastActive` 的 serverId 与活跃账号不匹配会怎样）——先甄别；或继续从审查交接 2026-12-01 23:22 候选①②中选取。
+- **合并（2026-12-02）**：D-A-480 以 `35f223a` 经 `--no-ff` 合回 `develop`，合并提交 **`d399154`**。仅文档改动。
