@@ -13216,3 +13216,22 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 决策与门禁证据写入 `docs/decisions-auto.md`（D-A-473 条目）；断点卡补记完成情况与合并哈希。
 - 分支 `feature/T-P8-08-d-a473-failure-screen-rollback` 已 `--no-ff` 合回 `develop`，合并提交 **`46ec9c2`**（分支提交链 `e8e8f6d` / `6019418` / `d8d55f4` / `0b6cedc` / `08c6514` / `87c611c` / `f5efd64`）。
 - **下一步**：无 T 任务可推进——下一任务编号仍为 **T-P8-02**（受 B-004 真机缺失阻塞，缺席不伪造）。后续轮次继续从增量审查 / 缺陷审计中选取无 T 编号的加固项，一次一项，落盘即提交。
+
+## 2026-12-01 D-A-474 开工：失败的运行模式切换未回滚设备级偏好，重启后种子与真实运行状态脱节（无 T 编号，Android；AC-24 / spec 9.2）
+
+### 任务口径
+- 承接 D-A-473 交接候选「device 级偏好与 plan 脱节的重启播种面」。分支 `feature/T-P8-08-d-a474-mode-pref-rollback`。零契约改动，不放宽 AC / CT。
+
+### 已坐实事实
+- `AppViewModel.selectMode` 首行 `modePreferences?.choose(mode)`：先持久化用户点击的目标模式（best-effort），再尝试启动 / 停止。
+- D-A-473 后三条同步失败路径都会 `rollbackMode(previous, screen, metadata)` 恢复内存 plan，但 **未恢复已持久化的设备偏好**。
+- 后果（进程被杀后重启）：`init` 用 `modePreferences.mode` 播种 `runModePlan`。若 CLIENT_ONLY 停止失败，偏好仍为 CLIENT_ONLY → 重启后 UI 宣称「本机不监听任何端口」，而前台服务可能仍以 `0.0.0.0` 运行；且下一次切回服务模式时 `previous` 为 CLIENT_ONLY，只发幂等 START，RUNNING 服务忽略，通配监听继续暴露（D-A-470 同族）。反向启动失败同样把偏好留在从未启动成功的服务模式。
+
+### 决定（最保守）
+1. `rollbackMode(...)` 内同时 `modePreferences?.choose(previous.mode)`，把设备级偏好恢复到上一个已确认模式；三条同步失败路径（停止失败 / 启动-重启失败 / 无运行时）因此自动一致。
+2. 异步回环探测失败（`probeLoopback` → `failMode`）**不回滚**：START 意图已被服务接受，服务可能仍在运行，保留目标偏好与 plan 一致，符合 D-A-471 语义。
+3. 判据：`ModeSwitchServerTest` 12 → **15**：①停止失败后内存偏好与持久化偏好均为来源模式；②启动失败后持久化偏好仍为 CLIENT_ONLY；③无运行时失败后新 `ModePreferences` 从同一 store 读回 CLIENT_ONLY（模拟重启播种）。
+4. 零路由 / 字段 / 错误码 / 事件 / 契约 / AC / CT 改动。
+
+### 下一步
+落实现 → 定向 → 负向还原（去掉 `choose(previous.mode)`）→ 全模块 `:client:android:testDebugUnitTest` → `dev check` → decisions-auto / 01-progress → commit → `--no-ff` 合回 develop。
