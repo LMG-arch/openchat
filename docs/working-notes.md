@@ -12840,4 +12840,5 @@ dev check（D-A-446）出结果 → 合并 D-A-446 + 补记哈希 → 切 D-A-44
 - 实现：`ServerNotificationPermission.requiredPermission(sdkInt)`（API ≥ 33 → `POST_NOTIFICATIONS`，否则 null）；`OpenchatRoot.kt` 新增 `rememberServerStartAction(vm, mode)`：需要且未授予时 `RequestPermission` 拉起，回调（无论结果）执行 `vm.selectMode(mode)`；不授予不阻断启动；接线到运行模式页「选择此模式」与手机服务器页「启动 / 重启」。
 - 判据 `ServerNotificationPermissionTest` **2 / 0**（定向 `da463-target.log` EXIT=0）；负向 `requiredPermission` 恒 null → **恰 1 FAILED / 2**（`da463-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 **326 / 0 / 0**（`da463-full.log` EXIT=0）；`:app:android:assembleDebug` 成功（同一 log）。
 - **门禁完成**：`dev check` **ALL 13 STAGES GREEN / DC_EXIT=0**（`da463-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 702 文件、CK-13 扫描面 **1019 文件**零命中、CK-14 OK，13 段逐段 `[PASS]`、零 `[FAIL]`；中段 CK-02 FAILED 两行来自既有负向探针）。
-- **下一步**：commit 门禁证据与进度 → 合回 `develop`（--no-ff）→ 补记哈希。下一 T 仍为 T-P8-02（B-004 缺席）。
+- **合并完成**：`feature/T-P8-08-d-a463-notification-permission` 以 `b43c21c`（实现 + 判据）/ `56f214e`（决策）/ `c3a9d52`（门禁证据与进度）合回 `develop`，合并提交 **`9783d12`**；工作树零未提交改动。
+- **下一步**：开 D-A-464（restart / stop 通知动作意图路径核查与加固）。下一 T 仍为 T-P8-02（B-004 缺席）。
