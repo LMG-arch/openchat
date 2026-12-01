@@ -13430,3 +13430,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过（da481-dc.log）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-07 135 路由、CK-10 135 路由 / 63 CLI、CK-08 704 文件、CK-13 扫描面 **1027 文件**零命中、CK-14 OK。决策与进度已写入 `docs/decisions-auto.md` / `docs/01-progress.md`。
 - **下一步**：`--no-ff` 合回 `develop` → 补记合并哈希 → 下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a481-process-viewmodel` 经 `--no-ff` 合回 `develop`，合并提交 **`7bb7066`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+
+## 2026-12-02 D-A-482 甄别：restoreStoredSession 成功路径的账号 / 服务器一致性（无 T 编号，triage only）
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。承接 D-A-480 下一候选「成功恢复后是否复核 sessions.activeAccount 与 selectedServer 的服务器一致性」。
+- **核实**：`Registry.find(key)` 以 `it.key == key` 全等匹配（Registry.kt:56），返回账号的 `key.serverId` 必与 `lastActive` 相同；随后 `servers().firstOrNull { it.serverId == key.serverId }` 取同一服务器的 profile，`sessions.switchTo(key, server.baseUrl)` 以该 baseUrl 建立 live。`restored == true` 后 `selectedServer = server`、`activeAccount = sessions.activeAccount ?: account` 三者同源，无跨服务器错配路径。
+- **结论**：成功路径无需额外一致性校验；早返回分支不清理 lastActive 已由 D-A-480 裁定为 fail-closed 设计权衡。零代码 / 契约 / AC / CT 改动。
+- **下一步**：写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
