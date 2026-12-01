@@ -13066,3 +13066,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 判据 `ModeSwitchServerTest` 6 → **7**（stop 失败后 plan 仍 SERVER_ONLY；再切 COMBINED → `started==1`、`restarted==1`、`lastRestartHost==127.0.0.1`、plan.bindHost 127.0.0.1）。
 - 定向 **7 / 0 / 0**（`da470-target.log` EXIT=0）；负向去掉回滚 → **恰 1 FAILED / 7**（`da470-negative.log` EXIT=1），`cmp` **RESTORED_IDENTICAL**。
 - **下一步**：全模块 `:client:android:testDebugUnitTest` + `:app:android:assembleDebug` → `dev check`（13 段）→ decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补记哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
+
+### 2026-12-01 D-A-470 续跑：全模块通过，门禁重跑中
+- 已完成：定向 `ModeSwitchServerTest` **7 / 0 / 0**（`da470-target.log`）；负向去掉回滚 → **1 FAILED / 7**（`da470-negative.log`）；全模块 `:client:android:testDebugUnitTest --rerun-tasks` **333 / 0 / 0** + `:app:android:assembleDebug` **BUILD SUCCESSFUL**（`da470-full.log`）。
+- 首轮 `da470-dc.log`（16:09 起）输出中断无终结行，按既往环境瞬时口径弃用；已用子 shell 局部 env 后台重跑 → `D:/work/toolchain/tmp/da470-dc2.log`。
+- **下一步**：读 `da470-dc2.log` 末段确认 ALL 13 STAGES GREEN / EXIT=0 → 补 decisions-auto「门禁实测」与 01-progress → commit → `--no-ff` 合回 develop → 补记合并哈希。下一 T 仍为 T-P8-02（B-004 真机缺失，缺席不伪造）。
