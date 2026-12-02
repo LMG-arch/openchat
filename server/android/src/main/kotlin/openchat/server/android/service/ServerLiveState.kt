@@ -49,4 +49,15 @@ object ServerLiveState {
         _running.value = false
         _failure.value = reason
     }
+
+    /**
+     * Called when the service accepts a new start attempt (D-A495). A retry can fail with
+     * the exact reason of the previous attempt; the state flow would dedupe that equal
+     * value and the UI would stay on the transient "starting" label forever. Clearing
+     * first makes every attempt's failure observable again. Running is untouched: only a
+     * bound socket makes a listener live.
+     */
+    fun clearFailure() {
+        _failure.value = null
+    }
 }

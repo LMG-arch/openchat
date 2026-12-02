@@ -133,6 +133,10 @@ class OpenchatServerService : Service() {
     }
 
     private fun handleStart(intent: Intent): Int {
+        // D-A495: a new attempt supersedes the previous failure. Without this, a retry
+        // that fails with the same reason is deduped by the failure state flow and the
+        // status page stays on the transient "starting" label.
+        ServerLiveState.clearFailure()
         if (lifecycle.state.phase == ServerPhase.RUNNING) {
             // D-A-483: an ignored repeat start still means the existing listener is live.
             ServerLiveState.markRunning()
