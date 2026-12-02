@@ -13906,3 +13906,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
 - **D-A-509 实现**：`selectServer` copy 补 `auth = null`；`AuthResidualStateTest` 5→6（HangingAuth + 切服）。定向 6/0；负向删一行 → 恰 1 FAILED/6；全模块 397/0/0。门禁 `da509-dc.log` 后台运行中。
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
+
+- **D-A-509 门禁首跑 EXIT=4（2026-12-03）**：`da509-dc.log` 单元阶段 108 失败（97 FAIL + 11 ERROR），失败行全部为 `3221225794 != …`（0xC0000142 DLL 初始化失败），命中 `test_release_metadata` / `test_shallow_history_guard` / `test_privacy_scan_staged_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard` 等 git 子进程夹具——与 D-A-502 记载的 Windows 并发 spawn 抖动同型，非本次代码缺陷；CK-08 / privacy 的 FAILED 行为负向夹具。按既有口径弃用并重跑：`run-da509-dc2.sh` → `da509-dc2.log` 后台运行中。
