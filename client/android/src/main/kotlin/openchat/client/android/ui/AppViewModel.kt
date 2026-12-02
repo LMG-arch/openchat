@@ -786,12 +786,34 @@ class AppViewModel(
                 // left; their late responses are invalidated by the token bump.
                 moments = null,
                 openedMoment = null,
+                // D-A-507: the paged lists belong to the account being left, and so do
+                // their cursor / has-more / in-flight flags. Clearing only the visible
+                // list left a previous account's cursor able to page the next account
+                // (and a dropped in-flight response could leave "加载中" stuck).
+                conversationCursor = null,
+                conversationHasMore = false,
+                conversationsLoadingMore = false,
+                messageCursor = null,
+                messageHasMore = false,
+                messagesLoadingMore = false,
+                momentCursor = null,
+                momentHasMore = false,
+                momentsLoadingMore = false,
                 // D-A-369: group list / detail belong to the account being left.
                 groups = null,
                 openedGroup = null,
                 groupMembers = null,
                 groupBusy = false,
                 groupAction = null,
+                // D-A-507: group-form drafts and the inactive-member filter are
+                // account-level text. Left in place they would appear — and be sent —
+                // under the next account on a shared device.
+                groupIncludeInactive = false,
+                groupRenameDraft = "",
+                groupInviteDraft = "",
+                groupJoinDraft = "",
+                groupNewNameDraft = "",
+                groupNewMembersDraft = "",
                 // D-A-505: the login banner shows `auth` on the auth screen, so a
                 // successful login left in this account-level field would print
                 // the previous account's key / display name / username on a
