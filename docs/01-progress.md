@@ -1163,3 +1163,4 @@
 - **判据**：`ServerHostPresentationTest` 4 → **8**；定向 **8 / 0 / 0**（`da489-target.log` EXIT=0）；负向 helper 退化直返 label → 恰 **1 FAILED / 8**（`da489-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **376 / 0 / 0**（372 → +4，`da489-full.log`）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da489-dc.log`）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-489 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a489-run-status` 经 `--no-ff` 合回 `develop`，合并提交 **`5af3ba4`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。

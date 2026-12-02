@@ -13597,3 +13597,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **全模块通过**：`da489-full.log` EXIT=0（BUILD SUCCESSFUL 1m09s）；client debug 单测 XML 合计 **376 / 0 / 0**（372 → +4）。
 - **门禁通过**：`da489-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（零 `[FAIL]`）。决策 / 进度已更新。
 - **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a489-run-status` 经 `--no-ff` 合回 `develop`，合并提交 **`5af3ba4`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：新一轮增量审查交接，或继续甄别 `modeInit` / `screen` 派生一致性与 governance 两步写竞态（后者 D-A-442/448 已两度判闭）。
