@@ -13936,3 +13936,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-510 实现**：新增 `ownsMediaBatch(accountKey, conversationId)`；image / voice 两批 onState 写入按 `current` 判定，send 返回后与最终收尾前各校验，未归属即静默结束。判据 `AuthResidualStateTest` 6→7（不可取消 `suspendCoroutine` 假 sender + 切号）。定向 7/0；负向删三处守卫 → 恰 1 FAILED/7（实际 `Content(已发送 1 张图片)`）；全模块 398/0/0。门禁 `da510-dc.log` 后台运行中。
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
 - **D-A-510 门禁（2026-12-03）**：`da510-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。定向 7/0、全模块 398/0/0。
+### 2026-12-03 D-A-510 收口
+- 门禁 `da510-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并：`feature/T-P8-08-d-a510-media-batch` 经 `--no-ff` 合回 develop，合并提交 **`2292998`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- 下一候选 D-A-511：继续跨 IO/UI 读-后-写守卫系统性排查——`runVoiceSendBatch` 的 voice 写回已同步加守卫（本轮同改，无独立判据）；可核 `markRead` / 连接层回调等剩余异步写回路径。
