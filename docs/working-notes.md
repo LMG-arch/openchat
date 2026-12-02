@@ -13610,3 +13610,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ### 2026-12-02 D-A-490 首次门禁运行的 Windows 环境异常（非代码失败）
 - `da490-dc.log` 首次运行 EXIT=4：911 单测中 250 失败，失败堆栈统一为 `git init` 返回 **0xC0000142（STATUS_DLL_INIT_FAILED）**；CK-08 判到瞬时泄漏的 `server/sample/Bad.kt`（git status 现为空，文件已不存在）。判定为并发进程爆发下的 Windows 进程/DLL 初始化耗尽，非实现或契约问题。
 - 处置：全模块构建已 EXIT=0；单独重跑 `dev check`（`da490-dc-rerun.log`，后台），据其结果决定是否再诊断。若复发，先排查残留 gradle/java 进程与桌面堆，再逐阶段定位。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a490-mode-selection-status` 经 `--no-ff` 合回 `develop`，合并提交 **`563e321`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：`modeInit` / `screen` 派生缓存一致性、governance 两步写跨请求竞态（D-A-442/448 两度判闭，先甄别），或新一轮增量审查。
