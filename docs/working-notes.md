@@ -13581,3 +13581,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da488-full.log` EXIT=0，1m20s）；client 单测 debug/release 各 **372 / 0 / 0**（368 → +4，新增 4 项合成源码守卫用例）。
 - **门禁通过**：`da488-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a488-wiring-guard` 经 `--no-ff` 合回 `develop`，合并提交 **`7c062ef`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接列出但未坐实的 `modeInit` / `screen` 派生缓存一致性、governance 两步写跨请求竞态（后者 D-A-442/448 已两度判闭，先甄别再定）；或新一轮增量审查交接。
+
+## 2026-12-02 D-A-489 通知 STOP 后「运行状态」仍显示就绪（无 T 编号，Android 客户端；AC-24 / D-A-483 同族）
+
+- **问题**：`ServerHostScreen` 的「运行状态」直接用 `state.modeInit.label`（`OpenchatRoot.kt:1402`）。D-A-483 只同步 `localServerRunning`：常驻通知 STOP / 服务异常停止后 live=false、监听地址显示 NOT_STARTED，但 `modeInit` 仍是 READY，同一页出现「运行状态 就绪」与「监听地址 未启动」并存——AC-24 虚报。
+- **决定（最保守，UI 纯派生，零状态写入）**：新增 `serverRunStatusFor(state)`：当 plan 启动本地服务、`localServerRunning=false` 且 `modeInit==READY` 时返回「未运行」，其余保持 `modeInit.label`（FAILED / STARTING / IDLE 语义不变）；`OpenchatRoot` 唯一接线点改用该 helper，并扩展源码守卫要求 helper 恰 1 次、`state.modeInit.label` 仅允许出现 1 次（ModeSelection）。
+- **下一步**：实现 + 4 项派生用例 → 定向 → 负向（helper 退化为直返 label）→ 全模块 → dev check → 决策/进度 → commit → 合回 develop。
