@@ -13630,3 +13630,49 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过（2026-12-02 15:4x）**：`da491-dc-rerun5.log` **ALL 13 STAGES GREEN / EXIT=0**（13 阶段逐段 `[PASS]`、零 `[FAIL]`）。环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` / `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` / `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` / `PYTHONPATH=tools/openchatctl` + `D:/work/toolchain/venv-contract/Scripts/python.exe`；D-A-491 文档证据已提交 `20f2072`。
 - **下一步**：`--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选。下一加固候选（已初步甄别，待实现）：`serverRunStatusFor` 对 live=true + `modeInit==STARTING`（SERVER_ONLY 无回环探测，启动后永不进入 READY）仍显示「初始化中」，与同页监听地址矛盾；可把 `localServerRunning==true` 作为最高优先运行事实统一返回 READY.label。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a491-failed-vs-live` 经 `--no-ff` 合回 `develop`，合并提交 **`de769ad`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-492 live 监听事实为真时「运行状态」仍停在初始化中（无 T 编号，Android 客户端；AC-24 / D-A-491 同族）
+
+- **问题**：SERVER_ONLY 模式无回环探测（`plan.clientEnabled == false`），`selectMode` 置 `modeInit=STARTING` 后没有任何路径把它改为 READY；而生产运行时 `localServerRunning` 由服务 live 流在绑定成功后置 true。手机服务器页于是长期显示「运行状态 初始化中」+「监听地址 0.0.0.0:17650」，与 D-A-491 同型的自相矛盾（方向为低报）。冷启动播种 plan 且服务 live=true 时 `modeInit=IDLE` 亦同。
+- **决定（最保守，纯派生，零状态写入）**：`serverRunStatusFor` 把 `localServerRunning == true` 作为最高优先运行事实，统一返回 `ModeInitStatus.READY.label`（涵盖既有 FAILED 分支与新增 STARTING / IDLE）。`localServerRunning` 语义已是「本进程已确认监听」：有 live 通道时只由服务报告置 true（D-A-483/486/487），无 live 通道的 JVM fake 仅在 start 返回无错误后置 true（D-A-478）。`live=false` 的既有「READY → 未运行」「FAILED / STARTING / IDLE 保留 label」语义不变。
+- **判据计划**：`ServerHostPresentationTest` 新增 2 项：live=true + STARTING（SERVER_ONLY）→ READY.label；live=true + IDLE → READY.label。负向：退回只处理 FAILED 的旧实现 → 恰 2 FAILED。既有 9 项保持绿。
+- **下一步**：改 `serverRunStatusFor` → 加用例 → 定向 → 负向 → 全模块 → dev check → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-492 实现与判据证据（门禁进行中）
+- `serverRunStatusFor` 最高优先分支改为「计划启动本地服务 + `localServerRunning`」→ `READY.label`（计划守卫保留，客户端模式不宣称运行）；FAILED / STARTING / IDLE 全覆盖。
+- `ServerHostPresentationTest` 9 → **12**（+3：SERVER_ONLY live=true STARTING → READY；COMBINED live=true IDLE → READY；CLIENT_ONLY live=true IDLE 保留 IDLE）。
+- 定向 **12 / 0 / 0**（`da492-target.log` EXIT=0）；**先红后绿**：退回 committed 版 → 恰 **2 FAILED / 12**（`da492-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da492-full.log` EXIT=0），client debug 单测 XML 合计 **381 / 0 / 0**（378 → +3）。
+- 实现 + 判据已提交 **`b015362`**；决策 D-A-492 已写入 `docs/decisions-auto.md`。门禁 `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da492-dc.log`；unit 974 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
+- **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+
+
+## 审查交接 2026-12-02 16:00（火眼眼·增量代码审查 第三十四轮）
+
+**边界声明**：本段只交接审查发现，不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约。凡需改契约者停下登记待裁决，本轮无此类项。
+
+**审查范围**：基线 `73107fee` → 审查 HEAD `b015362`，43 个新提交；含业务源码的仅 D-A-487~492（`AppViewModel.kt` / `OpenchatRoot.kt` / `ServerHostPresentation.kt` + 2 个测试文件），其余为计划/决策/门禁/合并文档（`b3effbf` 为上轮交接提交，非源码）。审查期间 agent 在 `feature/T-P8-08-d-a492-live-status` 分支，工作区有 D-A-492 未提交笔记（8 行，本轮未碰）。
+
+**上轮交接闭合验证**：上轮 SUGGESTION-1（`AppViewModel.probeLoopback` 无条件写 `localServerRunning=false` 破口）已由 D-A-487 闭合——仅当 `modeRuntime?.localServerRunning == null`（无 live 通道的 JVM fake）才回退 false，有 live 通道时保留服务权威值并经 `failMode` 报告；`ownsModeProbe` 令牌守卫覆盖循环内/Success/循环末三处，`failMode` 不触碰 running 事实。上轮 NIT（UI 接线文本守卫可被空格/import 绕过）由 D-A-488 `ServerHostWiring.violations` 部分修复，但新守卫本身引入下述缺口。两路独立复核 + 主审一致：D-A-487~492 的**生产运行时状态派生无真实缺陷**，24 格真值表全自洽（CLIENT_ONLY + READY 的理论矛盾格在现有路径不可达，`startsLocalServer` 守卫已封）。
+
+---
+
+### SUGGESTION-1（测试设施健壮性缺口；非生产运行时缺陷，可裁定升 NIT 或按权衡忽略）
+
+**位置**：`ServerHostPresentationTest.kt:225-251`（`ServerHostWiring.stripCommentsAndStringLiterals`）、`:226`（块注释正则）、`:263-265` 与 `:270-275`（两项负向测试）。
+
+**现象**：D-A-488 为在无 Compose UI 测试设施时 pin 住 `OpenchatRoot.kt` 的 helper 接线，用手工字符状态机剥离注释与字符串、用非贪婪正则 `Regex("/\\*.*?\\*/", DOT_MATCHES_ALL)` 剥离块注释。该实现存在三类绕过（已用工程外临时脚本逐字符复刻验证，BASE 真实接线 `violations=[]`）：
+- **B1 假绿**：Kotlin 三引号原始字符串 `"""..."""` 内的单个 `"` 误翻转 `inString`，使串内 `val legacy = serverHostFactsFor(state)` 泄漏为代码命中 `HELPER_CALL`。删除真实 UI 接线改常量 + 留一个三引号伪造串 → `violations=[]`（复刻结果确认）。
+- **B2 假绿**：Kotlin 支持嵌套块注释，非贪婪正则只吞到第一个 `*/`，`/* outer /* inner */` 后的伪造行泄漏为代码 → `violations=[]`（复刻结果确认）。
+- **B3 假红**：合法字符常量 `val q = '"'` 的 `"` 使 `inString=true`，吞掉其后全部真实接线 → 守卫误报 `found 0`（复刻结果确认）。
+- **B4 虚假保证**：`a whitespace variant...`（`:263-265`）与 `a companion import...`（`:270-275`）只用 `.isNotEmpty()==true`；两合成源均无合法 helper 调用（`HELPER_CALL=0`），即使删掉 `FACTS_TYPE` 检查（`:194`/`:210-212`）仍产生 violation、测试照过，未锁定其声称的「空格变体 / Companion import 被识别」行为。
+
+**为何是真 bug**：守卫 KDoc（`:213-216`）明确声称接线「cannot be bypassed by a constant, a whitespace variant, an import alias or a mention that only exists in a comment or string literal」，但三引号原始字符串与嵌套块注释同属 string literal / comment 范畴，实际可绕过；「声称的保证未兑现」使该守卫给出的「已防绕过」安全感失真。属任务要求的「测试缺口」维度，非生产运行时缺陷（当前 UI 接线正确）。
+
+**具体修复**：`stripCommentsAndStringLiterals` 改为真正词法扫描——块注释用深度计数（`/*` depth++ / `*/` depth--，归零才结束）；三引号原始字符串独立状态（只认连续三个 `"` 结束，内部单引号不翻转，处理 `${...}` 模板边界）；单字符字面量 `'X'`（含 `'"'`/`'\\'`）作独立 token 跳过、不参与 `"` 翻转。成本允许时直接用 Kotlin compiler embeddable lexer。两项负向测试断言改为具体违规文案（如必须含 `must not reference ServerHostFacts directly`），并为 B1/B2/B3 各补一条「真实调用已删、仅伪造文本存在 → violations 必须非空」用例。零生产源码改动、零契约改动。
+
+**建议的负向验证**：变异测试——删除 `OpenchatRoot.kt` 的 `serverHostFactsFor(state)` 接线改用常量，仅留三引号/嵌套注释伪造调用，断言 `ServerHostWiring.violations` 非空（守卫先红）；恢复真实接线断言为空（后绿）；另注入 `val q = '"'` 断言守卫不误报。
+
+---
+
+**去重提醒**：D-A-487（probe 失败不收回 live 事实）/ D-A-488（接线守卫加固）/ D-A-489/490/491/492（`serverRunStatusFor` 状态派生链）主路径均已审过闭合，勿重复；SUGGESTION-1（本条守卫绕过）已交接勿重复。既往判定的设计权衡（TOCTOU / 硬链接 inode 别名 / deleteMomentDraft 随机键 / clock skew 零容忍 / addServer UI busy / discardMomentDraft fire-and-forget / server_id↔密钥绑定待裁决）勿再报。下轮候选新面：`docs/decisions-auto.md` 中 D-A-492 之后的新加固源码改动（先验闭合）；其它纯函数守卫的负向自证强度；`serverRunStatusFor` 之外可能被异步回调覆盖的 UI 文案派生点。

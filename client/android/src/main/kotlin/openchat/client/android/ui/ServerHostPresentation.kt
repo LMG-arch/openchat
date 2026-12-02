@@ -29,9 +29,17 @@ internal fun serverHostFactsFor(state: AppState): ServerHostFacts =
  * listener can coexist with `modeInit = FAILED`. The status row must then report the
  * listener as ready instead of pairing "启动失败" with a live listening address; the
  * probe failure stays visible through `modeMessage`.
+ *
+ * D-A-492: the live fact is the top authority for every non-READY mode-init value.
+ * SERVER_ONLY never runs the loopback probe, so its `modeInit` stays STARTING even
+ * after the service reports a bound socket; a cold start can even leave IDLE behind a
+ * live listener. Reporting "初始化中"/"未初始化" next to a named listening address is
+ * the same contradiction D-A-491 removed for FAILED, so a confirmed listener always
+ * reports READY. The plan guard mirrors [serverHostFactsFor]: a client-only plan names
+ * no listener, so its status must not claim a running one either.
  */
 internal fun serverRunStatusFor(state: AppState): String = when {
-    state.localServerRunning && state.modeInit == ModeInitStatus.FAILED ->
+    state.runModePlan.startsLocalServer && state.localServerRunning ->
         ModeInitStatus.READY.label
     state.runModePlan.startsLocalServer &&
         !state.localServerRunning &&
