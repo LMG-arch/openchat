@@ -175,6 +175,22 @@ class AuthResidualStateTest {
         sessions.activeAccount shouldBe null
     }
 
+    @Test
+    fun `switching servers abandons the previous login attempt instead of leaving Loading`(): Unit = runBlocking {
+        // D-A-509: selectServer bumps authToken so the in-flight attempt can no
+        // longer write back, but the Loading banner it put on screen survived on
+        // the new server's auth page. An explicit pick starts fresh.
+        val vm = viewModel(auth = HangingAuth())
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        vm.state.value.auth shouldBe UiState.Loading
+
+        vm.selectServer(otherServer)
+
+        vm.state.value.auth shouldBe null
+        vm.state.value.screen shouldBe AppScreen.Auth
+    }
+
     private suspend fun awaitAuthContent(vm: AppViewModel) {
         withTimeout(5_000) { while (vm.state.value.auth !is UiState.Content) delay(10) }
         vm.state.value.auth.shouldBeInstanceOf<UiState.Content<AccountSummary>>()
@@ -184,6 +200,7 @@ class AuthResidualStateTest {
         conversationFeed: ConversationFeedGateway? = null,
         connectionFactory: (ServerAccountKey, String, String) -> LiveConnection =
             { key, _, _ -> IdleConnection(key) },
+        auth: AuthGateway = SucceedingAuth(),
     ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
@@ -221,7 +238,7 @@ class AuthResidualStateTest {
             store = store,
             momentDrafts = MomentDraftStore(scoped),
             scope = scope,
-            auth = SucceedingAuth(),
+            auth = auth,
             conversationFeed = conversationFeed ?: HttpConversationFeedGateway(api),
         )
     }
@@ -279,6 +296,20 @@ class AuthResidualStateTest {
             release.await(20, TimeUnit.SECONDS)
             return IdleConnection(key)
         }
+    }
+
+    /** D-A-509: keeps the login request pending so the Loading banner is observable. */
+    private class HangingAuth : AuthGateway {
+        override suspend fun login(
+            baseUrl: String,
+            request: HumanLoginRequest,
+        ): ApiResult<HumanLoginView> = awaitCancellation()
+
+        override suspend fun register(
+            baseUrl: String,
+            request: HumanRegistrationRequest,
+            idempotencyKey: String,
+        ): ApiResult<AccountRegistrationView> = awaitCancellation()
     }
 
     private class IdleConnection(override val key: ServerAccountKey) : LiveConnection {

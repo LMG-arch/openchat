@@ -1051,6 +1051,12 @@ class AppViewModel(
                 serverAction = UiState.Content(Unit),
                 selectedServer = server,
                 screen = AppScreen.Auth,
+                // D-A-509: the token bump above abandons any in-flight login
+                // attempt, but the attempt's Loading banner would otherwise stay
+                // on the new server's auth page forever (its own write-back is
+                // dropped by ownsAuth). An explicit server pick starts a fresh
+                // authentication context, like sign-out does.
+                auth = null,
             )
         }
     }
