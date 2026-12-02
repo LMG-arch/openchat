@@ -6236,3 +6236,9 @@
 - **判据实测（2026-12-02）**：`ModeSwitchServerTest` 29 → **30 / 0 / 0**（`D:/work/toolchain/tmp/da498-target.log` EXIT=0）。**先红后绿**负向：去掉计划态守卫恢复 `if (reason != null)` → 恰 **1 FAILED / 30**（正是新增用例，`da498-negative.log` EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**，工作树零残留。全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da498-full.log` EXIT=0）；client XML **389 / 0 / 0**（388 → +1）、server XML **126 / 0 / 0**。
 - **门禁**：`dev check` 证据见 `docs/01-progress.md` D-A-498 条目。
 - **零改动声明**：无路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+## D-A-499 ServerLiveState 进程重建初值与通知重试跨模式候选甄别（2026-12-02，无 T 编号；无代码改动）
+
+- **候选 1：`ServerLiveState` 三流（`running` / `failure` / 计划态）在进程重建后的初值一致性。** 核实：`ServerLiveState` 是进程内 `object`，初值 `running=false`、`failure=null`；进程重建即意味着旧 `KtorAndroidServerRuntime` 的 socket 已随进程消失，因此初值准确描述「本进程无监听」。`OpenchatServerService.onStartCommand` 对 `null` intent 或非用户发起命令直接 `stopSelf`，重启后的服务不会遗留「已运行」claim；`onDestroy` 先 `markStopped()` 再拆除。UI 侧 `AndroidModeRuntime.localServerRunning/localServerFailure` 只是转发布尔与原因，不读取磁盘上可能过期的生命周期记录；客户端冷启动从模式偏好播种计划，`modeInit` 为 IDLE、`localServerRunning=false`，渲染「未启动」属实。**结论：无缺陷，不改代码。**
+- **候选 2：通知 STOP/RESTART 动作与 CLIENT_ONLY 计划并存。** 用户在 CLIENT_ONLY 下点通知「重试」会让服务真实绑定 socket，`markRunning()` 令 live=true；这是服务权威事实，UI 据此显示活动状态并不矛盾。`OpenchatRoot.kt:1346` 仅在 `runModePlan.startsLocalServer && !localServerRunning` 时追加「（本进程未启动）」，客户端单机页不渲染监听地址；`serverRunStatusFor` 的「就绪」分支要求计划态启动服务（`ServerHostPresentation.kt:41-45`），CLIENT_ONLY 计划不会显示地址。**结论：无缺陷，不改代码。** 若未来客户端单机页开始展示服务状态，需重新评估此面。
+- **边界与判据**：纯甄别，零生产源码 / 测试 / 契约改动；不新增 T 任务。后续候选：`ids.js` 兜底分支与 error 字段纯函数的负向自证强度（仅测试设施层面，需先坐实可复现假绿）。
