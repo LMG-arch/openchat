@@ -1421,7 +1421,7 @@ class AppViewModel(
                         )
                     }.isSuccess
                     if (!persisted) {
-                        failLocalAuth("登录成功，但本地会话保存失败，请检查存储空间后重试")
+                        failLocalAuth(attemptToken, targetServerId, "登录成功，但本地会话保存失败，请检查存储空间后重试")
                         return@launch
                     }
                     // The server-issued session can still be unusable — e.g.
@@ -1432,14 +1432,14 @@ class AppViewModel(
                     // Check before opening the live channel so no doomed
                     // connection is ever created.
                     if (sessions.currentSession() == null) {
-                        failLocalAuth("登录成功，但服务器签发的会话已失效，请重新登录")
+                        failLocalAuth(attemptToken, targetServerId, "登录成功，但服务器签发的会话已失效，请重新登录")
                         return@launch
                     }
                     val connected = runCatching {
                         sessions.openLive(server.baseUrl, view.accessToken)
                     }.isSuccess
                     if (!connected) {
-                        failLocalAuth("登录成功，但实时连接建立失败，请检查存储空间后重试")
+                        failLocalAuth(attemptToken, targetServerId, "登录成功，但实时连接建立失败，请检查存储空间后重试")
                         return@launch
                     }
                     // D-A-508: the first ownsAuth ran before the suspending
@@ -1506,7 +1506,13 @@ class AppViewModel(
      * `signOut()` is deliberately not used: its atomic wipe goes through the
      * same failing storage and could throw before clearing the session.
      */
-    private fun failLocalAuth(message: String) {
+    private fun failLocalAuth(attemptToken: Int, targetServerId: String, message: String) {
+        // D-A-511: the local write-back above can block on disk / live-channel
+        // setup. If sign-out or an account switch superseded this attempt while
+        // it ran, its Failure banner and `screen = Auth` must not replace the new
+        // account's Home, and closing the single live channel would kill that
+        // account's connection (D-A-376 / D-A-508 family).
+        if (!ownsAuth(attemptToken, targetServerId)) return
         runCatching { sessions.closeLive() }
         _state.update {
             it.copy(
@@ -1551,7 +1557,7 @@ class AppViewModel(
                         sessions.activate(key)
                     }.isSuccess
                     if (!activated) {
-                        failLocalAuth("注册成功，但本地账号索引保存失败，请检查存储空间后重试")
+                        failLocalAuth(attemptToken, targetServerId, "注册成功，但本地账号索引保存失败，请检查存储空间后重试")
                         return@launch
                     }
                     val session = view.deviceSession
@@ -1567,21 +1573,21 @@ class AppViewModel(
                             )
                         }.isSuccess
                         if (!stored) {
-                            failLocalAuth("注册成功，但本地会话保存失败，请检查存储空间后重试")
+                            failLocalAuth(attemptToken, targetServerId, "注册成功，但本地会话保存失败，请检查存储空间后重试")
                             return@launch
                         }
                         // Same unusable-session guard as login (D-A-412); no
                         // live channel is opened for a session that is already
                         // unusable.
                         if (sessions.currentSession() == null) {
-                            failLocalAuth("注册成功，但服务器签发的会话已失效，请登录后继续")
+                            failLocalAuth(attemptToken, targetServerId, "注册成功，但服务器签发的会话已失效，请登录后继续")
                             return@launch
                         }
                         val connected = runCatching {
                             sessions.openLive(server.baseUrl, session.accessToken)
                         }.isSuccess
                         if (!connected) {
-                            failLocalAuth("注册成功，但实时连接建立失败，请检查存储空间后重试")
+                            failLocalAuth(attemptToken, targetServerId, "注册成功，但实时连接建立失败，请检查存储空间后重试")
                             return@launch
                         }
                     }
