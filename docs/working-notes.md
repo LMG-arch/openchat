@@ -13893,3 +13893,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复计划**：挂起副作用全部完成后、最终 `_state.update` 前再次 `ownsAuth`；失败则 `abandonLateAuth(key, sessionId)` —— 仅当活动命名空间仍是该 key 且存储会话正是本次 attempt 写入的 sessionId（无会话时存储必须为空）才 `sessions.signOut()` 回收，避免误伤更新一轮登录。login / register 两处同改。
 - **判据计划**：`AuthResidualStateTest` 新增 1 项——阻塞 connectionFactory 在 `openLive` 处挂起，期间 `selectServer(serverB)`，释放后断言 screen 仍 Auth、activeAccount 与 `sessions.activeAccount` 均 null、存储会话已清除；先红（去掉二次校验）应失败。
 - **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
+- **D-A-508 实现**：login / register 最终写回前二次 `ownsAuth`；新增 `abandonLateAuth(key, sessionId)`（仅回收本次 attempt 的 sessionId）。判据 `AuthResidualStateTest` 4→5（阻塞 connectionFactory + 期间切服）：定向 5/0；负向删两处校验 → 恰 1 FAILED/5；全模块 396/0/0。门禁 `da508-dc.log` 运行中。
+- **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。

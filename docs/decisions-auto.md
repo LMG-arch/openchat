@@ -6320,3 +6320,12 @@
 
 ### 2026-12-03 D-A-507 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da507-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da507-dc.log` 在上一会话结束时被截断（无 `EXIT=` 行），按既往口径弃用。
+
+## 2026-12-03（无 T 编号，D-A-508）登录 / 注册迟到成功缺少二次所有权校验（跨 IO/UI check-then-act）
+
+- **问题（已坐实）**：`login` / `register` 只在网络成功返回后调用一次 `ownsAuth(attemptToken, targetServerId)`，之后依次执行 `registry.addAccount` / `sessions.activate` / `saveSession` / `currentSession` / `openLive` 等多个挂起点，最后才写 `auth=Content` / `activeAccount` / `screen=Home`。若用户在 `openLive` 期间 `selectServer`（该路径 `authToken++` 但不清会话），旧 attempt 仍会落地：新账号被激活、会话已存储、Home 被打开，而 `currentServer()` 已是另一台服务器——跨服务器身份错配；若期间 `signOut`，最终 `sessions.activeAccount!!` 为 null，协程抛未捕获 NPE（Android 上视为崩溃向量），且会话时序完全依赖调度。
+- **我的决定（最保守）**：在全部挂起副作用完成后、最终 `_state.update` 之前再次 `ownsAuth`；失败则调用新增 `abandonLateAuth(key, sessionId)` 回收本次 attempt 写入的会话——仅当活动命名空间仍是该 key、且存储会话的 `sessionId` 等于服务器返回给本次 attempt 的值（注册无会话时要求存储为空）才 `sessions.signOut()`。若更新一轮登录已接管同一账号（sessionId 不同），不触碰。login / register 两处同改；失败分支（`ApiResult.Failure`）在 `ownsAuth` 与 update 之间无挂起点，保持原样。
+- **依据**：`ownsAuth` 的语义是「本次 attempt 仍是最新且目标服务器未变」，该语义必须覆盖整个 attempt 的副作用，而不只是入口。用 sessionId 而非账号 key 判定归属，避免误伤并发的新登录（服务端每次签发新 session）。`abandonLateAuth` 全程 `runCatching`，清理失败不会把成功路径变成崩溃。
+- **判据实测（2026-12-03）**：`AuthResidualStateTest` 4 → **5 / 0**。新增 `BlockingConnectionFactory` 在 `openLive` 处挂起登录协程；期间 `selectServer(otherServer)`；释放后断言 `screen` 仍 `Auth`、`auth` 非 `Content`、`sessions.activeAccount == null`（迟到会话已被 `signOut` 回收）。定向 **5 / 0 / 0**（`da508-target.log`）。**先红后绿**：临时删除 login / register 两处二次校验 → 恰 **1 FAILED / 5**（正是新用例，EXIT=1；旧路径落到 Home），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da508-full.log` EXIT=0），client debug XML **396 / 0 / 0**（395 → +1）。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
