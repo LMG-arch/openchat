@@ -13912,3 +13912,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da509-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）；首跑 `da509-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502 同型），弃用重跑。合并：`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-510：审查交接未坐实项——`serviceFailureMessage` 收敛后其它跨 IO/UI `_state.value` 读-后-写守卫系统性排查；或登出 / 切号后 `profileDraft` / 其它账号级字段再核。
 - **D-A-509 合并哈希补记**：合并提交 **`56bc6d2`**（`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-510 媒体发送批次的迟到写回缺少账号/会话归属校验（无 T 编号；Android 客户端；D-A-360/368/418 同族）
+- **缺陷**：`runImageUploadBatch` / `runVoiceSendBatch` 的写回（uploader onState、outgoing 行、sending/voiceSending、voiceAction/imageAction、voiceDurations）没有 `ownsMessageDelivery` 等归属守卫，仅依赖 `cancelMediaSendJobs()` 的协作式取消。若响应已在取消生效前到达（取消未抢占成功），迟到批次会把上一账号/上一会话的发送结果写进新账号的 UI：误报「已发送 N 张图片 / 语音已发送」、清掉新会话的 sending 标记等。文本消息 `deliver` 已有 `ownsMessageDelivery`，媒体批次缺同类守卫。
+- **修复计划**：在 `sendPickedImages` / `sendRecordedVoice` 启动时捕获 `accountKey`，新增 `ownsMediaBatch(accountKey, conversationId)`（activeAccount key 相等且 chat.conversationId 相等）；onState 写入放进 update lambda 内按 current 判断；sendMessage 返回后、每次状态写回前校验，失败直接结束该批次（不写任何状态、不触发 loadMessages）。
+- **判据计划**：新增 `MediaBatchResidualStateTest`：假 media gateway 上传即成功；`MessageSendGateway.sendMessage` 用 `suspendCoroutine` 在独立线程等待 release（非协作取消，模拟响应先到）；`sendPickedImages` 进入 sendMessage 后 `switchAccount(bob)` 再 release；断言新账号 `imageAction == null`、`outgoing` 空、`sending/uploadingImages` false。先红（去掉守卫）应失败。
+- **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
