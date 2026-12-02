@@ -6389,3 +6389,11 @@
 - **判据实测（2026-12-03）**：新增 `RegistryConcurrencyTest` 3 项——(a) `BlockingPutStore` 让 `addServer(S2)` 停在「已读未写」，另一线程 `removeServer(S1)`：加锁时 remove 阻塞、最终恰 `[S2]`；无锁时 add 后写复活 S1（`[S1,S2]`）。(b) 服务器键与账号键互不影响。(c) 单线程替换 / 删除语义不变。定向 **3 / 0 / 0**（`da513-target.log` EXIT=0，XML `tests="3" failures="0" errors="0"`）。**先红后绿**：加锁前同一用例失败于 `RegistryConcurrencyTest.kt:62`（EXIT=1），加锁后转绿。
 - **边界**：只改 `client/android/.../data/Registry.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### D-A-515 addressNotice 跨线程读-改-写丢失更新（2026-12-03，无 T 编号）
+- **问题**：`OpenchatServerService` 的 `addressNotice` 是普通 `var`，被两条线程访问：主线程的 `handleStart` / `enterFailed` 直接赋值，`ConnectivityManager.registerDefaultNetworkCallback` 的回调线程在 `refreshNetwork()` 中执行 `nextAddressNotice(phase, current = addressNotice, ...)` 后写回。这是无同步的读-改-写。FAILED 阶段的 `nextAddressNotice` 原样返回 `current`，本意是让失败原因存活于网络回调（D-A-460）；但回调若在 `enterFailed` 写原因之前读走旧值、之后才写回，就会把失败原因覆盖成旧值（通常是 null），通知 subText 与状态页诊断同时丢失。`@Volatile` 只能保证可见性，不能修复复合操作的原子性。
+- **决定**（最保守、零契约改动）：新增纯 Kotlin `AddressNoticeHolder`（`lifecycle` 包，命名避开既有 `sealed interface AddressNotice`）：`@Volatile` 当前值供无锁单次读；`update(transform)` 与 `set(value)` 由同一监视器串行化，保证变换看到并写回最新值。service 内 4 处直接赋值 / 读改写全部改走 holder，通知渲染统一读 `.value`；`refreshNetwork()` 先算好 `phase` 与 `evaluated` 快照，再在锁内做纯内存变换，网络接口枚举不进入临界区。
+- **依据**：规格 v1.1.3 AC-24（前台服务真实可见状态）与 D-A-460 的既有承诺（失败原因必须存活网络回调）；冻结基线零改动。
+- **判据实测（2026-12-03）**：新增 `AddressNoticeHolderTest` 4 项——(a) 回调线程 `update` 在 transform 内读旧值后驻留，主线程 `set("启动失败：端口被占用")`：加锁时 set 必须等待（`setReturned` 200ms 未完成），释放后最终值为失败原因；无锁时 set 立即完成、回调随后用旧值覆盖，断言失败。(b) update 基于最新值并返回结果。(c) set / 清空语义。(d) 顺序更新的次序。**先红后绿**：去掉 `@Synchronized` 时用例 (a) 失败于 `AddressNoticeHolderTest.kt:48`（EXIT=1）；恢复后定向 **4 / 0 / 0**（`da515-target2.log` EXIT=0）。
+- **边界**：只改 `server/android/.../lifecycle/AddressNoticeHolder.kt`（新增）、`.../service/OpenchatServerService.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。

@@ -13987,3 +13987,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复设计**：抽出纯 Kotlin `AddressNotice`（lifecycle 包）：`@Volatile` 当前值 + `@Synchronized update(transform)` / `set(value)`，把“读 → 变换 → 写回”收进同一临界区；service 内所有对 addressNotice 的赋值/读改写改走该类。`value` 单次读无锁。
 - **判据计划**：新增 `AddressNoticeTest`：① 阻塞 transform 制造“已读未写”，另一线程 `set("failure")`，加锁时必须等到 update 完成后执行，最终值为 failure；无锁时被旧值覆盖（先红后绿）。② 单线程 update 语义不变。③ set/update 交替顺序性。
 - **下一步**：读 `AddressChange.kt` 确认 `nextAddressNotice` 契约 → 写测试先红 → 实现转绿 → service 接线 → 全模块 → 门禁 → 决策/进度 → commit → 合并。
+
+### 2026-12-03 D-A-515 实现与定向证据
+- 新增 `AddressNoticeHolder`（`@Synchronized` update/set + `@Volatile` value）+ `AddressNoticeHolderTest` 4 项；service 的 `handleStart` / `enterFailed` / 成功绑定 / `refreshNetwork` 全部改走 holder。
+- **先红**：去掉 `@Synchronized`，定向 `da515-target-red.log` EXIT=1，失败于 `AddressNoticeHolderTest.kt:48`（set 未等待在途 update）。
+- **后绿**：恢复同步后 `da515-target2.log` EXIT=0（4 / 0 / 0），含 service 编译。
+- **下一步**：全模块（server+client 测试 + app assembleDebug）→ `dev check` → 进度/收口 → commit → `--no-ff` 合 develop → 补哈希。
