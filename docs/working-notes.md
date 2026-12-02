@@ -13773,3 +13773,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **决定（最保守）**：新增纯函数 `ids_module_violations(text)`：剥离 `//` 行注释与 `/* */` 块注释后，要求精确代码形态 `typeof cryptoObj.randomUUID === 'function'`、`cryptoObj.getRandomValues(bytes)`、`Math.floor(Math.random() * 256)`、`export function newRequestId`；测试用真实模块 + 3 份合成源码（仅注释提及 / 块注释豁免 / 空模块）锁定守卫本身。
 - **判据**：源码守卫 2 → 4 项；先红：删除 `ids.js` 的 Math.random 兜底循环但保留注释 → 源码守卫恰 1 FAILED；还原后全绿。零生产源码 / 契约 / AC / CT 改动。
 - **下一步**：写实现 + 用例 → 定向 `python -m unittest` → 负向 → `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
+
+### 2026-12-02 D-A-500 收口
+- 定向 `python -m unittest tests.unit.test_console_id_generation_guard` **9 / 0**；先红：兜底表达式改 `0` 保留注释 → 源码守卫恰 **1 FAILED / 5**，还原 `cmp RESTORED_IDENTICAL`。
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da500-dc.log`，13 PASS 零 FAIL）。
+- 合并：分支 `feature/T-P8-08-d-a500-ids-guard` 经 `--no-ff` 合回 `develop`，合并提交 **`3478422`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下一候选：`error` 字段相关纯函数守卫（`test_api_index_error_fields_guard.py` 等）先坐实可复现假绿再动；或新一轮增量审查交接。已知设计权衡勿重复。
