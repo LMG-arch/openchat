@@ -13898,3 +13898,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-508 门禁重跑（2026-12-03 续会话 2）**：`da508-dc.log` 又被会话结束截断（无 `EXIT=`），弃用；`da508-dc2.log` 前台上限 600s 后转入后台继续，等待完成。
 ### 2026-12-03 D-A-508 收口
 - 门禁 `da508-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0），首跑被会话截断弃用。合并：`feature/T-P8-08-d-a508-late-auth` 经 `--no-ff` 合回 develop，合并提交 **`d361bb5`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-509 切换服务器后旧登录 attempt 的 Loading 永久悬挂（无 T 编号；Android 客户端；D-A-376 同族）
+- **缺陷**：`selectServer` 递增 `authToken` 使在飞登录 attempt 失效，但不清 `state.auth`。用户的登录请求仍在网络挂起时切换服务器，旧 attempt 返回后 `ownsAuth` 为 false 直接 return，登录页停留在 `UiState.Loading`（永久 spinner；新服务器上无法重新输入/发起新登录的依据）。
+- **修复计划**：`selectServer` 的 copy 中补 `auth = null`（显式换服即放弃当前认证上下文；与 signOut/switchAccount 语义一致）。不改 token 逻辑 / 路由 / 契约。
+- **判据计划**：`AuthResidualStateTest` 新增 1 项——`HangingAuth` 使 `login` 停留 Loading，期间 `selectServer(otherServer)`，断言 `auth == null`；先红（去掉 `auth = null`）应失败。
+- **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
