@@ -13676,3 +13676,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 ---
 
 **去重提醒**：D-A-487（probe 失败不收回 live 事实）/ D-A-488（接线守卫加固）/ D-A-489/490/491/492（`serverRunStatusFor` 状态派生链）主路径均已审过闭合，勿重复；SUGGESTION-1（本条守卫绕过）已交接勿重复。既往判定的设计权衡（TOCTOU / 硬链接 inode 别名 / deleteMomentDraft 随机键 / clock skew 零容忍 / addServer UI busy / discardMomentDraft fire-and-forget / server_id↔密钥绑定待裁决）勿再报。下轮候选新面：`docs/decisions-auto.md` 中 D-A-492 之后的新加固源码改动（先验闭合）；其它纯函数守卫的负向自证强度；`serverRunStatusFor` 之外可能被异步回调覆盖的 UI 文案派生点。
+
+## 2026-12-02 D-A-493 源码接线守卫词法加固（无 T 编号，Android 客户端测试设施；审查交接 SUGGESTION-1）
+
+- **问题**：`ServerHostWiring.stripCommentsAndStringLiterals` 手工状态机三类绕过（B1 原始字符串内单 `"`、B2 嵌套块注释被非贪婪正则截断、B3 字符字面量 `'"'` 吞接线）+ 两项弱断言。
+- **决定（最保守）**：改 `Lexer` 词法扫描——块注释深度计数、三引号原始串独立状态（仅 `"""` 结束）、字符字面量整段跳过、`${...}` 模板按代码处理；负向断言收敛为具体文案并新增 B1/B2/B3 用例。零生产源码 / 契约 / AC / CT。
+- **下一步**：定向 21 / 0 / 0 → 负向恰 3 FAILED → 全模块 + dev check → 决策/进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
+- 定向 `ServerHostPresentation*` **21 / 0 / 0**（Presentation 12 + Wiring 9，`da493-target.log` EXIT=0）；先红后绿：同时恢复三类旧行为 → 恰 **3 FAILED / 21**（`da493-negative.log` EXIT=1），还原后复跑 EXIT=0。实现 + 判据已提交 **`5e663d3`**。全模块 + dev check 后台运行中（`run-da493-full-and-check.sh` → `da493-full.log` / `da493-dc.log`）。
+- **下一步**：门禁绿 → 更新 decisions / 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
