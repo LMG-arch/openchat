@@ -12,6 +12,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import openchat.client.android.core.ApiResult
 import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountScopedStore
@@ -21,8 +23,10 @@ import openchat.client.android.data.AuthGateway
 import openchat.client.android.data.ConversationFeedGateway
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
+import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.InMemoryKeyValueStore
 import openchat.client.android.data.LiveConnection
+import openchat.client.android.data.MessageSendGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
@@ -32,11 +36,24 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
+import openchat.client.android.media.HttpMediaGateway
+import openchat.client.android.media.ImagePickOutcome
+import openchat.client.android.media.MediaGateway
+import openchat.client.android.media.PickedImage
 import openchat.contracts.model.AccountRegistrationView
 import openchat.contracts.model.ConversationListPage
+import openchat.contracts.model.ConversationSendMessageRequest
+import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.HumanLoginRequest
 import openchat.contracts.model.HumanLoginView
 import openchat.contracts.model.HumanRegistrationRequest
+import openchat.contracts.model.MediaAssetView
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaStatus
+import openchat.contracts.model.MediaType
+import openchat.contracts.model.MediaUploadRequest
+import openchat.contracts.model.MessageStatus
+import openchat.contracts.model.MessageView
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
@@ -67,6 +84,13 @@ class AuthResidualStateTest {
     private val aliceKey = ServerAccountKey(server.serverId, "0190a000-0000-7000-8000-0000000000a1")
     private val bobKey = ServerAccountKey(server.serverId, "0190a000-0000-7000-8000-0000000000b1")
     private val bob = AccountSummary(bobKey, "Bob", "bob")
+    private val conversation = ConversationSummary(
+        conversationId = "0190a000-0000-7000-8000-0000000000c1",
+        type = "direct",
+        counterpartAccountId = bobKey.accountId,
+        unreadCount = 0,
+        createdAt = "2026-01-01T00:00:00Z",
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var sessionsRef: SessionController? = null
 
@@ -191,6 +215,42 @@ class AuthResidualStateTest {
         vm.state.value.screen shouldBe AppScreen.Auth
     }
 
+    @Test
+    fun `an image batch that returns after an account switch does not banner the new account`(): Unit = runBlocking {
+        // D-A-510: cancelMediaSendJobs is cooperative. A send response that had
+        // already committed when the user switched accounts used to resume the
+        // old batch anyway, and its final write-back printed "已发送 1 张图片"
+        // into the new account's UI (and could clear its sending flag).
+        val sender = LateCompletingSender()
+        val vm = viewModel(
+            messageSender = sender,
+            mediaGatewayFactory = { _, _ -> InlineMediaGateway() },
+        )
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        awaitAuthContent(vm)
+        vm.openChat(conversation)
+        vm.applyImagePick(
+            ImagePickOutcome.Picked(
+                listOf(PickedImage("img-1", ByteArray(4) { 1 }, "image/png", 2, 2)),
+            ),
+        )
+        vm.state.value.pickedImages.size shouldBe 1
+
+        vm.sendPickedImages()
+        withTimeout(5_000) { while (!sender.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+        vm.switchAccount(bob)
+        sender.release.countDown()
+        delay(300)
+
+        vm.state.value.activeAccount?.key shouldBe bobKey
+        vm.state.value.chat shouldBe null
+        vm.state.value.imageAction shouldBe null
+        vm.state.value.outgoing shouldBe emptyList()
+        vm.state.value.sending shouldBe false
+        vm.state.value.uploadingImages shouldBe false
+    }
+
     private suspend fun awaitAuthContent(vm: AppViewModel) {
         withTimeout(5_000) { while (vm.state.value.auth !is UiState.Content) delay(10) }
         vm.state.value.auth.shouldBeInstanceOf<UiState.Content<AccountSummary>>()
@@ -201,6 +261,8 @@ class AuthResidualStateTest {
         connectionFactory: (ServerAccountKey, String, String) -> LiveConnection =
             { key, _, _ -> IdleConnection(key) },
         auth: AuthGateway = SucceedingAuth(),
+        messageSender: MessageSendGateway? = null,
+        mediaGatewayFactory: ((ServerProfile, String) -> MediaGateway)? = null,
     ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
@@ -240,6 +302,9 @@ class AuthResidualStateTest {
             scope = scope,
             auth = auth,
             conversationFeed = conversationFeed ?: HttpConversationFeedGateway(api),
+            messageSender = messageSender ?: HttpMessageSendGateway(api),
+            mediaGatewayFactory = mediaGatewayFactory
+                ?: { probeServer, probeToken -> HttpMediaGateway(api, probeServer.baseUrl, probeToken) },
         )
     }
 
@@ -310,6 +375,71 @@ class AuthResidualStateTest {
             request: HumanRegistrationRequest,
             idempotencyKey: String,
         ): ApiResult<AccountRegistrationView> = awaitCancellation()
+    }
+
+    /** D-A-510: completes uploads immediately so the batch reaches sendMessage. */
+    private class InlineMediaGateway : MediaGateway {
+        override suspend fun requestUpload(
+            request: MediaUploadRequest,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(asset(MediaStatus.PENDING))
+
+        override suspend fun uploadContent(
+            mediaId: String,
+            bytes: ByteArray,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> =
+            ApiResult.Success(asset(MediaStatus.AVAILABLE).copy(byteSize = bytes.size.toLong()))
+
+        private fun asset(status: MediaStatus): MediaAssetView = MediaAssetView(
+            mediaId = "0190a000-0000-7000-8000-0000000000d1",
+            mediaType = MediaType.IMAGE,
+            format = MediaFormat.PNG,
+            byteSize = 4,
+            status = status,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+        )
+    }
+
+    /**
+     * D-A-510: resumes with success from a plain thread even after the batch was
+     * cancelled. `suspendCoroutine` is not cancellable, so this models the race
+     * where the response had already committed when the user switched accounts —
+     * the batch coroutine resumes instead of observing the cancellation.
+     */
+    private class LateCompletingSender : MessageSendGateway {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override suspend fun sendMessage(
+            baseUrl: String,
+            token: String,
+            conversationId: String,
+            request: ConversationSendMessageRequest,
+            idempotencyKey: String,
+        ): ApiResult<MessageView> {
+            entered.countDown()
+            return suspendCoroutine { continuation ->
+                Thread {
+                    release.await(20, TimeUnit.SECONDS)
+                    continuation.resume(
+                        ApiResult.Success(
+                            MessageView(
+                                messageId = "0190a000-0000-7000-8000-0000000000e1",
+                                conversationId = conversationId,
+                                senderAccountId = "0190a000-0000-7000-8000-0000000000a1",
+                                type = "image",
+                                content = "",
+                                serverSeq = 1,
+                                status = MessageStatus.SENT,
+                                createdAt = "2026-01-01T00:00:00Z",
+                            ),
+                        ),
+                    )
+                }.start()
+            }
+        }
     }
 
     private class IdleConnection(override val key: ServerAccountKey) : LiveConnection {

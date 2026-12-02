@@ -6344,3 +6344,16 @@
 
 ### 2026-12-03 D-A-509 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da509-dc2.log`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da509-dc.log` EXIT=4：单元阶段 97 FAIL + 11 ERROR 全部为 `3221225794`（0xC0000142 DLL 初始化失败）的 git 子进程夹具（`test_release_metadata` / `test_shallow_history_guard` / `test_privacy_scan_staged_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard`），与 D-A-502 记载的 Windows 并发 spawn 抖动同型，非代码缺陷，弃用重跑；CK-08 / privacy 的 FAILED 为负向夹具。
+
+## 2026-12-03（无 T 编号，D-A-510）媒体发送批次迟到写回缺少账号 / 会话归属校验（D-A-360 / 368 / 418 同族）
+
+- **问题（已坐实）**：`runImageUploadBatch` / `runVoiceSendBatch` 的写回——uploader 的 `onState` 进度、`outgoing` 行、`sending` / `voiceSending`、`imageAction` / `voiceAction` / `voiceDurations`——没有任何归属校验，只依赖 `cancelMediaSendJobs()` 的协作式取消。文本消息 `deliver` 早已用 `ownsMessageDelivery` 防跨账号 / 跨会话写回，媒体批次却没有同类守卫。若发送响应在取消生效前已提交（coroutine 恢复成功），旧批次会把上一账号的发送结果写进新账号 UI：误报「已发送 N 张图片 / 语音已发送」、清掉新会话的 `sending` 标记等。
+- **我的决定（最保守）**：启动批次时捕获 `accountKey`，新增私有守卫 `ownsMediaBatch(accountKey, conversationId)`（活动账号 key 相等且当前 `chat.conversationId` 相等）。`onState` 的写入放进 `_state.update` 的 lambda 内、以 `current` 判定；`sendMessage` 返回后与最终收尾写入前各校验一次，失败即静默结束该批次（不写状态、不触发 `loadMessages`）。不改路由 / 字段 / 错误码 / 契约。
+- **依据**：归属语义与 D-A-368 的 `ownsMessageDelivery` 一致；取消是协作式的，不能作为唯一防线（D-A-418 已为同一原因补过 SENDING 行的失败标记）。静默结束是安全的：切换账号 / 会话时 `resetTransientState` / `openChat` 已清空媒体状态，旧批次的任何结果对新上下文都无意义。
+- **判据实测（2026-12-03）**：`AuthResidualStateTest` 6 → **7 / 0**。新增用例：假 media gateway 上传即成功，`MessageSendGateway.sendMessage` 用不可取消的 `suspendCoroutine` 在独立线程等待 release（模拟「响应先于取消提交」），进入后 `switchAccount(bob)` 再 release；断言新账号 `imageAction == null`、`outgoing` 空、`sending` / `uploadingImages` false。定向 **7 / 0 / 0**（`da510-target.log` EXIT=0）。**先红后绿**：临时删除 image 批次三处守卫 → 恰 **1 FAILED / 7**（正是新用例，EXIT=1，实际值为 `Content(已发送 1 张图片)`），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da510-full.log` EXIT=0），client debug XML **398 / 0 / 0**（397 → +1）。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-510 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da510-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。日志中 CK-02 / CK-08 / privacy 的 FAILED 行为负向夹具，最终判定 GREEN。
+- 定向 `AuthResidualStateTest` **7 / 0 / 0**（`da510-target.log` EXIT=0）；负向恰 1 FAILED / 7；全模块 `da510-full.log` EXIT=0、client debug XML **398 / 0 / 0**。

@@ -13912,3 +13912,27 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da509-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）；首跑 `da509-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502 同型），弃用重跑。合并：`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-510：审查交接未坐实项——`serviceFailureMessage` 收敛后其它跨 IO/UI `_state.value` 读-后-写守卫系统性排查；或登出 / 切号后 `profileDraft` / 其它账号级字段再核。
 - **D-A-509 合并哈希补记**：合并提交 **`56bc6d2`**（`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-510 媒体发送批次的迟到写回缺少账号/会话归属校验（无 T 编号；Android 客户端；D-A-360/368/418 同族）
+- **缺陷**：`runImageUploadBatch` / `runVoiceSendBatch` 的写回（uploader onState、outgoing 行、sending/voiceSending、voiceAction/imageAction、voiceDurations）没有 `ownsMessageDelivery` 等归属守卫，仅依赖 `cancelMediaSendJobs()` 的协作式取消。若响应已在取消生效前到达（取消未抢占成功），迟到批次会把上一账号/上一会话的发送结果写进新账号的 UI：误报「已发送 N 张图片 / 语音已发送」、清掉新会话的 sending 标记等。文本消息 `deliver` 已有 `ownsMessageDelivery`，媒体批次缺同类守卫。
+- **修复计划**：在 `sendPickedImages` / `sendRecordedVoice` 启动时捕获 `accountKey`，新增 `ownsMediaBatch(accountKey, conversationId)`（activeAccount key 相等且 chat.conversationId 相等）；onState 写入放进 update lambda 内按 current 判断；sendMessage 返回后、每次状态写回前校验，失败直接结束该批次（不写任何状态、不触发 loadMessages）。
+- **判据计划**：新增 `MediaBatchResidualStateTest`：假 media gateway 上传即成功；`MessageSendGateway.sendMessage` 用 `suspendCoroutine` 在独立线程等待 release（非协作取消，模拟响应先到）；`sendPickedImages` 进入 sendMessage 后 `switchAccount(bob)` 再 release；断言新账号 `imageAction == null`、`outgoing` 空、`sending/uploadingImages` false。先红（去掉守卫）应失败。
+- **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
+
+## 审查交接 2026-12-03 04:45（火眼眼 · 增量只读审查第 37 轮）
+
+**边界声明**：本段为增量只读审查结论。不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；需改契约的停下登记待裁决。以下发现只涉及客户端 Kotlin 现有守卫语义，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。该修复项排在 agent 当前 D-A-510 之后，按序补单测 + 修复 + 合回 develop。
+
+**审查范围**：基线 `593c8ae` → 审查 HEAD `12ba72b`，约 50 个新提交；含源码 D-A-503/504（两个 Python 守卫测试）、D-A-505/507/508/509（Android 账号级状态清理 + 登录二次守卫），其余为计划 / 决策 / 门禁 / 合并文档。上轮交接两条已闭合：auth 残留由 D-A-505（resetTransientState / switchAccount / signOut 补 `auth=null`）与 D-A-509（selectServer 补 `auth=null`）闭合；D-A-498 TOCTOU 由 D-A-506（`serviceFailureMessage` 迁入 AppState + 单 `_state.update` 原子化、`applied` 每 CAS 重置）闭合。主审 + 两路独立复核交叉验证：账号级字段清理链全量对齐无遗漏（`profileDraft` / `momentDetailParent` 因唯一进入口重载覆盖，不构成串号，排除）；D-A-508 二次守卫由 `BlockingConnectionFactory` 测试证明可达且必要（非冗余）；两个 Python 守卫测试 9/9 全绿含负向自证，无虚假保证。新发现 1 条如下。
+
+### SUGGESTION-1（可裁定升 BLOCKER）：登录 / 注册本地失败分支 `failLocalAuth` 无 `ownsAuth` 守卫，切号 / 换服后旧 attempt 摧毁新账号 live 连接并打回 Auth 页
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1424`/`:1435`/`:1442`/`:1554`/`:1570`/`:1577`/`:1584`（7 处调用）、定义 `:1509-1519`；`client/android/src/main/kotlin/openchat/client/android/data/SessionController.kt:79-82`（`closeLive()` 直接关唯一 live，字段 `:22`）、`:66-71`（`switchTo` → `activate` + `openLive`）。
+- **现象**：D-A-508 仅在「服务端成功后的最终写回前」加第二次 `ownsAuth`（:1451 / :1595），但服务端成功、本地落地失败的 7 条分支全部走 `failLocalAuth`，该函数无任何令牌 / 服务器校验。`failLocalAuth` 无条件 `runCatching { sessions.closeLive() }` 并 `_state.update { auth=Failure(A文案), accounts=registry.accounts(), activeAccount=sessions.activeAccount, screen=Auth }`。
+- **为何是真 bug**：`scope=Dispatchers.IO`（AppContainer.kt:50），UI 切号 / 换服在 Main 线程，二者真并行；`saveSession` 的磁盘 commit 与 `openLive` 内 `connection.open()` 提供阻塞窗口（D-A-508 的 `BlockingConnectionFactory` 已证可达）。确定性时序：① A 登录网络成功，:1402 首次 `ownsAuth(1,A)` 通过；② IO :1413 `activate(A)`、:1414 `saveSession(A)` 磁盘阻塞；③ Main 并行 `switchAccount(B)`：`resetTransientState` 使 `authToken=2` + `sessions.switchTo(B)` 建立 B 的 live；④ IO `saveSession` 抛错走 :1424 `failLocalAuth`：`closeLive()` 关掉 B 刚建立的 live，`screen=Auth` + `auth=A 失败文案` + `activeAccount=B`。B 因此失去实时连接、被打回 Auth 页并显示 A 的失败提示；live 是全 SessionController 单例，无第二条连接兜底。现有 `AuthResidualStateTest` 6 项仅覆盖成功路径二次守卫（:153），7 条失败分支零覆盖。属 D-A-376 / D-A-508 已确立的 `ownsAuth` 守卫规范的明确遗漏面；`screen=Auth` 正是用户被错误打回的表现，非设计权衡。
+- **具体修复**：`failLocalAuth` 增加 `attemptToken: Int` 与 `targetServerId: String` 两个参数，首行 `if (!ownsAuth(attemptToken, targetServerId)) return`（与 :1451 对称），7 处调用点补参；private 函数零契约改动。守卫失败时仅丢弃本 attempt 的 UI 写回，不调用 `signOut()`（沿用 D-A-410「失败存储可能半清理」理由），会话残留交由既有机制处理。
+- **建议负向单测**：`AuthResidualStateTest` 增 1 项——变体 `BlockingConnectionFactory`：首次 `open()` 阻塞，release 后抛异常，令 A 走 :1442；阻塞期 Main 调 `vm.switchAccount(bob)` 建立 B live；释放后断言 B 的 live `isOpen==true`、`vm.state.value.screen==Home`、`auth` 非 A 失败文案。未修时断言全失败（真红）。另补 :1424（saveSession 失败注入）同类用例覆盖登记分支。
+
+**去重提醒**：本轮已交接 `failLocalAuth` 7 分支守卫遗漏；auth 残留（D-A-505/509）、D-A-498 TOCTOU（D-A-506）、账号级字段全量对齐（D-A-507）、D-A-508 成功路径二次守卫、两个 Python 守卫测试均判定闭合勿重复。既往全部已判定项（stale-response 全家族、data/ 存储、符号链接守卫、身份写盘、成功审计、data root、会话恢复、治理两步写、restoreStoredSession、ServerHostFacts/Lexer、通知家族、模式切换回滚家族、profileDraft/momentDetailParent 排除）勿重复。下轮候选（未坐实）：D-A-510 合回 develop 后先验闭合；`failLocalAuth` 之外其它失败分支令牌守卫；`abandonLateAuth` :1494→:1498 的 check-then-act 残余竞态（窗口极小、无法稳定复现，按残余风险登记）。
+- **D-A-510 实现**：新增 `ownsMediaBatch(accountKey, conversationId)`；image / voice 两批 onState 写入按 `current` 判定，send 返回后与最终收尾前各校验，未归属即静默结束。判据 `AuthResidualStateTest` 6→7（不可取消 `suspendCoroutine` 假 sender + 切号）。定向 7/0；负向删三处守卫 → 恰 1 FAILED/7（实际 `Content(已发送 1 张图片)`）；全模块 398/0/0。门禁 `da510-dc.log` 后台运行中。
+- **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-510 门禁（2026-12-03）**：`da510-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。定向 7/0、全模块 398/0/0。
