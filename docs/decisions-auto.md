@@ -6369,3 +6369,11 @@
 ### 2026-12-03 D-A-511 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da511-dc.log`；13 段逐段 `[PASS]`，unit 985 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1033 文件零命中、CK-14 OK）。
 - 定向 `AuthResidualStateTest` **8 / 0 / 0**；负向恰 1 FAILED / 8；全模块 `da511-full.log` EXIT=0、client debug XML **399 / 0 / 0**。
+
+## 2026-12-03 D-A-512 条件签出 / 条件关连接的 check-then-act 原子化（无 T 编号；Android 客户端）
+- **问题**：`abandonLateAuth` 先读 `sessions.activeAccount` 与 `sessions.currentSession()`，再单独调用 `sessions.signOut()`；`failLocalAuth` 在 `ownsAuth` 通过后无条件 `sessions.closeLive()`。SessionController 与 AccountScopedStore 的方法各自加锁，但跨调用不原子。登录 / 注册协程在 `Dispatchers.IO`，切号 / 换服在 Main 线程，二者真并行：旧 attempt 的检查通过后、破坏性动作前，新账号的命名空间或 live 连接可能已被并发 `switchTo` 建立，随后被旧 attempt 的 signOut / closeLive 误杀（D-A-508 只覆盖成功路径最终写回，D-A-511 只补了守卫存在性）。
+- **决定**（最保守、零契约改动）：① SessionController 的全部变更方法统一 `@Synchronized`（同一监视器，`switchTo → activate/openLive` 重入安全；AccountScopedStore 从不回调 SessionController，锁序恒定无死锁环），新增 `signOutIf(key, sessionId)`——活动账号、存储 sessionId 的归属校验与 `signOut()` 在同一临界区；② 新增 `closeLiveIf(key)`——仅当 `live.key == key` 才关闭；③ `abandonLateAuth` 改调 `signOutIf`；`failLocalAuth` 增 `attemptKey` 参数、改用 `closeLiveIf(attemptKey)`（7 处调用点补参）。
+- **依据**：规格 v1.1.3 账号隔离；D-A-376 / D-A-508 / D-A-511 已确立的 ownership 语义。冻结基线零改动。
+- **判据实测（2026-12-03）**：新增 `SessionControllerConditionalTest` 4 项——(a) 阻塞 close 的 alice live 令 `signOutIf` 卡在临界区内，concurrent `switchTo(bob)` 在旧实现中会先完成并于释放后被 wipe，新实现被监视器阻塞；断言 bob 的 activeAccount / 存储 sessionId / live 完好；(b) 同账号旧 sessionId 不被清除；(c) 他账号不清除；(d) `closeLiveIf` 只关本账号连接。定向 **4 / 0 / 0**（`da512-target.log` EXIT=0）。**先红后绿**：移除新增 `@Synchronized` 标注恢复无锁实现 → 恰 **1 FAILED / 4**（正是竞态用例，EXIT=1），备份恢复 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da512-full.log` EXIT=0），client debug XML **403 / 0 / 0**（399 → +4）。
+- **边界**：只改 `client/android/.../data/SessionController.kt`、`client/android/.../ui/AppViewModel.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
