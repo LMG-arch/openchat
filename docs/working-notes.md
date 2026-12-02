@@ -13479,3 +13479,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da483-dc3.log` EXIT=4：unit 974 / **34 failed**，34 项全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 / CK-13 的报错项为负向自测探针预期输出（当前不存在、`git ls-files` 无记录、工作树干净）。失败数随宿主负载 174 → 73 → 34 递减，判定为宿主瞬时故障，按既往口径弃用。
 - `da483-dc4.log` 已由 `D:/work/toolchain/run-devcheck-da483-dc4.sh` 后台重跑（2026-12-02 08:17 起）。
 - 决策 D-A-483 已写入 `docs/decisions-auto.md`。
+
+## 2026-12-02 下一加固候选计划（D-A-484，承接审查交接 SUGGESTION-1；无 T 编号）
+
+- **问题**：`OpenchatRoot.kt` 的 `ServerHostFacts.of(plan, running = state.localServerRunning)` 是 AC-24 文案的唯一接线点，但所有单测都手工调用 `of(...)` 复刻逻辑；把 `running` 删掉或改成常量时全模块单测仍全绿（虚假保证）。
+- **计划（最保守，零契约改动）**：在 `ui` 包新增纯函数 `fun serverHostFactsFor(state: AppState): ServerHostFacts = ServerHostFacts.of(state.runModePlan, running = state.localServerRunning)`（`AppState` 本身就在 ui 包，无分层反转），`OpenchatRoot` 唯一调用点改为 `serverHostFactsFor(state)`；新增单测对 `AppState` 四种组合断言事实视图（与既有 `ServerHostFactsTest` 互补，锁住「AppState → 事实」派生）；再加一条源码级守卫单测读取 `OpenchatRoot.kt` 文本，断言存在 `serverHostFactsFor(state)` 调用且不存在 `ServerHostFacts.of(` 直调，防止接线被绕过。先红后绿：删掉 helper 的 `running` 传参 / 改 `OpenchatRoot` 直调常量各跑一次。
+- **下一步**：等 D-A-483 `da483-dc4.log` 门禁通过并合回 develop 后再开分支。
