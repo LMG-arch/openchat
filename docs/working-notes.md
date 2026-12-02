@@ -13630,3 +13630,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过（2026-12-02 15:4x）**：`da491-dc-rerun5.log` **ALL 13 STAGES GREEN / EXIT=0**（13 阶段逐段 `[PASS]`、零 `[FAIL]`）。环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` / `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` / `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` / `PYTHONPATH=tools/openchatctl` + `D:/work/toolchain/venv-contract/Scripts/python.exe`；D-A-491 文档证据已提交 `20f2072`。
 - **下一步**：`--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选。下一加固候选（已初步甄别，待实现）：`serverRunStatusFor` 对 live=true + `modeInit==STARTING`（SERVER_ONLY 无回环探测，启动后永不进入 READY）仍显示「初始化中」，与同页监听地址矛盾；可把 `localServerRunning==true` 作为最高优先运行事实统一返回 READY.label。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a491-failed-vs-live` 经 `--no-ff` 合回 `develop`，合并提交 **`de769ad`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-492 live 监听事实为真时「运行状态」仍停在初始化中（无 T 编号，Android 客户端；AC-24 / D-A-491 同族）
+
+- **问题**：SERVER_ONLY 模式无回环探测（`plan.clientEnabled == false`），`selectMode` 置 `modeInit=STARTING` 后没有任何路径把它改为 READY；而生产运行时 `localServerRunning` 由服务 live 流在绑定成功后置 true。手机服务器页于是长期显示「运行状态 初始化中」+「监听地址 0.0.0.0:17650」，与 D-A-491 同型的自相矛盾（方向为低报）。冷启动播种 plan 且服务 live=true 时 `modeInit=IDLE` 亦同。
+- **决定（最保守，纯派生，零状态写入）**：`serverRunStatusFor` 把 `localServerRunning == true` 作为最高优先运行事实，统一返回 `ModeInitStatus.READY.label`（涵盖既有 FAILED 分支与新增 STARTING / IDLE）。`localServerRunning` 语义已是「本进程已确认监听」：有 live 通道时只由服务报告置 true（D-A-483/486/487），无 live 通道的 JVM fake 仅在 start 返回无错误后置 true（D-A-478）。`live=false` 的既有「READY → 未运行」「FAILED / STARTING / IDLE 保留 label」语义不变。
+- **判据计划**：`ServerHostPresentationTest` 新增 2 项：live=true + STARTING（SERVER_ONLY）→ READY.label；live=true + IDLE → READY.label。负向：退回只处理 FAILED 的旧实现 → 恰 2 FAILED。既有 9 项保持绿。
+- **下一步**：改 `serverRunStatusFor` → 加用例 → 定向 → 负向 → 全模块 → dev check → 决策 / 进度 → commit → 合回 develop。
