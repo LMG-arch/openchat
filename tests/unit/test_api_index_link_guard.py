@@ -53,15 +53,42 @@ def dangling_dir_links(targets: list[str]) -> list[str]:
     return sorted({t for t in targets if t in {"routes/", "routes/.md"} or t.endswith("/.md")})
 
 
+CONTRACT_SOURCE_DECLARATION = re.compile(r"^.*契约唯一真相源.*`contracts/`.*$", re.MULTILINE)
+
+
+def contract_source_problems(index_text: str) -> list[str]:
+    """index.md 必须在同一行声明「契约唯一真相源 … `contracts/`」（D-A-504）。
+
+    旧断言只要求全文出现 `contracts/`，普通链接即可满足；本函数把观察面收窄到
+    第 4 类声明句，声明被删除或拆行时响亮失败。
+    """
+    if CONTRACT_SOURCE_DECLARATION.search(index_text):
+        return []
+    return ["index.md 未在同一行声明「契约唯一真相源 … `contracts/`」"]
+
+
 class ApiIndexLinkGuardTest(unittest.TestCase):
     def setUp(self):
         self.text = INDEX_DOC.read_text(encoding="utf-8")
         self.targets = index_targets(self.text)
 
     def test_every_index_link_points_to_existing_page(self):
-        self.assertIn("contracts/", self.text, "index.md 已不再声明契约源")
+        self.assertEqual(
+            contract_source_problems(self.text), [],
+            "index.md 已不再声明「契约唯一真相源始终是 `contracts/`」",
+        )
         broken = broken_links(self.targets, INDEX_DOC.parent)
         self.assertEqual(broken, [], "index.md 存在指向不存在页面的坏链（第三方点击即 404）：" + repr(broken))
+
+    def test_contract_source_declaration_negative_selfcheck(self):
+        live = "**契约唯一真相源始终是 `contracts/`**；本目录手工文档"
+        self.assertEqual(contract_source_problems(live), [])
+        bare = "更多契约见 contracts/ 目录"
+        self.assertEqual(len(contract_source_problems(bare)), 1)
+        no_code = "契约唯一真相源始终是 contracts/"
+        self.assertEqual(len(contract_source_problems(no_code)), 1)
+        split = "契约唯一真相源\n始终是 `contracts/`"
+        self.assertEqual(len(contract_source_problems(split)), 1)
 
     def test_index_surface_is_not_trivial_and_alive(self):
         unique = set(self.targets)
