@@ -13896,3 +13896,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-508 实现**：login / register 最终写回前二次 `ownsAuth`；新增 `abandonLateAuth(key, sessionId)`（仅回收本次 attempt 的 sessionId）。判据 `AuthResidualStateTest` 4→5（阻塞 connectionFactory + 期间切服）：定向 5/0；负向删两处校验 → 恰 1 FAILED/5；全模块 396/0/0。门禁 `da508-dc.log` 运行中。
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
 - **D-A-508 门禁重跑（2026-12-03 续会话 2）**：`da508-dc.log` 又被会话结束截断（无 `EXIT=`），弃用；`da508-dc2.log` 前台上限 600s 后转入后台继续，等待完成。
+### 2026-12-03 D-A-508 收口
+- 门禁 `da508-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0），首跑被会话截断弃用。合并：`feature/T-P8-08-d-a508-late-auth` 经 `--no-ff` 合回 develop，合并提交 **`d361bb5`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
