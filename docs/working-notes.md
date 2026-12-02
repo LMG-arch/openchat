@@ -13714,3 +13714,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da495-full.log` EXIT=0，1m30s）；client debug 单测 XML **386 / 0 / 0**（385 → +1 ModeSwitchServerTest），server debug XML **126 / 0 / 0**（123 → +3：ServerLiveStateTest +1、OpenchatServerServiceSourceTest +2）。
 - 环境教训：本仓**无 `gradlew`**，必须用 `D:/tools/gradle-8.14.2/bin/gradle`（首次误用 `./gradlew` 得 EXIT=127，日志已覆盖重跑）。
 - 待办：`dev check`（`da495-dc.log`）→ 决策/进度 → commit → `--no-ff` 合回 develop。
+- **D-A-495 门禁通过（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`，13 PASS 零 FAIL）。下一步：进度已更新 → commit → `--no-ff` 合回 develop。
