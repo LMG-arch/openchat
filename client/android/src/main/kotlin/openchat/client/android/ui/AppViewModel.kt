@@ -185,6 +185,16 @@ data class AppState(
     val modeInit: ModeInitStatus = ModeInitStatus.IDLE,
     val modeMetadata: ServerMetadata? = null,
     val modeMessage: UiState<String>? = null,
+    /**
+     * The exact service-failure page currently shown, if any.
+     *
+     * D-A-496: only the message the service itself published may be superseded by a
+     * later successful bind; a probe failure while the service keeps listening must
+     * stand. D-A-506: this lives in [AppState] so the "is the plan still serving"
+     * guard and every related write commit as one atomic update, never check-then-act
+     * across the collector and UI threads.
+     */
+    val serviceFailureMessage: String? = null,
     /** Last status persisted by the previous run ("查看上次状态", spec 9.2). */
     val lastModeStatus: String? = null,
     val servers: UiState<List<ServerProfile>> = UiState.Empty,
@@ -420,8 +430,10 @@ class AppViewModel(
      * "starting" reset cannot clear the failure page. When the service later reports a
      * bound listener, only this remembered message describes the superseded attempt;
      * probe failures (D-A-491) and stop failures (D-A-470) are left untouched.
+     *
+     * D-A-506: stored in [AppState.serviceFailureMessage] rather than a bare field so
+     * every guard/write pair below is one atomic state transition.
      */
-    private var serviceFailureMessage: String? = null
 
     /**
      * Monotonic id of the newest login / registration attempt (D-A-376). An
@@ -816,25 +828,24 @@ class AppViewModel(
                         // page the service itself asked us to show. Only the exact
                         // message published by the failure stream is superseded; a
                         // probe failure with a live listener (D-A-491) still stands.
-                        val stale = serviceFailureMessage
-                        if (stale != null) {
-                            var cleared = false
-                            _state.update { state ->
-                                val current = state.modeMessage
-                                if (current is UiState.Failure && current.message == stale) {
-                                    cleared = true
-                                    state.copy(
-                                        localServerRunning = true,
-                                        modeInit = ModeInitStatus.IDLE,
-                                        modeMessage = null,
-                                    )
-                                } else {
-                                    state.copy(localServerRunning = true)
-                                }
+                        // D-A-506: decide and clear inside one update. The previous
+                        // form remembered the stale message outside the state and then
+                        // cleared it only if its own side-effecting lambda ran, which a
+                        // CAS retry makes non-idempotent and which can clear the memory
+                        // without clearing the page (or vice versa).
+                        _state.update { state ->
+                            val stale = state.serviceFailureMessage
+                            val current = state.modeMessage
+                            if (stale != null && current is UiState.Failure && current.message == stale) {
+                                state.copy(
+                                    localServerRunning = true,
+                                    modeInit = ModeInitStatus.IDLE,
+                                    modeMessage = null,
+                                    serviceFailureMessage = null,
+                                )
+                            } else {
+                                state.copy(localServerRunning = true)
                             }
-                            if (cleared) serviceFailureMessage = null
-                        } else {
-                            _state.update { it.copy(localServerRunning = true) }
                         }
                     } else {
                         _state.update { it.copy(localServerRunning = false) }
@@ -848,15 +859,32 @@ class AppViewModel(
         modeRuntime?.localServerFailure?.let { failures ->
             scope.launch {
                 failures.collect { reason ->
-                    // D-A-498: a start attempt can fail on the service side just as the
-                    // user switches to client-only. The stop that switch issues clears
-                    // the service flow, but an already-dispatched reason may still be
-                    // delivered after the plan no longer starts a server. Such a stale
-                    // reason must not paint "启动失败" on a client-only page.
-                    if (reason != null && _state.value.runModePlan.startsLocalServer) {
+                    if (reason != null) {
                         val message = "手机服务器启动失败：$reason"
-                        serviceFailureMessage = message
-                        failMode(message)
+                        // D-A-498 / D-A-506: a start attempt can fail on the service side
+                        // just as the user switches to client-only. The stop that switch
+                        // issues clears the service flow, but an already-dispatched reason
+                        // may still be delivered after the plan no longer starts a server.
+                        // The guard and every write it protects commit in one update, so a
+                        // concurrent selectMode cannot slip between "plan still serves"
+                        // and "paint the failure page". `applied` is reset per CAS attempt
+                        // so a retry never reports a write it did not make.
+                        var applied = false
+                        _state.update { state ->
+                            applied = false
+                            if (state.runModePlan.startsLocalServer) {
+                                applied = true
+                                state.copy(
+                                    modeInit = ModeInitStatus.FAILED,
+                                    modeMessage = UiState.Failure(message),
+                                    lastModeStatus = message,
+                                    serviceFailureMessage = message,
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                        if (applied) modePreferences?.recordStatus(message)
                     }
                 }
             }
@@ -1101,9 +1129,10 @@ class AppViewModel(
      */
     fun selectMode(mode: AppRunMode, port: Int = LoopbackEndpoint.DEFAULT_PORT) {
         val probeToken = ++modeProbeToken
-        // D-A-496: a new attempt explicitly supersedes the failure page; the running
-        // collector must not later mistake this reset's absence for a stale failure.
-        serviceFailureMessage = null
+        // D-A-496 / D-A-506: a new attempt explicitly supersedes the failure page; the
+        // running collector must not later mistake this reset's absence for a stale
+        // failure. Every write goes through the state so it cannot interleave a guard.
+        _state.update { it.copy(serviceFailureMessage = null) }
         modePreferences?.choose(mode)
         val plan = mode.plan(port)
         val before = _state.value
@@ -1116,6 +1145,7 @@ class AppViewModel(
                 modeInit = if (plan.startsLocalServer) ModeInitStatus.STARTING else ModeInitStatus.IDLE,
                 modeMetadata = null,
                 modeMessage = null,
+                serviceFailureMessage = null,
                 screen = if (plan.startsLocalServer) AppScreen.ServerHost else AppScreen.ServerSelection,
             )
         }
@@ -1200,9 +1230,9 @@ class AppViewModel(
 
     /** Stops the local foreground service from the phone-server page. */
     fun stopLocalServer() {
-        // D-A-496: the failure page is replaced by the explicit stop message below; the
-        // remembered service failure must not survive into a later attempt.
-        serviceFailureMessage = null
+        // D-A-496 / D-A-506: the failure page is replaced by the explicit stop message
+        // below; the remembered service failure must not survive into a later attempt.
+        _state.update { it.copy(serviceFailureMessage = null) }
         // D-A-377: a pending loopback probe must not report the server ready
         // again after the user has explicitly stopped it.
         modeProbeToken++
@@ -1224,6 +1254,7 @@ class AppViewModel(
                 modeInit = ModeInitStatus.IDLE,
                 modeMetadata = null,
                 modeMessage = UiState.Content("已请求停止手机服务器"),
+                serviceFailureMessage = null,
             )
         }
     }
