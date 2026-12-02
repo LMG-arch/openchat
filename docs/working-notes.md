@@ -13759,3 +13759,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ## 2026-12-02 NIT-1 收口
 - 分支 `feature/T-P8-08-nit1-rawstring-terminator` 经 `--no-ff` 合回 `develop`，合并提交 **`ba4933d`**（`b7d0097` 实现+判据 / `9b519d7` 决策 / `4bc6e07` 笔记 / `6b479b1` 证据与进度）。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下一加固候选（审查交接未坐实面）：`ServerLiveState` 三流在进程重建后的初值一致性；其它纯函数守卫（`ids.js` / error 字段）的负向自证强度。
+
+## 2026-12-02 D-A-498 CLIENT_ONLY 切换后迟到的服务启动失败文案（无 T 编号，Android 客户端；D-A-494/496 同族）
+- **缺陷**：`selectMode(CLIENT_ONLY)` 提交 CLIENT_ONLY 计划后停止服务；停止会清空 live failure 流，但已派发的 `reason` 仍可能随后到达收集器。旧守卫只判 `reason != null`，于是客户端单机页被画成「手机服务器启动失败：…」+ `modeInit=FAILED`，与「本机不监听」的计划态矛盾。
+- **修复**：失败收集器条件改为 `reason != null && _state.value.runModePlan.startsLocalServer`；不改变任何路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT。
+- **判据**：`ModeSwitchServerTest` +1（切到 CLIENT_ONLY 后派发失败原因 → modeInit 仍 IDLE、modeMessage null、localServerRunning false、状态文案 IDLE）。
+- **已提交** `401eede`。**下一步**：定向 → 负向（去掉计划态守卫）→ 全模块 → dev check → 决策 D-A-498 → 进度 → `--no-ff` 合回 develop。
