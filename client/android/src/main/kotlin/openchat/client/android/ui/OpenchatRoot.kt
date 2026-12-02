@@ -1345,7 +1345,9 @@ private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
         val modeValue = state.runModePlan.mode.label +
             if (state.runModePlan.startsLocalServer && !state.localServerRunning) "（本进程未启动）" else ""
         LabeledValue("当前模式", modeValue)
-        LabeledValue("初始化状态", state.modeInit.label)
+        // D-A-490: an external STOP must not leave "就绪" next to "（本进程未启动）".
+        val initStatus = serverRunStatusFor(state)
+        LabeledValue("初始化状态", initStatus)
         LabeledValue("上次状态", state.lastModeStatus ?: "暂无记录")
         MessageBanner(state.modeMessage)
         AppRunMode.entries.forEach { mode ->
