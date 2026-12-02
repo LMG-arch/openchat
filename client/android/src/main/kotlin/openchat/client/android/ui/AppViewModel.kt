@@ -415,6 +415,15 @@ class AppViewModel(
     private var modeProbeToken = 0
 
     /**
+     * Exact message produced by the service's start-failure signal (D-A-496). A retry
+     * started from the ongoing notification never passes through [selectMode], so the
+     * "starting" reset cannot clear the failure page. When the service later reports a
+     * bound listener, only this remembered message describes the superseded attempt;
+     * probe failures (D-A-491) and stop failures (D-A-470) are left untouched.
+     */
+    private var serviceFailureMessage: String? = null
+
+    /**
      * Monotonic id of the newest login / registration attempt (D-A-376). An
      * auth response may register the account, activate the session, open the
      * live connection and take over the screen only if it is still the newest
@@ -796,7 +805,35 @@ class AppViewModel(
         modeRuntime?.localServerRunning?.let { live ->
             scope.launch {
                 live.collect { running ->
-                    _state.update { it.copy(localServerRunning = running) }
+                    if (running) {
+                        // D-A-496: a retry issued from the notification bypasses
+                        // selectMode, so a successful bind must also clear the failure
+                        // page the service itself asked us to show. Only the exact
+                        // message published by the failure stream is superseded; a
+                        // probe failure with a live listener (D-A-491) still stands.
+                        val stale = serviceFailureMessage
+                        if (stale != null) {
+                            var cleared = false
+                            _state.update { state ->
+                                val current = state.modeMessage
+                                if (current is UiState.Failure && current.message == stale) {
+                                    cleared = true
+                                    state.copy(
+                                        localServerRunning = true,
+                                        modeInit = ModeInitStatus.IDLE,
+                                        modeMessage = null,
+                                    )
+                                } else {
+                                    state.copy(localServerRunning = true)
+                                }
+                            }
+                            if (cleared) serviceFailureMessage = null
+                        } else {
+                            _state.update { it.copy(localServerRunning = true) }
+                        }
+                    } else {
+                        _state.update { it.copy(localServerRunning = false) }
+                    }
                 }
             }
         }
@@ -806,7 +843,11 @@ class AppViewModel(
         modeRuntime?.localServerFailure?.let { failures ->
             scope.launch {
                 failures.collect { reason ->
-                    if (reason != null) failMode("手机服务器启动失败：$reason")
+                    if (reason != null) {
+                        val message = "手机服务器启动失败：$reason"
+                        serviceFailureMessage = message
+                        failMode(message)
+                    }
                 }
             }
         }
@@ -1050,6 +1091,9 @@ class AppViewModel(
      */
     fun selectMode(mode: AppRunMode, port: Int = LoopbackEndpoint.DEFAULT_PORT) {
         val probeToken = ++modeProbeToken
+        // D-A-496: a new attempt explicitly supersedes the failure page; the running
+        // collector must not later mistake this reset's absence for a stale failure.
+        serviceFailureMessage = null
         modePreferences?.choose(mode)
         val plan = mode.plan(port)
         val before = _state.value
@@ -1146,6 +1190,9 @@ class AppViewModel(
 
     /** Stops the local foreground service from the phone-server page. */
     fun stopLocalServer() {
+        // D-A-496: the failure page is replaced by the explicit stop message below; the
+        // remembered service failure must not survive into a later attempt.
+        serviceFailureMessage = null
         // D-A-377: a pending loopback probe must not report the server ready
         // again after the user has explicitly stopped it.
         modeProbeToken++

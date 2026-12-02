@@ -489,6 +489,33 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a successful notification retry clears the stale start failure`(): Unit = runBlocking {
+        // D-A-496: the ongoing notification's RESTART reaches only the service, so the
+        // "starting" reset in selectMode never runs. The service then binds successfully
+        // and markRunning publishes live=true plus a cleared failure reason. The page must
+        // not keep pairing the derived "就绪" status with the superseded failure message.
+        val live = MutableStateFlow(false)
+        val failures = MutableStateFlow<String?>(null)
+        val runtime = RecordingModeRuntime(live = live, failures = failures)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        failures.value = "端口已被占用"
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        failures.value = null
+        live.value = true
+        withTimeout(20_000) { while (vm.state.value.modeInit == ModeInitStatus.FAILED) delay(10) }
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.modeMessage shouldBe null
+        vm.state.value.localServerRunning shouldBe true
+        serverRunStatusFor(vm.state.value) shouldBe ModeInitStatus.READY.label
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe "0.0.0.0:${LoopbackEndpoint.DEFAULT_PORT}"
+    }
+
+    @Test
     fun `a bind failure cannot leave an optimistic listening claim behind`(): Unit = runBlocking {
         // D-A-486: the service owns the live fact and stays `false` while a bind fails.
         // Its markStopped writes the same value `false` the StateFlow already held, so no
@@ -540,8 +567,11 @@ class ModeSwitchServerTest {
         val live = MutableStateFlow(true)
         val runtime = RecordingModeRuntime(restartError = "后台服务拒绝重启", live = live)
         val vm = viewModel(runtime)
+        // The service has already bound the wildcard socket. Wait until the view model's
+        // live subscription has applied that fact before any mode switch, so the later
+        // assertion observes the service authority rather than collector scheduling.
+        withTimeout(20_000) { while (!vm.state.value.localServerRunning) delay(10) }
 
-        // The service has already bound the wildcard socket.
         vm.selectMode(AppRunMode.SERVER_ONLY)
 
         // Switching serving modes goes through an atomic restart (D-A-468). It fails, so
