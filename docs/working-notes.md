@@ -13973,3 +13973,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ### 2026-12-03 D-A-513 收口
 - 门禁 `da513-dc3.log` ALL 13 GREEN / EXIT=0（unit 985 / 0）；`da513-dc.log` / `da513-dc2.log` 均 0xC0000142 抖动弃用（dc2 另留 `server/sample/Bad.kt` 残留已消失）。
 - 下一步：提交证据 → `--no-ff` 合回 develop → 补哈希 → 继续下一候选（D-A-514：`AppViewModel` 其余 `scope.launch` 分支 ownership 守卫审计）。
+- **D-A-513 合并哈希补记**：`feature/T-P8-08-d-a513-writeback-audit` 经 `--no-ff` 合回 `develop`，合并提交 **`3ece005`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）；下一候选 D-A-514。
