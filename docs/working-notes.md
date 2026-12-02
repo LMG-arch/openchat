@@ -13716,3 +13716,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 待办：`dev check`（`da495-dc.log`）→ 决策/进度 → commit → `--no-ff` 合回 develop。
 - **D-A-495 门禁通过（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`，13 PASS 零 FAIL）。下一步：进度已更新 → commit → `--no-ff` 合回 develop。
 - **D-A-495 合并（2026-12-02）**：分支 `feature/T-P8-08-d-a495-retry-failure` 经 `--no-ff` 合回 `develop`，合并提交 **`62dac3f`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-496 通知重试成功后陈旧启动失败文案不清理（无 T 编号，Android 客户端；AC-24 / D-A-483/492/494/495 同族）
+- **可复现缺陷**：SERVER_ONLY 启动失败 → D-A-494 的 failure 收集器 `failMode("手机服务器启动失败：<reason>")` 置 `modeInit=FAILED` + Failure 文案。用户点通知里的「重试」（ACTION_RESTART）→ 服务绑定成功 → `markRunning()` 先发 failure=null（收集器 `if (reason != null)` 忽略）再发 running=true；`serverRunStatusFor`（D-A-492）因此显示「就绪」，但 `modeInit` 仍 FAILED、`modeMessage` 仍是那条启动失败文案 → 同页「就绪/监听地址」+「启动失败」矛盾。通知重试绕过了 VM（D-A-483/494 的前提），`selectMode` 的 STARTING 重置不生效。
+- **决定（最保守）**：`AppViewModel` 记住由服务失败流产生的确切文案（`serviceFailureMessage`）；running 收集器观察到 live=true 且 `modeMessage == UiState.Failure(该文案)` 时，一次 `_state.update` 同置 `modeInit=IDLE`、`modeMessage=null`、`localServerRunning=true`，并清空记忆。D-A-491 的回环探测失败文案、D-A-470 的停服失败文案不由该流产生，永不被清理。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT。
+- **判据计划**：`ModeSwitchServerTest` 28 → 29（服务失败后 live=true → modeInit IDLE、modeMessage null、`serverRunStatusFor` 就绪、地址 0.0.0.0）；负向删 running 收集器清理 → 恰 1 FAILED。
+- **下一步**：实现 → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合回 develop。
