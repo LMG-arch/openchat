@@ -13594,3 +13594,6 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 **8 / 0 / 0**（`da489-target.log` EXIT=0）；**先红后绿**：helper 退化直返 label → 恰 **1 FAILED / 8**（`da489-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
 - 决策 D-A-489 已写入 `docs/decisions-auto.md`。全模块 + `dev check` 后台运行中（`run-da489-full-and-check.sh` → `da489-full.log` / `da489-dc.log`）。
 - **下一步**：门禁绿 → 更新 decisions / 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
+- **全模块通过**：`da489-full.log` EXIT=0（BUILD SUCCESSFUL 1m09s）；client debug 单测 XML 合计 **376 / 0 / 0**（372 → +4）。
+- **门禁通过**：`da489-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（零 `[FAIL]`）。决策 / 进度已更新。
+- **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。

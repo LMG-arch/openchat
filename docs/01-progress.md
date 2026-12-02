@@ -1157,3 +1157,9 @@
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da488-dc.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-488 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a488-wiring-guard` 以 `110559a`（计划）/ `049a2f2`（实现与判据）/ `e2abda8` / `d1f87e3`（全模块证据）/ `7d05125`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`7c062ef`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-489 通知 STOP 后运行状态仍显示就绪（无 T 编号，Android 客户端；AC-24 / D-A-483 同族）
+- **问题 / 决定**：`ServerHostScreen` 的「运行状态」直接读 `state.modeInit.label`；通知 STOP / 服务异常停止后 live 事实已收回地址，但 `modeInit` 仍 READY，同页出现「运行状态 就绪」+「监听地址 未启动」矛盾（AC-24 虚报）。新增纯派生 `serverRunStatusFor(state)`：计划启动本地服务、`localServerRunning=false` 且 `modeInit==READY` → 「未运行」，其余保留 label；`OpenchatRoot` 唯一接线点改用该 helper，源码守卫扩展为 helper 恰 1 处、`state.modeInit.label` 仅允许 1 处（模式选择页）。零状态写入、零契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-489。
+- **判据**：`ServerHostPresentationTest` 4 → **8**；定向 **8 / 0 / 0**（`da489-target.log` EXIT=0）；负向 helper 退化直返 label → 恰 **1 FAILED / 8**（`da489-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **376 / 0 / 0**（372 → +4，`da489-full.log`）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da489-dc.log`）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
