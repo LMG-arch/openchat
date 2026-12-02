@@ -13767,3 +13767,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **已提交** `401eede`。**下一步**：定向 → 负向（去掉计划态守卫）→ 全模块 → dev check → 决策 D-A-498 → 进度 → `--no-ff` 合回 develop。
 - **D-A-498 收口（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da498-dc.log`；unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。进度已更新，下一步 commit → `--no-ff` 合回 develop。
 - **下一候选**：`ServerLiveState` 三流（running / failure / …）在进程重建后的初值一致性；其它纯函数守卫（`ids.js` / error 字段）的负向自证强度（审查交接未坐实面，先证实再修）。
+
+## 2026-12-02 D-A-500 ids.js 源码守卫假绿甄别与硬化（无 T 编号，控制台测试设施；审查交接未坐实面）
+- **候选**：`tests/unit/test_console_id_generation_guard.py::ConsoleIdSourceGuardTest.test_ids_module_keeps_secure_and_fallback_paths` 用裸 `assertIn("getRandomValues")` / `assertIn("Math.random")`。`ids.js` 头部注释（第 6 / 9 行）本身含这两个词，故「代码已被删除、只剩注释」时源码守卫仍绿——负向自证不成立。
+- **决定（最保守）**：新增纯函数 `ids_module_violations(text)`：剥离 `//` 行注释与 `/* */` 块注释后，要求精确代码形态 `typeof cryptoObj.randomUUID === 'function'`、`cryptoObj.getRandomValues(bytes)`、`Math.floor(Math.random() * 256)`、`export function newRequestId`；测试用真实模块 + 3 份合成源码（仅注释提及 / 块注释豁免 / 空模块）锁定守卫本身。
+- **判据**：源码守卫 2 → 4 项；先红：删除 `ids.js` 的 Math.random 兜底循环但保留注释 → 源码守卫恰 1 FAILED；还原后全绿。零生产源码 / 契约 / AC / CT 改动。
+- **下一步**：写实现 + 用例 → 定向 `python -m unittest` → 负向 → `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
