@@ -13872,3 +13872,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **计划**：① `serviceFailureMessage` 从 ViewModel 裸 `var` 收敛进 `AppState`（默认 null），所有读写经 `_state.update` 单次 CAS；② 失败收集器把「plan 仍 serving」守卫、`modeInit=FAILED`、`modeMessage=Failure`、`lastModeStatus`、`serviceFailureMessage` 并入同一个 `_state.update`，用每次 lambda 重置的 `applied` 标志决定是否 `modePreferences.recordStatus`；③ D-A-496 live 清页逻辑改为同一 update 内判定 `stale` 并同时清 `serviceFailureMessage`，去掉 CAS 内非幂等 `cleared` 副作用。
 - **判据**：新增 2 项 `ModeSwitchServerTest`——(a) 阻塞 store 在收集器「写失败页」处制造交错，期间 `selectMode(CLIENT_ONLY)`，释放后断言 plan=CLIENT_ONLY / modeInit=IDLE / modeMessage=null / serviceFailureMessage=null；(b) NIT：live 成功 bind 时 modeMessage 为探测失败文案（非服务失败记忆）不被误清。
 - **下一步**：实现 → 定向先红（回退为旧裸守卫）→ 定向绿 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合回 develop。
+- **D-A-506 实现**：`AppState.serviceFailureMessage` 新增（:197）；live 清页改为单 update（`stale` + 页 + 记忆同清）；失败收集器守卫与全部写并入单 update，`applied` 每 CAS 尝试重置；`selectMode`/`stopLocalServer` 清除改 state 更新并纳入主 copy。测试 30→32（`BlockingStatusStore` 交错 + 探针失败不被误清）。负向恰 1 FAILED/32，`cmp` 一致；全模块 393/0/0。
+- **门禁首跑 EXIT=4**：release 单测既有 `delay(50)` 订阅等待偶发假红（非本次生产改动）→ 改 `withTimeout` 等待 `localServerRunning`；release 定向 EXIT=0。`da506-dc2.log` 复跑中。
+- **下一步**：门禁绿后补结果 → 进度表 → commit → `--no-ff` 合 develop → 补合并哈希。
