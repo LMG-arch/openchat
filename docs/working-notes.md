@@ -13791,3 +13791,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 定向 `python -m unittest tests.unit.test_error_code_guard` **9 / 0**（EXIT=0）。
 - 先红后绿：临时让 `_strip_comments` 原样返回（旧注释盲口径）→ 恰 **2 FAILED / 9**（两条注释不计数用例，`NEG_EXIT=1`）；`cp` 还原后 `cmp RESTORED_IDENTICAL`。
 - 零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁通过**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da501-dc.log`；unit 981 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 707 文件、CK-13 1032 文件零命中、CK-14 OK）。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a501-error-guard-comments` 经 `--no-ff` 合回 `develop`，合并提交 **`0fb7424`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下一候选（已登记于 D-A-501 决策尾部，需先坐实实际依赖）：Python 三引号 docstring 内的 `OchErrorCode.OCH_XXXX` / `"OCH-XXXX"` 仍计为可达，可用 `ast` 定位 docstring 区间清空后闭合；或 `_strip_comments` 原始字符串连续引号边界（同 NIT-1，但此处只产生响亮假红、非假绿）。
