@@ -13779,3 +13779,15 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da500-dc.log`，13 PASS 零 FAIL）。
 - 合并：分支 `feature/T-P8-08-d-a500-ids-guard` 经 `--no-ff` 合回 `develop`，合并提交 **`3478422`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下一候选：`error` 字段相关纯函数守卫（`test_api_index_error_fields_guard.py` 等）先坐实可复现假绿再动；或新一轮增量审查交接。已知设计权衡勿重复。
+
+## 2026-12-02 D-A-501 错误码可达性守卫注释假绿硬化（无 T 编号，控制台/工程守卫；D-A-215 / D-A-500 同族）
+
+- **问题（可复现假绿）**：`tests/unit/test_error_code_guard.py` 直接对实现源码原文做子串匹配。注释里写 `OchErrorCode.OCH_XXXX` 或 `"OCH-XXXX"` 即被判为可达——登记一个新码、只在注释提一句就能让守卫转绿，与「登记了必须真能抛出」的守卫目的矛盾。
+- **决定（最保守）**：新增纯函数 `_strip_comments(source, suffix)`：按后缀选行注释（`.py` 用 `#`、`.sql` 用 `--`、其余 `//`），`.kt/.kts/.sql` 剥离 `/* */`，字符串字面量（含三引号）保留；`_implementation_corpus` 对每个文件剥离后再拼 corpus。Kotlin `${...}` / Python f-string 花括号按字符串内容忽略，只会响亮失败、不会静默假绿，KDoc 明示。
+- **判据**：新增 4 项合成用例（Kotlin 行/块注释不计数、字符串字面量仍计数、枚举形态仍计数、Python 行注释不计数），5 → **9** 项。
+- **下一步**：定向 9/0 → 负向（`_strip_comments` 直接 return source → 恰 2 FAILED）→ `dev check` → 决策/进度 → commit → `--no-ff` 合回 develop。
+
+### 2026-12-02 D-A-501 判据证据
+- 定向 `python -m unittest tests.unit.test_error_code_guard` **9 / 0**（EXIT=0）。
+- 先红后绿：临时让 `_strip_comments` 原样返回（旧注释盲口径）→ 恰 **2 FAILED / 9**（两条注释不计数用例，`NEG_EXIT=1`）；`cp` 还原后 `cmp RESTORED_IDENTICAL`。
+- 零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。

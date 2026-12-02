@@ -100,6 +100,81 @@ def _tracked_files() -> list[str]:
     ]
 
 
+def _strip_comments(source: str, suffix: str) -> str:
+    """剥离注释，保留字符串字面量内容。
+
+    「实现侧可达」只认代码：注释里写 `OchErrorCode.OCH_XXXX` 或 `"OCH-XXXX"` 不代表
+    实现会抛出该码。旧口径直接对原文做子串匹配，新增登记码只要在注释里提一句即可让
+    守卫转绿（可复现假绿，见 D-A-501）。
+
+    字符串字面量**保留**：形态 ② 本身就是设计内证据。由此 Kotlin `${...}` 模板表达式与
+    Python f-string 花括号内的引用会被当作字符串内容忽略——只会造成「真实引用被漏判」
+    的响亮失败（测试转红、迫使人工复核），不会造成静默假绿，故不引入完整词法器。
+    """
+    line_marker = "#" if suffix == ".py" else ("--" if suffix == ".sql" else "//")
+    block_comments = suffix in (".kt", ".kts", ".sql")
+    out: list[str] = []
+    i = 0
+    length = len(source)
+    quote: str | None = None
+    while i < length:
+        ch = source[i]
+        if quote is not None:
+            if quote in ('"""', "'''"):
+                if source.startswith(quote, i):
+                    out.append(quote)
+                    i += 3
+                    quote = None
+                    continue
+            else:
+                out.append(ch)
+                if ch == "\\" and i + 1 < length:
+                    out.append(source[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if source.startswith('"""', i) or source.startswith("'''", i):
+            quote = source[i : i + 3]
+            out.append(quote)
+            i += 3
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if source.startswith(line_marker, i):
+            while i < length and source[i] != "\n":
+                i += 1
+            continue
+        if block_comments and source.startswith("/*", i):
+            i += 2
+            while i + 1 < length and not source.startswith("*/", i):
+                i += 1
+            i = min(i + 2, length)
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _implementation_corpus(files: list[str]) -> str:
+    return "\n".join(
+        _strip_comments(
+            (REPO_ROOT / f).read_text(encoding="utf-8", errors="replace"),
+            Path(f).suffix,
+        )
+        for f in files
+    )
+
+
 def _registered_codes(path: Path) -> list[str]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return [e["code"] for e in data["errors"]]
@@ -120,10 +195,7 @@ class ErrorCodeGuardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.codes = _registered_codes(ERRORS_YAML)
-        cls.corpus = "\n".join(
-            (REPO_ROOT / f).read_text(encoding="utf-8", errors="replace")
-            for f in _tracked_files()
-        )
+        cls.corpus = _implementation_corpus(_tracked_files())
         cls.reachable = _reachable_codes(cls.codes, cls.corpus)
 
     def test_registry_is_non_trivial(self):
@@ -158,6 +230,40 @@ class ErrorCodeGuardTest(unittest.TestCase):
         self.assertEqual(unknown, [], "不可达清单含未登记码：" + ", ".join(unknown))
         for code, reason in UNREACHABLE.items():
             self.assertGreaterEqual(len(reason), 20, f"不可达理由过于简略：{code}")
+
+    def test_comment_mentions_do_not_count_as_reachable(self):
+        # 负向自证：代码只出现在行注释 / 块注释里时，不得被判为可达（D-A-501）。
+        source = (
+            "// 旧实现曾抛 OchErrorCode.OCH_4001\n"
+            "/* 文档里写过 \"OCH-4002\" */\n"
+            "val message = \"boom\"\n"
+        )
+        corpus = _strip_comments(source, ".kt")
+        self.assertEqual(
+            _reachable_codes(["OCH-4001", "OCH-4002"], corpus),
+            set(),
+        )
+
+    def test_string_literal_form_still_counts_as_reachable(self):
+        # 正向自证：形态 ② 是设计内证据，不能被注释剥离误伤。
+        corpus = _strip_comments('val message = "OCH-4003"\n', ".kt")
+        self.assertEqual(_reachable_codes(["OCH-4003"], corpus), {"OCH-4003"})
+
+    def test_enum_form_still_counts_as_reachable(self):
+        # 正向自证：形态 ① 是生产主形态，不能被注释剥离误伤。
+        corpus = _strip_comments(
+            "throw ApiException(OchErrorCode.OCH_4004)\n", ".kt"
+        )
+        self.assertEqual(_reachable_codes(["OCH-4004"], corpus), {"OCH-4004"})
+
+    def test_python_line_comments_do_not_count(self):
+        corpus = _strip_comments(
+            "# OchErrorCode.OCH_5001\nmessage = \"OCH-5002\"\n", ".py"
+        )
+        self.assertEqual(
+            _reachable_codes(["OCH-5001", "OCH-5002"], corpus),
+            {"OCH-5002"},
+        )
 
     def test_guard_detects_a_fabricated_code(self):
         # 负向自证：虚构码必须被同一判据判为「不可达且未登记」，证明上面的绿不是恒真。
