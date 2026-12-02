@@ -13529,3 +13529,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `ModeSwitchServerTest` 24 → **25**：新增「a bind failure cannot leave an optimistic listening claim behind」（live=false + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`）。
 - 定向 **25 / 0 / 0**（`da486-target.log` EXIT=0）；**先红后绿**：恢复无条件 true → 恰 **1 FAILED / 25**，失败用例即新增项（`da486-negative.log` EXIT=1），备份还原 `cmp RESTORED_IDENTICAL`。全模块 **367 / 0 / 0**（366 → +1）、BUILD SUCCESSFUL（`da486-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da486.sh` 后台运行中 → `D:/work/toolchain/tmp/da486-dc.log`。
+- 首轮门禁 `da486-dc.log` **EXIT=4**：unit 974 / **199 failed**，全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 报错项为负向自测探针 `server/sample/Bad.kt`（当前不存在、无 git 记录、工作树干净）。与 D-A-483/484/485 同型宿主瞬时假红，按既往口径弃用，已用 `run-devcheck-da486-dc2.sh` 后台重跑 → `D:/work/toolchain/tmp/da486-dc2.log`（2026-12-02 11:3x 起）。
