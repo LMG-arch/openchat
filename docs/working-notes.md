@@ -13883,3 +13883,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **决定**：`resetTransientState()` 补齐 9 个分页伴生字段（conversation/message/moment 的 Cursor/HasMore/LoadingMore）与 6 个群表单字段（NewName/NewMembers/Join/Rename/Invite/IncludeInactive）；`profileDraft` 经核实由 openProfileEditor 按账号作用域重建且登录页不渲染，不动。
 - **判据**：AuthResidualStateTest 2→4；负向删 15 行 → 恰 2 FAILED/4；全模块 395/0/0。定向日志脚本误写 da505-target2.log（sed 仅替换 da506 名），实测 EXIT=0 有效。
 - **下一步**：`da507-dc.log` 门禁 → 决策补记 / 进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-507 门禁重跑（2026-12-03 续会话）**：`da507-dc.log` 在上一会话结束时被截断（日志停在单测进度条，无 `EXIT=`），按既有口径弃用；`da507-dc2.log` 全量重跑中。
