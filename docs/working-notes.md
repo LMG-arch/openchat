@@ -13911,3 +13911,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ### 2026-12-03 D-A-509 收口
 - 门禁 `da509-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）；首跑 `da509-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502 同型），弃用重跑。合并：`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-510：审查交接未坐实项——`serviceFailureMessage` 收敛后其它跨 IO/UI `_state.value` 读-后-写守卫系统性排查；或登出 / 切号后 `profileDraft` / 其它账号级字段再核。
+- **D-A-509 合并哈希补记**：合并提交 **`56bc6d2`**（`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
