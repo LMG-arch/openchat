@@ -36,4 +36,7 @@ class AndroidModeRuntime(context: Context) : ModeRuntime {
 
     /** D-A-483: the service reports the bound-listener fact for the whole process. */
     override val localServerRunning: StateFlow<Boolean> = ServerLiveState.running
+
+    /** D-A-494: the service also reports why a start attempt failed. */
+    override val localServerFailure: StateFlow<String?> = ServerLiveState.failure
 }

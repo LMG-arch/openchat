@@ -800,6 +800,16 @@ class AppViewModel(
                 }
             }
         }
+        // D-A-494: SERVER_ONLY never runs the loopback probe, so a service-side bind
+        // failure left this view model in STARTING forever and only the notification
+        // named the failure. Follow the service's published reason instead.
+        modeRuntime?.localServerFailure?.let { failures ->
+            scope.launch {
+                failures.collect { reason ->
+                    if (reason != null) failMode("手机服务器启动失败：$reason")
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- navigation

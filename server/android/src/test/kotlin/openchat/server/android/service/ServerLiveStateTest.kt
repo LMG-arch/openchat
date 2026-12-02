@@ -19,4 +19,35 @@ class ServerLiveStateTest {
         ServerLiveState.markStopped()
         ServerLiveState.running.value shouldBe false
     }
+
+    @Test
+    fun `a failed start retracts the listener and publishes its reason`() {
+        ServerLiveState.markRunning()
+
+        ServerLiveState.markFailed("端口已被占用")
+
+        // D-A-494: "failed" is not "still starting", and the UI needs the reason.
+        ServerLiveState.running.value shouldBe false
+        ServerLiveState.failure.value shouldBe "端口已被占用"
+    }
+
+    @Test
+    fun `a successful start clears an earlier failure`() {
+        ServerLiveState.markFailed("端口已被占用")
+
+        ServerLiveState.markRunning()
+
+        ServerLiveState.running.value shouldBe true
+        ServerLiveState.failure.value shouldBe null
+    }
+
+    @Test
+    fun `an explicit stop clears an earlier failure`() {
+        ServerLiveState.markFailed("端口已被占用")
+
+        ServerLiveState.markStopped()
+
+        ServerLiveState.running.value shouldBe false
+        ServerLiveState.failure.value shouldBe null
+    }
 }

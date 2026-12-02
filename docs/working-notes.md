@@ -13686,3 +13686,13 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **全模块通过**：`da493-full.log` EXIT=0，BUILD SUCCESSFUL；client 单测 XML 合计 **385 / 0 / 0**（381 → +4：3 项 B1/B2/B3 新用例 + 1 项守卫计数）。
 - **门禁通过**：`da493-dc-rerun.log` **ALL 13 STAGES GREEN / EXIT=0**（首跑 `da493-dc.log` EXIT=4 为既有 Windows `0xC0000142` git 子进程夹具故障：974 单测中 160 失败，156 处堆栈命中 `3221225794`；单独重跑即绿）。
 - **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+
+## 2026-12-02 D-A-494 服务端启动失败不回流 UI（无 T 编号，Android 客户端 + 手机服务器；AC-24 同族）
+
+- **问题**：`ServerLiveState` 只有 running 布尔。`OpenchatServerService.enterFailed` 仅 `markStopped()`，而 SERVER_ONLY 不跑回环探测，`modeInit` 永远停在 STARTING；手机服务器页「运行状态」长期显示「初始化中」，失败只存在于常驻通知，应用内无失败文案（D-A-489/492 只覆盖 live=true 与显式 STOP）。
+- **决定（最保守，最小信号扩展）**：`ServerLiveState` 增 `failure: StateFlow<String?>`；`markFailed(reason)` 置 running=false + failure=reason，`markRunning` / `markStopped` 清空 failure。`enterFailed` 改调 `markFailed(reason)`。`ModeRuntime` 增默认 null 的 `localServerFailure`，`AndroidModeRuntime` 桥接；`AppViewModel.init` 订阅非空失败并 `failMode("手机服务器启动失败：<reason>")`。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT 改动。
+- **判据计划**：`ServerLiveStateTest` +3（failed 置 false+reason；running 清失败；stopped 清失败）；`ModeSwitchServerTest` +1（SERVER_ONLY 注入 failure 流发 reason → modeInit FAILED、message 含 reason、状态派生「启动失败」）；负向删订阅 → 恰 1 FAILED。
+- **下一步**：写 ServerLiveState/ModeRuntime/AndroidModeRuntime/AppViewModel/Service → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合回 develop。
+- **实现与判据（2026-12-02）**：ServerLiveState 增 `failure` 流 + `markFailed`；enterFailed 改调；ModeRuntime 增 `localServerFailure`（默认 null）；AndroidModeRuntime 桥接；AppViewModel.init 订阅并 failMode。`ServerLiveStateTest` 4 / `ModeSwitchServerTest` 27 定向全绿（`da494-target2.log` EXIT=0）；负向删订阅 → 恰 1 FAILED / 27（`da494-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 server **123 / 0 / 0**、client **385 / 0 / 0**、assembleDebug BUILD SUCCESSFUL（`da494-full.log` EXIT=0）。实现 + 判据提交 `9cc2457`。
+- **门禁**：首跑 `da494-dc.log` 在测试阶段被后台 10 分钟上限截断（无 `EXIT=` 行，末行为测试点串），按既往口径弃用；重跑 `da494-dc-rerun.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、契约 144 文件、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
+- **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
