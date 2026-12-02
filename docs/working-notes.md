@@ -13498,3 +13498,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 实现 / 定向 / 负向 / 全模块 / 门禁均通过（`da484-dc2.log` EXIT=0，ALL 13 STAGES GREEN；unit 974/0、CK-13 1031 文件零命中）。决策与进度已写入。
 - 分支 `feature/T-P8-08-d-a484-ui-wiring-guard` 合回 `develop`（--no-ff），随后补记合并哈希。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选（审查交接 2026-12-02 07:39）：`rollbackMode` 之后 `modeInit`/`screen`/`localServerRunning` 派生一致性；governance 两步写跨请求竞态。开 D-A-485 前先甄别。
+- **合并哈希（2026-12-02）**：D-A-484 合并提交 **`ddf71f4`**。工作树零未提交改动。
+
+## 2026-12-02 D-A-485 计划：rollbackMode 之后的运行事实一致性（无 T 编号，Android 客户端；triage + 回归锁）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。分支 `feature/T-P8-08-d-a485-rollback-facts`。零契约 / 路由 / 字段 / AC / CT 改动。
+- **甄别**：D-A-473 已统一在同步失败分支 `rollbackMode(previous, previousScreen, previousMetadata)` 恢复 plan / screen / metadata；D-A-474 恢复设备偏好；D-A-478/479 只在「启动无错误」后置 `localServerRunning=true`、探测耗尽置 false；D-A-483 让服务 live 流成为运行事实的唯一权威。`rollbackMode` 不写 `modeInit`（随后 `failMode` 统一置 FAILED）也不写 `localServerRunning`——这是正确的：切换失败不代表**上一个已确认监听器**消失，运行事实必须继续由 live 流决定（服务仍在绑定则保持 true，服务报告停止则已由收集器置 false）。无可复现的派生不一致，不新增运行时逻辑。
+- **加固（只加回归锁，不改生产代码）**：`ModeSwitchServerTest` 新增 2 项：① SERVER_ONLY 已确认运行（live=true）后切 COMBINED、restart 同步失败 → plan/screen 回滚为 SERVER_ONLY，事实视图仍是 `0.0.0.0` 通配 + 局域网，绝不改成目标的 `127.0.0.1`；② 同一场景但服务已报告停止（live=false）→ 回滚后事实视图 `NOT_STARTED`，失败切换不得复活地址。
+- **下一步**：写测试 → 定向 → 负向（令 rollbackMode 置 false / 不回滚 plan 各跑一次）→ 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
