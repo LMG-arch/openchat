@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import java.io.File
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.LoopbackEndpoint
+import openchat.client.android.mode.ModeInitStatus
 import openchat.client.android.mode.ServerHostFacts
 import openchat.client.android.mode.WILDCARD_HOST
 import openchat.client.android.mode.plan
@@ -56,6 +57,58 @@ class ServerHostPresentationTest {
         facts.listeningAddress shouldBe "${LoopbackEndpoint.HOST}:${LoopbackEndpoint.DEFAULT_PORT}"
         facts.reach shouldBe "仅本机回环 ${LoopbackEndpoint.HOST}"
     }
+
+    @Test
+    fun `a stopped server never keeps a stale ready status`() {
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.SERVER_ONLY.plan(),
+                localServerRunning = false,
+                modeInit = ModeInitStatus.READY,
+            ),
+        )
+
+        status shouldBe "未运行"
+    }
+
+    @Test
+    fun `a running server keeps the ready status`() {
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.SERVER_ONLY.plan(),
+                localServerRunning = true,
+                modeInit = ModeInitStatus.READY,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.READY.label
+    }
+
+    @Test
+    fun `a failed start keeps the failure status`() {
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.SERVER_ONLY.plan(),
+                localServerRunning = false,
+                modeInit = ModeInitStatus.FAILED,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.FAILED.label
+    }
+
+    @Test
+    fun `a client-only state keeps the plain mode-init status`() {
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.CLIENT_ONLY.plan(),
+                localServerRunning = false,
+                modeInit = ModeInitStatus.IDLE,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.IDLE.label
+    }
 }
 
 /**
@@ -71,8 +124,16 @@ internal object ServerHostWiring {
         """(?m)^[ \t]*val[ \t]+\w+[ \t]*=[ \t]*serverHostFactsFor\([ \t]*state[ \t]*\)[ \t]*$""",
     )
 
+    /** Exactly one assignment call to the run-status helper, passed the whole state. */
+    private val RUN_STATUS_CALL = Regex(
+        """(?m)^[ \t]*val[ \t]+\w+[ \t]*=[ \t]*serverRunStatusFor\([ \t]*state[ \t]*\)[ \t]*$""",
+    )
+
     /** Any direct or aliased use of the facts type is a bypass of the helper. */
     private val FACTS_TYPE = Regex("""\bServerHostFacts\b""")
+
+    /** Only the mode-selection page may read the raw mode-init label. */
+    private val RAW_MODE_INIT_LABEL = Regex("""\bstate\s*\.\s*modeInit\s*\.\s*label\b""")
 
     fun violations(source: String): List<String> {
         val code = stripCommentsAndStringLiterals(source)
@@ -81,8 +142,16 @@ internal object ServerHostWiring {
         if (calls != 1) {
             problems += "expected exactly one 'val <name> = serverHostFactsFor(state)' call, found $calls"
         }
+        val statusCalls = RUN_STATUS_CALL.findAll(code).count()
+        if (statusCalls != 1) {
+            problems += "expected exactly one 'val <name> = serverRunStatusFor(state)' call, found $statusCalls"
+        }
         if (FACTS_TYPE.containsMatchIn(code)) {
             problems += "OpenchatRoot must not reference ServerHostFacts directly (bypasses the helper)"
+        }
+        val rawLabels = RAW_MODE_INIT_LABEL.findAll(code).count()
+        if (rawLabels != 1) {
+            problems += "state.modeInit.label must appear exactly once (mode selection only), found $rawLabels"
         }
         return problems
     }
