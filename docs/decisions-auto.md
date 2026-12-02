@@ -6317,3 +6317,6 @@
 - **判据实测（2026-12-03）**：`AuthResidualStateTest` 2 → **4 / 0**（新增 2 项）：① 登录后写入群名 / 成员 / 邀请草稿并开启「含停用成员」，`signOut()` 后全部复位；② 分页假网关先返回带 `nextCursor` / `hasMore=true` 的一页、第二次调用挂起，`loadConversations(loadMore=true)` 使 `conversationsLoadingMore=true`，`switchAccount(bob)` 后 cursor / hasMore / loadingMore 全部复位。定向 **4 / 0 / 0**（`da507-target.log`）。**先红后绿**：删除本轮新增的 15 行复位 → 恰 **2 FAILED / 4**（正是两条新用例，EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da507-full.log` EXIT=0），client debug XML **395 / 0 / 0**（393 → +2）。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-507 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da507-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da507-dc.log` 在上一会话结束时被截断（无 `EXIT=` 行），按既往口径弃用。
