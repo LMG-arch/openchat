@@ -13709,3 +13709,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `ServerLiveStateTest` +1（markFailed 同因 → clearFailure null → 同因 markFailed 再次非空，running 仍 false）；`ModeSwitchServerTest` 27 → 28（两次相同失败原因：首次 FAILED，重试清后同因仍 FAILED 且消息含原因）；新增 `OpenchatServerServiceSourceTest` 2 项（handleStart 必须在首个 `enterFailed(` 前调用 clearFailure；无 clear 的 handleStart 被拒）。
 - 定向 `ServerLiveStateTest` / `OpenchatServerServiceSourceTest` / `ModeSwitchServerTest` EXIT=0（`da495-target.log`）；**先红后绿**：删除服务 `clearFailure()` 调用 → 恰 **1 FAILED / 126**（`OpenchatServerServiceSourceTest > handleStart clears ...`，EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
 - 决策 D-A-495 已写入 `docs/decisions-auto.md`。下一步：全模块 + `dev check` → 文档/进度 → commit → `--no-ff` 合回 develop。
+
+### 2026-12-02 D-A-495 全模块证据（门禁 da495-dc 运行中）
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da495-full.log` EXIT=0，1m30s）；client debug 单测 XML **386 / 0 / 0**（385 → +1 ModeSwitchServerTest），server debug XML **126 / 0 / 0**（123 → +3：ServerLiveStateTest +1、OpenchatServerServiceSourceTest +2）。
+- 环境教训：本仓**无 `gradlew`**，必须用 `D:/tools/gradle-8.14.2/bin/gradle`（首次误用 `./gradlew` 得 EXIT=127，日志已覆盖重跑）。
+- 待办：`dev check`（`da495-dc.log`）→ 决策/进度 → commit → `--no-ff` 合回 develop。
