@@ -13565,3 +13565,17 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过**：`da487-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0）。
 - 下一步：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a487-probe-live-fact` 经 `--no-ff` 合回 `develop`，合并提交 **`d9f9226`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失）。下一加固候选：审查交接 NIT（D-A-484 源码守卫脆弱性，仅登记、本轮不动工）；其余已甄别设计权衡不重复。
+
+## 2026-12-02 D-A-488 源码接线守卫加固（无 T 编号，Android 客户端；审查交接 NIT，零契约）
+
+- **问题**：D-A-484 的 `ServerHostPresentationWiringTest` 仅用 `shouldContain "serverHostFactsFor(state)"` / `shouldNotContain "ServerHostFacts.of("`，可被注释 / 字符串字面量 / `ServerHostFacts.of (`（空格）/ `import ...ServerHostFacts.Companion.of` 后裸 `of(...)` 绕过。
+- **决定**：改为可单测的纯守卫 `ServerHostWiring.violations(source)`：注释与字符串字面量剥离后，(1) 必须恰有 1 处 `val <name> = serverHostFactsFor(state)` 赋值调用；(2) 代码中不得出现 `ServerHostFacts` 标识符（含 `of (` 空格变体与 Companion import）。新增合成源码用例锁死守卫本身。
+- **下一步**：写实现 + 用例 → 定向 → 先红后绿（OpenchatRoot 改直调 / 注释掉调用）→ 全模块 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-488 实现与定向证据（全模块 / 门禁进行中）
+- 新增可单测守卫 `ServerHostWiring.violations(source)`（剥离块注释 / 行注释 / 字符串字面量；要求恰 1 处 `val <name> = serverHostFactsFor(state)`；代码中禁止出现 `ServerHostFacts` 标识符）。
+- 新增 4 项合成源码用例（空格变体直调、Companion import + 裸 `of`、仅注释提及、仅字符串提及）；Wiring 测试 1 → 5，Presentation 4 不变。
+- 定向 **9 / 0 / 0**（`da488-target.log` EXIT=0）；**先红后绿两向**：① 全限定直调 → **1 FAILED / 5**；② `serverHostFactsFor (state)` 空格变体 → **1 FAILED / 5**；备份 `cmp RESTORED_IDENTICAL`。
+- 决策 D-A-488 已写入 `docs/decisions-auto.md`；commit `049a2f2`。
+- 全模块 + `dev check` 后台运行中（`da488-full.log` / `da488-dc.log`）。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da488-full.log` EXIT=0，1m20s）；client 单测 debug/release 各 **372 / 0 / 0**（368 → +4，新增 4 项合成源码守卫用例）。

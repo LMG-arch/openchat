@@ -1,8 +1,6 @@
 package openchat.client.android.ui
 
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 import java.io.File
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.LoopbackEndpoint
@@ -61,22 +59,109 @@ class ServerHostPresentationTest {
 }
 
 /**
- * AC-24 source-level wiring guard (D-A-484). Without Compose UI tests this pins the
- * single UI call site to the shared helper, so the wiring cannot be bypassed by a
- * constant or by re-introducing a direct [ServerHostFacts.of] call.
+ * AC-24 source-level wiring guard (D-A-484, hardened by D-A-488). Without Compose UI
+ * tests this pins the single UI call site to the shared helper, so the wiring cannot
+ * be bypassed by a constant, a whitespace variant, an import alias or a mention that
+ * only exists in a comment or string literal.
  */
+internal object ServerHostWiring {
+
+    /** Exactly one assignment call to the shared helper, passed the whole state. */
+    private val HELPER_CALL = Regex(
+        """(?m)^[ \t]*val[ \t]+\w+[ \t]*=[ \t]*serverHostFactsFor\([ \t]*state[ \t]*\)[ \t]*$""",
+    )
+
+    /** Any direct or aliased use of the facts type is a bypass of the helper. */
+    private val FACTS_TYPE = Regex("""\bServerHostFacts\b""")
+
+    fun violations(source: String): List<String> {
+        val code = stripCommentsAndStringLiterals(source)
+        val problems = mutableListOf<String>()
+        val calls = HELPER_CALL.findAll(code).count()
+        if (calls != 1) {
+            problems += "expected exactly one 'val <name> = serverHostFactsFor(state)' call, found $calls"
+        }
+        if (FACTS_TYPE.containsMatchIn(code)) {
+            problems += "OpenchatRoot must not reference ServerHostFacts directly (bypasses the helper)"
+        }
+        return problems
+    }
+
+    /**
+     * Removes block comments, line comments and double-quoted literals so that a
+     * mention in documentation or message text can neither satisfy nor trip the
+     * guard. Handles escaped quotes inside literals.
+     */
+    internal fun stripCommentsAndStringLiterals(source: String): String {
+        val noBlockComments = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL).replace(source, " ")
+        val out = StringBuilder()
+        var inString = false
+        var escaped = false
+        var inLineComment = false
+        for (ch in noBlockComments) {
+            when {
+                inLineComment -> if (ch == '\n') {
+                    inLineComment = false
+                    out.append(ch)
+                }
+                inString -> when {
+                    escaped -> { escaped = false }
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                ch == '"' -> inString = true
+                ch == '/' && out.isNotEmpty() && out.last() == '/' -> {
+                    inLineComment = true
+                    out.setLength(out.length - 1)
+                }
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+}
+
 class ServerHostPresentationWiringTest {
 
     @Test
     fun `the phone server screen derives facts from state through the shared helper`() {
-        val source = openchatRootSource()
+        ServerHostWiring.violations(openchatRootSource()) shouldBe emptyList()
+    }
 
-        source shouldContain "serverHostFactsFor(state)"
-        source shouldNotContain "ServerHostFacts.of("
+    @Test
+    fun `a whitespace variant of a direct facts call is rejected`() {
+        val source = "val facts = ServerHostFacts . of (state.runModePlan)\n"
+
+        ServerHostWiring.violations(source).isNotEmpty() shouldBe true
+    }
+
+    @Test
+    fun `a companion import followed by a bare of call is rejected`() {
+        val source = """
+            import openchat.client.android.mode.ServerHostFacts.Companion.of
+            val facts = of(state.runModePlan, running = state.localServerRunning)
+        """.trimIndent()
+
+        ServerHostWiring.violations(source).isNotEmpty() shouldBe true
+    }
+
+    @Test
+    fun `a helper mention only in a comment does not satisfy the guard`() {
+        val source = "// val facts = serverHostFactsFor(state)\nval facts = somethingElse(state)\n"
+
+        ServerHostWiring.violations(source).any { it.contains("serverHostFactsFor(state)") } shouldBe true
+    }
+
+    @Test
+    fun `a helper mention only in a string literal does not satisfy the guard`() {
+        val source = "val message = \"val facts = serverHostFactsFor(state)\"\n"
+
+        ServerHostWiring.violations(source).any { it.contains("serverHostFactsFor(state)") } shouldBe true
     }
 
     private fun openchatRootSource(): String {
-        var dir = File(System.getProperty("user.dir")).absoluteFile
+        val userDir = System.getProperty("user.dir") ?: error("user.dir is not set")
+        var dir = File(userDir).absoluteFile
         val relative = "client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt"
         while (true) {
             val candidate = File(dir, relative)
