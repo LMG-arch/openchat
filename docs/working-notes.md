@@ -13974,3 +13974,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da513-dc3.log` ALL 13 GREEN / EXIT=0（unit 985 / 0）；`da513-dc.log` / `da513-dc2.log` 均 0xC0000142 抖动弃用（dc2 另留 `server/sample/Bad.kt` 残留已消失）。
 - 下一步：提交证据 → `--no-ff` 合回 develop → 补哈希 → 继续下一候选（D-A-514：`AppViewModel` 其余 `scope.launch` 分支 ownership 守卫审计）。
 - **D-A-513 合并哈希补记**：`feature/T-P8-08-d-a513-writeback-audit` 经 `--no-ff` 合回 `develop`，合并提交 **`3ece005`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）；下一候选 D-A-514。
+
+## 2026-12-03 D-A-514 候选审计（无 T 编号；仅审计，本轮未改生产代码）
+- 复核 `AppViewModel` 全部 47 处 `scope.launch` 与既有 `owns*` 守卫：profile / relations / conversation / message / read / delivery / media batch / voice playback / moments / personal space / groups / account status / deletion / composer 均已带 token + accountKey（或 conversationId/目标 id）守卫；`resetTransientState()` 统一递增全部 token、取消录音/播放/媒体批次并清 `voiceClips`。
+- 未带 `owns*` 的 5 处均无跨账号状态写回：`:845` / `:882` 为 init 内 modeRuntime 流 collector（写 mode 级状态，D-A-498/506 已在同一 `update` 内判定）；`:999 addServer` 只按 `serverCheckToken` 丢弃 UI 抢占（注册行为本身按 D-A-374 保留）；`:1300 probeLoopback` 全程 `ownsModeProbe`；`:2487` 录音 tick 仅本机录音状态且 reset 时取消；`:3322` 草稿删除为 fire-and-forget 且无状态写回（DELETE 只用 idempotency key，语义正确）。
+- **结论**：AppViewModel 归属守卫面无新增可复现缺陷；下一候选转向 `server/android` 内嵌 Ktor 服务的生命周期 / 并发（`AppContainer` scope 为 `Dispatchers.IO` 已确认）。
+- **下一步**：读 `server/android` 服务启动/停止与并发写状态代码，先坐实一个可复现竞态再开分支修复。
