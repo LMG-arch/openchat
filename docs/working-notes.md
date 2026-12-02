@@ -13534,6 +13534,7 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da486-dc2.log` 事后仍写入了 `EXIT=4`（unit 974 / **60 failed**）：逐条核对全部为 `3221225794`（0xC0000142）的 `git` 子进程夹具断言，CK-13 报错项为负向自测探针 `samples/real-note.txt`（预期输出），无一项指向 D-A-486 改动；仍按宿主瞬时假红口径弃用，以 dc3 为准。
 - **门禁通过**：`da486-dc3.log` **ALL 13 STAGES GREEN / EXIT=0**（unit **974 / 0**、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。决策与 `docs/01-progress.md` 已更新。
 - **下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希；下一加固候选在合回后再甄别（governance 两步写竞态已由 D-A-442 / D-A-448 两度判定闭合，不再重复）。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a486-live-fact` 经 `--no-ff` 合回 `develop`，合并提交 **`650953d`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一步按审查交接 / 进度表甄别下一加固候选。
 
 ## 审查交接 2026-12-02 11:50
 
@@ -13553,3 +13554,13 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 现象：`shouldContain "serverHostFactsFor(state)"` 只要全文件任意处（含注释 / 字符串字面量）出现即可通过，无法证明真正调用点存在；`shouldNotContain "ServerHostFacts.of("` 可被 `ServerHostFacts.of (`（加空格）或 `import ServerHostFacts.Companion.of` 后裸 `of(...)` 绕过。当前源码无实际绕过、无误伤，故不构成现存缺陷；工程无 Compose UI 测试设施，源码守卫是权宜之计。若要加固，改用忽略空白的正则或 AST 级检查。仅登记，不建议本轮动工。
 
 **去重提醒**：D-A-483 live 流写入点、D-A-484 UI 接线守卫、D-A-485 rollback 回归锁、D-A-486 乐观 true 条件化均已审过闭合，勿重复；`handleRestart`（`OpenchatServerService.kt:203-227`）未立即 `markStopped` 的瞬态虚报（handleStart 总收尾、失败即自愈）、collect 异步启动的低报窗口、probe 失败在低报方向的权衡——均为已甄别的设计权衡，勿作为新缺陷重复报。SUGGESTION-1 与 NIT 已交接，下轮先验证是否闭合再找新面。
+
+## 2026-12-02 D-A-487 回环探测失败收回 live 监听事实（无 T 编号，Android 客户端）
+
+- 来源：审查交接 SUGGESTION-1（probeLoopback 失败分支无条件写 false）。
+- 改动：`AppViewModel.probeLoopback` 失败分支仅当 `modeRuntime?.localServerRunning == null` 才写 false；有 live 通道只 failMode。
+- 测试：`ModeSwitchServerTest` +1（`a failed probe cannot retract the service's live listening fact`），25→26；定向 26/0/0；负向恢复无条件 false → 恰 1 FAILED（新用例）；备份 RESTORED_IDENTICAL；全模块 368/0/0 + assembleDebug BUILD SUCCESSFUL。
+- 门禁：`run-devcheck-da487.sh` → `D:/work/toolchain/tmp/da487-dc.log`（结果待确认后补记）。
+- 下一步：门禁绿 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+- **门禁通过**：`da487-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0）。
+- 下一步：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选。

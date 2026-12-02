@@ -1204,11 +1204,15 @@ class AppViewModel(
                 if (attempt < PROBE_ATTEMPTS - 1) delay(PROBE_DELAY_MS)
             }
             if (!ownsModeProbe(probeToken)) return@launch
-            // D-A-479: combined mode's probe is the strongest evidence about whether the
-            // loopback listener answers. Exhausting every attempt proves it does not, so
-            // the "running" fact must fall back too; otherwise the server page keeps
-            // naming 127.0.0.1:17650 for a server that never bound (AC-24, D-A-473/477/478).
-            _state.update { it.copy(localServerRunning = false) }
+            // D-A-487: with a live channel the service's report is the only authority on
+            // whether a socket is listening. A probe that fails at the HTTP layer proves
+            // the listener does not *answer*, not that it is gone; writing `false` here
+            // could never be corrected (markRunning would republish a value StateFlow
+            // already holds). Keep the fact untouched and report the failure via the mode
+            // message. Only without a live channel (JVM fakes) does D-A-479 still apply.
+            if (modeRuntime?.localServerRunning == null) {
+                _state.update { it.copy(localServerRunning = false) }
+            }
             failMode("回环探测失败：${lastFailure ?: "服务器未响应"}")
         }
     }
