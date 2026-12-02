@@ -6255,6 +6255,6 @@
 
 - **可复现假绿**：`tests/unit/test_error_code_guard.py` 的 corpus 直接由实现源码原文拼接，`_reachable_codes` 对原文做子串匹配。在任一实现文件里加一行注释 `// OchErrorCode.OCH_7005` 或 `# "OCH-7005"`，即使没有任何抛出处，该码也会被判为可达。这直接破坏守卫「登记了必须真能抛出」的承诺（D-A-215），属工程规则 5 的虚假保证；与 D-A-500（`ids.js` 注释假绿）同类，只是换到错误码面。
 - **决定（最保守，纯测试设施）**：新增纯函数 `_strip_comments(source, suffix)`，按文件后缀选行注释符（`.py` → `#`、`.sql` → `--`、其余 → `//`），`.kt/.kts/.sql` 额外剥离 `/* ... */`；字符串字面量（单/双引号、三引号、反引号）内容保留。`_implementation_corpus(files)` 先剥离注释再拼接。判据仍用原两种形态（`OchErrorCode.OCH_XXXX` / `"OCH-XXXX"`），不放宽。
-- **依据**：错误码的两种合法实现形态都在代码或字符串字面量中；注释不参与编译，不构成可达证据。保留字符串字面量是设计内行为（`BackupException` 等运维异常以 `"OCH-XXXX"` 抛出）。Kotlin `${...}` 模板与 Python f-string 花括号内的引用会被当作字符串内容忽略——这只会造成「真实引用被漏判」的响亮失败（测试转红迫使人工复核），不会静默放行，故选最小实现而非完整词法器；已在函数 KDoc 明示。
+- **依据**：错误码的两种合法实现形态都在代码或字符串字面量中；注释不参与编译，不构成可达证据。保留字符串字面量是设计内行为（`BackupException` 等运维异常以 `"OCH-XXXX"` 抛出）。Kotlin `${...}` 模板与 Python f-string 花括号内的引用会被当作字符串内容忽略——这只会造成「真实引用被漏判」的响亮失败（测试转红迫使人工复核），不会静默放行，故选最小实现而非完整词法器；已在函数 KDoc 明示。**残留候选（未在本轮改动）**：Python 三引号 docstring 属字符串字面量，其中提及的码仍会被计为可达；需用 `ast` 定位 docstring 区间单独清空才能闭合，另立下一轮硬化项，先坐实是否有实际依赖再动。
 - **边界**：只改 `tests/unit/test_error_code_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **判据实测（2026-12-02）**：新增 4 项合成用例（Kotlin 行注释与块注释提及不计数、字符串字面量形态仍计数、枚举形态仍计数、Python 行注释不计数），`ErrorCodeGuardTest` 5 → **9 / 0**（`D:/work/toolchain/tmp/da501-target.log` 口径，EXIT=0）。**先红后绿**：临时令 `_strip_comments` 原样返回（复刻旧注释盲口径）→ 恰 **2 FAILED / 9**（两条注释不计数用例，`NEG_EXIT=1`）；备份恢复后 `cmp` **RESTORED_IDENTICAL**，工作树零残留。`dev check` 证据见 `docs/01-progress.md` D-A-501 条目。
