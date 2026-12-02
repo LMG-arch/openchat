@@ -6226,3 +6226,13 @@
 - **依据**：Kotlin 语言规则中三引号原字符串的结束符是恰好三个连续 `"`，其前紧邻的单个引号属于内容；按连续引号总数切分是确定性的最小修复，不需要引入 Kotlin 编译器词法器依赖。
 - **边界**：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt`（`rawStringBody` + 新增 1 项正向用例 `a raw string whose content ends with a quote does not swallow the real wiring`）。
 - **判据实测（2026-12-02）**：定向 `ServerHostPresentation*` **22 / 0 / 0**（Presentation 12 + Wiring 10，`D:/work/toolchain/tmp/nit1-target.log` EXIT=0）。**先红后绿**：恢复旧的「见三个引号即结束」实现 → 恰 **1 FAILED / 22**（正是新增用例，`nit1-negative.log` EXIT=1）；恢复修复版后 `cmp` **RESTORED_IDENTICAL**。
+
+## D-A-498 CLIENT_ONLY 切换后迟到的服务启动失败不得重绘失败页（2026-12-02，无 T 编号，Android 客户端；D-A-494/495/496 同族；AC-24）
+
+- **可复现缺陷**：`selectMode(CLIENT_ONLY)` 先提交 `runModePlan=CLIENT_ONLY` 并停止服务（停止清空 live failure 流），但服务侧上一轮启动失败已派发的 `reason` 仍可随后到达 `AppViewModel` 的失败收集器。D-A-494 的收集器守卫只判 `reason != null`，于是客户端单机页被画成「手机服务器启动失败：<reason>」+ `modeInit=FAILED`，与「本机不监听任何端口」的计划态自相矛盾；D-A-496 的 live 清理仅在 `running=true` 时生效，客户端单机下永远不会 running。
+- **决定（最保守）**：失败收集器条件改为 `reason != null && _state.value.runModePlan.startsLocalServer`。读取当前计划态而非新增字段或跨进程信号：迟到的失败只有在计划仍承诺本地服务时才相关；CLIENT_ONLY 计划下任何失败文案都不应覆盖「本机不监听」的权威计划。`startsLocalServer` 是既有派生属性，不新增状态位；不改 D-A-494 的 `serviceFailureMessage` 记忆、D-A-496 的 live 清理、D-A-495 的 retry 语义。
+- **依据**：live 事实由服务权威发布（D-A-483/487），计划态是 UI 进程内对用户意图的权威记录；用户切到 CLIENT_ONLY 后，任何在途的服务失败都是陈旧事件，重绘失败页会误导用户以为本机仍在尝试启动。选择计划态守卫而非令牌/序号，是最小改动且与既有多路收集器条件同型。
+- **边界**：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`（失败收集器 +1 条件与注释）、`client/android/src/test/kotlin/openchat/client/android/ui/ModeSwitchServerTest.kt`（+1）。
+- **判据实测（2026-12-02）**：`ModeSwitchServerTest` 29 → **30 / 0 / 0**（`D:/work/toolchain/tmp/da498-target.log` EXIT=0）。**先红后绿**负向：去掉计划态守卫恢复 `if (reason != null)` → 恰 **1 FAILED / 30**（正是新增用例，`da498-negative.log` EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**，工作树零残留。全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da498-full.log` EXIT=0）；client XML **389 / 0 / 0**（388 → +1）、server XML **126 / 0 / 0**。
+- **门禁**：`dev check` 证据见 `docs/01-progress.md` D-A-498 条目。
+- **零改动声明**：无路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
