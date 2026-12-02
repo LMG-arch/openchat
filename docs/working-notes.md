@@ -13715,3 +13715,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 环境教训：本仓**无 `gradlew`**，必须用 `D:/tools/gradle-8.14.2/bin/gradle`（首次误用 `./gradlew` 得 EXIT=127，日志已覆盖重跑）。
 - 待办：`dev check`（`da495-dc.log`）→ 决策/进度 → commit → `--no-ff` 合回 develop。
 - **D-A-495 门禁通过（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`，13 PASS 零 FAIL）。下一步：进度已更新 → commit → `--no-ff` 合回 develop。
+- **D-A-495 合并（2026-12-02）**：分支 `feature/T-P8-08-d-a495-retry-failure` 经 `--no-ff` 合回 `develop`，合并提交 **`62dac3f`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。

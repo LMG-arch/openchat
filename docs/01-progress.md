@@ -1204,3 +1204,4 @@
 - **判据**：`ServerLiveStateTest` 1 → 4（+1 重试同因）；`ModeSwitchServerTest` 27 → 28（两次相同失败原因不卡 STARTING）；新增 `OpenchatServerServiceSourceTest` 2 项（handleStart 必须在首个 `enterFailed(` 前调用 clearFailure）；定向 EXIT=0（`da495-target.log`）；先红后绿删除服务 `clearFailure()` 调用 → 恰 **1 FAILED / 126**（`da495-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
 - **全模块 / 门禁**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da495-full.log` EXIT=0）；client debug XML **386 / 0 / 0**（385 → +1），server debug XML **126 / 0 / 0**（123 → +3）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`；13 阶段逐段 PASS、零 FAIL）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-495 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a495-retry-failure` 以 `e844691`（计划）/ `2c90d3b`（实现与定向证据）/ `dffc86e`（全模块证据）/ `5605c81`（门禁与进度）经 `--no-ff` 合回 `develop`，合并提交 **`62dac3f`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
