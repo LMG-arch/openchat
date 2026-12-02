@@ -6266,3 +6266,12 @@
 - **依据**：docstring 是可执行表达式但语义上是文档，不参与运行路径；错误码的合法形态是代码引用或非 docstring 字符串字面量。用 `ast` 而非正则切分，是因为三引号边界与注释/字符串交错时正则不可判定；`ast` 已覆盖 Python ≥3.8 的 `end_lineno/end_col_offset`，本仓测试跑在 Python 3.13，无兼容缺口。`col_offset` 是 UTF-8 字节偏移，实现里显式转成字符偏移，中文 docstring 也精确清空。
 - **边界**：只改 `tests/unit/test_error_code_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **判据实测（2026-12-02）**：新增 2 项合成用例（模块/函数 docstring 提及不计数、中文 docstring 字节偏移正确清空），`ErrorCodeGuardTest` 9 → **11 / 0**（EXIT=0）。**先红后绿**：把 `_strip_comments` 的 `.py` docstring 剥离入口改为 `if False and ...`（复刻 D-A-501 后的残留口径）→ 恰 **2 FAILED / 11**（正是这两条 docstring 用例，`NEG_EXIT=1`）；备份恢复后 `cmp` **RESTORED_IDENTICAL**、工作树零残留。
+
+## 2026-12-03（无 T 编号，D-A-503）API 速览「统一封装」三段结构守卫弱断言硬化
+
+- **问题（可复现假绿）**：`tests/unit/test_api_index_meta_field_guard.py::test_scan_surface_is_nontrivial_and_live` 末行断言 `assertIn("meta", INDEX.read_text())`，文案声称校验「index.md 未出现 `meta` 三段结构描述」，实际全文任意位置出现 `meta` 即通过——同一文件的 `docs/api/index.md` 第 70 行路由链接 `/api/server/v1/metadata` 就足以满足。把「统一封装」行里的 `` `error` `` 段删除后该断言仍绿，结构承诺已破坏而守卫无感。
+- **我的决定（最保守，纯测试设施）**：新增纯函数 `three_section_problems(index_text)`——取首个「统一封装」行，要求同时出现「三段结构」与 `` `data` `` / `` `meta` `` / `` `error` `` 三个标签，缺一逐项点名；无该行时返回「速览缺少「统一封装」行」。真实文档断言改为 `three_section_problems(...) == []`，并新增合成负向用例（缺 `error` / 缺「三段结构」/ 无该行）锁定纯函数本身。
+- **依据**：该行是全局封装承诺的唯一人工声明处；字段名登记由既有 `overview_meta_fields` 承担，结构标签此前无人核。把观察面从「全文任意 `meta`」收窄到「首个统一封装行的三段标签」，既消除恒真假绿，又不引入对 `data` / `error` 内部字段的过度约束（它们形态由各 operation schema 决定）。
+- **判据实测（2026-12-03）**：定向 `python -m unittest tests.unit.test_api_index_meta_field_guard` **4 / 0**。先红后绿：临时把 `index.md` 速览行的 `` `error` `` 段改名为 `ERRSEG` → 新判据恰 **1 FAILED / 4**（旧弱断言在同样篡改下仍绿，证明缺口真实）；`cp` 恢复后 `cmp` **RESTORED_IDENTICAL**。
+- **边界**：只改 `tests/unit/test_api_index_meta_field_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da503-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **984 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。
