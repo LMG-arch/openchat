@@ -13513,4 +13513,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `ModeSwitchServerTest` **24 / 0 / 0**（`da485-target.log` EXIT=0）；**先红后绿两向**：① rollback 追加 `localServerRunning=false` → **1 FAILED / 24**（`da485-negative1.log`）；② rollback 不回滚 plan → **10 FAILED / 24**（`da485-negative2.log`）；备份 `cmp` **RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da485-full.log` EXIT=0），client 测试结果 XML 合计 **366 / 0 / 0**。
 - 决策已写入 `docs/decisions-auto.md` D-A-485。门禁 `run-devcheck-da485-dc2.sh` 后台运行中 → `D:/work/toolchain/tmp/da485-dc2.log`。
-- **下一步**：门禁通过后补记进度 → commit → `--no-ff` 合回 develop → 补合并哈希。
+- **门禁通过**：`da485-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；`da485-dc.log` 为宿主 0xC0000142 瞬时假红弃用。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接「governance 两步写跨请求竞态」——先甄别。
