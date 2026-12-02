@@ -1211,3 +1211,4 @@
 - **判据**：`ModeSwitchServerTest` 28 → **29**（green，`da496-target.log` EXIT=0）；负向把精确匹配改 `if (false)` → 恰 **1 FAILED / 29**（`da496-negative.log` EXIT=1），恢复后 `cmp RESTORED_IDENTICAL`、工作树零改动。全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da496-full2.log` EXIT=0）；client XML **387 / 0 / 0**（386 → +1）、server XML **126 / 0 / 0**。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da496-dc2.log`；unit 974 / 0、contract 23 / 0、13 阶段逐段 PASS 零 FAIL）。首跑 `da496-dc.log` 为既有 Windows `0xC0000142` git 子进程夹具故障（974 测试 163 失败），按既往口径弃用并重跑。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固（下一候选：审查交接 NIT-1）。
+- **D-A-496 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a496-stale-failure-cleared` 以 `358f773`（实现与判据）/ `c8365cf`（决策与证据）经 `--no-ff` 合回 `develop`，合并提交 **`096c125`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
