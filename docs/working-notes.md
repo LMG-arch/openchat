@@ -13755,3 +13755,7 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 目标文件：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt`（`rawStringBody()` 在 ~312 行，wiring 测试类 ~381 行）。
 - 计划：先加正向用例——源串 `val note = """abc""""` + 三行真实接线，断言 `violations()` 为空（当前红）；修复 `rawStringBody`：遇到引号时数连续 `"` 个数 n，n>=3 时 `i += n` 并结束（前 n-3 作内容、末 3 作结束符），n<3 时 `i += n` 继续；保持 `${...}` 分支不变。零生产源码 / 契约改动。
 - **NIT-1 实测（2026-12-02）**：`rawStringBody` 改为数连续引号总数（n>=3 结束，前 n-3 归内容）。定向 `ServerHostPresentation*` **22 / 0 / 0**（`nit1-target.log` EXIT=0）；先红后绿：恢复旧三引号判断 → 恰 **1 FAILED / 22**（`nit1-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。实现 + 决策已提交 `b7d0097` / `9b519d7`。全模块 + dev check 随后。
+
+## 2026-12-02 NIT-1 收口
+- 分支 `feature/T-P8-08-nit1-rawstring-terminator` 经 `--no-ff` 合回 `develop`，合并提交 **`ba4933d`**（`b7d0097` 实现+判据 / `9b519d7` 决策 / `4bc6e07` 笔记 / `6b479b1` 证据与进度）。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- 下一加固候选（审查交接未坐实面）：`ServerLiveState` 三流在进程重建后的初值一致性；其它纯函数守卫（`ids.js` / error 字段）的负向自证强度。
