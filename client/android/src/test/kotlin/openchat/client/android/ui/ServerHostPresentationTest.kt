@@ -113,6 +113,52 @@ class ServerHostPresentationTest {
     }
 
     @Test
+    fun `a live server-only listener outranks the permanently starting status`() {
+        // D-A-492: SERVER_ONLY has no loopback probe, so modeInit never reaches READY.
+        // Once the service reports a bound wildcard listener the status row must not
+        // keep saying "初始化中" next to a named listening address.
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.SERVER_ONLY.plan(),
+                localServerRunning = true,
+                modeInit = ModeInitStatus.STARTING,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.READY.label
+    }
+
+    @Test
+    fun `a live listener seeded before any mode init reports ready`() {
+        // D-A-492: a cold start seeds the saved serving plan with modeInit IDLE. If the
+        // service is already reporting a bound socket, the live fact is the authority.
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.COMBINED.plan(),
+                localServerRunning = true,
+                modeInit = ModeInitStatus.IDLE,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.READY.label
+    }
+
+    @Test
+    fun `a client-only plan never claims a running status`() {
+        // D-A-492 guard: serverHostFactsFor names no listener for a client-only plan, so
+        // the status row must not pair "就绪" with that "未监听任何端口" address.
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.CLIENT_ONLY.plan(),
+                localServerRunning = true,
+                modeInit = ModeInitStatus.IDLE,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.IDLE.label
+    }
+
+    @Test
     fun `a client-only state keeps the plain mode-init status`() {
         val status = serverRunStatusFor(
             AppState(
