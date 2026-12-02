@@ -1130,3 +1130,9 @@
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a484-ui-wiring-guard` 经 `--no-ff` 合回 `develop`。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-484 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a484-ui-wiring-guard` 以 `1e26159` / `466c3c7` / `77b5e90` / `da881af` 经 `--no-ff` 合回 `develop`，合并提交 **`ddf71f4`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-485 rollbackMode 之后的运行事实一致性（无 T 编号，Android 客户端；回归锁）
+
+- **问题 / 决定**：审查交接候选——切换运行模式同步失败后 `rollbackMode` 恢复 plan / screen / metadata 但不写 `localServerRunning`。甄别结论：这是正确语义，切换失败不证明上一个已确认监听器消失，运行事实继续由 D-A-483 服务 live 流唯一权威；`modeInit` 由随后 `failMode` 统一置 FAILED。不新增生产逻辑，只加回归锁。详见 `docs/decisions-auto.md` D-A-485。
+- **判据**：`ModeSwitchServerTest` 新增 2 项（已确认 SERVER_ONLY 运行后切 COMBINED 失败 → 仍显示 `0.0.0.0` 通配 + 局域网，不采纳目标回环地址；服务已报告停止后同场景 → 回滚后 `NOT_STARTED`，不复活地址）；定向 **24 / 0 / 0**（`da485-target.log`）；先红后绿两向：rollback 追加 `localServerRunning=false` → 恰 **1 FAILED / 24**（`da485-negative1.log`），不回滚 plan → **10 FAILED / 24**（`da485-negative2.log`），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client 测试结果 XML 合计 **366 / 0 / 0**（`da485-full.log`）。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动，生产代码零改动。
