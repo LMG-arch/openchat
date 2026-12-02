@@ -13487,3 +13487,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **下一步**：等 D-A-483 `da483-dc4.log` 门禁通过并合回 develop 后再开分支。
 - **更正上一行**：`da483-dc4.log` **EXIT=0 / ALL 13 STAGES GREEN**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1029 文件零命中；日志内 CK-02/CK-13 的 FAILED 为负向自测预期输出）。决策 D-A-483 门禁实测已更新。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a483-live-server-state` 经 `--no-ff` 合回 `develop`，合并提交 **`8dc9484`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一步开 D-A-484（AC-24 UI 接线守卫，计划已在本文件）。
+
+### 2026-12-02 D-A-484 实现与定向证据（全模块 / 门禁进行中）
+- 新增 `ui/ServerHostPresentation.kt`：`internal fun serverHostFactsFor(state: AppState) = ServerHostFacts.of(state.runModePlan, running = state.localServerRunning)`；`OpenchatRoot.ServerHostScreen` 唯一调用点改为 `serverHostFactsFor(state)`，删除对 `ServerHostFacts` 的直接 import。
+- 新增 `ServerHostPresentationTest` **4 项**（client-only 即使 running 也不命名；服务计划未启动不命名；SERVER_ONLY 已启动通配 + 局域网；COMBINED 已启动回环）与 `ServerHostPresentationWiringTest` **1 项**源码守卫（`OpenchatRoot.kt` 必须含 `serverHostFactsFor(state)` 且不含 `ServerHostFacts.of(`）。
+- 定向 **5 / 0 / 0**（`da484-target.log` EXIT=0）。**先红后绿两向**：① helper 删除 `running = ...` → `ServerHostPresentationTest` 恰 **2 FAILED**；② `OpenchatRoot` 改回直调 `ServerHostFacts.of(...)` → 守卫恰 **1 FAILED**（`da484-target.log` EXIT=1），备份还原后源码与提交一致。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` 与 `dev check` 随后运行。
