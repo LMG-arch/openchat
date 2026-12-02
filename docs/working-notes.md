@@ -13683,4 +13683,6 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：改 `Lexer` 词法扫描——块注释深度计数、三引号原始串独立状态（仅 `"""` 结束）、字符字面量整段跳过、`${...}` 模板按代码处理；负向断言收敛为具体文案并新增 B1/B2/B3 用例。零生产源码 / 契约 / AC / CT。
 - **下一步**：定向 21 / 0 / 0 → 负向恰 3 FAILED → 全模块 + dev check → 决策/进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
 - 定向 `ServerHostPresentation*` **21 / 0 / 0**（Presentation 12 + Wiring 9，`da493-target.log` EXIT=0）；先红后绿：同时恢复三类旧行为 → 恰 **3 FAILED / 21**（`da493-negative.log` EXIT=1），还原后复跑 EXIT=0。实现 + 判据已提交 **`5e663d3`**。全模块 + dev check 后台运行中（`run-da493-full-and-check.sh` → `da493-full.log` / `da493-dc.log`）。
-- **下一步**：门禁绿 → 更新 decisions / 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+- **全模块通过**：`da493-full.log` EXIT=0，BUILD SUCCESSFUL；client 单测 XML 合计 **385 / 0 / 0**（381 → +4：3 项 B1/B2/B3 新用例 + 1 项守卫计数）。
+- **门禁通过**：`da493-dc-rerun.log` **ALL 13 STAGES GREEN / EXIT=0**（首跑 `da493-dc.log` EXIT=4 为既有 Windows `0xC0000142` git 子进程夹具故障：974 单测中 160 失败，156 处堆栈命中 `3221225794`；单独重跑即绿）。
+- **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
