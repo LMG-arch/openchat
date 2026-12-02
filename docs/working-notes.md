@@ -13878,3 +13878,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ### 2026-12-03 D-A-506 收口
 - 门禁 `da506-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并：`feature/T-P8-08-d-a506-failure-atomic` 经 `--no-ff` 合回 develop，合并提交 **`385ef98`**（`79e0e0f` 笔记 / `80a4c7c` 实现 / `f8e9c6f` release 时序加固 / `99f5ff2` 决策 / `556de4c` 门禁与进度）。工作树零未提交。
 - **下一任务仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一候选 D-A-507：账号级 `UiState` 字段登出 / 切号清理全量对齐审计（D-A-505 只补了 `auth`）。
+
+## 2026-12-03 D-A-507 账号级残留字段全量对齐（无 T 编号；审查交接未坐实项）
+- **决定**：`resetTransientState()` 补齐 9 个分页伴生字段（conversation/message/moment 的 Cursor/HasMore/LoadingMore）与 6 个群表单字段（NewName/NewMembers/Join/Rename/Invite/IncludeInactive）；`profileDraft` 经核实由 openProfileEditor 按账号作用域重建且登录页不渲染，不动。
+- **判据**：AuthResidualStateTest 2→4；负向删 15 行 → 恰 2 FAILED/4；全模块 395/0/0。定向日志脚本误写 da505-target2.log（sed 仅替换 da506 名），实测 EXIT=0 有效。
+- **下一步**：`da507-dc.log` 门禁 → 决策补记 / 进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-507 门禁重跑（2026-12-03 续会话）**：`da507-dc.log` 在上一会话结束时被截断（日志停在单测进度条，无 `EXIT=`），按既有口径弃用；`da507-dc2.log` 全量重跑中。
