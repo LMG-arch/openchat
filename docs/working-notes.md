@@ -13945,3 +13945,15 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 纪律：本文件先落盘再改代码；每小步 commit。
 - **D-A-511 实现**：`failLocalAuth(attemptToken, targetServerId, message)` 首行 `ownsAuth` 守卫，7 处调用点补参；`AuthResidualStateTest` 新增「切号后旧登录本地失败不关新 live / 不打回 Auth」用例（7→8）。定向 8/0/0；负向删守卫恰 1 FAILED/8，`cmp` RESTORED_IDENTICAL；全模块 399/0/0。下一步：门禁 → 补记 → commit → `--no-ff` 合 develop。
 - **D-A-511 收口（2026-12-03）**：门禁 `da511-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。`--no-ff` 合回 develop：合并 **`3bca54a`**，哈希补记合并 **`428341b`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 真机缺席不伪造）。下一候选 D-A-512：`abandonLateAuth` check-then-act 残余竞态（可考虑 `SessionController.signOutIf(key, sessionId)` 原子化）；或继续 server/relay 侧迟到响应写回排查。
+
+## 2026-12-03 D-A-512 条件签出 / 条件关连接 check-then-act 原子化（无 T 编号；Android 客户端；D-A-508/511 同族）
+- **缺陷**：`abandonLateAuth` 依次读 `sessions.activeAccount`、`sessions.currentSession()`、再 `sessions.signOut()`；`failLocalAuth` 在 `ownsAuth` 通过后无条件 `sessions.closeLive()`。SessionController 各方法虽各自加锁（AccountScopedStore 亦然），但跨调用不原子：IO 线程检查通过后、破坏性动作前，Main 线程 `switchTo` 建立的新账号命名空间 / live 连接会被旧 attempt 的 signOut / closeLive 误杀（D-A-508 只处理成功路径最终写回）。
+- **修复计划**：① SessionController 全部变更方法 `@Synchronized`（同一监视器，重入安全），新增 `signOutIf(key, sessionId)`（校验“活动账号 + 本次 sessionId”与清除在同一临界区）与 `closeLiveIf(key)`（仅当 live.key == key 才关闭）；② AppViewModel `abandonLateAuth` 改调 `signOutIf`，`failLocalAuth` 增 `attemptKey` 参数并改调 `closeLiveIf(attemptKey)`（7 处调用点补参）。
+- **判据计划**：新增 `SessionControllerConditionalTest`——(a) 阻塞 close 的 alice live，IO 线程 `signOutIf` 卡在 close，Main 线程 `switchTo(bob)`（旧实现会在阻塞期间完成并随后被 wipe；新实现阻塞至临界区结束），断言 bob 会话/live 完好；(b) sessionId 不匹配时 `signOutIf` 返回 false 且不清除；(c) `closeLiveIf` 对非本账号 live 不关闭。负向：去除新增 `@Synchronized`（恢复无锁）→ (a) 失败。
+- **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合 develop。
+- **D-A-512 实现**：SessionController 全部变更方法 `@Synchronized`（`activeAccount` getter 同步），新增 `signOutIf(key, sessionId)` / `closeLiveIf(key)`；`abandonLateAuth` 改调 `signOutIf`，`failLocalAuth` 增 `attemptKey` 且改调 `closeLiveIf(attemptKey)`（7 处调用点）。新增 `SessionControllerConditionalTest` 4 项（阻塞 close 竞态 + 3 项条件语义）。定向 4/0/0；负向移除 `@Synchronized` → 恰 1 FAILED/4，`cmp` RESTORED_IDENTICAL；全模块 403/0/0（`da512-full.log` EXIT=0）。门禁 `da512-dc.log` 运行中。
+- **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-512 门禁首跑 EXIT=4（2026-12-03）**：`da512-dc.log` unit 阶段 985 中 88 失败，失败均为 `3221225794`（0xC0000142）git 子进程夹具（`test_privacy_scan_staged_guard` / `test_release_metadata` / `test_shallow_history_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard` 等），与 D-A-502/509 记载的 Windows 并发 spawn 抖动同型，非本次代码缺陷。按既有口径弃用并重跑：`run-da512-dc2.sh` → `da512-dc2.log`。
+### 2026-12-03 D-A-512 收口
+- 门禁 `da512-dc3.log` ALL 13 GREEN / EXIT=0（unit 985/0）。首跑 `da512-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502/509 同型）；`da512-dc2.log` 被后台时限截断无 EXIT，均弃用。合并：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- 下一候选 D-A-513：继续排查 `AppViewModel` 其余 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）中未加 ownership 守卫的跨账号写回，先坐实一个可复现竞态再修。
