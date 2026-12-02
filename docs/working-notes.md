@@ -13867,3 +13867,11 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 实现 + 判据提交 `308ed9e`。`dev check` 后台运行中（`da505-dc.log`）。绿后：决策 D-A-505 → 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
 - **D-A-505 合并（2026-12-03）**：`feature/T-P8-08-d-a505-auth-residual` 经 `--no-ff` 合回 `develop`，合并提交 **`0fcf281`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选 D-A-506**：审查交接 SUGGESTION-2——`AppViewModel` 失败收集器（`reason` 守卫 + `serviceFailureMessage` 写 + `failMode`）跨 IO/UI 线程 check-then-act；把守卫与写回并入同一 `_state.update`，记忆写入依据 update 是否实际发生；补 CountDownLatch 交错负向用例。另含 NIT：D-A-498 负向测试需证明「精确匹配」必要（探测失败文案不被 live=true 误清）。
+
+## 2026-12-03 D-A-506 失败收集器 check-then-act 原子化（无 T 编号；Android 客户端；审查交接 SUGGESTION-2 + NIT）
+- **计划**：① `serviceFailureMessage` 从 ViewModel 裸 `var` 收敛进 `AppState`（默认 null），所有读写经 `_state.update` 单次 CAS；② 失败收集器把「plan 仍 serving」守卫、`modeInit=FAILED`、`modeMessage=Failure`、`lastModeStatus`、`serviceFailureMessage` 并入同一个 `_state.update`，用每次 lambda 重置的 `applied` 标志决定是否 `modePreferences.recordStatus`；③ D-A-496 live 清页逻辑改为同一 update 内判定 `stale` 并同时清 `serviceFailureMessage`，去掉 CAS 内非幂等 `cleared` 副作用。
+- **判据**：新增 2 项 `ModeSwitchServerTest`——(a) 阻塞 store 在收集器「写失败页」处制造交错，期间 `selectMode(CLIENT_ONLY)`，释放后断言 plan=CLIENT_ONLY / modeInit=IDLE / modeMessage=null / serviceFailureMessage=null；(b) NIT：live 成功 bind 时 modeMessage 为探测失败文案（非服务失败记忆）不被误清。
+- **下一步**：实现 → 定向先红（回退为旧裸守卫）→ 定向绿 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合回 develop。
+- **D-A-506 实现**：`AppState.serviceFailureMessage` 新增（:197）；live 清页改为单 update（`stale` + 页 + 记忆同清）；失败收集器守卫与全部写并入单 update，`applied` 每 CAS 尝试重置；`selectMode`/`stopLocalServer` 清除改 state 更新并纳入主 copy。测试 30→32（`BlockingStatusStore` 交错 + 探针失败不被误清）。负向恰 1 FAILED/32，`cmp` 一致；全模块 393/0/0。
+- **门禁首跑 EXIT=4**：release 单测既有 `delay(50)` 订阅等待偶发假红（非本次生产改动）→ 改 `withTimeout` 等待 `localServerRunning`；release 定向 EXIT=0。`da506-dc2.log` 复跑中。
+- **下一步**：门禁绿后补结果 → 进度表 → commit → `--no-ff` 合 develop → 补合并哈希。

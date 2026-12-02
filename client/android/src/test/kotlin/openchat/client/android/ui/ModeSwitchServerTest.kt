@@ -22,6 +22,7 @@ import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AgentCredentialStore
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.InMemoryKeyValueStore
+import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.LiveConnection
 import openchat.client.android.data.ModePreferences
 import openchat.client.android.data.MomentDraftStore
@@ -42,6 +43,8 @@ import openchat.contracts.model.RegistrationPolicy
 import openchat.contracts.model.ServerMetadata
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * D-A-468: switching run modes is how the user revokes or narrows the phone server's
@@ -541,6 +544,59 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a service failure cannot paint the page after a concurrent switch to client-only`(): Unit = runBlocking {
+        // D-A-506: the failure collector used to read the plan in one step and write the
+        // page in later, separate steps on a background thread. A selectMode(CLIENT_ONLY)
+        // landing in between left the client-only page showing "手机服务器启动失败". The
+        // blocking store pauses the collector at its status write; with the old code that
+        // pause is *after* the guard but *before* the page write.
+        val live = MutableStateFlow(false)
+        val failures = MutableStateFlow<String?>(null)
+        val runtime = RecordingModeRuntime(live = live, failures = failures)
+        val blocking = BlockingStatusStore()
+        val vm = viewModel(runtime, store = blocking, preferences = ModePreferences(blocking))
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        failures.value = "端口已被占用"
+        withTimeout(20_000) { while (!blocking.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+
+        // The user leaves the serving mode while the reason is already being delivered.
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+        blocking.release.countDown()
+        withTimeout(20_000) { while (!blocking.done.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+        // Let the collector's remaining (non-blocking) work settle.
+        delay(100)
+
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.CLIENT_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.modeMessage shouldBe null
+        vm.state.value.serviceFailureMessage shouldBe null
+        serverRunStatusFor(vm.state.value) shouldBe ModeInitStatus.IDLE.label
+    }
+
+    @Test
+    fun `a probe failure is not cleared by a later live bind`(): Unit = runBlocking {
+        // NIT on D-A-496/506: a successful bind supersedes only the exact message the
+        // service itself published. A probe failure ("回环探测失败") means the listener
+        // does not answer, but the service's live fact says it is bound; clearing the
+        // probe page there would pair "就绪" with a failure that was never retried.
+        val live = MutableStateFlow(false)
+        val runtime = RecordingModeRuntime(live = live)
+        val vm = viewModel(runtime, probes = FailingProbes)
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        live.value = true
+        withTimeout(20_000) { while (!vm.state.value.localServerRunning) delay(10) }
+
+        val message = vm.state.value.modeMessage
+        message.shouldBeInstanceOf<UiState.Failure>()
+        message.message.contains("回环探测失败") shouldBe true
+        vm.state.value.serviceFailureMessage shouldBe null
+    }
+
+    @Test
     fun `a bind failure cannot leave an optimistic listening claim behind`(): Unit = runBlocking {
         // D-A-486: the service owns the live fact and stays `false` while a bind fails.
         // Its markStopped writes the same value `false` the StateFlow already held, so no
@@ -574,8 +630,10 @@ class ModeSwitchServerTest {
         val runtime = RecordingModeRuntime(live = live)
         val vm = viewModel(runtime, probes = FailingProbes)
         withTimeout(5_000) { while (live.collectors.get() == 0) delay(10) }
-        delay(50)
-        // The service bound the socket before the view model was built.
+        // Wait for the subscription's replay of the already-bound fact instead of sleeping
+        // a fixed 50 ms: under the release gate's parallel load that sleep occasionally
+        // elapsed before the collector was dispatched, failing this precondition (D-A-506).
+        withTimeout(20_000) { while (!vm.state.value.localServerRunning) delay(10) }
         vm.state.value.localServerRunning shouldBe true
 
         vm.selectMode(AppRunMode.COMBINED)
@@ -641,7 +699,7 @@ class ModeSwitchServerTest {
     private fun viewModel(
         runtime: ModeRuntime?,
         probes: ServerCheckGateway = HangingProbes,
-        store: InMemoryKeyValueStore = InMemoryKeyValueStore(),
+        store: KeyValueStore = InMemoryKeyValueStore(),
         preferences: ModePreferences = ModePreferences(store),
     ): AppViewModel {
         val scoped = AccountScopedStore(store)
@@ -675,6 +733,39 @@ class ModeSwitchServerTest {
      * failure (`markStopped` writing the `false` it already held) emits nothing and so
      * cannot retract an optimistic claim made after subscribing.
      */
+    /**
+     * D-A-506: pauses the collector at its service-failure status write. In the old
+     * check-then-act collector that pause sits after the plan guard but before the page
+     * write, so the test can switch modes in exactly that window; the atomic collector
+     * has already committed its state transition by then and therefore reacts correctly.
+     */
+    private class BlockingStatusStore : KeyValueStore {
+        private val delegate = InMemoryKeyValueStore()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val done = CountDownLatch(1)
+
+        override fun getString(key: String): String? = delegate.getString(key)
+
+        override fun putString(key: String, value: String) {
+            if (key == "runtime.last_status" && value.startsWith("手机服务器启动失败")) {
+                entered.countDown()
+                release.await(20, TimeUnit.SECONDS)
+                try {
+                    delegate.putString(key, value)
+                } finally {
+                    done.countDown()
+                }
+            } else {
+                delegate.putString(key, value)
+            }
+        }
+
+        override fun remove(key: String) = delegate.remove(key)
+        override fun removeAll(prefix: String) = delegate.removeAll(prefix)
+        override fun keysWithPrefix(prefix: String): List<String> = delegate.keysWithPrefix(prefix)
+    }
+
     private class ObservedStateFlow(initial: Boolean) : StateFlow<Boolean> {
         private val delegate = MutableStateFlow(initial)
         val collectors = java.util.concurrent.atomic.AtomicInteger()
