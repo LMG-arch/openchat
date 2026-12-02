@@ -13522,3 +13522,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：仅当 `runtime.localServerRunning == null`（无 live 权威通道，JVM 假运行时）时保留 D-A-478 乐观 true；有 live 通道时只信服务报告。失败时短暂低报可接受，虚报不可接受。
 - **判据计划**：`ModeSwitchServerTest` 新增 1 项：`live = MutableStateFlow(false)` + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`；负向恢复无条件 true → 恰 1 FAILED；既有 D-A-478（无流）与 D-A-483（true→false）用例保持绿。
 - **下一步**：改 `AppViewModel` 单点 → 新增用例 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-486 实现与判据证据（门禁进行中）
+- `AppViewModel.selectMode`：仅当 `runtime.localServerRunning == null`（无服务 live 权威通道）时保留 D-A-478 乐观置 `true`；有 live 通道时只信 `ServerLiveState` 报告（绑定失败 `false → false` 不发射，乐观值无法收回）。
+- 测试夹具修正：首版负向未失败（`init` 的 `collect` 与 `selectMode` 存在调度竞态，可能事后把乐观值改回，属虚假保证）。改为测试内 `ObservedStateFlow`（包装 `MutableStateFlow` + 订阅计数），用例先等待 `collectors > 0` 再发启动意图，复刻真实时序。
+- `ModeSwitchServerTest` 24 → **25**：新增「a bind failure cannot leave an optimistic listening claim behind」（live=false + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`）。
+- 定向 **25 / 0 / 0**（`da486-target.log` EXIT=0）；**先红后绿**：恢复无条件 true → 恰 **1 FAILED / 25**，失败用例即新增项（`da486-negative.log` EXIT=1），备份还原 `cmp RESTORED_IDENTICAL`。全模块 **367 / 0 / 0**（366 → +1）、BUILD SUCCESSFUL（`da486-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da486.sh` 后台运行中 → `D:/work/toolchain/tmp/da486-dc.log`。

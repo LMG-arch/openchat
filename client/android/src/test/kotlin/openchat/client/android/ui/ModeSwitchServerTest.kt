@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -435,6 +436,30 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a bind failure cannot leave an optimistic listening claim behind`(): Unit = runBlocking {
+        // D-A-486: the service owns the live fact and stays `false` while a bind fails.
+        // Its markStopped writes the same value `false` the StateFlow already held, so no
+        // event would ever retract an optimistic `true` pre-claimed by the view model.
+        val live = ObservedStateFlow(false)
+        val runtime = RecordingModeRuntime(live = live)
+        val vm = viewModel(runtime)
+        // Let the view model actually subscribe before the start intent: after that the
+        // service would only publish a *change*, and a bind failure publishes the `false`
+        // it already holds. An unconditional optimistic `true` would therefore stick.
+        withTimeout(5_000) { while (live.collectors.get() == 0) delay(10) }
+        delay(50)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        // The start intent was accepted (the plan is committed), but nothing has bound.
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        runtime.started shouldBe 1
+        vm.state.value.localServerRunning shouldBe false
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
+    }
+
+    @Test
     fun `a failed rebind keeps the previously confirmed listener address`(): Unit = runBlocking {
         val live = MutableStateFlow(true)
         val runtime = RecordingModeRuntime(restartError = "后台服务拒绝重启", live = live)
@@ -513,11 +538,30 @@ class ModeSwitchServerTest {
         )
     }
 
+    /**
+     * D-A-486: a StateFlow only republishes on a *change*. A fake that lets the test wait
+     * until the view model has subscribed reproduces the real ordering, where a bind
+     * failure (`markStopped` writing the `false` it already held) emits nothing and so
+     * cannot retract an optimistic claim made after subscribing.
+     */
+    private class ObservedStateFlow(initial: Boolean) : StateFlow<Boolean> {
+        private val delegate = MutableStateFlow(initial)
+        val collectors = java.util.concurrent.atomic.AtomicInteger()
+
+        override val replayCache: List<Boolean> get() = delegate.replayCache
+        override val value: Boolean get() = delegate.value
+
+        override suspend fun collect(collector: FlowCollector<Boolean>): Nothing {
+            collectors.incrementAndGet()
+            return delegate.collect(collector)
+        }
+    }
+
     private class RecordingModeRuntime(
         private val startError: String? = null,
         private val restartError: String? = null,
         private val stopError: String? = null,
-        private val live: MutableStateFlow<Boolean>? = null,
+        private val live: StateFlow<Boolean>? = null,
     ) : ModeRuntime {
         override val localServerRunning: StateFlow<Boolean>? get() = live
 
