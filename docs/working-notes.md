@@ -13843,3 +13843,8 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 定向 4 / 0；负向篡改速览行 `error` 段 → 恰 1 FAILED / 4，`cmp RESTORED_IDENTICAL`；门禁 `da503-dc.log` ALL 13 GREEN / EXIT=0（unit 984 / 0）。
 - 合并：分支 `feature/T-P8-08-d-a503-meta-three-section`（`9e34869` / `593c8ae` / `871f5c2`）经 `--no-ff` 合回 `develop`，合并提交 **`3a2152b`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选 D-A-504**：`tests/unit/test_api_index_link_guard.py:62` 裸 `assertIn("contracts/", self.text)`，任意 `contracts/` 字样即可转绿；收窄为 index.md 第 4 行「**契约唯一真相源始终是 `contracts/`**」声明（正则匹配该句），并补合成负向用例。
+
+## 2026-12-03 D-A-504 索引「契约唯一真相源」声明弱断言硬化（无 T 编号；仅测试设施）
+- **候选**：`tests/unit/test_api_index_link_guard.py::test_every_index_link_points_to_existing_page` 首行 `assertIn("contracts/", self.text)`——全文任意 `contracts/` 字样（如普通链接）即通过，文案声称的「index.md 仍声明契约源」并未被校验；删除第 4 行「**契约唯一真相源始终是 `contracts/`**」声明后守卫仍绿。
+- **决定**：新增纯函数 `contract_source_problems(text)`：要求同一行同时出现「契约唯一真相源」与反引号代码形态 `` `contracts/` ``；缺失即点名。测试改为对真实 index.md 断言 `[]`，新增合成负向（裸 `contracts/` 目录提及 / 无代码形态 / 声明被拆到两行）锁定守卫。
+- **下一步**：实现 + 定向 → 负向（临时删除声明句 → 恰 1 FAILED）→ `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
