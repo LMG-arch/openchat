@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
@@ -788,6 +789,16 @@ class AppViewModel(
                 runModePlan = (modePreferences?.mode?.value ?: AppRunMode.CLIENT_ONLY).plan(),
                 lastModeStatus = modePreferences?.lastStatus(),
             )
+        }
+        // D-A-483: the service is the only authority on whether a listener is bound.
+        // Following its live fact retracts the address after the notification STOP or a
+        // service-side bind failure, neither of which passes through this view model.
+        modeRuntime?.localServerRunning?.let { live ->
+            scope.launch {
+                live.collect { running ->
+                    _state.update { it.copy(localServerRunning = running) }
+                }
+            }
         }
     }
 

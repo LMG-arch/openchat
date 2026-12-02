@@ -60,6 +60,8 @@ kotlin {
 dependencies {
     implementation(project(":client:android"))
     implementation(project(":server:android"))
+    // D-A-483: AndroidModeRuntime bridges the service's StateFlow fact into ModeRuntime.
+    implementation(libs.kotlinx.coroutines.core)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

@@ -1,5 +1,7 @@
 package openchat.client.android.mode
 
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * Side effects a run mode needs from the platform. Keeping this behind a small interface
  * lets [openchat.client.android.ui.AppViewModel] stay JVM-testable: unit tests inject a
@@ -21,4 +23,13 @@ interface ModeRuntime {
 
     /** Requests the foreground service to stop; safe when it is not running. */
     fun stopLocalServer(): String?
+
+    /**
+     * Live truth about the bound listener (D-A-483), or null when this runtime cannot
+     * observe it (tests, platforms without the phone server). The service is the only
+     * writer, so the UI stops claiming an address after the notification STOP or a
+     * service-side bind failure.
+     */
+    val localServerRunning: StateFlow<Boolean>?
+        get() = null
 }

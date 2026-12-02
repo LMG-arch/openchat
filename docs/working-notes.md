@@ -13437,3 +13437,52 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **结论**：成功路径无需额外一致性校验；早返回分支不清理 lastActive 已由 D-A-480 裁定为 fail-closed 设计权衡。零代码 / 契约 / AC / CT 改动。
 - **下一步**：写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
 - **合并（2026-12-02）**：D-A-482 以 `7e8ab77` / `90eff4f` 经 `--no-ff` 合回 `develop`，合并提交 **`ea20989`**。仅文档改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-483 计划：通知 STOP 或启动失败后 AppViewModel 仍宣称监听（无 T 编号，Android 客户端；AC-24 / D-A-473/477/478/479 同族）
+
+- **任务编号**：无（T-P8-02 仍受 B-004 真机缺失阻塞）。分支 `feature/T-P8-08-d-a483-live-server-state`。零契约 / 路由 / 字段 / AC / CT 改动。
+- **可复现缺陷**：常驻通知的 STOP action 直接投递 `ACTION_STOP` 给 `OpenchatServerService`，服务停止并移除前台通知，**不经过 AppViewModel**；`state.localServerRunning` 仍为 `true`，`ServerHostFacts` 继续显示「监听地址 127.0.0.1:17650 / 仅本机回环」。同理 SERVER_ONLY 启动意图被接受后服务侧绑定失败（`enterFailed`），VM 无从得知，仍宣称监听。均为可达路径（启动后从通知栏 STOP；或端口占用启动失败后打开手机服务器页），违背 AC-24「不得虚报运行状态」。
+- **决定（最保守，只增加只读事实通道）**：在 `:server:android` 新增进程内 `ServerLiveState`（`MutableStateFlow<Boolean>` + `markRunning/markStopped`），由 `OpenchatServerService` 在真实绑定成功 / 停止 / 失败 / 销毁时更新；`ModeRuntime` 新增默认 `localServerRunning: StateFlow<Boolean>? = null` 只读属性（既有测试假实现零改动），`AndroidModeRuntime` 返回 `ServerLiveState.running`；`AppViewModel.init` 在注入 runtime 有该流时收集并同步 `state.localServerRunning`（覆盖 D-A-478 的「启动意图已接受」乐观值，以真实生命周期为准）。不新增启动副作用、不改导航 / 计划 / 偏好 / 通知 / 服务端行为。
+- **判据计划**：`ModeSwitchServerTest.RecordingModeRuntime` 增加可选注入流；新增 1 项：SERVER_ONLY 启动后 `localServerRunning=true`，模拟通知 STOP（流置 false）后 VM 置 false 且事实视图 `NOT_STARTED`。`:server:android` 新增 `ServerLiveStateTest`（初始 false、markRunning/markStopped 跟随）。先红后绿：删除 init 收集 → 新用例失败。
+- **下一步**：落实现 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+## 审查交接 2026-12-02 07:39（火眼眼 · 增量代码审查第 32 轮）
+
+**边界**：不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；需改契约的停下登记待裁决。以下发现排在 agent 在办的 D-A-483 之后，勿抢 D-A-483 分支。
+
+**审查范围**：基线 `fc6a8f4` → 审查 HEAD `3e8e574`，46 新提交（`e742a26` 为上轮交接提交）。含源码 4 组：D-A-477（`5c1f3e1` ServerHostFacts + OpenchatRoot）、D-A-478（`715e2f4` localServerRunning + ServerHostFacts running 参数）、D-A-479（`317343d` 探测失败回落）、D-A-481（`2738d96` AppViewModel 提升为进程单例）。D-A-480/482 为 triage 文档；D-A-483（ServerLiveState / live.collect / 通知 STOP 用例）为 agent 工作区 WIP、未入 HEAD，本轮不审、不重复登记。
+
+**验证结论（0 条运行时缺陷）**：主审 + 两路独立复核一致确认四组源码主路径闭合——① D-A-481 的 `ProcessSingleton`（`@Volatile` + synchronized 双重检查）线程安全、无 `this` 逃逸；全仓 AppViewModel 生产构造点仅 `AppContainer.kt:69` 一处，无双实例；appContext 与旧 `LocalContext.applicationContext` 等价。② `localServerRunning` 写入点（client-only / start / stop / 探测耗尽）覆盖完整，设备级字段跨账号不重置正确，冷启动默认 false 正确。③ `ServerHostFacts.of` 四组合自洽、较改动前更保守。④ selectMode 同模式重试走 start 非 restart、D-A-479 探测失败只低报不虚报、不 rollback 属记录在案的最保守决定。既往去重面无回归。
+
+---
+
+### SUGGESTION-1（测试缺口 / 可酌情升 BLOCKER）：AC-24「不虚报监听地址」的 UI 接线无测试锁死（虚假保证）
+
+- **file:line**：`client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt:1399`（唯一接线点）；对照测试 `client/android/src/test/kotlin/openchat/client/android/mode/ServerHostFactsTest.kt`（全 6 项）、`client/android/src/test/kotlin/openchat/client/android/ui/ModeSwitchServerTest.kt:93,99,327,408,424,433`。
+- **现象**：`ServerHostFacts.of(plan, running = state.localServerRunning)` 这一行是把状态转成 UI 文案（`LabeledValue("监听地址"/"访问范围")`）的唯一路径，也是 D-A-473/477/478/479 整条 AC-24 加固链的终点。但没有任何测试覆盖它：所有相关单测都在测试内部**手工**调用 `ServerHostFacts.of(plan, running=...)` 复刻 UI 逻辑，而非验证 UI 真的传了 `running`。删掉 `OpenchatRoot.kt:1399` 的 `running = state.localServerRunning`（退化为默认 `running=false`）或改成常量 `true`，全套 client/android 单测仍全绿。
+- **为何是真 bug**：这是负向测试无法捕获被测代码变更的"虚假保证"——测试与 UI 各自独立构造事实，UI 接线变更不可观测。两种方向的回归都逃过测试：退化为 `false` 会让启动成功页错误显示 `NOT_STARTED`（低报）；传常量 `true` 会让冷启动/探测失败页虚报 `0.0.0.0:17650`（AC-24 违例）。当前 UI 行为正确，属防回归缺口而非现存运行时缺陷；但接线一旦被后续重构改坏，会在无人察觉下重新违反核心契约。
+- **具体修复**：工程无 Compose UI 测试设施（无 `ui-test` 依赖、无 `setContent`/`ComposeTestRule`），不能靠 compose 文案断言。可落地方案：把「AppState → ServerHostFacts」派生收敛为单一纯函数（如 `ServerHostFacts.fromState(state)` 或可被单测直接调用的 helper），让 `OpenchatRoot.kt:1399` 与测试共用同一函数，使"UI 传参"本身成为被单测覆盖的代码路径；退一步也可在 CI 加一条源码级守卫，校验 `OpenchatRoot` 的 `ServerHostFacts.of` 调用确实带 `running = state.localServerRunning`。零契约改动。
+- **建议的负向验证单测**：变异测试——把 `OpenchatRoot.kt:1399` 改为 `ServerHostFacts.of(plan)`（去掉 running）再改为 `running = true`，各跑一次全量 client/android 单测，确认至少有 1 条失败；若不失败则守卫无效。
+
+**去重提醒**：D-A-477/478/479/481 四组主路径、D-A-480/482 triage、`ProcessSingleton` DCL、`ServerHostFacts.of` 四组合、selectMode 回滚家族均已判定闭合勿重复。agent 复核另提两条已排除、勿再报：① `ServerHostFactsTest` 用 `Any()` 无法观测并发可见性——`ProcessSingletonTest` 目标是"只创建一次/同一实例"（正确目标），可见性非其职责，DCL 已独立核实正确；② SERVER_ONLY「start 返回 null 即宣称监听」的运行时面已由 D-A-483 WIP 的 `live.collect` 覆盖，agent 在办勿抢。
+
+**下轮候选（未坐实）**：D-A-483 合回 develop 后先验闭合（`3e8e574..HEAD` 会看到其落地提交，注意 `e742a26` 与上轮交接提交落在历史线上）；`rollbackMode` 之后 `modeInit`/`screen` 派生缓存一致性；governance 两步写跨请求竞态。若 agent 已修上列项，先验证闭合再找新面。
+
+### 2026-12-02 D-A-483 实现与定向证据（门禁重跑中）
+- `:server:android` 新增 `ServerLiveState`（`MutableStateFlow<Boolean>`，服务为唯一写者）；`OpenchatServerService` 在绑定成功 / 重复启动时 `markRunning()`，在 STOP、绑定失败、销毁时 `markStopped()`。
+- `ModeRuntime` 新增默认 `localServerRunning: StateFlow<Boolean>? = null`（既有假实现零改动）；`AndroidModeRuntime` 返回 `ServerLiveState.running`；`AppViewModel.init` 收集该流并同步 `state.localServerRunning`，覆盖「启动意图已接受」的乐观值。`app/android/build.gradle.kts` 增补 `kotlinx.coroutines.core`。
+- 新增 `ServerLiveStateTest` 1 项（false → markRunning true → markStopped false）；`ModeSwitchServerTest` 新增 1 项「通知 STOP 后收回地址」。定向 41 任务 BUILD SUCCESSFUL（`da483-target.log` EXIT=0）；**先红后绿**：删除 init 收集 → 新用例 FAILED（`da483-negative.log` EXIT=1）；全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da483-full.log` EXIT=0），测试结果合计 **479 / 0 / 0**。
+- 首轮 `dev check`（`da483-dc.log`）遇宿主并发探针夹具 `server/sample/Bad.kt` 与 174 项瞬时失败（与 D-A-478/479/481 同型）；该文件当前不存在且无 git 记录，工作树干净后重跑 `da483-dc2.log`，进行中。
+- **下一步**：门禁通过后写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-02 D-A-483 门禁重跑记录（dc3 / dc4）
+- `da483-dc3.log` EXIT=4：unit 974 / **34 failed**，34 项全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 / CK-13 的报错项为负向自测探针预期输出（当前不存在、`git ls-files` 无记录、工作树干净）。失败数随宿主负载 174 → 73 → 34 递减，判定为宿主瞬时故障，按既往口径弃用。
+- `da483-dc4.log` 已由 `D:/work/toolchain/run-devcheck-da483-dc4.sh` 后台重跑（2026-12-02 08:17 起）。
+- 决策 D-A-483 已写入 `docs/decisions-auto.md`。
+
+## 2026-12-02 下一加固候选计划（D-A-484，承接审查交接 SUGGESTION-1；无 T 编号）
+
+- **问题**：`OpenchatRoot.kt` 的 `ServerHostFacts.of(plan, running = state.localServerRunning)` 是 AC-24 文案的唯一接线点，但所有单测都手工调用 `of(...)` 复刻逻辑；把 `running` 删掉或改成常量时全模块单测仍全绿（虚假保证）。
+- **计划（最保守，零契约改动）**：在 `ui` 包新增纯函数 `fun serverHostFactsFor(state: AppState): ServerHostFacts = ServerHostFacts.of(state.runModePlan, running = state.localServerRunning)`（`AppState` 本身就在 ui 包，无分层反转），`OpenchatRoot` 唯一调用点改为 `serverHostFactsFor(state)`；新增单测对 `AppState` 四种组合断言事实视图（与既有 `ServerHostFactsTest` 互补，锁住「AppState → 事实」派生）；再加一条源码级守卫单测读取 `OpenchatRoot.kt` 文本，断言存在 `serverHostFactsFor(state)` 调用且不存在 `ServerHostFacts.of(` 直调，防止接线被绕过。先红后绿：删掉 helper 的 `running` 传参 / 改 `OpenchatRoot` 直调常量各跑一次。
+- **下一步**：等 D-A-483 `da483-dc4.log` 门禁通过并合回 develop 后再开分支。
+- **更正上一行**：`da483-dc4.log` **EXIT=0 / ALL 13 STAGES GREEN**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1029 文件零命中；日志内 CK-02/CK-13 的 FAILED 为负向自测预期输出）。决策 D-A-483 门禁实测已更新。
