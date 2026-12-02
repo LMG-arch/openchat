@@ -13750,3 +13750,7 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da496-full2.log` EXIT=0）；client 387 / 0 / 0、server 126 / 0 / 0。
 - 决策已落 `docs/decisions-auto.md` D-A-496。`dev check` 重跑中（`da496-dc2.log`，后台）；绿后更新进度表 → commit → `--no-ff` 合回 develop。
 - **下一候选**：审查交接 NIT-1（`ServerHostPresentationTest.kt` `rawStringBody` 原始字符串尾引号 off-by-one：连续引号 n>3 时前 n-3 作内容、末 3 作结束符；加一项 `""abc""""` 负向/正向单测）。之后继续无 T 编号终态加固；T-P8-02 仍因 B-004 缺席不伪造。
+
+## 2026-12-02 NIT-1 原始字符串尾引号 off-by-one（审查交接 NIT-1，无 T 编号；测试设施）
+- 目标文件：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt`（`rawStringBody()` 在 ~312 行，wiring 测试类 ~381 行）。
+- 计划：先加正向用例——源串 `val note = """abc""""` + 三行真实接线，断言 `violations()` 为空（当前红）；修复 `rawStringBody`：遇到引号时数连续 `"` 个数 n，n>=3 时 `i += n` 并结束（前 n-3 作内容、末 3 作结束符），n<3 时 `i += n` 继续；保持 `${...}` 分支不变。零生产源码 / 契约改动。
