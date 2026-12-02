@@ -13865,3 +13865,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 定向 `AuthResidualStateTest` **2 / 0 / 0**（`da505-target2.log` EXIT=0）；**先红后绿**：删除三行 `auth = null,` → 恰 **2 FAILED / 2**（`da505-target2.log` 负向覆盖前，EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da505-full.log` EXIT=0）；client debug XML **391 / 0 / 0**（389 → +2）。
 - 实现 + 判据提交 `308ed9e`。`dev check` 后台运行中（`da505-dc.log`）。绿后：决策 D-A-505 → 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
+- **D-A-505 合并（2026-12-03）**：`feature/T-P8-08-d-a505-auth-residual` 经 `--no-ff` 合回 `develop`，合并提交 **`0fcf281`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选 D-A-506**：审查交接 SUGGESTION-2——`AppViewModel` 失败收集器（`reason` 守卫 + `serviceFailureMessage` 写 + `failMode`）跨 IO/UI 线程 check-then-act；把守卫与写回并入同一 `_state.update`，记忆写入依据 update 是否实际发生；补 CountDownLatch 交错负向用例。另含 NIT：D-A-498 负向测试需证明「精确匹配」必要（探测失败文案不被 live=true 误清）。
