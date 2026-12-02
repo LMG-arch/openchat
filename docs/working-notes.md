@@ -13722,3 +13722,25 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守）**：`AppViewModel` 记住由服务失败流产生的确切文案（`serviceFailureMessage`）；running 收集器观察到 live=true 且 `modeMessage == UiState.Failure(该文案)` 时，一次 `_state.update` 同置 `modeInit=IDLE`、`modeMessage=null`、`localServerRunning=true`，并清空记忆。D-A-491 的回环探测失败文案、D-A-470 的停服失败文案不由该流产生，永不被清理。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT。
 - **判据计划**：`ModeSwitchServerTest` 28 → 29（服务失败后 live=true → modeInit IDLE、modeMessage null、`serverRunStatusFor` 就绪、地址 0.0.0.0）；负向删 running 收集器清理 → 恰 1 FAILED。
 - **下一步**：实现 → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → `--no-ff` 合回 develop。
+
+## 审查交接 2026-12-02 20:10
+
+**边界声明**：本次审查不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；需改契约的停下登记待裁决（本次无此类项）。下列发现排在 D-A-496 之后串行补做，勿与在办分支冲突。
+
+**审查范围**：基线 `b015362` → 审查 HEAD `7964a2a`（当前分支 `feature/T-P8-08-d-a496-stale-failure-cleared`），20 个新提交。含源码 3 组：D-A-493（`5e663d3`，Lexer 词法加固＝上轮 SUGGESTION-1 修复）、D-A-494（`9cc2457`，服务启动失败回流 UI）、D-A-495（`2c90d3b`，同因重试可观测）；`68db21d` 为上轮交接提交，其余为计划/决策/门禁/合并/台账文档。
+
+**验证结论（无新增生产运行时缺陷）**：
+- 上轮交接 SUGGESTION-1（Lexer B1/B2/B3 绕过 + B4 弱断言）已由 D-A-493 真实闭合：原始字符串独立态、嵌套块注释深度计数、字符字面量整段跳过、负向断言收敛为具体文案，先红后绿成立，无虚假保证。
+- D-A-494/495 主链闭合：`ServerLiveState.failure` 与 `markFailed` / `clearFailure` 时序自洽，`enterFailed→markFailed`、`handleStart` 入口 `clearFailure`、`handleRestart` 复用、跨 attempt 同因可观测；`ModeRuntime.localServerFailure` 生产桥接真实，测试 `RecordingModeRuntime` 未掩盖。
+- 接受为设计权衡或观察项（不报）：① `${...}` 模板表达式按代码处理（D-A-493 KDoc 明示"求值即真实调用"），由此产生的计数副作用非缺陷；② failure collect 无令牌/切模式不清理（粘性重放）在当前进程单例（D-A-481）+ 同进程 Service 下不可达，且与 agent 在办 D-A-496（`serviceFailureMessage` / live=true 清理）相邻——登记观察，下轮验证 D-A-496 合回后闭合，勿重复交接。
+
+**新发现 1 条（NIT，测试设施健壮性，当前不触发）**：
+
+NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
+- file:line：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt:312-318`（`rawStringBody`）。
+- 现象：合法 Kotlin 构造 `val note = """abc""""`（原字符串内容以 `"` 结尾，末尾 4 连引号 = 1 内容引号 + 3 结束引号）被词法器在第 7 位即判 `"""` 结束并 `i+=3`，遗留第 4 个裸 `"`，`stringLiteral` 把它当作新字符串起点吞掉文件余下全部代码。工程外脚本逐字复刻实测：BASE 接线 `HELPER=1/RUN=2`，注入该构造后 `HELPER=0/RUN=0`。
+- 为何是真 bug（测试设施层面）：D-A-493 KDoc 承诺 "an inner lone quote does not terminate them"，但连续引号边界未做计数，与承诺矛盾；任何未来在 `OpenchatRoot.kt` 出现"内容以引号结尾的原始字符串"（提示文案常见写法）都会让守卫误报 `expected exactly one ... found 0`（假红），掩盖真实接线状态。当前 `OpenchatRoot.kt:1349/1401/1404` 均为普通单行赋值，故不触发，定 NIT。
+- 具体修复：`rawStringBody` 匹配 `"""` 时向后数连续 `"` 个数 n；若 n>3，把前 n-3 个作为内容（`i += n`），仅最后 3 个作结束符；或统一按"连续引号总数"切分。保持 `${...}` 模板分支不变。零生产源码 / 契约改动。
+- 建议负向验证单测：`ServerHostPresentationWiringTest` 增一项——把 `val note = """abc""""` + 一行 `val facts = serverHostFactsFor(state)` + 两行 `serverRunStatusFor(state)` 喂入 `violations()`，断言 `shouldBe emptyList()`；当前实现会返回 `expected ... found 0`（先红），修复后绿。
+
+**去重提醒（勿重复报）**：Lexer B1/B2/B3/B4、D-A-493/494/495 主链、failure collect 粘性重放（agent D-A-496 在办）、AC-24 通知家族、stale-response 全家族、模式切换回滚家族、成功审计静默、data root、会话恢复、符号链接守卫、治理两步写均判定闭合/权衡/在办，勿重复。下轮候选新面（未坐实）：`ServerLiveState` 三流在进程重建后的初值一致性、其它纯函数守卫（如 ids.js / error 字段）的负向自证强度。
