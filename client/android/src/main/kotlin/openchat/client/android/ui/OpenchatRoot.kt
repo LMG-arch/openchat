@@ -64,7 +64,6 @@ import openchat.client.android.media.formatVoiceDuration
 import openchat.client.android.mode.AppRunMode
 import openchat.client.android.mode.LoopbackEndpoint
 import openchat.client.android.mode.ModeInitStatus
-import openchat.client.android.mode.ServerHostFacts
 import openchat.client.android.mode.ServerNotificationPermission
 import openchat.client.android.moments.MomentFeed
 import openchat.client.android.ui.theme.LocalThemeDefinition
@@ -1396,7 +1395,8 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
     // scope for a plan that starts no local server (AC-24).
     // D-A-478: the seeded cold-start plan is not a running server; only a confirmed
     // start/restart in this process may turn the address into a fact.
-    val facts = ServerHostFacts.of(plan, running = state.localServerRunning)
+    // D-A-484: derive through the shared helper so the wiring is test-covered.
+    val facts = serverHostFactsFor(state)
     val startServer = rememberServerStartAction(vm, plan.mode)
     PageColumn(title = "手机服务器") {
         LabeledValue("运行状态", state.modeInit.label)
