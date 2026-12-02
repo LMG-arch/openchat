@@ -6329,3 +6329,6 @@
 - **判据实测（2026-12-03）**：`AuthResidualStateTest` 4 → **5 / 0**。新增 `BlockingConnectionFactory` 在 `openLive` 处挂起登录协程；期间 `selectServer(otherServer)`；释放后断言 `screen` 仍 `Auth`、`auth` 非 `Content`、`sessions.activeAccount == null`（迟到会话已被 `signOut` 回收）。定向 **5 / 0 / 0**（`da508-target.log`）。**先红后绿**：临时删除 login / register 两处二次校验 → 恰 **1 FAILED / 5**（正是新用例，EXIT=1；旧路径落到 Home），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da508-full.log` EXIT=0），client debug XML **396 / 0 / 0**（395 → +1）。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-508 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da508-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da508-dc.log` 因会话结束被截断（无 `EXIT=`），弃用重跑。
