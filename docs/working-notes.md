@@ -13908,3 +13908,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
 
 - **D-A-509 门禁首跑 EXIT=4（2026-12-03）**：`da509-dc.log` 单元阶段 108 失败（97 FAIL + 11 ERROR），失败行全部为 `3221225794 != …`（0xC0000142 DLL 初始化失败），命中 `test_release_metadata` / `test_shallow_history_guard` / `test_privacy_scan_staged_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard` 等 git 子进程夹具——与 D-A-502 记载的 Windows 并发 spawn 抖动同型，非本次代码缺陷；CK-08 / privacy 的 FAILED 行为负向夹具。按既有口径弃用并重跑：`run-da509-dc2.sh` → `da509-dc2.log` 后台运行中。
+### 2026-12-03 D-A-509 收口
+- 门禁 `da509-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）；首跑 `da509-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502 同型），弃用重跑。合并：`feature/T-P8-08-d-a509-select-server-auth` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- 下一候选 D-A-510：审查交接未坐实项——`serviceFailureMessage` 收敛后其它跨 IO/UI `_state.value` 读-后-写守卫系统性排查；或登出 / 切号后 `profileDraft` / 其它账号级字段再核。

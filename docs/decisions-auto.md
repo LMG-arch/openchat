@@ -6341,3 +6341,6 @@
 - **判据实测（2026-12-03）**：`AuthResidualStateTest` 5 → **6 / 0**。新增 `HangingAuth`（`awaitCancellation`）使 `login` 停在 Loading；`selectServer(otherServer)` 后断言 `auth == null` 且 `screen == Auth`。定向 **6 / 0 / 0**（`da509-target.log`）。**先红后绿**：临时删除 `auth = null` → 恰 **1 FAILED / 6**（正是新用例，EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da509-full.log` EXIT=0），client debug XML **397 / 0 / 0**（396 → +1）。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-509 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da509-dc2.log`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da509-dc.log` EXIT=4：单元阶段 97 FAIL + 11 ERROR 全部为 `3221225794`（0xC0000142 DLL 初始化失败）的 git 子进程夹具（`test_release_metadata` / `test_shallow_history_guard` / `test_privacy_scan_staged_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard`），与 D-A-502 记载的 Windows 并发 spawn 抖动同型，非代码缺陷，弃用重跑；CK-08 / privacy 的 FAILED 为负向夹具。
