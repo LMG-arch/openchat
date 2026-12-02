@@ -251,6 +251,32 @@ class AuthResidualStateTest {
         vm.state.value.uploadingImages shouldBe false
     }
 
+    @Test
+    fun `a login local failure after an account switch leaves the new live channel and Home intact`(): Unit = runBlocking {
+        // D-A-511: `failLocalAuth` (seven login / registration branches) closed the
+        // single live channel and painted `screen = Auth` without an ownership check.
+        // If the account was switched while `openLive` was still setting up, the old
+        // attempt's local failure killed the new account's connection and threw the
+        // user back to the auth page with the previous account's error banner.
+        val bobLive = RecordingLive(bobKey)
+        val factory = SupersededFailingConnectionFactory(aliceKey.accountId, bobLive)
+        val vm = viewModel(connectionFactory = factory)
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        withTimeout(5_000) { while (!factory.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+
+        vm.switchAccount(bob)
+        bobLive.isOpen shouldBe true
+
+        factory.release.countDown()
+        delay(300)
+
+        bobLive.isOpen shouldBe true
+        vm.state.value.activeAccount?.key shouldBe bobKey
+        vm.state.value.screen shouldBe AppScreen.Home
+        (vm.state.value.auth is UiState.Failure) shouldBe false
+    }
+
     private suspend fun awaitAuthContent(vm: AppViewModel) {
         withTimeout(5_000) { while (vm.state.value.auth !is UiState.Content) delay(10) }
         vm.state.value.auth.shouldBeInstanceOf<UiState.Content<AccountSummary>>()
@@ -349,6 +375,48 @@ class AuthResidualStateTest {
             request: HumanRegistrationRequest,
             idempotencyKey: String,
         ): ApiResult<AccountRegistrationView> = error("register is not used in this test")
+    }
+
+    /**
+     * D-A-511: the superseded login attempt's own channel fails to open after the
+     * switch; the account switched to gets a recording channel whose open / close
+     * state the test observes.
+     */
+    private class SupersededFailingConnectionFactory(
+        private val aliceAccountId: String,
+        private val bobLive: RecordingLive,
+    ) : (ServerAccountKey, String, String) -> LiveConnection {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override fun invoke(serverKey: ServerAccountKey, baseUrl: String, token: String): LiveConnection =
+            if (serverKey.accountId == aliceAccountId) {
+                entered.countDown()
+                release.await(20, TimeUnit.SECONDS)
+                object : LiveConnection {
+                    override val key: ServerAccountKey = serverKey
+                    override val isOpen: Boolean = false
+                    override fun open() {
+                        throw java.io.IOException("live channel unavailable")
+                    }
+
+                    override fun close() = Unit
+                }
+            } else {
+                bobLive
+            }
+    }
+
+    private class RecordingLive(override val key: ServerAccountKey) : LiveConnection {
+        private var opened = false
+        override val isOpen: Boolean get() = opened
+        override fun open() {
+            opened = true
+        }
+
+        override fun close() {
+            opened = false
+        }
     }
 
     /** D-A-508: holds the login coroutine at `openLive` so a switch can interleave. */

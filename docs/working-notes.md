@@ -13939,3 +13939,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ### 2026-12-03 D-A-510 收口
 - 门禁 `da510-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并：`feature/T-P8-08-d-a510-media-batch` 经 `--no-ff` 合回 develop，合并提交 **`2292998`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-511：继续跨 IO/UI 读-后-写守卫系统性排查——`runVoiceSendBatch` 的 voice 写回已同步加守卫（本轮同改，无独立判据）；可核 `markRead` / 连接层回调等剩余异步写回路径。
+
+### 2026-12-03 D-A-511 开工（无 T 编号，T-P8-02 仍 B-004 缺席）
+- 任务：跨 IO/UI 异步写回守卫系统性排查续篇（D-A-510 交接候选）。已确认 `markRead` 由 D-A-383 `ownsReadConfirmation` 覆盖；`SyncPollingConnection.onResult` 默认空回调、AppContainer 未接写回，连接层无跨账号写回面。下一排查点：未加 `owns*` 守卫的 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）。
+- 纪律：本文件先落盘再改代码；每小步 commit。
+- **D-A-511 实现**：`failLocalAuth(attemptToken, targetServerId, message)` 首行 `ownsAuth` 守卫，7 处调用点补参；`AuthResidualStateTest` 新增「切号后旧登录本地失败不关新 live / 不打回 Auth」用例（7→8）。定向 8/0/0；负向删守卫恰 1 FAILED/8，`cmp` RESTORED_IDENTICAL；全模块 399/0/0。下一步：门禁 → 补记 → commit → `--no-ff` 合 develop。
+- **D-A-511 门禁（2026-12-03）**：`da511-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并待做。

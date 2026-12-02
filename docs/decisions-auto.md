@@ -6357,3 +6357,15 @@
 ### 2026-12-03 D-A-510 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da510-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。日志中 CK-02 / CK-08 / privacy 的 FAILED 行为负向夹具，最终判定 GREEN。
 - 定向 `AuthResidualStateTest` **7 / 0 / 0**（`da510-target.log` EXIT=0）；负向恰 1 FAILED / 7；全模块 `da510-full.log` EXIT=0、client debug XML **398 / 0 / 0**。
+
+## 2026-12-03 D-A-511 登录/注册本地失败分支跨账号写回守卫（无 T 编号；Android 客户端）
+- **问题**：`failLocalAuth`（登录 3 处 + 注册 4 处，共 7 个服务端成功但本地落地失败分支）无 `ownsAuth` 守卫，无条件 `sessions.closeLive()` 并写 `auth=Failure` / `screen=Auth`。`scope` 在 `Dispatchers.IO`，UI 切号在 Main 真并行；`saveSession` 磁盘 commit 与 `openLive` 提供阻塞窗口。旧 attempt 在切号后失败会关掉新账号唯一的 live 连接并把用户打回 Auth 页、显示旧账号错误。D-A-508 只在成功路径最终写回前加了第二次 `ownsAuth`，7 条失败分支遗漏。
+- **决定**（最保守、零契约改动）：`failLocalAuth` 增加 `attemptToken: Int`、`targetServerId: String`，首行 `if (!ownsAuth(attemptToken, targetServerId)) return`，与成功路径 :1451 对称；7 处调用点补参。守卫失败时丢弃本 attempt 的 UI 写回，不调用 `signOut()`（沿用 D-A-410「失败存储可能半清理」理由），已存会话由账号命名空间隔离与既有清理机制处理。
+- **依据**：规格 v1.1.3 账号隔离与 D-A-376 / D-A-508 已确立的 ownership 守卫规范；冻结基线零改动。
+- **判据**：`AuthResidualStateTest` 7 → **8 / 0 / 0**（新增：`SupersededFailingConnectionFactory` 在 alice 的 `openLive` 阻塞、释放后 `open()` 抛 IOException 走到 :1442；阻塞期 `switchAccount(bob)`；断言 bob 的 live `isOpen==true`、`activeAccount==bobKey`、`screen==Home`、`auth` 非 Failure）。**先红后绿**：临时删除守卫一行 → 恰 **1 FAILED / 8**（EXIT=1），备份恢复 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL（`da511-full.log` EXIT=0），client debug XML **399 / 0 / 0**（398 → +1）。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-511 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da511-dc.log`；13 段逐段 `[PASS]`，unit 985 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1033 文件零命中、CK-14 OK）。
+- 定向 `AuthResidualStateTest` **8 / 0 / 0**；负向恰 1 FAILED / 8；全模块 `da511-full.log` EXIT=0、client debug XML **399 / 0 / 0**。
