@@ -1184,3 +1184,10 @@
 - **判据**：`ServerHostPresentationTest` 9 → **12**（+3）；定向 **12 / 0 / 0**（`da492-target.log` EXIT=0）；先红后绿：退回 committed 版 → 恰 **2 FAILED / 12**（`da492-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **381 / 0 / 0**（378 → +3，`da492-full.log`）。
 - 实现 + 判据已提交 **`b015362`**；门禁 `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da492-dc.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-492 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a492-live-status` 经 `--no-ff` 合回 `develop`，合并提交 **`05401c2`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-493 源码接线守卫词法加固（无 T 编号，Android 客户端测试设施；审查交接 SUGGESTION-1）
+- **问题 / 决定**：D-A-488 守卫的手工状态机 + 非贪婪块注释正则存在三类绕过（原始字符串内单引号、嵌套块注释、字符字面量 `'"'`）与两项弱断言。改为真正的 `Lexer` 词法扫描：块注释深度计数、三引号原始字符串独立状态、字符字面量整段跳过、`${...}` 模板按代码处理；负向测试收敛为具体文案并新增 B1/B2/B3 三项。零生产源码 / 契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-493。
+- **判据**：`ServerHostPresentation*` 定向 **21 / 0 / 0**（Presentation 12 + Wiring 9，`da493-target.log` EXIT=0）；先红后绿：同时恢复三类旧行为 → 恰 **3 FAILED / 21**（`da493-negative.log` EXIT=1），还原后复跑 21 / 0 / 0。
+- **全模块 / 门禁**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da493-full.log` EXIT=0），client 单测 XML 合计 **385 / 0 / 0**（381 → +4）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da493-dc-rerun.log`；首跑 `da493-dc.log` EXIT=4 为既有 Windows `0xC0000142` git 子进程夹具故障，160 失败中 156 处堆栈命中 `3221225794`，单独重跑即绿）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
