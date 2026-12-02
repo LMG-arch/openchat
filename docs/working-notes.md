@@ -13624,3 +13624,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `ServerHostPresentationTest` 9 / 0 / 0（`da491-target.log` EXIT=0）。
 - 先红后绿：退回 committed 版 `serverRunStatusFor` → 恰 1 FAILED / 9（`da491-negative.log` EXIT=1，失败用例 `a live listener outranks a failed probe status`），备份还原 `cmp` RESTORED_IDENTICAL。
 - 实现 + 判据已提交 `f58a915`；全模块 + dev check 后台运行中（`run-da491-full-and-check.sh`）。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da491-full.log` EXIT=0）；client debug 单测 XML 合计 **378 / 0 / 0**（377 → +1）。
+- 首次合并式后台脚本（全模块 + dev check 串行）在 dev check 测试阶段被后台 10 分钟上限杀掉，日志截断无 EXIT 行；全模块结果已独立取得，dev check 改为单独脚本 `run-da491-dc.sh` 重跑（`da491-dc-rerun.log`，后台，30 分钟上限）。
