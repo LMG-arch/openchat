@@ -6308,3 +6308,12 @@
 
 ### 2026-12-03 D-A-506 门禁复跑补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da506-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`，release 单测同轮全绿）。首跑 `da506-dc.log` EXIT=4 为上述 release 订阅等待假红，已由 `f8e9c6f` 测试设施修复覆盖。
+
+## 2026-12-03（无 T 编号，D-A-507）登出 / 切号账号级残留字段全量对齐（审查交接「去重提醒」未坐实项）
+
+- **问题（已坐实）**：`resetTransientState()` 清空了可见列表（`conversations` / `messages` / `moments` / `groups` 等），但未清它们的**分页伴生字段**：`conversationCursor` / `conversationHasMore` / `conversationsLoadingMore`、`messageCursor` / `messageHasMore` / `messagesLoadingMore`、`momentCursor` / `momentHasMore` / `momentsLoadingMore`。后果：① 切换账号时在飞的 load-more 响应被令牌判为迟到而丢弃，其 `loadingMore = false` 写回同样被丢弃，标志永久停在 true（「加载中」卡死）；② 上一账号的服务端游标残留，在新账号首次刷新返回前触发 load-more 会把旧游标发给新账号。另有 `groupNewNameDraft` / `groupNewMembersDraft` / `groupJoinDraft` / `groupRenameDraft` / `groupInviteDraft` / `groupIncludeInactive` 未清：群列表页的新群名 / 成员 ID / 邀请会话 ID 属账号级输入文本，登出后下一账号在共享设备上会直接看到并可提交上一账号的群与成员标识。
+- **我的决定（最保守）**：在 `resetTransientState()` 的唯一 copy 中补齐上述 9 个分页伴生字段与 6 个群表单 / 过滤字段的默认值。`resetTransientState` 是 `signOut()` 与 `switchAccount()` 的共同入口，一处补齐覆盖两入口；`signOut` / `switchAccount` 的各自 copy 只清可见列表，不重复。不改分页协议、不发新请求、不改任何路由 / 契约。
+- **依据**：这些字段与已清字段同属一个账号作用域（分页游标是服务端按账号签发，群草稿是账号操作上下文），D-A-362/366/367/369 的迟到响应令牌只保证「响应不落到新账号」，不负责把伴生 UI 标志与输入文本复位。`profileDraft` 虽同为账号级，但 `openProfileEditor()` 每次从**账号作用域** `DraftStore` 或当前 profile 重建，且登录页 / 首页不渲染，故不属可见残留，本轮不动（避免无证据改动）。
+- **判据实测（2026-12-03）**：`AuthResidualStateTest` 2 → **4 / 0**（新增 2 项）：① 登录后写入群名 / 成员 / 邀请草稿并开启「含停用成员」，`signOut()` 后全部复位；② 分页假网关先返回带 `nextCursor` / `hasMore=true` 的一页、第二次调用挂起，`loadConversations(loadMore=true)` 使 `conversationsLoadingMore=true`，`switchAccount(bob)` 后 cursor / hasMore / loadingMore 全部复位。定向 **4 / 0 / 0**（`da507-target.log`）。**先红后绿**：删除本轮新增的 15 行复位 → 恰 **2 FAILED / 4**（正是两条新用例，EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da507-full.log` EXIT=0），client debug XML **395 / 0 / 0**（393 → +2）。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
