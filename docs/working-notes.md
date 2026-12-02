@@ -13802,3 +13802,8 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **合并**：分支 `feature/T-P8-08-d-a502-python-docstring-blanking`，`3540855` 实现 / `e888512` 决策 / `acd6f08` 证据与进度，`--no-ff` 合回 develop（合并哈希待补记）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：`_strip_comments` 对 Kotlin/SQL 的字符串内嵌 `${...}` / `--` 误判（同 NIT-1，只产生响亮假红非假绿）；或第.annualize 增量审查交接。
 - **环境抖动甄别（2026-12-02，D-A-502 期间）**：`da502-dc.log` 首跑阶段 7（单元测试 JVM）出现 66 失败 + 5 错误，全部形态是 `git ls-files -z` / `git config --bool --get core.sparseCheckout` / `git for-each-ref` 返回 **3221225794（0xC0000142, DLL 初始化失败）**，涉 `test_release_metadata` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard` 及 CK-08 / CK-13 的 git 子进程。手动 `git ls-files` / `git config` 复测均正常（EXIT 0 / 1）——属 Windows 并发 spawn 抖动，非代码缺陷；同一提交门禁重跑（`run-da502-dc3.sh` → `da502-dc3.log`）。教训：门禁入口脚本必须带全 3 个 `OPENCHATCTL_*` 变量（照抄 `.dc8.sh`），否则 JVM 层 `FileNotFoundError`（WinError 2）直接崩，与既有口径一致。
+
+## 2026-12-03 D-A-502 收口（门禁重跑 + 合并）
+- **证据更正**：上一轮笔记声称 `run-da502-dc3.sh` → `da502-dc3.log` 已重跑，但 `D:/work/toolchain/tmp/` 下无该脚本与日志；D-A-502 的最终工作树此前并无留存的全量门禁证据。
+- **本轮复跑**：`sh D:/work/toolchain/tmp/run-da502-dc4.sh`（全 3 个 `OPENCHATCTL_*` 变量齐备）→ `da502-dc4.log`：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 983 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK；CK-08 / privacy / CK-02 的 FAILED 行为负向夹具）。
+- **下一步**：commit 证据与进度 → `--no-ff` 合回 develop → 补记合并哈希 → 进入下一无 T 编号加固（审查交接候选见并行只读审查结果）。
