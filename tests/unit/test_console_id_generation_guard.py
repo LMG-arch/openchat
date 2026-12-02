@@ -159,6 +159,66 @@ class ConsoleIdGenerationTest(unittest.TestCase):
         self.assertEqual("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", case["emptyPrefix"])
 
 
+REQUIRED_CODE_FRAGMENTS = (
+    ("typeof cryptoObj.randomUUID === 'function'", "randomUUID 安全上下文优先路径"),
+    ("cryptoObj.getRandomValues(bytes)", "getRandomValues 降级路径"),
+    ("Math.floor(Math.random() * 256)", "无 crypto 时的 Math.random 兜底"),
+    ("export function newRequestId", "统一标识入口"),
+)
+
+
+def strip_js_comments(source: str) -> str:
+    """剥离 `//` 行注释与 `/* */` 块注释，保留字符串字面量内容。
+
+    `ids.js` 头部注释恰好提到 `getRandomValues` / `Math.random`；若源码守卫直接
+    `in text` 判词，删除真实代码只留注释仍会通过（虚假保证）。剥离注释后只认真实代码。
+    """
+    out: list[str] = []
+    i = 0
+    length = len(source)
+    quote: str | None = None
+    while i < length:
+        ch = source[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < length:
+                out.append(source[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < length and source[i + 1] == "/":
+            while i < length and source[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < length and source[i + 1] == "*":
+            i += 2
+            while i + 1 < length and not (source[i] == "*" and source[i + 1] == "/"):
+                i += 1
+            i += 2
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def ids_module_violations(source: str) -> list[str]:
+    code = strip_js_comments(source)
+    return [
+        f"缺少{label}：{fragment}"
+        for fragment, label in REQUIRED_CODE_FRAGMENTS
+        if fragment not in code
+    ]
+
+
 class ConsoleIdSourceGuardTest(unittest.TestCase):
     """源码面守卫：页面必须经统一入口，模块必须保留两条降级路径。"""
 
@@ -176,10 +236,36 @@ class ConsoleIdSourceGuardTest(unittest.TestCase):
 
     def test_ids_module_keeps_secure_and_fallback_paths(self) -> None:
         text = MODULE.read_text(encoding="utf-8")
-        self.assertIn("typeof cryptoObj.randomUUID === 'function'", text)
-        self.assertIn("getRandomValues", text)
-        self.assertIn("Math.random", text)
-        self.assertIn("export function newRequestId", text)
+        self.assertEqual([], ids_module_violations(text))
+
+    def test_guard_rejects_comment_only_mentions(self) -> None:
+        source = (
+            "// 优先 randomUUID，降级 Crypto.getRandomValues()，Math.random 兜底\n"
+            "export function newRequestId(prefix = 'console-') { return prefix }\n"
+        )
+        violations = ids_module_violations(source)
+        self.assertEqual(3, len(violations), violations)
+
+    def test_guard_ignores_commented_out_code(self) -> None:
+        source = (
+            "/*\n"
+            "cryptoObj.getRandomValues(bytes)\n"
+            "Math.floor(Math.random() * 256)\n"
+            "*/\n"
+            "// typeof cryptoObj.randomUUID === 'function'\n"
+            "export function newRequestId() {}\n"
+        )
+        violations = ids_module_violations(source)
+        self.assertEqual(3, len(violations), violations)
+
+    def test_guard_accepts_real_code_forms(self) -> None:
+        source = (
+            "if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {}\n"
+            "cryptoObj.getRandomValues(bytes)\n"
+            "bytes[i] = Math.floor(Math.random() * 256)\n"
+            "export function newRequestId() {}\n"
+        )
+        self.assertEqual([], ids_module_violations(source))
 
 
 if __name__ == "__main__":
