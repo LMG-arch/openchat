@@ -13493,3 +13493,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 新增 `ServerHostPresentationTest` **4 项**（client-only 即使 running 也不命名；服务计划未启动不命名；SERVER_ONLY 已启动通配 + 局域网；COMBINED 已启动回环）与 `ServerHostPresentationWiringTest` **1 项**源码守卫（`OpenchatRoot.kt` 必须含 `serverHostFactsFor(state)` 且不含 `ServerHostFacts.of(`）。
 - 定向 **5 / 0 / 0**（`da484-target.log` EXIT=0）。**先红后绿两向**：① helper 删除 `running = ...` → `ServerHostPresentationTest` 恰 **2 FAILED**；② `OpenchatRoot` 改回直调 `ServerHostFacts.of(...)` → 守卫恰 **1 FAILED**（`da484-target.log` EXIT=1），备份还原后源码与提交一致。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` 与 `dev check` 随后运行。
+
+### 2026-12-02 D-A-484 完成与合并
+- 实现 / 定向 / 负向 / 全模块 / 门禁均通过（`da484-dc2.log` EXIT=0，ALL 13 STAGES GREEN；unit 974/0、CK-13 1031 文件零命中）。决策与进度已写入。
+- 分支 `feature/T-P8-08-d-a484-ui-wiring-guard` 合回 `develop`（--no-ff），随后补记合并哈希。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选（审查交接 2026-12-02 07:39）：`rollbackMode` 之后 `modeInit`/`screen`/`localServerRunning` 派生一致性；governance 两步写跨请求竞态。开 D-A-485 前先甄别。

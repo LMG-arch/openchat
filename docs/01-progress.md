@@ -1121,3 +1121,11 @@
 - **判据**：新增 `ServerLiveStateTest` 1 项 + `ModeSwitchServerTest` 1 项「通知 STOP 后收回地址」；定向 41 任务 BUILD SUCCESSFUL（`da483-target.log` EXIT=0）；先红后绿删除 init 订阅 → 恰 1 FAILED（`da483-negative.log` EXIT=1）；全模块 **479 / 0 / 0**（`da483-full.log` EXIT=0）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da483-dc4.log`；unit 974/0、contract 23/0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1029 文件零命中、CK-14 OK）。dc1/dc2/dc3 均为宿主 `git` 子进程 `0xC0000142` 瞬时假红（174 → 73 → 34 递减），按既往口径弃用。
 - **D-A-483 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a483-live-server-state` 经 `--no-ff` 合回 `develop`，合并提交 **`8dc9484`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-484 完成：AC-24「不虚报监听地址」UI 接线守卫（无 T 编号，Android 客户端）
+- 新增 `ui/ServerHostPresentation.kt`：`serverHostFactsFor(state: AppState) = ServerHostFacts.of(state.runModePlan, running = state.localServerRunning)`；`OpenchatRoot.ServerHostScreen` 唯一调用点改为 `serverHostFactsFor(state)`。
+- 新增 `ServerHostPresentationTest` 4 项（AppState 四组合）与 `ServerHostPresentationWiringTest` 1 项源码守卫（`OpenchatRoot.kt` 必须含 `serverHostFactsFor(state)`、不得含 `ServerHostFacts.of(`）。
+- 定向 **5 / 0 / 0**（`da484-target.log`）；先红后绿两向：helper 去掉 running → 2 FAILED；UI 改回直调 → 守卫 1 FAILED（均 EXIT=1，备份还原一致）。全模块 BUILD SUCCESSFUL（`da484-full.log`）。
+- 门禁 `da484-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；`da484-dc.log` 因后台时限中断 + 78 处 0xC0000142 瞬时夹具故障弃用。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a484-ui-wiring-guard` 经 `--no-ff` 合回 `develop`。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
