@@ -13578,3 +13578,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 **9 / 0 / 0**（`da488-target.log` EXIT=0）；**先红后绿两向**：① 全限定直调 → **1 FAILED / 5**；② `serverHostFactsFor (state)` 空格变体 → **1 FAILED / 5**；备份 `cmp RESTORED_IDENTICAL`。
 - 决策 D-A-488 已写入 `docs/decisions-auto.md`；commit `049a2f2`。
 - 全模块 + `dev check` 后台运行中（`da488-full.log` / `da488-dc.log`）。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da488-full.log` EXIT=0，1m20s）；client 单测 debug/release 各 **372 / 0 / 0**（368 → +4，新增 4 项合成源码守卫用例）。
