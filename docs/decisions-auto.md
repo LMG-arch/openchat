@@ -6377,3 +6377,7 @@
 - **判据实测（2026-12-03）**：新增 `SessionControllerConditionalTest` 4 项——(a) 阻塞 close 的 alice live 令 `signOutIf` 卡在临界区内，concurrent `switchTo(bob)` 在旧实现中会先完成并于释放后被 wipe，新实现被监视器阻塞；断言 bob 的 activeAccount / 存储 sessionId / live 完好；(b) 同账号旧 sessionId 不被清除；(c) 他账号不清除；(d) `closeLiveIf` 只关本账号连接。定向 **4 / 0 / 0**（`da512-target.log` EXIT=0）。**先红后绿**：移除新增 `@Synchronized` 标注恢复无锁实现 → 恰 **1 FAILED / 4**（正是竞态用例，EXIT=1），备份恢复 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da512-full.log` EXIT=0），client debug XML **403 / 0 / 0**（399 → +4）。
 - **边界**：只改 `client/android/.../data/SessionController.kt`、`client/android/.../ui/AppViewModel.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-512 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da512-dc3.log`；13 段逐段 `[PASS]`，unit **985 / 0**）。
+- 首跑 `da512-dc.log` EXIT=4：unit 985 中 88 失败，失败行全部为 git 子进程返回 `3221225794`（0xC0000142）的宿主瞬时故障（`git init` / `git ls-files` / `for-each-ref` 夹具），与 D-A-502/509 同型，按既有口径弃用；`da512-dc2.log` 因后台会话时限被截断、无 `EXIT=`，同样弃用。定向 `SessionControllerConditionalTest` **4 / 0 / 0**（`da512-target.log` EXIT=0）；负向恰 1 FAILED / 4；全模块 `da512-full.log` EXIT=0、client debug XML **403 / 0 / 0**。

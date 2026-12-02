@@ -13954,3 +13954,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-512 实现**：SessionController 全部变更方法 `@Synchronized`（`activeAccount` getter 同步），新增 `signOutIf(key, sessionId)` / `closeLiveIf(key)`；`abandonLateAuth` 改调 `signOutIf`，`failLocalAuth` 增 `attemptKey` 且改调 `closeLiveIf(attemptKey)`（7 处调用点）。新增 `SessionControllerConditionalTest` 4 项（阻塞 close 竞态 + 3 项条件语义）。定向 4/0/0；负向移除 `@Synchronized` → 恰 1 FAILED/4，`cmp` RESTORED_IDENTICAL；全模块 403/0/0（`da512-full.log` EXIT=0）。门禁 `da512-dc.log` 运行中。
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
 - **D-A-512 门禁首跑 EXIT=4（2026-12-03）**：`da512-dc.log` unit 阶段 985 中 88 失败，失败均为 `3221225794`（0xC0000142）git 子进程夹具（`test_privacy_scan_staged_guard` / `test_release_metadata` / `test_shallow_history_guard` / `test_sparse_checkout_guard` / `test_tag_message_privacy_guard` / `test_worktree_encoding_guard` 等），与 D-A-502/509 记载的 Windows 并发 spawn 抖动同型，非本次代码缺陷。按既有口径弃用并重跑：`run-da512-dc2.sh` → `da512-dc2.log`。
+### 2026-12-03 D-A-512 收口
+- 门禁 `da512-dc3.log` ALL 13 GREEN / EXIT=0（unit 985/0）。首跑 `da512-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502/509 同型）；`da512-dc2.log` 被后台时限截断无 EXIT，均弃用。合并：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- 下一候选 D-A-513：继续排查 `AppViewModel` 其余 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）中未加 ownership 守卫的跨账号写回，先坐实一个可复现竞态再修。
