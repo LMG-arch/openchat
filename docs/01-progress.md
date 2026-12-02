@@ -1178,3 +1178,9 @@
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da491-dc-rerun5.log`；13 阶段逐段 PASS、零 FAIL）。前期 `da491-dc.log` / `da491-dc-rerun*.log` 的失败均为后台时限截断或既有 Windows `0xC0000142` git 子进程夹具故障，按既往口径弃用。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-491 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a491-failed-vs-live` 以 `f58a915` / `c009fb5` / `5f81413` / `d92c2c1` / `a0d4683` / `20f2072` / `6bdb5be` 经 `--no-ff` 合回 `develop`，合并提交 **`de769ad`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-492 live 监听事实为真时「运行状态」仍停在初始化中 / 未初始化（无 T 编号，Android 客户端；AC-24 / D-A-491 同族）
+- **问题 / 决定**：SERVER_ONLY 无回环探测，`modeInit` 永远停在 STARTING（冷启动播种计划 + live=true 时可为 IDLE），而服务 live 流已置 `localServerRunning=true`，同页出现「初始化中/未初始化」+「监听地址 0.0.0.0:17650」矛盾。`serverRunStatusFor` 把「计划启动本地服务 + live=true」作为最高优先事实统一返回 `READY.label`，覆盖 FAILED / STARTING / IDLE；保留客户端模式计划守卫；`live=false` 语义不变。纯派生、零状态写入、零契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-492。
+- **判据**：`ServerHostPresentationTest` 9 → **12**（+3）；定向 **12 / 0 / 0**（`da492-target.log` EXIT=0）；先红后绿：退回 committed 版 → 恰 **2 FAILED / 12**（`da492-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **381 / 0 / 0**（378 → +3，`da492-full.log`）。
+- 实现 + 判据已提交 **`b015362`**；门禁 `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da492-dc.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。

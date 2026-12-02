@@ -13638,6 +13638,14 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **判据计划**：`ServerHostPresentationTest` 新增 2 项：live=true + STARTING（SERVER_ONLY）→ READY.label；live=true + IDLE → READY.label。负向：退回只处理 FAILED 的旧实现 → 恰 2 FAILED。既有 9 项保持绿。
 - **下一步**：改 `serverRunStatusFor` → 加用例 → 定向 → 负向 → 全模块 → dev check → 决策 / 进度 → commit → 合回 develop。
 
+### 2026-12-02 D-A-492 实现与判据证据（门禁进行中）
+- `serverRunStatusFor` 最高优先分支改为「计划启动本地服务 + `localServerRunning`」→ `READY.label`（计划守卫保留，客户端模式不宣称运行）；FAILED / STARTING / IDLE 全覆盖。
+- `ServerHostPresentationTest` 9 → **12**（+3：SERVER_ONLY live=true STARTING → READY；COMBINED live=true IDLE → READY；CLIENT_ONLY live=true IDLE 保留 IDLE）。
+- 定向 **12 / 0 / 0**（`da492-target.log` EXIT=0）；**先红后绿**：退回 committed 版 → 恰 **2 FAILED / 12**（`da492-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da492-full.log` EXIT=0），client debug 单测 XML 合计 **381 / 0 / 0**（378 → +3）。
+- 实现 + 判据已提交 **`b015362`**；决策 D-A-492 已写入 `docs/decisions-auto.md`。门禁 `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da492-dc.log`；unit 974 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
+- **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+
 
 ## 审查交接 2026-12-02 16:00（火眼眼·增量代码审查 第三十四轮）
 
