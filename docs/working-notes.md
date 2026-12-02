@@ -13794,3 +13794,10 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **门禁通过**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da501-dc.log`；unit 981 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-08 707 文件、CK-13 1032 文件零命中、CK-14 OK）。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a501-error-guard-comments` 经 `--no-ff` 合回 `develop`，合并提交 **`0fb7424`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - 下一候选（已登记于 D-A-501 决策尾部，需先坐实实际依赖）：Python 三引号 docstring 内的 `OchErrorCode.OCH_XXXX` / `"OCH-XXXX"` 仍计为可达，可用 `ast` 定位 docstring 区间清空后闭合；或 `_strip_comments` 原始字符串连续引号边界（同 NIT-1，但此处只产生响亮假红、非假绿）。
+
+## 2026-12-02 D-A-502 错误码可达性守卫 Python docstring 假绿硬化（无 T 编号；仅测试设施；D-A-501 残留候选）
+- **候选来源**：D-A-501 决策尾部登记（Python 三引号 docstring 中的码仍计为可达，需 `ast` 定位区间清空），D-A-500 工作树未提交改动即此候选的初步实现。
+- **决定**：`_blank_python_docstrings(source)` 用 `ast` 找 Module/ClassDef/FunctionDef/AsyncFunctionDef 首条 docstring 区间，区间内非换行字符换空格（保行号）；解析失败原样返回。`_strip_comments` 对 `.py` 先调用。docstring 外字符串字面量仍计数（`BackupException("OCH-XXXX")` 合法）。
+- **判据**：定向 11 / 0；负向（关闭 docstring 剥离）恰 2 FAILED / 11；`cmp RESTORED_IDENTICAL`。
+- **合并**：分支 `feature/T-P8-08-d-a502-python-docstring-blanking`，`3540855` 实现 / `e888512` 决策 / `acd6f08` 证据与进度，`--no-ff` 合回 develop（合并哈希待补记）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：`_strip_comments` 对 Kotlin/SQL 的字符串内嵌 `${...}` / `--` 误判（同 NIT-1，只产生响亮假红非假绿）；或第.annualize 增量审查交接。
