@@ -1197,3 +1197,4 @@
 - **判据**：`ServerLiveStateTest` 1 → 4；`ModeSwitchServerTest` 26 → 27（SERVER_ONLY 注入失败原因 → FAILED + 消息含原因 + 状态派生「启动失败」）；定向 27 / 0 / 0 + 4 / 0 / 0（`da494-target*.log` EXIT=0）；先红后绿删除 init 订阅 → 恰 1 FAILED / 27（`da494-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 server **123 / 0 / 0**、client **385 / 0 / 0**、assembleDebug BUILD SUCCESSFUL（`da494-full.log` EXIT=0）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da494-dc-rerun.log`；unit 974/0、contract 23/0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；首跑 `da494-dc.log` 被后台 10 分钟上限截断，按既往口径弃用。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-494 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a494-start-failure-signal` 以 `6daf6ef`（计划）/ `9cc2457`（实现与判据）/ `bef5772`（决策与定向证据）/ `42863fb`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`a3570d0`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
