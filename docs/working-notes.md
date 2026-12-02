@@ -13506,3 +13506,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **甄别**：D-A-473 已统一在同步失败分支 `rollbackMode(previous, previousScreen, previousMetadata)` 恢复 plan / screen / metadata；D-A-474 恢复设备偏好；D-A-478/479 只在「启动无错误」后置 `localServerRunning=true`、探测耗尽置 false；D-A-483 让服务 live 流成为运行事实的唯一权威。`rollbackMode` 不写 `modeInit`（随后 `failMode` 统一置 FAILED）也不写 `localServerRunning`——这是正确的：切换失败不代表**上一个已确认监听器**消失，运行事实必须继续由 live 流决定（服务仍在绑定则保持 true，服务报告停止则已由收集器置 false）。无可复现的派生不一致，不新增运行时逻辑。
 - **加固（只加回归锁，不改生产代码）**：`ModeSwitchServerTest` 新增 2 项：① SERVER_ONLY 已确认运行（live=true）后切 COMBINED、restart 同步失败 → plan/screen 回滚为 SERVER_ONLY，事实视图仍是 `0.0.0.0` 通配 + 局域网，绝不改成目标的 `127.0.0.1`；② 同一场景但服务已报告停止（live=false）→ 回滚后事实视图 `NOT_STARTED`，失败切换不得复活地址。
 - **下一步**：写测试 → 定向 → 负向（令 rollbackMode 置 false / 不回滚 plan 各跑一次）→ 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-485 实现与判据证据（回归锁，门禁进行中）
+- 生产代码零改动：`rollbackMode` 不写 `localServerRunning` / `modeInit` 为正确语义（切换失败不证明旧监听器消失，运行事实由 D-A-483 live 流唯一权威；失败态由随后 `failMode` 统一置 FAILED）。
+- `ModeSwitchServerTest` 新增 2 项：① SERVER_ONLY 已确认运行后切 COMBINED、restart 失败 → plan 回滚 SERVER_ONLY、`localServerRunning` 仍 true、事实视图 `0.0.0.0` 通配 + 局域网；② 服务已报告停止（live=false）后同场景 → 回滚后 `localServerRunning=false`、事实视图 `NOT_STARTED`。
+- 定向 `ModeSwitchServerTest` **24 / 0 / 0**（`da485-target.log` EXIT=0）；**先红后绿两向**：① rollback 追加 `localServerRunning=false` → **1 FAILED / 24**（`da485-negative1.log`）；② rollback 不回滚 plan → **10 FAILED / 24**（`da485-negative2.log`）；备份 `cmp` **RESTORED_IDENTICAL**。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da485-full.log` EXIT=0），client 测试结果 XML 合计 **366 / 0 / 0**。
+- 决策已写入 `docs/decisions-auto.md` D-A-485。门禁 `run-devcheck-da485-dc2.sh` 后台运行中 → `D:/work/toolchain/tmp/da485-dc2.log`。
+- **下一步**：门禁通过后补记进度 → commit → `--no-ff` 合回 develop → 补合并哈希。
