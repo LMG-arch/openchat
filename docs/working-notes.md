@@ -13884,3 +13884,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **判据**：AuthResidualStateTest 2→4；负向删 15 行 → 恰 2 FAILED/4；全模块 395/0/0。定向日志脚本误写 da505-target2.log（sed 仅替换 da506 名），实测 EXIT=0 有效。
 - **下一步**：`da507-dc.log` 门禁 → 决策补记 / 进度 → commit → `--no-ff` 合 develop → 补哈希。
 - **D-A-507 门禁重跑（2026-12-03 续会话）**：`da507-dc.log` 在上一会话结束时被截断（日志停在单测进度条，无 `EXIT=`），按既有口径弃用；`da507-dc2.log` 全量重跑中。
+### 2026-12-03 D-A-507 收口
+- 门禁 `da507-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0），首跑被会话截断弃用。合并：`feature/T-P8-08-d-a507-account-residue` 经 `--no-ff` 合回 develop，合并提交 **`ac410a3`**。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- 下一候选 D-A-508：跨 IO/UI `_state.value` 读-后-写（check-then-act）守卫系统性排查，优先坐实一个可复现竞态再修。
