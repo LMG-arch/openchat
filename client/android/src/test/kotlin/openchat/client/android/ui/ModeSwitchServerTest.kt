@@ -434,6 +434,54 @@ class ModeSwitchServerTest {
             .listeningAddress shouldBe ServerHostFacts.NOT_STARTED
     }
 
+    @Test
+    fun `a failed rebind keeps the previously confirmed listener address`(): Unit = runBlocking {
+        val live = MutableStateFlow(true)
+        val runtime = RecordingModeRuntime(restartError = "后台服务拒绝重启", live = live)
+        val vm = viewModel(runtime)
+
+        // The service has already bound the wildcard socket.
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+
+        // Switching serving modes goes through an atomic restart (D-A-468). It fails, so
+        // the plan rolls back to the still-confirmed server-only listener (D-A-473/474).
+        vm.selectMode(AppRunMode.COMBINED)
+
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        runtime.lastRestartHost shouldBe LoopbackEndpoint.HOST
+        // D-A-485: the failed switch must not adopt the target's loopback address while
+        // the previous wildcard listener is still bound, and must not retract that
+        // confirmed fact either (the service remains the live authority, D-A-483).
+        vm.state.value.localServerRunning shouldBe true
+        val facts = ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+        facts.listeningAddress shouldBe "0.0.0.0:${LoopbackEndpoint.DEFAULT_PORT}"
+        facts.reach shouldBe "局域网可达（需同一网络）"
+    }
+
+    @Test
+    fun `a failed rebind does not revive an address the service reported stopped`(): Unit = runBlocking {
+        val live = MutableStateFlow(true)
+        val runtime = RecordingModeRuntime(restartError = "后台服务拒绝重启", live = live)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        // The service then reports it is no longer bound (notification STOP / bind loss).
+        live.value = false
+        withTimeout(20_000) { while (vm.state.value.localServerRunning) delay(10) }
+
+        vm.selectMode(AppRunMode.COMBINED)
+
+        vm.state.value.runModePlan.mode shouldBe AppRunMode.SERVER_ONLY
+        vm.state.value.modeInit shouldBe ModeInitStatus.FAILED
+        // D-A-485: rolling the plan back does not manufacture a listening fact for a
+        // service whose last live report was "stopped" (AC-24, D-A-479/483).
+        vm.state.value.localServerRunning shouldBe false
+        val facts = ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+        facts.listeningAddress shouldBe ServerHostFacts.NOT_STARTED
+        facts.reach shouldBe ServerHostFacts.NOT_OPEN
+    }
+
     private fun viewModel(
         runtime: ModeRuntime?,
         probes: ServerCheckGateway = HangingProbes,
