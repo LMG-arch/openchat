@@ -460,6 +460,29 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a failed probe cannot retract the service's live listening fact`(): Unit = runBlocking {
+        // D-A-487: a probe failure proves the listener does not *answer* over HTTP, not
+        // that it ceased to exist. The service owns the running fact; overwriting it with
+        // `false` here could never be corrected, because a later markRunning publishes the
+        // value StateFlow already holds (AC-24, D-A-479/483/486).
+        val live = ObservedStateFlow(true)
+        val runtime = RecordingModeRuntime(live = live)
+        val vm = viewModel(runtime, probes = FailingProbes)
+        withTimeout(5_000) { while (live.collectors.get() == 0) delay(10) }
+        delay(50)
+        // The service bound the socket before the view model was built.
+        vm.state.value.localServerRunning shouldBe true
+
+        vm.selectMode(AppRunMode.COMBINED)
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        // The failure is reported, but the listening fact stays the service's to decide.
+        vm.state.value.localServerRunning shouldBe true
+        ServerHostFacts.of(vm.state.value.runModePlan, running = vm.state.value.localServerRunning)
+            .listeningAddress shouldBe "127.0.0.1:${LoopbackEndpoint.DEFAULT_PORT}"
+    }
+
+    @Test
     fun `a failed rebind keeps the previously confirmed listener address`(): Unit = runBlocking {
         val live = MutableStateFlow(true)
         val runtime = RecordingModeRuntime(restartError = "后台服务拒绝重启", live = live)
