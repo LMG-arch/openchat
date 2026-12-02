@@ -1436,6 +1436,16 @@ class AppViewModel(
                         failLocalAuth("登录成功，但实时连接建立失败，请检查存储空间后重试")
                         return@launch
                     }
+                    // D-A-508: the first ownsAuth ran before the suspending
+                    // registry / session / live-channel work above. If the user
+                    // signed out or picked another server while it ran, this
+                    // late success must not activate the account or take Home
+                    // (the old path even dereferenced a null activeAccount).
+                    // Drop the session this attempt stored before returning.
+                    if (!ownsAuth(attemptToken, targetServerId)) {
+                        abandonLateAuth(key, view.sessionId)
+                        return@launch
+                    }
                     _state.update {
                         it.copy(
                             auth = UiState.Content(sessions.activeAccount!!),
@@ -1463,6 +1473,25 @@ class AppViewModel(
      */
     private fun ownsAuth(attemptToken: Int, serverId: String): Boolean =
         attemptToken == authToken && currentServer()?.serverId == serverId
+
+    /**
+     * D-A-508: undo the session an auth attempt stored before it noticed it had
+     * been superseded. Only this attempt's own save is removed: the namespace
+     * must still be the attempt's account and the stored session id must be the
+     * one the server returned to this attempt. A newer login may already own the
+     * same account (a different session id), and wiping it would log that user
+     * out. A registration without a device session only cleans up when nothing
+     * else has been stored.
+     */
+    private fun abandonLateAuth(key: ServerAccountKey, sessionId: String?) {
+        runCatching {
+            if (sessions.activeAccount?.key != key) return@runCatching
+            val stored = sessions.currentSession()
+            val ours = if (sessionId != null) stored?.sessionId == sessionId else stored == null
+            if (!ours) return@runCatching
+            sessions.signOut()
+        }
+    }
 
     /**
      * The server-side login / registration succeeded but the local session
@@ -1554,6 +1583,13 @@ class AppViewModel(
                     // Without a session every business call would fail, and Home
                     // has no login entry once activeAccount is set (D-A-404), so
                     // stay on the auth page and ask the user to sign in instead.
+                    // D-A-508: same late-ownership re-check as login — a
+                    // sign-out or server change during the suspending work above
+                    // supersedes this attempt.
+                    if (!ownsAuth(attemptToken, targetServerId)) {
+                        abandonLateAuth(key, session?.sessionId)
+                        return@launch
+                    }
                     _state.update {
                         if (session != null) {
                             it.copy(

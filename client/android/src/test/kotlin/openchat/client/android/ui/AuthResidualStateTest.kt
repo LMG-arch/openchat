@@ -39,6 +39,8 @@ import openchat.contracts.model.HumanLoginView
 import openchat.contracts.model.HumanRegistrationRequest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -57,10 +59,16 @@ class AuthResidualStateTest {
         "本地",
         "http://127.0.0.1:1",
     )
+    private val otherServer = ServerProfile(
+        "0190a000-0000-7000-8000-00000000000b",
+        "另一个服务器",
+        "http://127.0.0.1:2",
+    )
     private val aliceKey = ServerAccountKey(server.serverId, "0190a000-0000-7000-8000-0000000000a1")
     private val bobKey = ServerAccountKey(server.serverId, "0190a000-0000-7000-8000-0000000000b1")
     private val bob = AccountSummary(bobKey, "Bob", "bob")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var sessionsRef: SessionController? = null
 
     @AfterEach
     fun tearDown() {
@@ -141,23 +149,55 @@ class AuthResidualStateTest {
         vm.state.value.conversationsLoadingMore shouldBe false
     }
 
+    @Test
+    fun `a login success superseded by a server switch neither homes nor keeps its session`(): Unit = runBlocking {
+        // D-A-508: ownsAuth used to run only before the suspending registry /
+        // session / live-channel work. Picking another server in that window let
+        // the old attempt land Home as the old server's account.
+        val factory = BlockingConnectionFactory()
+        val vm = viewModel(connectionFactory = factory)
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        withTimeout(5_000) { while (!factory.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+
+        vm.selectServer(otherServer)
+        factory.release.countDown()
+        val sessions = requireNotNull(sessionsRef)
+        withTimeout(5_000) {
+            while (vm.state.value.screen != AppScreen.Home && sessions.activeAccount != null) delay(10)
+        }
+        delay(100)
+
+        vm.state.value.screen shouldBe AppScreen.Auth
+        vm.state.value.auth !is UiState.Content<AccountSummary>
+        // signOut() deactivates the namespace, so the late attempt's stored
+        // session is gone with it (currentSession() requires an active account).
+        sessions.activeAccount shouldBe null
+    }
+
     private suspend fun awaitAuthContent(vm: AppViewModel) {
         withTimeout(5_000) { while (vm.state.value.auth !is UiState.Content) delay(10) }
         vm.state.value.auth.shouldBeInstanceOf<UiState.Content<AccountSummary>>()
     }
 
-    private fun viewModel(conversationFeed: ConversationFeedGateway? = null): AppViewModel {
+    private fun viewModel(
+        conversationFeed: ConversationFeedGateway? = null,
+        connectionFactory: (ServerAccountKey, String, String) -> LiveConnection =
+            { key, _, _ -> IdleConnection(key) },
+    ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
+        registry.addServer(otherServer)
         registry.addAccount(AccountSummary(aliceKey, "Alice", "alice"))
         registry.addAccount(bob)
         val scoped = AccountScopedStore(store)
         val sessions = SessionController(
             scoped,
             registry,
-            connectionFactory = { key, _, _ -> IdleConnection(key) },
+            connectionFactory = connectionFactory,
         )
+        sessionsRef = sessions
         // Bob must have a readable stored session so the switch really lands home.
         sessions.activate(bobKey)
         sessions.saveSession(
@@ -227,6 +267,18 @@ class AuthResidualStateTest {
             request: HumanRegistrationRequest,
             idempotencyKey: String,
         ): ApiResult<AccountRegistrationView> = error("register is not used in this test")
+    }
+
+    /** D-A-508: holds the login coroutine at `openLive` so a switch can interleave. */
+    private class BlockingConnectionFactory : (ServerAccountKey, String, String) -> LiveConnection {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override fun invoke(key: ServerAccountKey, baseUrl: String, token: String): LiveConnection {
+            entered.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            return IdleConnection(key)
+        }
     }
 
     private class IdleConnection(override val key: ServerAccountKey) : LiveConnection {
