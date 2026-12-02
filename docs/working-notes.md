@@ -13474,3 +13474,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 新增 `ServerLiveStateTest` 1 项（false → markRunning true → markStopped false）；`ModeSwitchServerTest` 新增 1 项「通知 STOP 后收回地址」。定向 41 任务 BUILD SUCCESSFUL（`da483-target.log` EXIT=0）；**先红后绿**：删除 init 收集 → 新用例 FAILED（`da483-negative.log` EXIT=1）；全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da483-full.log` EXIT=0），测试结果合计 **479 / 0 / 0**。
 - 首轮 `dev check`（`da483-dc.log`）遇宿主并发探针夹具 `server/sample/Bad.kt` 与 174 项瞬时失败（与 D-A-478/479/481 同型）；该文件当前不存在且无 git 记录，工作树干净后重跑 `da483-dc2.log`，进行中。
 - **下一步**：门禁通过后写 decisions-auto / 01-progress → commit → `--no-ff` 合回 develop → 补哈希。
+
+### 2026-12-02 D-A-483 门禁重跑记录（dc3 / dc4）
+- `da483-dc3.log` EXIT=4：unit 974 / **34 failed**，34 项全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 / CK-13 的报错项为负向自测探针预期输出（当前不存在、`git ls-files` 无记录、工作树干净）。失败数随宿主负载 174 → 73 → 34 递减，判定为宿主瞬时故障，按既往口径弃用。
+- `da483-dc4.log` 已由 `D:/work/toolchain/run-devcheck-da483-dc4.sh` 后台重跑（2026-12-02 08:17 起）。
+- 决策 D-A-483 已写入 `docs/decisions-auto.md`。
