@@ -13611,3 +13611,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da490-dc.log` 首次运行 EXIT=4：911 单测中 250 失败，失败堆栈统一为 `git init` 返回 **0xC0000142（STATUS_DLL_INIT_FAILED）**；CK-08 判到瞬时泄漏的 `server/sample/Bad.kt`（git status 现为空，文件已不存在）。判定为并发进程爆发下的 Windows 进程/DLL 初始化耗尽，非实现或契约问题。
 - 处置：全模块构建已 EXIT=0；单独重跑 `dev check`（`da490-dc-rerun.log`，后台），据其结果决定是否再诊断。若复发，先排查残留 gradle/java 进程与桌面堆，再逐阶段定位。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a490-mode-selection-status` 经 `--no-ff` 合回 `develop`，合并提交 **`563e321`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：`modeInit` / `screen` 派生缓存一致性、governance 两步写跨请求竞态（D-A-442/448 两度判闭，先甄别），或新一轮增量审查。
+
+## 2026-12-02 D-A-491 live 事实为真时「运行状态」仍显示启动失败（无 T 编号，Android 客户端；AC-24 / D-A-487 同族）
+
+- **问题**：D-A-487 明确「探测失败只证明监听器不应答，不证明它消失」，有 live 通道时保留 `localServerRunning=true`，但 `probeLoopback` 耗尽后仍 `failMode` 置 `modeInit=FAILED`。此后手机服务器页 `serverRunStatusFor` 只处理 READY→未运行，于是同一页出现「运行状态 启动失败」+「监听地址 127.0.0.1:17650」（`localServerRunning=true` 派生）——AC-24 反方向虚报（明明在监听却宣称失败）。
+- **决定（最保守，纯派生）**：`serverRunStatusFor` 增一条优先级最高分支——`localServerRunning==true` 且 `modeInit==FAILED` → 返回 `ModeInitStatus.READY.label`（运行事实权威，失败详情仍由 `modeMessage` 展示）。保留既有 READY→未运行、FAILED/STARTING/IDLE 其余语义不变。
+- **判据**：新增 1 项派生用例（live=true + FAILED → READY.label）；负向删除该分支应恰 1 FAILED。随后全模块 + dev check。
+- **下一步**：实现 → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → 合回 develop。
