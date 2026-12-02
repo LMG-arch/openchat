@@ -13904,3 +13904,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复计划**：`selectServer` 的 copy 中补 `auth = null`（显式换服即放弃当前认证上下文；与 signOut/switchAccount 语义一致）。不改 token 逻辑 / 路由 / 契约。
 - **判据计划**：`AuthResidualStateTest` 新增 1 项——`HangingAuth` 使 `login` 停留 Loading，期间 `selectServer(otherServer)`，断言 `auth == null`；先红（去掉 `auth = null`）应失败。
 - **下一步**：实现 → 定向先红/绿 → 全模块 → dev check → 决策/进度 → commit → 合并。
+- **D-A-509 实现**：`selectServer` copy 补 `auth = null`；`AuthResidualStateTest` 5→6（HangingAuth + 切服）。定向 6/0；负向删一行 → 恰 1 FAILED/6；全模块 397/0/0。门禁 `da509-dc.log` 后台运行中。
+- **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。

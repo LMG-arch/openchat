@@ -6332,3 +6332,12 @@
 
 ### 2026-12-03 D-A-508 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da508-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。首跑 `da508-dc.log` 因会话结束被截断（无 `EXIT=`），弃用重跑。
+
+## 2026-12-03（无 T 编号，D-A-509）切换服务器后旧登录 attempt 的 Loading 永久悬挂（D-A-376 同族）
+
+- **问题（已坐实）**：`selectServer` 递增 `authToken`（声明「在飞登录不得接管」），但状态 copy 只改 `serverAction` / `selectedServer` / `screen`，不清 `auth`。用户在登录请求仍挂起时切换服务器：旧 attempt 返回后 `ownsAuth` 为 false 直接 return，它先前写入的 `auth = UiState.Loading` 再无人清除，新服务器登录页永久停在加载横幅。
+- **我的决定（最保守）**：`selectServer` 的同一状态 copy 补 `auth = null`——显式换服即开始新的认证上下文，与 `signOut` / `switchAccount` 对 `auth` 的处理一致。不改 token 逻辑、不发新请求、不改任何路由 / 契约。
+- **依据**：`authToken++` 已声明该 attempt 被放弃，被放弃 attempt 的可见状态也必须一并撤回；留下 Loading 会让用户在新服务器上看到一个永不结束的旧请求。`auth` 只在登录 / 认证页消费，清空不影响其它页面；登录成功路径的写回仍由 `ownsAuth` + D-A-508 二次校验把关。
+- **判据实测（2026-12-03）**：`AuthResidualStateTest` 5 → **6 / 0**。新增 `HangingAuth`（`awaitCancellation`）使 `login` 停在 Loading；`selectServer(otherServer)` 后断言 `auth == null` 且 `screen == Auth`。定向 **6 / 0 / 0**（`da509-target.log`）。**先红后绿**：临时删除 `auth = null` → 恰 **1 FAILED / 6**（正是新用例，EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da509-full.log` EXIT=0），client debug XML **397 / 0 / 0**（396 → +1）。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
