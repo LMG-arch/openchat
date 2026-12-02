@@ -23,6 +23,7 @@ D-A-214 修掉的「事件登记但从不发射」是同一类静默缺口，只
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
@@ -100,6 +101,54 @@ def _tracked_files() -> list[str]:
     ]
 
 
+def _blank_python_docstrings(source: str) -> str:
+    """把 Python 模块 / 类 / 函数的 docstring 区间替换为空格（保留换行）。
+
+    docstring 是字符串字面量，但它属于文档、不是可执行的抛出处；其中提及的错误码
+    不应让可达性守卫转绿（D-A-502，与 D-A-501 的注释假绿同族）。无法解析时原样返回，
+    由调用方其余逻辑保持既有行为。
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    lines = source.splitlines(keepends=True)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    chars = list(source)
+
+    def char_col(line_no: int, byte_col: int) -> int:
+        # ast 的 col_offset 是 UTF-8 字节偏移；转成字符偏移以免中文 docstring 错位。
+        raw = lines[line_no - 1].encode("utf-8")[:byte_col]
+        return len(raw.decode("utf-8", errors="ignore"))
+
+    for node in ast.walk(tree):
+        if not isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            continue
+        body = getattr(node, "body", [])
+        if not body:
+            continue
+        first = body[0]
+        if not (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            continue
+        value = first.value
+        begin = starts[value.lineno - 1] + char_col(value.lineno, value.col_offset)
+        end = starts[value.end_lineno - 1] + char_col(
+            value.end_lineno, value.end_col_offset
+        )
+        for index in range(begin, end):
+            if chars[index] != "\n":
+                chars[index] = " "
+    return "".join(chars)
+
+
 def _strip_comments(source: str, suffix: str) -> str:
     """剥离注释，保留字符串字面量内容。
 
@@ -111,6 +160,8 @@ def _strip_comments(source: str, suffix: str) -> str:
     Python f-string 花括号内的引用会被当作字符串内容忽略——只会造成「真实引用被漏判」
     的响亮失败（测试转红、迫使人工复核），不会造成静默假绿，故不引入完整词法器。
     """
+    if suffix == ".py":
+        source = _blank_python_docstrings(source)
     line_marker = "#" if suffix == ".py" else ("--" if suffix == ".sql" else "//")
     block_comments = suffix in (".kt", ".kts", ".sql")
     out: list[str] = []
@@ -264,6 +315,26 @@ class ErrorCodeGuardTest(unittest.TestCase):
             _reachable_codes(["OCH-5001", "OCH-5002"], corpus),
             {"OCH-5002"},
         )
+
+    def test_python_docstrings_do_not_count_as_reachable(self):
+        # D-A-502：模块 / 函数 docstring 属文档，不是抛出处。
+        source = (
+            '"""Module docs mention OchErrorCode.OCH_6001."""\n'
+            "def f():\n"
+            '    """Function docs mention "OCH-6002"."""\n'
+            '    raise BackupException("OCH-6003")\n'
+        )
+        corpus = _strip_comments(source, ".py")
+        self.assertEqual(
+            _reachable_codes(["OCH-6001", "OCH-6002", "OCH-6003"], corpus),
+            {"OCH-6003"},
+        )
+
+    def test_python_docstring_offsets_survive_unicode(self):
+        # ast 的 col_offset 是字节偏移，中文 docstring 必须按字符正确清空。
+        source = '"""文档：OchErrorCode.OCH_6004。"""\nvalue = 1\n'
+        corpus = _strip_comments(source, ".py")
+        self.assertEqual(_reachable_codes(["OCH-6004"], corpus), set())
 
     def test_guard_detects_a_fabricated_code(self):
         # 负向自证：虚构码必须被同一判据判为「不可达且未登记」，证明上面的绿不是恒真。
