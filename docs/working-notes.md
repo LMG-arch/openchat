@@ -13579,3 +13579,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 决策 D-A-488 已写入 `docs/decisions-auto.md`；commit `049a2f2`。
 - 全模块 + `dev check` 后台运行中（`da488-full.log` / `da488-dc.log`）。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da488-full.log` EXIT=0，1m20s）；client 单测 debug/release 各 **372 / 0 / 0**（368 → +4，新增 4 项合成源码守卫用例）。
+- **门禁通过**：`da488-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974 / 0、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a488-wiring-guard` 经 `--no-ff` 合回 `develop`，合并提交 **`7c062ef`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接列出但未坐实的 `modeInit` / `screen` 派生缓存一致性、governance 两步写跨请求竞态（后者 D-A-442/448 已两度判闭，先甄别再定）；或新一轮增量审查交接。

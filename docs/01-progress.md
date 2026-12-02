@@ -1156,3 +1156,4 @@
 - **判据**：定向 `ServerHostPresentation*` **9 / 0 / 0**（`da488-target.log` EXIT=0）；先红后绿两向：全限定直调 → **1 FAILED / 5**，`serverHostFactsFor (state)` 空格变体 → **1 FAILED / 5**（均 EXIT=1，备份 `cmp RESTORED_IDENTICAL`）；全模块 BUILD SUCCESSFUL，client 单测 debug / release 各 **372 / 0 / 0**（368 → +4，`da488-full.log`）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da488-dc.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-488 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a488-wiring-guard` 以 `110559a`（计划）/ `049a2f2`（实现与判据）/ `e2abda8` / `d1f87e3`（全模块证据）/ `7d05125`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`7c062ef`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
