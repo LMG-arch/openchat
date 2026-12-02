@@ -6139,4 +6139,5 @@
 - **取舍**：守卫比原版更严（格式化空格或合法引入类型也会红），这是有意的「接线变更必须显式更新守卫」策略，避免静默漂移；不引入 Compose UI 测试依赖（T-P8-02 真机仍缺）。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **边界**：仅 `client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt`。生产代码零改动。
 - **判据实测（2026-12-02）**：定向 `ServerHostPresentation*` **9 / 0 / 0**（`D:/work/toolchain/tmp/da488-target.log` EXIT=0：Presentation 4 + Wiring 5）；**先红后绿两向**：① `OpenchatRoot` 唯一调用点改为全限定 `ServerHostFacts.of(...)` → 源码守卫用例恰 **1 FAILED / 5**（EXIT=1）；② 改为 `serverHostFactsFor (state)`（名与括号间加空格）→ 恰 **1 FAILED / 5**（EXIT=1）；两次备份还原 `cmp` **RESTORED_IDENTICAL**。
-- **全模块 / 门禁**：进行中（`da488-full.log` / `da488-dc.log`），结果确认后补记。
+- **全模块实测（2026-12-02）**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`D:/work/toolchain/tmp/da488-full.log` EXIT=0）；client 单测 XML 合计 debug / release 各 **372 / 0 / 0**（368 → +4）。
+- **门禁实测（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da488-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **706 文件**、CK-13 扫描面 **1031 文件**零命中、CK-14 OK）。
