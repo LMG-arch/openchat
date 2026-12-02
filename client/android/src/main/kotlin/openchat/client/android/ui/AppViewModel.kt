@@ -843,7 +843,12 @@ class AppViewModel(
         modeRuntime?.localServerFailure?.let { failures ->
             scope.launch {
                 failures.collect { reason ->
-                    if (reason != null) {
+                    // D-A-498: a start attempt can fail on the service side just as the
+                    // user switches to client-only. The stop that switch issues clears
+                    // the service flow, but an already-dispatched reason may still be
+                    // delivered after the plan no longer starts a server. Such a stale
+                    // reason must not paint "启动失败" on a client-only page.
+                    if (reason != null && _state.value.runModePlan.startsLocalServer) {
                         val message = "手机服务器启动失败：$reason"
                         serviceFailureMessage = message
                         failMode(message)
