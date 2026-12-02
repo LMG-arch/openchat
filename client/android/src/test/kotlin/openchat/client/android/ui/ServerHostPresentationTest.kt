@@ -218,36 +218,163 @@ internal object ServerHostWiring {
     }
 
     /**
-     * Removes block comments, line comments and double-quoted literals so that a
-     * mention in documentation or message text can neither satisfy nor trip the
-     * guard. Handles escaped quotes inside literals.
+     * Removes block comments (including Kotlin's nested comments), line comments,
+     * single-line string literals and char literals so that a mention in
+     * documentation or message text can neither satisfy nor trip the guard.
+     * Triple-quoted raw strings are lexed as their own mode (an inner lone quote
+     * does not terminate them), and `${...}` template expressions are treated as
+     * code because they are evaluated. Code is copied verbatim apart from one
+     * separator space wherever a literal or block comment was removed.
      */
-    internal fun stripCommentsAndStringLiterals(source: String): String {
-        val noBlockComments = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL).replace(source, " ")
-        val out = StringBuilder()
-        var inString = false
-        var escaped = false
-        var inLineComment = false
-        for (ch in noBlockComments) {
+    internal fun stripCommentsAndStringLiterals(source: String): String = Lexer(source).run()
+
+    private class Lexer(private val source: String) {
+        private val out = StringBuilder()
+        private var i = 0
+
+        fun run(): String {
+            while (i < source.length) step()
+            return out.toString()
+        }
+
+        private fun peek(offset: Int): Char? = source.getOrNull(i + offset)
+
+        private fun step() {
+            val ch = source[i]
             when {
-                inLineComment -> if (ch == '\n') {
-                    inLineComment = false
+                ch == '/' && peek(1) == '/' -> lineComment()
+                ch == '/' && peek(1) == '*' -> blockComment()
+                ch == '"' -> stringLiteral()
+                ch == '\'' -> charLiteral()
+                else -> {
                     out.append(ch)
+                    i++
                 }
-                inString -> when {
-                    escaped -> { escaped = false }
-                    ch == '\\' -> escaped = true
-                    ch == '"' -> inString = false
-                }
-                ch == '"' -> inString = true
-                ch == '/' && out.isNotEmpty() && out.last() == '/' -> {
-                    inLineComment = true
-                    out.setLength(out.length - 1)
-                }
-                else -> out.append(ch)
             }
         }
-        return out.toString()
+
+        private fun lineComment() {
+            while (i < source.length && source[i] != '\n') i++
+        }
+
+        private fun blockComment() {
+            out.append(' ')
+            var depth = 0
+            while (i < source.length) {
+                when {
+                    source[i] == '/' && peek(1) == '*' -> {
+                        depth++
+                        i += 2
+                    }
+                    source[i] == '*' && peek(1) == '/' -> {
+                        depth--
+                        i += 2
+                        if (depth == 0) return
+                    }
+                    else -> i++
+                }
+            }
+        }
+
+        private fun stringLiteral() {
+            out.append(' ')
+            if (peek(1) == '"' && peek(2) == '"') {
+                i += 3
+                rawStringBody()
+                return
+            }
+            i++
+            var escaped = false
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    escaped -> {
+                        escaped = false
+                        i++
+                    }
+                    ch == '\\' -> {
+                        escaped = true
+                        i++
+                    }
+                    ch == '"' -> {
+                        i++
+                        return
+                    }
+                    ch == '$' && peek(1) == '{' -> {
+                        i += 2
+                        templateExpression()
+                    }
+                    else -> i++
+                }
+            }
+        }
+
+        private fun rawStringBody() {
+            while (i < source.length) {
+                when {
+                    source[i] == '"' && peek(1) == '"' && peek(2) == '"' -> {
+                        i += 3
+                        return
+                    }
+                    source[i] == '$' && peek(1) == '{' -> {
+                        i += 2
+                        templateExpression()
+                    }
+                    else -> i++
+                }
+            }
+        }
+
+        private fun templateExpression() {
+            var depth = 1
+            while (i < source.length && depth > 0) {
+                val ch = source[i]
+                when {
+                    ch == '{' -> {
+                        depth++
+                        out.append(ch)
+                        i++
+                    }
+                    ch == '}' -> {
+                        depth--
+                        if (depth > 0) out.append(ch)
+                        i++
+                    }
+                    ch == '"' -> stringLiteral()
+                    ch == '\'' -> charLiteral()
+                    ch == '/' && peek(1) == '/' -> lineComment()
+                    ch == '/' && peek(1) == '*' -> blockComment()
+                    else -> {
+                        out.append(ch)
+                        i++
+                    }
+                }
+            }
+        }
+
+        private fun charLiteral() {
+            out.append(' ')
+            i++
+            var escaped = false
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    escaped -> {
+                        escaped = false
+                        i++
+                    }
+                    ch == '\\' -> {
+                        escaped = true
+                        i++
+                    }
+                    ch == '\'' -> {
+                        i++
+                        return
+                    }
+                    else -> i++
+                }
+            }
+        }
     }
 }
 
@@ -262,7 +389,9 @@ class ServerHostPresentationWiringTest {
     fun `a whitespace variant of a direct facts call is rejected`() {
         val source = "val facts = ServerHostFacts . of (state.runModePlan)\n"
 
-        ServerHostWiring.violations(source).isNotEmpty() shouldBe true
+        ServerHostWiring.violations(source).any {
+            it.contains("must not reference ServerHostFacts directly")
+        } shouldBe true
     }
 
     @Test
@@ -272,7 +401,48 @@ class ServerHostPresentationWiringTest {
             val facts = of(state.runModePlan, running = state.localServerRunning)
         """.trimIndent()
 
-        ServerHostWiring.violations(source).isNotEmpty() shouldBe true
+        ServerHostWiring.violations(source).any {
+            it.contains("must not reference ServerHostFacts directly")
+        } shouldBe true
+    }
+
+    @Test
+    fun `a helper mention embedded in a raw string with an inner quote does not satisfy the guard`() {
+        val source = """
+            val message = ""${'"'}a raw string with an inner quote "
+            val facts = serverHostFactsFor(state)
+            val left = serverRunStatusFor(state)
+            val right = serverRunStatusFor(state)""${'"'}
+        """.trimIndent()
+
+        ServerHostWiring.violations(source).any {
+            it.contains("serverHostFactsFor(state)")
+        } shouldBe true
+    }
+
+    @Test
+    fun `a helper mention after a nested block comment does not satisfy the guard`() {
+        val source = """
+            /* outer /* inner */ val facts = serverHostFactsFor(state)
+            val left = serverRunStatusFor(state)
+            val right = serverRunStatusFor(state) */
+        """.trimIndent()
+
+        ServerHostWiring.violations(source).any {
+            it.contains("serverHostFactsFor(state)")
+        } shouldBe true
+    }
+
+    @Test
+    fun `a char literal containing a quote does not swallow the real wiring`() {
+        val source = """
+            val quote = '"'
+            val facts = serverHostFactsFor(state)
+            val left = serverRunStatusFor(state)
+            val right = serverRunStatusFor(state)
+        """.trimIndent()
+
+        ServerHostWiring.violations(source) shouldBe emptyList()
     }
 
     @Test
