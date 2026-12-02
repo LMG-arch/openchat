@@ -13514,4 +13514,11 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da485-full.log` EXIT=0），client 测试结果 XML 合计 **366 / 0 / 0**。
 - 决策已写入 `docs/decisions-auto.md` D-A-485。门禁 `run-devcheck-da485-dc2.sh` 后台运行中 → `D:/work/toolchain/tmp/da485-dc2.log`。
 - **门禁通过**：`da485-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；`da485-dc.log` 为宿主 0xC0000142 瞬时假红弃用。
-- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接「governance 两步写跨请求竞态」——先甄别。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接「governance 两步写跨请求竞态」——先甄别（D-A-442 / D-A-448 已两度判定闭合，跳过）。
+
+## 2026-12-02 D-A-486 计划：绑定失败后乐观监听事实无法被 StateFlow 收回（无 T 编号，Android 客户端；AC-24 / D-A-478 / D-A-483 同族）
+
+- **可复现缺陷**：`AppViewModel.selectMode` 在 `startLocalServer` 返回 null 后无条件置 `localServerRunning=true`（`AppViewModel.kt:1116`）；D-A-483 权威通道 `ServerLiveState.running` 是 `MutableStateFlow(false)`。服务绑定失败 → `enterFailed` → `markStopped()` 写入 `false → false`，`StateFlow` 去重不发射，`init` 的 `collect` 收不到纠正事件 → UI 永久虚报「监听中」，违反 AC-24。端口占用 / 无效地址 / 模块未装配均可达。
+- **决定（最保守）**：仅当 `runtime.localServerRunning == null`（无 live 权威通道，JVM 假运行时）时保留 D-A-478 乐观 true；有 live 通道时只信服务报告。失败时短暂低报可接受，虚报不可接受。
+- **判据计划**：`ModeSwitchServerTest` 新增 1 项：`live = MutableStateFlow(false)` + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`；负向恢复无条件 true → 恰 1 FAILED；既有 D-A-478（无流）与 D-A-483（true→false）用例保持绿。
+- **下一步**：改 `AppViewModel` 单点 → 新增用例 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
