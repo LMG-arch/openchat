@@ -6242,3 +6242,11 @@
 - **候选 1：`ServerLiveState` 三流（`running` / `failure` / 计划态）在进程重建后的初值一致性。** 核实：`ServerLiveState` 是进程内 `object`，初值 `running=false`、`failure=null`；进程重建即意味着旧 `KtorAndroidServerRuntime` 的 socket 已随进程消失，因此初值准确描述「本进程无监听」。`OpenchatServerService.onStartCommand` 对 `null` intent 或非用户发起命令直接 `stopSelf`，重启后的服务不会遗留「已运行」claim；`onDestroy` 先 `markStopped()` 再拆除。UI 侧 `AndroidModeRuntime.localServerRunning/localServerFailure` 只是转发布尔与原因，不读取磁盘上可能过期的生命周期记录；客户端冷启动从模式偏好播种计划，`modeInit` 为 IDLE、`localServerRunning=false`，渲染「未启动」属实。**结论：无缺陷，不改代码。**
 - **候选 2：通知 STOP/RESTART 动作与 CLIENT_ONLY 计划并存。** 用户在 CLIENT_ONLY 下点通知「重试」会让服务真实绑定 socket，`markRunning()` 令 live=true；这是服务权威事实，UI 据此显示活动状态并不矛盾。`OpenchatRoot.kt:1346` 仅在 `runModePlan.startsLocalServer && !localServerRunning` 时追加「（本进程未启动）」，客户端单机页不渲染监听地址；`serverRunStatusFor` 的「就绪」分支要求计划态启动服务（`ServerHostPresentation.kt:41-45`），CLIENT_ONLY 计划不会显示地址。**结论：无缺陷，不改代码。** 若未来客户端单机页开始展示服务状态，需重新评估此面。
 - **边界与判据**：纯甄别，零生产源码 / 测试 / 契约改动；不新增 T 任务。后续候选：`ids.js` 兜底分支与 error 字段纯函数的负向自证强度（仅测试设施层面，需先坐实可复现假绿）。
+
+## D-A-500 ids.js 源码守卫注释假绿硬化（2026-12-02，无 T 编号；控制台测试设施）
+
+- **问题（可复现假绿）**：`tests/unit/test_console_id_generation_guard.py::ConsoleIdSourceGuardTest.test_ids_module_keeps_secure_and_fallback_paths` 原先只做 `assertIn("getRandomValues")` / `assertIn("Math.random")`。`web/console/src/api/ids.js` 头部注释第 6 / 9 行本身含这两个词，故把真实降级代码删成 `0`、只保留注释时，源码守卫仍会通过（虽然行为用例能兜住，但源码守卫声称的「保留两条降级路径」自证不成立，属工程规则 5 的虚假保证）。
+- **决定（最保守）**：新增纯函数 `strip_js_comments(source)`（识别单 / 双引号与模板字面量，剥离 `//` 行注释与 `/* */` 块注释）与 `ids_module_violations(source)`，要求剥离注释后的代码精确包含四处形态：`typeof cryptoObj.randomUUID === 'function'`、`cryptoObj.getRandomValues(bytes)`、`Math.floor(Math.random() * 256)`、`export function newRequestId`。新增 3 项合成源码用例（仅注释提及 / 注释掉的代码 / 真实代码形态），源码守卫 2 → 5 项。
+- **判据实测**：定向 `python -m unittest tests.unit.test_console_id_generation_guard` **9 / 0**（EXIT=0）。**先红**：把 `ids.js` 的 `Math.floor(Math.random() * 256)` 改为 `0`、保留头部注释 → `ConsoleIdSourceGuardTest` 恰 **1 FAILED / 5**（正是真实模块用例，报「缺少无 crypto 时的 Math.random 兜底」，EXIT=1），证明旧守卫的注释假绿已被关闭；`cp` 还原后 `cmp` **RESTORED_IDENTICAL**、工作树零残留。
+- **边界**：只改 `tests/unit/test_console_id_generation_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **备选面登记**：`error` 字段相关纯函数守卫（`test_api_index_error_fields_guard.py` 等）本轮未发现可复现假绿，不做无证据改动；后续如坐实再单独立项。
