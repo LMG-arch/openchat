@@ -13513,4 +13513,43 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 `ModeSwitchServerTest` **24 / 0 / 0**（`da485-target.log` EXIT=0）；**先红后绿两向**：① rollback 追加 `localServerRunning=false` → **1 FAILED / 24**（`da485-negative1.log`）；② rollback 不回滚 plan → **10 FAILED / 24**（`da485-negative2.log`）；备份 `cmp` **RESTORED_IDENTICAL**。
 - 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da485-full.log` EXIT=0），client 测试结果 XML 合计 **366 / 0 / 0**。
 - 决策已写入 `docs/decisions-auto.md` D-A-485。门禁 `run-devcheck-da485-dc2.sh` 后台运行中 → `D:/work/toolchain/tmp/da485-dc2.log`。
-- **下一步**：门禁通过后补记进度 → commit → `--no-ff` 合回 develop → 补合并哈希。
+- **门禁通过**：`da485-dc2.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；`da485-dc.log` 为宿主 0xC0000142 瞬时假红弃用。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接「governance 两步写跨请求竞态」——先甄别（D-A-442 / D-A-448 已两度判定闭合，跳过）。
+
+## 2026-12-02 D-A-486 计划：绑定失败后乐观监听事实无法被 StateFlow 收回（无 T 编号，Android 客户端；AC-24 / D-A-478 / D-A-483 同族）
+
+- **可复现缺陷**：`AppViewModel.selectMode` 在 `startLocalServer` 返回 null 后无条件置 `localServerRunning=true`（`AppViewModel.kt:1116`）；D-A-483 权威通道 `ServerLiveState.running` 是 `MutableStateFlow(false)`。服务绑定失败 → `enterFailed` → `markStopped()` 写入 `false → false`，`StateFlow` 去重不发射，`init` 的 `collect` 收不到纠正事件 → UI 永久虚报「监听中」，违反 AC-24。端口占用 / 无效地址 / 模块未装配均可达。
+- **决定（最保守）**：仅当 `runtime.localServerRunning == null`（无 live 权威通道，JVM 假运行时）时保留 D-A-478 乐观 true；有 live 通道时只信服务报告。失败时短暂低报可接受，虚报不可接受。
+- **判据计划**：`ModeSwitchServerTest` 新增 1 项：`live = MutableStateFlow(false)` + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`；负向恢复无条件 true → 恰 1 FAILED；既有 D-A-478（无流）与 D-A-483（true→false）用例保持绿。
+- **下一步**：改 `AppViewModel` 单点 → 新增用例 → 定向 → 负向 → 全模块 → `dev check` → 决策 / 进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-486 实现与判据证据（门禁进行中）
+- `AppViewModel.selectMode`：仅当 `runtime.localServerRunning == null`（无服务 live 权威通道）时保留 D-A-478 乐观置 `true`；有 live 通道时只信 `ServerLiveState` 报告（绑定失败 `false → false` 不发射，乐观值无法收回）。
+- 测试夹具修正：首版负向未失败（`init` 的 `collect` 与 `selectMode` 存在调度竞态，可能事后把乐观值改回，属虚假保证）。改为测试内 `ObservedStateFlow`（包装 `MutableStateFlow` + 订阅计数），用例先等待 `collectors > 0` 再发启动意图，复刻真实时序。
+- `ModeSwitchServerTest` 24 → **25**：新增「a bind failure cannot leave an optimistic listening claim behind」（live=false + 启动意图被接受 → `localServerRunning=false`、事实 `NOT_STARTED`）。
+- 定向 **25 / 0 / 0**（`da486-target.log` EXIT=0）；**先红后绿**：恢复无条件 true → 恰 **1 FAILED / 25**，失败用例即新增项（`da486-negative.log` EXIT=1），备份还原 `cmp RESTORED_IDENTICAL`。全模块 **367 / 0 / 0**（366 → +1）、BUILD SUCCESSFUL（`da486-full.log` EXIT=0）。
+- 门禁 `run-devcheck-da486.sh` 后台运行中 → `D:/work/toolchain/tmp/da486-dc.log`。
+- 首轮门禁 `da486-dc.log` **EXIT=4**：unit 974 / **199 failed**，全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 报错项为负向自测探针 `server/sample/Bad.kt`（当前不存在、无 git 记录、工作树干净）。与 D-A-483/484/485 同型宿主瞬时假红，按既往口径弃用，已用 `run-devcheck-da486-dc2.sh` 后台重跑 → `D:/work/toolchain/tmp/da486-dc2.log`（2026-12-02 11:3x 起）。
+- `da486-dc2.log` 在后台 10 分钟时限处被宿主中止（无 `EXIT=`，unit 阶段仍在跑且已出现同型 0xC0000142 失败），已确认无残留 `openchatctl` python 进程；改用 `run-devcheck-da486-dc3.sh`、后台时限 30 分钟重跑 → `D:/work/toolchain/tmp/da486-dc3.log`。
+- `da486-dc2.log` 事后仍写入了 `EXIT=4`（unit 974 / **60 failed**）：逐条核对全部为 `3221225794`（0xC0000142）的 `git` 子进程夹具断言，CK-13 报错项为负向自测探针 `samples/real-note.txt`（预期输出），无一项指向 D-A-486 改动；仍按宿主瞬时假红口径弃用，以 dc3 为准。
+- **门禁通过**：`da486-dc3.log` **ALL 13 STAGES GREEN / EXIT=0**（unit **974 / 0**、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。决策与 `docs/01-progress.md` 已更新。
+- **下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希；下一加固候选在合回后再甄别（governance 两步写竞态已由 D-A-442 / D-A-448 两度判定闭合，不再重复）。
+
+## 审查交接 2026-12-02 11:50
+
+**边界**：本段仅为审查发现交接，不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；若某修复需改契约则停下登记待裁决，不自行取舍。排期建议接在 D-A-486 之后（D-A-486 门禁 dc3 重跑中，以 dc3 为准）。
+
+**本轮范围**：基线 `3e8e574` → 审查 HEAD `73107fe`（feature/T-P8-08-d-a486-live-fact），26 新提交；含源码 4 组：D-A-483（`a0826e4` 服务 live 事实）/ D-A-484（`1e26159` UI 接线守卫）/ D-A-485（`2cf5ba9` 纯测试回归锁）/ D-A-486（`a5567bc` 乐观 true 条件化）。主审 + 两路独立复核交叉验证：四组主路径全部闭合，无回归——上轮交接的 D-A-484「UI 接线无测试锁死」已由 `serverHostFactsFor(state)` 单一派生 + `ServerHostPresentationWiringTest` 源码守卫闭合；D-A-483 服务写入点（`OpenchatServerService.kt:125/138/186/236/276`）完备；D-A-486 消除了「bind 失败后乐观 true 无法收回」的持久虚报。
+
+**SUGGESTION-1（可裁定升 BLOCKER / 可裁定为设计权衡）—— D-A-486 新不变量在 probe 失败分支留破口，粘性低报**
+- file:line：`client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1211`（`probeLoopback` 全部尝试耗尽分支无条件 `_state.update { it.copy(localServerRunning = false) }`）；对照同文件 `:796-802`（init 中 live.collect 是 live!=null 时唯一权威通道）、`:1120-1122`（D-A-486 仅在无 live 通道才写乐观 true）、`server/android/.../service/ServerLiveState.kt:20`（`asStateFlow` 仅值变化时发射）。
+- 现象：COMBINED 模式下生产运行时 `runtime.localServerRunning != null`（`AndroidModeRuntime.kt:38` 桥接 `ServerLiveState.running`）。服务已成功绑定 loopback socket（`markRunning()` 写 true、collect 已把 VM 置 true），若 `probeLoopback` 的 10 次 `checkServer`（:1176，300ms/次）因 HTTP 层瞬时故障 / metadata 路由超时全部失败，:1211 把 VM 的 `localServerRunning` 直接写成 false，绕过「live 流是运行事实唯一权威」。此时服务 socket 仍在监听、`ServerLiveState.running` 仍 true。
+- 为何是真 bug：StateFlow 相等去重 + collect 单向订阅意味着服务端此后再 `markRunning()`（如重试 START 命中 `handleStart` 的 RUNNING 早返回 `OpenchatServerService.kt:136-140`，写 true→true 不发射）不会再给 VM 纠正事件，`localServerRunning` 永久卡在 false；`ServerHostScreen` 经 `serverHostFactsFor(state)` 持续渲染 `NOT_STARTED`「未监听任何端口」，而端口实际在监听。这是 D-A-486 决策「有 live 通道时只信服务报告」的不变量破口——停止 / 回滚 / 启动失败三条 false 写入都已在 D-A-483/486 收口，唯独异步 probe 失败仍是 D-A-479 时代为无-live fake 设计的直接写入。方向是低报（AC-24 禁止的是虚报），但因不可自愈而构成真实可用性缺陷；若裁定「探测失败即视为不可用、低报可接受」则记为设计权衡——请明确裁定，不自行取舍。
+- 具体修复（零契约）：把 :1211 改为与 :1120 对称——仅当 `modeRuntime?.localServerRunning == null`（无 live 权威通道）时才写 `localServerRunning=false`；有 live 通道时 probe 失败只 `failMode(...)` 报告失败，运行事实继续由 collect 唯一决定（socket 确实在监听就保持 true）。既有无-live 用例 `a failed loopback probe stops claiming a listening combined server`（:394-411）因注入的是无 live 的 `RecordingModeRuntime()` 仍会通过，语义不受伤。
+- 建议负向验证单测：`ModeSwitchServerTest` 新增 1 项——注入 `live = ObservedStateFlow(true)`（服务已绑定）+ `FailingProbes`，选 COMBINED，等 `modeInit=FAILED`，断言 `state.localServerRunning == true` 且 `ServerHostFacts.of(plan, running=true).listeningAddress` 仍命名 127.0.0.1 地址；负向恢复无条件写 false → 该用例变红。既有的 bind-failure（:438-460）与 STOP（:413-436）用例保持绿。
+
+**NIT（不阻断，登记供裁决）—— D-A-484 源码文本守卫的脆弱性**
+- file:line：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt:74-75`（`ServerHostPresentationWiringTest`）。
+- 现象：`shouldContain "serverHostFactsFor(state)"` 只要全文件任意处（含注释 / 字符串字面量）出现即可通过，无法证明真正调用点存在；`shouldNotContain "ServerHostFacts.of("` 可被 `ServerHostFacts.of (`（加空格）或 `import ServerHostFacts.Companion.of` 后裸 `of(...)` 绕过。当前源码无实际绕过、无误伤，故不构成现存缺陷；工程无 Compose UI 测试设施，源码守卫是权宜之计。若要加固，改用忽略空白的正则或 AST 级检查。仅登记，不建议本轮动工。
+
+**去重提醒**：D-A-483 live 流写入点、D-A-484 UI 接线守卫、D-A-485 rollback 回归锁、D-A-486 乐观 true 条件化均已审过闭合，勿重复；`handleRestart`（`OpenchatServerService.kt:203-227`）未立即 `markStopped` 的瞬态虚报（handleStart 总收尾、失败即自愈）、collect 异步启动的低报窗口、probe 失败在低报方向的权衡——均为已甄别的设计权衡，勿作为新缺陷重复报。SUGGESTION-1 与 NIT 已交接，下轮先验证是否闭合再找新面。

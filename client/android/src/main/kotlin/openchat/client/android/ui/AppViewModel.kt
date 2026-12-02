@@ -1113,7 +1113,13 @@ class AppViewModel(
         }
         // D-A-478: only a start/restart that returned no error may be reported as a
         // listening server; the seeded cold-start plan alone is not evidence.
-        _state.update { it.copy(localServerRunning = true) }
+        // D-A-486: when the service publishes a live fact, only its report may claim a
+        // listener. An accepted start intent is not evidence, and a bind failure writes
+        // the same `false` the StateFlow already held, so a pre-claimed `true` could
+        // never be retracted. Without a live channel (JVM fakes) keep D-A-478.
+        if (runtime.localServerRunning == null) {
+            _state.update { it.copy(localServerRunning = true) }
+        }
         recordModeStatus("${mode.label}：已请求启动手机服务器（$bindHost:$port）")
         val loopback = plan.loopbackBaseUrl
         if (plan.clientEnabled && loopback != null) {

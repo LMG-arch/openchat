@@ -1136,3 +1136,14 @@
 - **问题 / 决定**：审查交接候选——切换运行模式同步失败后 `rollbackMode` 恢复 plan / screen / metadata 但不写 `localServerRunning`。甄别结论：这是正确语义，切换失败不证明上一个已确认监听器消失，运行事实继续由 D-A-483 服务 live 流唯一权威；`modeInit` 由随后 `failMode` 统一置 FAILED。不新增生产逻辑，只加回归锁。详见 `docs/decisions-auto.md` D-A-485。
 - **判据**：`ModeSwitchServerTest` 新增 2 项（已确认 SERVER_ONLY 运行后切 COMBINED 失败 → 仍显示 `0.0.0.0` 通配 + 局域网，不采纳目标回环地址；服务已报告停止后同场景 → 回滚后 `NOT_STARTED`，不复活地址）；定向 **24 / 0 / 0**（`da485-target.log`）；先红后绿两向：rollback 追加 `localServerRunning=false` → 恰 **1 FAILED / 24**（`da485-negative1.log`），不回滚 plan → **10 FAILED / 24**（`da485-negative2.log`），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client 测试结果 XML 合计 **366 / 0 / 0**（`da485-full.log`）。
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动，生产代码零改动。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da485-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 扫描面 1031 文件零命中、CK-14 OK）；首轮 `da485-dc.log` 为宿主 `git` 子进程 `0xC0000142` 瞬时假红，按既往口径弃用。
+- **D-A-485 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 以 `2cf5ba9` / `6bea8dd` / `bbcfb10` / `e379c16` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+
+## 2026-12-02 D-A-486 绑定失败后乐观监听事实无法被收回（无 T 编号，Android 客户端；AC-24 / D-A-478 / D-A-483 同族）
+- **问题**：`AppViewModel.selectMode` 在 `startLocalServer` 返回 null 后无条件置 `localServerRunning=true`；服务随后绑定失败走 `enterFailed` → `ServerLiveState.markStopped()` 时流值 `false → false` 被 `StateFlow` 去重不发射，`init` 的 `collect` 收不到纠正，UI 永久虚报「监听中」，违反 AC-24（端口占用 / 地址无效 / 模块未装配均可达）。
+- **修复**：仅当 `runtime.localServerRunning == null`（JVM 假运行时无 live 权威通道）保留 D-A-478 乐观 true；有 live 通道时只信服务真实报告。生产改动仅 `AppViewModel.kt` 一处条件化。
+- **测试夹具**：改用 `ObservedStateFlow`（包装 `MutableStateFlow` + 订阅计数），先等收集器建立再发启动意图，消除 `init` 收集与测试线程的调度竞态（首版负向曾被竞态掩盖为虚假保证）。
+- **判据**：`ModeSwitchServerTest` 24 → **25**；定向 **25 / 0 / 0**（`da486-target.log`）；负向恢复无条件 true → 恰 **1 FAILED / 25**（`da486-negative.log`，备份 `cmp RESTORED_IDENTICAL`）；全模块 **367 / 0 / 0**、BUILD SUCCESSFUL（`da486-full.log`）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da486-dc3.log`；unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。dc1（199 failed）与 dc2（60 failed，且被后台 10 分钟时限中止后仍写入）逐条核对全部为 `3221225794`（0xC0000142）宿主 git 子进程夹具故障，按既往口径弃用。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。决策已补录 `docs/decisions-auto.md`。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
