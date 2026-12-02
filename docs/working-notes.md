@@ -13530,3 +13530,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 定向 **25 / 0 / 0**（`da486-target.log` EXIT=0）；**先红后绿**：恢复无条件 true → 恰 **1 FAILED / 25**，失败用例即新增项（`da486-negative.log` EXIT=1），备份还原 `cmp RESTORED_IDENTICAL`。全模块 **367 / 0 / 0**（366 → +1）、BUILD SUCCESSFUL（`da486-full.log` EXIT=0）。
 - 门禁 `run-devcheck-da486.sh` 后台运行中 → `D:/work/toolchain/tmp/da486-dc.log`。
 - 首轮门禁 `da486-dc.log` **EXIT=4**：unit 974 / **199 failed**，全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 报错项为负向自测探针 `server/sample/Bad.kt`（当前不存在、无 git 记录、工作树干净）。与 D-A-483/484/485 同型宿主瞬时假红，按既往口径弃用，已用 `run-devcheck-da486-dc2.sh` 后台重跑 → `D:/work/toolchain/tmp/da486-dc2.log`（2026-12-02 11:3x 起）。
+- `da486-dc2.log` 在后台 10 分钟时限处被宿主中止（无 `EXIT=`，unit 阶段仍在跑且已出现同型 0xC0000142 失败），已确认无残留 `openchatctl` python 进程；改用 `run-devcheck-da486-dc3.sh`、后台时限 30 分钟重跑 → `D:/work/toolchain/tmp/da486-dc3.log`。
