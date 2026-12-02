@@ -13957,3 +13957,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 ### 2026-12-03 D-A-512 收口
 - 门禁 `da512-dc3.log` ALL 13 GREEN / EXIT=0（unit 985/0）。首跑 `da512-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502/509 同型）；`da512-dc2.log` 被后台时限截断无 EXIT，均弃用。合并：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-513：继续排查 `AppViewModel` 其余 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）中未加 ownership 守卫的跨账号写回，先坐实一个可复现竞态再修。
+- **D-A-512 合并哈希补记**：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 `develop`，合并提交 **`3364527`**（`47184b1` 首跑抖动笔记 / `5a4ce9d` 门禁证据与进度 / 实现与判据在前序提交）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
