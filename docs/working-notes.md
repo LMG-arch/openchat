@@ -13696,3 +13696,22 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **实现与判据（2026-12-02）**：ServerLiveState 增 `failure` 流 + `markFailed`；enterFailed 改调；ModeRuntime 增 `localServerFailure`（默认 null）；AndroidModeRuntime 桥接；AppViewModel.init 订阅并 failMode。`ServerLiveStateTest` 4 / `ModeSwitchServerTest` 27 定向全绿（`da494-target2.log` EXIT=0）；负向删订阅 → 恰 1 FAILED / 27（`da494-negative.log` EXIT=1），`cmp RESTORED_IDENTICAL`；全模块 server **123 / 0 / 0**、client **385 / 0 / 0**、assembleDebug BUILD SUCCESSFUL（`da494-full.log` EXIT=0）。实现 + 判据提交 `9cc2457`。
 - **门禁**：首跑 `da494-dc.log` 在测试阶段被后台 10 分钟上限截断（无 `EXIT=` 行，末行为测试点串），按既往口径弃用；重跑 `da494-dc-rerun.log` **ALL 13 STAGES GREEN / EXIT=0**（unit 974/0、contract 23/0、契约 144 文件、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
+- **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a494-start-failure-signal` 经 `--no-ff` 合回 `develop`，合并提交 **`a3570d0`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：审查交接未坐实面（其它纯函数守卫负向自证强度、`serverRunStatusFor` 之外异步回调覆盖的 UI 文案派生点），或新一轮增量审查。
+
+## 2026-12-02 D-A-495 同一失败原因重试不再回流 UI（无 T 编号，Android 客户端 + 手机服务器；AC-24 / D-A-494 同族）
+- **可复现缺陷**：D-A-494 用 `StateFlow<String?>` 发布失败原因。首次启动失败 → `modeInit=FAILED`；用户重试 → `selectMode` 置 `modeInit=STARTING`，服务再次以**相同原因**失败 → `markFailed` 写入相同字符串，StateFlow 相等去重不发射 → UI 永久停在「初始化中」，与 D-A-494 要修的现象同型。服务在两次尝试之间不清理 failure（`enterFailed` 只写 reason，`markStopped` 不在失败路径）。
+- **决定（最保守）**：`ServerLiveState` 新增 `clearFailure()`（只把 failure 置 null，不动 running，因为 running 只由已绑定 socket 决定）；`OpenchatServerService.handleStart` 入口调用它（`handleRestart` 复用 `handleStart` 故同样覆盖）。这样每次新尝试都先发 null 再发 reason，相同原因也能被收集器重新观测。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT。
+- **判据计划**：`ServerLiveStateTest` +1（markFailed → clearFailure null → 相同 markFailed 再次非空）；`ModeSwitchServerTest` +1（两次相同失败原因：第一次 FAILED，重试先清后同因 → 仍 FAILED 且消息含原因，不卡 STARTING）；服务源码守卫 1 项（`handleStart` 体必须调用 `ServerLiveState.clearFailure()`）。
+- **下一步**：实现 → 定向 → 负向（删服务 clearFailure）→ 全模块 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-495 实现与判据证据（全模块 / 门禁进行中）
+- `ServerLiveState.clearFailure()`（只清 failure，不动 running）；`OpenchatServerService.handleStart` 入口调用，`handleRestart` 复用 handleStart 故两类新尝试均覆盖。
+- `ServerLiveStateTest` +1（markFailed 同因 → clearFailure null → 同因 markFailed 再次非空，running 仍 false）；`ModeSwitchServerTest` 27 → 28（两次相同失败原因：首次 FAILED，重试清后同因仍 FAILED 且消息含原因）；新增 `OpenchatServerServiceSourceTest` 2 项（handleStart 必须在首个 `enterFailed(` 前调用 clearFailure；无 clear 的 handleStart 被拒）。
+- 定向 `ServerLiveStateTest` / `OpenchatServerServiceSourceTest` / `ModeSwitchServerTest` EXIT=0（`da495-target.log`）；**先红后绿**：删除服务 `clearFailure()` 调用 → 恰 **1 FAILED / 126**（`OpenchatServerServiceSourceTest > handleStart clears ...`，EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- 决策 D-A-495 已写入 `docs/decisions-auto.md`。下一步：全模块 + `dev check` → 文档/进度 → commit → `--no-ff` 合回 develop。
+
+### 2026-12-02 D-A-495 全模块证据（门禁 da495-dc 运行中）
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da495-full.log` EXIT=0，1m30s）；client debug 单测 XML **386 / 0 / 0**（385 → +1 ModeSwitchServerTest），server debug XML **126 / 0 / 0**（123 → +3：ServerLiveStateTest +1、OpenchatServerServiceSourceTest +2）。
+- 环境教训：本仓**无 `gradlew`**，必须用 `D:/tools/gradle-8.14.2/bin/gradle`（首次误用 `./gradlew` 得 EXIT=127，日志已覆盖重跑）。
+- 待办：`dev check`（`da495-dc.log`）→ 决策/进度 → commit → `--no-ff` 合回 develop。
+- **D-A-495 门禁通过（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`，13 PASS 零 FAIL）。下一步：进度已更新 → commit → `--no-ff` 合回 develop。

@@ -457,6 +457,38 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a retry that fails for the same reason still reaches the failure page`(): Unit = runBlocking {
+        // D-A495: the retry enters STARTING, and the service clears the previous reason
+        // before attempting again. Without that clear the identical reason is deduped by
+        // the StateFlow and the page would stay on "初始化中" forever.
+        val live = MutableStateFlow(false)
+        val failures = MutableStateFlow<String?>(null)
+        val runtime = RecordingModeRuntime(live = live, failures = failures)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        failures.value = "端口已被占用"
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        vm.state.value.modeInit shouldBe ModeInitStatus.STARTING
+        // What the service now does on accepting a new attempt: clear at the start, then
+        // fail for the same cause after the socket attempt. The collector must actually
+        // observe the cleared value, otherwise the flow coalesces null + same reason and
+        // dedupes the retry — the exact bug this test covers.
+        failures.value = null
+        delay(100)
+        failures.value = "端口已被占用"
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        vm.state.value.localServerRunning shouldBe false
+        val message = vm.state.value.modeMessage
+        message.shouldBeInstanceOf<UiState.Failure>()
+        message.message.contains("端口已被占用") shouldBe true
+        serverRunStatusFor(vm.state.value) shouldBe ModeInitStatus.FAILED.label
+    }
+
+    @Test
     fun `a bind failure cannot leave an optimistic listening claim behind`(): Unit = runBlocking {
         // D-A-486: the service owns the live fact and stays `false` while a bind fails.
         // Its markStopped writes the same value `false` the StateFlow already held, so no

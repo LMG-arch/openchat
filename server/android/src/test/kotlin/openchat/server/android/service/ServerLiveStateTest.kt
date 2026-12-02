@@ -42,6 +42,24 @@ class ServerLiveStateTest {
     }
 
     @Test
+    fun `a retry that fails for the same reason is observable again`() {
+        // D-A495: a StateFlow drops an equal write. The service clears the previous
+        // reason when it accepts a new start, so a retry failing for the same cause is
+        // still published instead of leaving the page on the transient starting label.
+        ServerLiveState.markStopped()
+        ServerLiveState.markFailed("端口已被占用")
+        ServerLiveState.failure.value shouldBe "端口已被占用"
+
+        ServerLiveState.clearFailure()
+        ServerLiveState.failure.value shouldBe null
+        // Clearing a failure is not a stop; only a bound socket decides liveness.
+        ServerLiveState.running.value shouldBe false
+
+        ServerLiveState.markFailed("端口已被占用")
+        ServerLiveState.failure.value shouldBe "端口已被占用"
+    }
+
+    @Test
     fun `an explicit stop clears an earlier failure`() {
         ServerLiveState.markFailed("端口已被占用")
 

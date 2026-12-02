@@ -1197,3 +1197,10 @@
 - **判据**：`ServerLiveStateTest` 1 → 4；`ModeSwitchServerTest` 26 → 27（SERVER_ONLY 注入失败原因 → FAILED + 消息含原因 + 状态派生「启动失败」）；定向 27 / 0 / 0 + 4 / 0 / 0（`da494-target*.log` EXIT=0）；先红后绿删除 init 订阅 → 恰 1 FAILED / 27（`da494-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 server **123 / 0 / 0**、client **385 / 0 / 0**、assembleDebug BUILD SUCCESSFUL（`da494-full.log` EXIT=0）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da494-dc-rerun.log`；unit 974/0、contract 23/0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）；首跑 `da494-dc.log` 被后台 10 分钟上限截断，按既往口径弃用。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-494 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a494-start-failure-signal` 以 `6daf6ef`（计划）/ `9cc2457`（实现与判据）/ `bef5772`（决策与定向证据）/ `42863fb`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`a3570d0`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+
+## 2026-12-02 D-A-495 同一失败原因重试不再回流 UI（无 T 编号，Android 客户端 + 手机服务器；AC-24 / D-A-494 同族）
+- **问题 / 决定**：D-A-494 用 `StateFlow<String?>` 发布失败原因。首次启动失败 → `modeInit=FAILED`；重试 → `selectMode` 置 STARTING，服务再次以**相同原因**失败 → `markFailed` 写入相同字符串，StateFlow 相等去重不发射 → UI 永久停在「初始化中」。`ServerLiveState` 新增 `clearFailure()`（只清 failure，不动 running）；`OpenchatServerService.handleStart` 入口调用（`handleRestart` 复用 handleStart 同样覆盖），每次新尝试先发 null 再发 reason。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-495。
+- **判据**：`ServerLiveStateTest` 1 → 4（+1 重试同因）；`ModeSwitchServerTest` 27 → 28（两次相同失败原因不卡 STARTING）；新增 `OpenchatServerServiceSourceTest` 2 项（handleStart 必须在首个 `enterFailed(` 前调用 clearFailure）；定向 EXIT=0（`da495-target.log`）；先红后绿删除服务 `clearFailure()` 调用 → 恰 **1 FAILED / 126**（`da495-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- **全模块 / 门禁**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da495-full.log` EXIT=0）；client debug XML **386 / 0 / 0**（385 → +1），server debug XML **126 / 0 / 0**（123 → +3）；`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da495-dc.log`；13 阶段逐段 PASS、零 FAIL）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
