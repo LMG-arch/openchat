@@ -1399,7 +1399,8 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
     val facts = serverHostFactsFor(state)
     val startServer = rememberServerStartAction(vm, plan.mode)
     PageColumn(title = "手机服务器") {
-        LabeledValue("运行状态", state.modeInit.label)
+        val runStatus = serverRunStatusFor(state)
+        LabeledValue("运行状态", runStatus)
         LabeledValue("运行模式", plan.mode.label)
         LabeledValue("监听地址", facts.listeningAddress)
         LabeledValue("访问范围", facts.reach)

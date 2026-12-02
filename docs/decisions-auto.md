@@ -6141,3 +6141,11 @@
 - **判据实测（2026-12-02）**：定向 `ServerHostPresentation*` **9 / 0 / 0**（`D:/work/toolchain/tmp/da488-target.log` EXIT=0：Presentation 4 + Wiring 5）；**先红后绿两向**：① `OpenchatRoot` 唯一调用点改为全限定 `ServerHostFacts.of(...)` → 源码守卫用例恰 **1 FAILED / 5**（EXIT=1）；② 改为 `serverHostFactsFor (state)`（名与括号间加空格）→ 恰 **1 FAILED / 5**（EXIT=1）；两次备份还原 `cmp` **RESTORED_IDENTICAL**。
 - **全模块实测（2026-12-02）**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`D:/work/toolchain/tmp/da488-full.log` EXIT=0）；client 单测 XML 合计 debug / release 各 **372 / 0 / 0**（368 → +4）。
 - **门禁实测（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da488-dc.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 **135 路由 / 63 CLI**、CK-08 **706 文件**、CK-13 扫描面 **1031 文件**零命中、CK-14 OK）。
+
+## D-A-489 通知 STOP 后手机服务器页「运行状态」仍显示就绪（2026-12-02，无 T 编号，Android 客户端；AC-24 / D-A-483 同族）
+
+- **问题**：`ServerHostScreen` 的「运行状态」行直接使用 `state.modeInit.label`（`OpenchatRoot.kt:1402`）。D-A-483 的 live 流只同步 `localServerRunning`：常驻通知 STOP 或服务异常停止后，事实视图已正确显示「未监听任何端口」（`NOT_STARTED`），但 `modeInit` 仍保持 `READY`，同一页面同时出现「运行状态 就绪」与「监听地址 未启动」——互相矛盾的状态陈述，构成 AC-24 意义上的虚报。
+- **决定（最保守，UI 纯派生，零状态写入）**：新增纯函数 `serverRunStatusFor(state)`：当运行计划启动本地服务、`localServerRunning == false` 且 `modeInit == READY` 时返回「未运行」；其余一律保留 `modeInit.label`（FAILED / STARTING / IDLE 语义不变）。`OpenchatRoot` 唯一接线点改用该 helper。不新增状态字段、不修改 `modeInit`（避免为已被 live 流覆盖的事实引入第二写者）。
+- **依据**：AC-24「不得虚报运行状态」；`localServerRunning` 已由 D-A-483/486/487 确立为运行事实的唯一权威，表现层应与该事实一致，而非独立读取可能过期的初始化状态。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **边界**：`client/android/.../ui/ServerHostPresentation.kt`（+helper）、`OpenchatRoot.kt`（接线一行）、`ServerHostPresentationTest.kt`（+4 派生用例，源码守卫扩展为：`serverRunStatusFor(state)` 恰 1 处、`state.modeInit.label` 仅允许出现 1 次即模式选择页）。
+- **判据实测（2026-12-02）**：定向 `ServerHostPresentationTest` **8 / 0 / 0**（`D:/work/toolchain/tmp/da489-target.log` EXIT=0）；**先红后绿**：helper 退化为直接返回 `state.modeInit.label` → 恰 **1 FAILED / 8**，失败用例名 `a stopped server never keeps a stale ready status`（`da489-negative.log` EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。全模块与 `dev check` 随后运行（`da489-full.log` / `da489-dc.log`）。

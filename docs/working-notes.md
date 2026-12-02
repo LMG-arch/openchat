@@ -13587,3 +13587,10 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **问题**：`ServerHostScreen` 的「运行状态」直接用 `state.modeInit.label`（`OpenchatRoot.kt:1402`）。D-A-483 只同步 `localServerRunning`：常驻通知 STOP / 服务异常停止后 live=false、监听地址显示 NOT_STARTED，但 `modeInit` 仍是 READY，同一页出现「运行状态 就绪」与「监听地址 未启动」并存——AC-24 虚报。
 - **决定（最保守，UI 纯派生，零状态写入）**：新增 `serverRunStatusFor(state)`：当 plan 启动本地服务、`localServerRunning=false` 且 `modeInit==READY` 时返回「未运行」，其余保持 `modeInit.label`（FAILED / STARTING / IDLE 语义不变）；`OpenchatRoot` 唯一接线点改用该 helper，并扩展源码守卫要求 helper 恰 1 次、`state.modeInit.label` 仅允许出现 1 次（ModeSelection）。
 - **下一步**：实现 + 4 项派生用例 → 定向 → 负向（helper 退化为直返 label）→ 全模块 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-489 实现与定向证据（全模块 / 门禁进行中）
+- `serverRunStatusFor(state)` 已实现：启动本地服务 + `localServerRunning=false` + `modeInit==READY` → 「未运行」，其余保留 `modeInit.label`；`OpenchatRoot.ServerHostScreen` 接线。
+- 4 项派生用例 + 源码守卫扩展（`serverRunStatusFor(state)` 恰 1 处；`state.modeInit.label` 恰 1 处仅模式选择页）。
+- 定向 **8 / 0 / 0**（`da489-target.log` EXIT=0）；**先红后绿**：helper 退化直返 label → 恰 **1 FAILED / 8**（`da489-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- 决策 D-A-489 已写入 `docs/decisions-auto.md`。全模块 + `dev check` 后台运行中（`run-da489-full-and-check.sh` → `da489-full.log` / `da489-dc.log`）。
+- **下一步**：门禁绿 → 更新 decisions / 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
