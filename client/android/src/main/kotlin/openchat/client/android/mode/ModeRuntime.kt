@@ -32,4 +32,12 @@ interface ModeRuntime {
      */
     val localServerRunning: StateFlow<Boolean>?
         get() = null
+
+    /**
+     * Reason for the latest failed service start (D-A494), or null when the runtime cannot
+     * observe failures (tests, platforms without the phone server). Needed because a
+     * boolean live fact cannot tell "still starting" from "start already failed".
+     */
+    val localServerFailure: StateFlow<String?>?
+        get() = null
 }

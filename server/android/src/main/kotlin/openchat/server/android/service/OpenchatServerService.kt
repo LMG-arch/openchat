@@ -273,7 +273,9 @@ class OpenchatServerService : Service() {
     private fun enterFailed(reason: String) {
         runtime.stop()
         // D-A-483: a bind failure must retract any optimistic "start accepted" claim.
-        ServerLiveState.markStopped()
+        // D-A-494: a boolean cannot distinguish this failure from a pending start, so
+        // publish the reason for the in-app status page instead of only the notification.
+        ServerLiveState.markFailed(reason)
         when (lifecycle.state.phase) {
             ServerPhase.STARTING -> lifecycle.startFailed(reason)
             ServerPhase.RUNNING -> lifecycle.crash(reason)

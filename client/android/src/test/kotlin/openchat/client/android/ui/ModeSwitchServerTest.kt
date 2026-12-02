@@ -436,6 +436,27 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a service-side start failure reaches the server page`(): Unit = runBlocking {
+        // D-A-494: SERVER_ONLY never probes the loopback endpoint, so before this signal
+        // the page stayed on "初始化中" forever while only the notification named the
+        // failure. The service publishes the reason; the view model must render it.
+        val live = MutableStateFlow(false)
+        val failures = MutableStateFlow<String?>(null)
+        val runtime = RecordingModeRuntime(live = live, failures = failures)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.SERVER_ONLY)
+        failures.value = "端口已被占用"
+        withTimeout(20_000) { while (vm.state.value.modeInit != ModeInitStatus.FAILED) delay(10) }
+
+        vm.state.value.localServerRunning shouldBe false
+        val message = vm.state.value.modeMessage
+        message.shouldBeInstanceOf<UiState.Failure>()
+        message.message.contains("端口已被占用") shouldBe true
+        serverRunStatusFor(vm.state.value) shouldBe ModeInitStatus.FAILED.label
+    }
+
+    @Test
     fun `a bind failure cannot leave an optimistic listening claim behind`(): Unit = runBlocking {
         // D-A-486: the service owns the live fact and stays `false` while a bind fails.
         // Its markStopped writes the same value `false` the StateFlow already held, so no
@@ -585,8 +606,10 @@ class ModeSwitchServerTest {
         private val restartError: String? = null,
         private val stopError: String? = null,
         private val live: StateFlow<Boolean>? = null,
+        private val failures: StateFlow<String?>? = null,
     ) : ModeRuntime {
         override val localServerRunning: StateFlow<Boolean>? get() = live
+        override val localServerFailure: StateFlow<String?>? get() = failures
 
         var started: Int = 0
             private set
