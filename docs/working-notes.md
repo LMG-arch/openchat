@@ -13875,3 +13875,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-506 实现**：`AppState.serviceFailureMessage` 新增（:197）；live 清页改为单 update（`stale` + 页 + 记忆同清）；失败收集器守卫与全部写并入单 update，`applied` 每 CAS 尝试重置；`selectMode`/`stopLocalServer` 清除改 state 更新并纳入主 copy。测试 30→32（`BlockingStatusStore` 交错 + 探针失败不被误清）。负向恰 1 FAILED/32，`cmp` 一致；全模块 393/0/0。
 - **门禁首跑 EXIT=4**：release 单测既有 `delay(50)` 订阅等待偶发假红（非本次生产改动）→ 改 `withTimeout` 等待 `localServerRunning`；release 定向 EXIT=0。`da506-dc2.log` 复跑中。
 - **下一步**：门禁绿后补结果 → 进度表 → commit → `--no-ff` 合 develop → 补合并哈希。
+### 2026-12-03 D-A-506 收口
+- 门禁 `da506-dc2.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并：`feature/T-P8-08-d-a506-failure-atomic` 经 `--no-ff` 合回 develop，合并提交 **`385ef98`**（`79e0e0f` 笔记 / `80a4c7c` 实现 / `f8e9c6f` release 时序加固 / `99f5ff2` 决策 / `556de4c` 门禁与进度）。工作树零未提交。
+- **下一任务仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一候选 D-A-507：账号级 `UiState` 字段登出 / 切号清理全量对齐审计（D-A-505 只补了 `auth`）。
