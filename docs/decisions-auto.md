@@ -6353,3 +6353,7 @@
 - **判据实测（2026-12-03）**：`AuthResidualStateTest` 6 → **7 / 0**。新增用例：假 media gateway 上传即成功，`MessageSendGateway.sendMessage` 用不可取消的 `suspendCoroutine` 在独立线程等待 release（模拟「响应先于取消提交」），进入后 `switchAccount(bob)` 再 release；断言新账号 `imageAction == null`、`outgoing` 空、`sending` / `uploadingImages` false。定向 **7 / 0 / 0**（`da510-target.log` EXIT=0）。**先红后绿**：临时删除 image 批次三处守卫 → 恰 **1 FAILED / 7**（正是新用例，EXIT=1，实际值为 `Content(已发送 1 张图片)`），备份恢复后 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da510-full.log` EXIT=0），client debug XML **398 / 0 / 0**（397 → +1）。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-510 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da510-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`）。日志中 CK-02 / CK-08 / privacy 的 FAILED 行为负向夹具，最终判定 GREEN。
+- 定向 `AuthResidualStateTest` **7 / 0 / 0**（`da510-target.log` EXIT=0）；负向恰 1 FAILED / 7；全模块 `da510-full.log` EXIT=0、client debug XML **398 / 0 / 0**。

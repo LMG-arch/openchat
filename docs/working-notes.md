@@ -13935,3 +13935,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 **去重提醒**：本轮已交接 `failLocalAuth` 7 分支守卫遗漏；auth 残留（D-A-505/509）、D-A-498 TOCTOU（D-A-506）、账号级字段全量对齐（D-A-507）、D-A-508 成功路径二次守卫、两个 Python 守卫测试均判定闭合勿重复。既往全部已判定项（stale-response 全家族、data/ 存储、符号链接守卫、身份写盘、成功审计、data root、会话恢复、治理两步写、restoreStoredSession、ServerHostFacts/Lexer、通知家族、模式切换回滚家族、profileDraft/momentDetailParent 排除）勿重复。下轮候选（未坐实）：D-A-510 合回 develop 后先验闭合；`failLocalAuth` 之外其它失败分支令牌守卫；`abandonLateAuth` :1494→:1498 的 check-then-act 残余竞态（窗口极小、无法稳定复现，按残余风险登记）。
 - **D-A-510 实现**：新增 `ownsMediaBatch(accountKey, conversationId)`；image / voice 两批 onState 写入按 `current` 判定，send 返回后与最终收尾前各校验，未归属即静默结束。判据 `AuthResidualStateTest` 6→7（不可取消 `suspendCoroutine` 假 sender + 切号）。定向 7/0；负向删三处守卫 → 恰 1 FAILED/7（实际 `Content(已发送 1 张图片)`）；全模块 398/0/0。门禁 `da510-dc.log` 后台运行中。
 - **下一步**：门禁绿后补记 → 进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-510 门禁（2026-12-03）**：`da510-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。定向 7/0、全模块 398/0/0。
