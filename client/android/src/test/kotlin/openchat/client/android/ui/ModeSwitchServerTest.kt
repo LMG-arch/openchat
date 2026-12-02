@@ -630,8 +630,10 @@ class ModeSwitchServerTest {
         val runtime = RecordingModeRuntime(live = live)
         val vm = viewModel(runtime, probes = FailingProbes)
         withTimeout(5_000) { while (live.collectors.get() == 0) delay(10) }
-        delay(50)
-        // The service bound the socket before the view model was built.
+        // Wait for the subscription's replay of the already-bound fact instead of sleeping
+        // a fixed 50 ms: under the release gate's parallel load that sleep occasionally
+        // elapsed before the collector was dispatched, failing this precondition (D-A-506).
+        withTimeout(20_000) { while (!vm.state.value.localServerRunning) delay(10) }
         vm.state.value.localServerRunning shouldBe true
 
         vm.selectMode(AppRunMode.COMBINED)
