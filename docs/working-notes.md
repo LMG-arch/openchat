@@ -13969,3 +13969,7 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-513 门禁首跑 EXIT=4（2026-12-03）**：`da513-dc.log` 单元阶段 985 中 109 失败，堆栈 106 处 `3221225794`（0xC0000142）git 子进程夹具故障（privacy / release / sparse / worktree 等测试），与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc2.sh` → `da513-dc2.log`。
 
 - **D-A-513 门禁二跑 EXIT=4（2026-12-03）**：`da513-dc2.log` 单元阶段 974 中 214 失败，日志含 **205** 处 `3221225794`（0xC0000142）git 子进程夹具故障；崩溃中断留下 `server/sample/Bad.kt` 残留，连带 CK-08 反模式扫描误报（工作树现已无该文件、git 干净）。与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc3.sh` → `da513-dc3.log`。
+
+### 2026-12-03 D-A-513 收口
+- 门禁 `da513-dc3.log` ALL 13 GREEN / EXIT=0（unit 985 / 0）；`da513-dc.log` / `da513-dc2.log` 均 0xC0000142 抖动弃用（dc2 另留 `server/sample/Bad.kt` 残留已消失）。
+- 下一步：提交证据 → `--no-ff` 合回 develop → 补哈希 → 继续下一候选（D-A-514：`AppViewModel` 其余 `scope.launch` 分支 ownership 守卫审计）。
