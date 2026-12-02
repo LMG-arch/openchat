@@ -1114,3 +1114,10 @@
 - 核实 `Registry.find` 以 `key` 全等匹配、服务器 profile 按同一 `key.serverId` 取、`switchTo` 用该 baseUrl 建 live，成功分支 `selectedServer` / `activeAccount` / live 同源，无跨服务器错配路径；早返回不清理 `lastActive` 维持 D-A-480 fail-closed 裁定。零代码 / 契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-482。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-482 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a482-restore-consistency`（`7e8ab77` 甄别笔记 / `90eff4f` 决策与进度）经 `--no-ff` 合回 `develop`，合并提交 **`ea20989`**。仅文档改动，无需重跑门禁。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-483 通知 STOP / 启动失败后不得继续宣称监听（无 T 编号，Android 客户端；AC-24 同族）
+- **问题**：通知 STOP 直接投递 `ACTION_STOP` 给服务、不经 ViewModel；SERVER_ONLY 绑定失败（`enterFailed`）VM 也无从得知。两种可达路径下 `localServerRunning` 仍为 true，事实视图继续显示监听地址，违背 AC-24。
+- **实现**：`:server:android` 新增进程内 `ServerLiveState`（服务为唯一写者，绑定成功/重复启动 `markRunning`，STOP/绑定失败/销毁 `markStopped`）；`ModeRuntime` 新增默认 `localServerRunning: StateFlow<Boolean>? = null`，`AndroidModeRuntime` 返回该流；`AppViewModel.init` 订阅并同步 `state.localServerRunning`，以真实服务生命周期覆盖 D-A-478 乐观值。零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-483。
+- **判据**：新增 `ServerLiveStateTest` 1 项 + `ModeSwitchServerTest` 1 项「通知 STOP 后收回地址」；定向 41 任务 BUILD SUCCESSFUL（`da483-target.log` EXIT=0）；先红后绿删除 init 订阅 → 恰 1 FAILED（`da483-negative.log` EXIT=1）；全模块 **479 / 0 / 0**（`da483-full.log` EXIT=0）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da483-dc4.log`；unit 974/0、contract 23/0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1029 文件零命中、CK-14 OK）。dc1/dc2/dc3 均为宿主 `git` 子进程 `0xC0000142` 瞬时假红（174 → 73 → 34 递减），按既往口径弃用。
+- **D-A-483 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a483-live-server-state` 经 `--no-ff` 合回 `develop`，合并提交 **`8dc9484`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
