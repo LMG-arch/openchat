@@ -13807,3 +13807,8 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **证据更正**：上一轮笔记声称 `run-da502-dc3.sh` → `da502-dc3.log` 已重跑，但 `D:/work/toolchain/tmp/` 下无该脚本与日志；D-A-502 的最终工作树此前并无留存的全量门禁证据。
 - **本轮复跑**：`sh D:/work/toolchain/tmp/run-da502-dc4.sh`（全 3 个 `OPENCHATCTL_*` 变量齐备）→ `da502-dc4.log`：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 983 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK；CK-08 / privacy / CK-02 的 FAILED 行为负向夹具）。
 - **下一步**：commit 证据与进度 → `--no-ff` 合回 develop → 补记合并哈希 → 进入下一无 T 编号加固（审查交接候选见并行只读审查结果）。
+
+## 2026-12-03 D-A-503 API 速览三段结构守卫弱断言硬化（无 T 编号；仅测试设施）
+- **候选（可复现假绿）**：`tests/unit/test_api_index_meta_field_guard.py::test_scan_surface_is_nontrivial_and_live` 末行 `assertIn("meta", INDEX.read_text())`，其断言文案声称校验「index.md 未出现 `meta` 三段结构描述」，实际只要全文任意位置出现 `meta`（含第 70 行路由链接 `/api/server/v1/metadata`）即通过；「统一封装」行的 `data` / `meta` / `error` 三段承诺缺失时该行仍绿。
+- **决定（最保守，纯测试设施）**：新增纯函数 `three_section_problems(text)`——取首个「统一封装」行，要求同时出现「三段结构」与 `` `data` `` / `` `meta` `` / `` `error` `` 三个标签，缺一即逐项点名；测试改为对真实 `index.md` 断言 `[]`，并新增合成负向用例（缺 `error` / 缺「三段结构」/ 无该行）锁定守卫本身。不动 `overview_meta_fields` / 契约 / 文档。
+- **下一步**：实现 + 定向 `python -m unittest tests.unit.test_api_index_meta_field_guard` → 负向（恢复弱断言）→ `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
