@@ -6275,3 +6275,12 @@
 - **判据实测（2026-12-03）**：定向 `python -m unittest tests.unit.test_api_index_meta_field_guard` **4 / 0**。先红后绿：临时把 `index.md` 速览行的 `` `error` `` 段改名为 `ERRSEG` → 新判据恰 **1 FAILED / 4**（旧弱断言在同样篡改下仍绿，证明缺口真实）；`cp` 恢复后 `cmp` **RESTORED_IDENTICAL**。
 - **边界**：只改 `tests/unit/test_api_index_meta_field_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da503-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **984 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。
+
+## 2026-12-03（无 T 编号，D-A-504）索引「契约唯一真相源」声明弱断言硬化
+
+- **问题（可复现假绿）**：`tests/unit/test_api_index_link_guard.py::test_every_index_link_points_to_existing_page` 首行断言 `assertIn("contracts/", self.text)`，全文任意 `contracts/` 字样（普通链接、目录提及）即可满足；文案声称的「index.md 仍声明契约源」实际未被校验。删除第 4 行「**契约唯一真相源始终是 `contracts/`**」后守卫仍绿。
+- **我的决定（最保守，纯测试设施）**：新增纯函数 `contract_source_problems(index_text)`，正则要求同一行同时出现「契约唯一真相源」与反引号代码形态 `` `contracts/` ``；缺失即点名。真实文档断言改为 `== []`，并新增 4 组合成负向（裸目录提及 / 无代码形态 / 声明拆行 / 正常声明）锁定纯函数。
+- **依据**：第 4 行是「契约源唯一真相」的全局声明处；旧断言恒真。收窄到同一行短语 + 代码路径形态，既不依赖固定前缀措辞，又能识别真正被删除 / 拆行的声明。
+- **判据实测（2026-12-03）**：定向 `python -m unittest tests.unit.test_api_index_link_guard` **5 / 0**。先红后绿：临时把 `index.md` 第 4 行「契约唯一真相源」改为「契约来源说明」→ 恰 **1 FAILED / 5**（旧弱断言在同样篡改下仍绿）；`cp` 恢复后 `cmp` **RESTORED_IDENTICAL**。
+- **边界**：只改 `tests/unit/test_api_index_link_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da504-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。
