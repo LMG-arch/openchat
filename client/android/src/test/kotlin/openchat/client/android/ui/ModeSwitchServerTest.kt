@@ -457,6 +457,31 @@ class ModeSwitchServerTest {
     }
 
     @Test
+    fun `a start failure dispatched after switching to client-only is not shown`(): Unit = runBlocking {
+        // D-A-498: the user can leave server mode while the service is still reporting
+        // the failed attempt. The stop that the switch issues clears the service flow,
+        // but a reason already dispatched can arrive afterwards. A client-only plan
+        // promises that this device listens on nothing, so that stale reason must not
+        // repaint the page as "启动失败".
+        val live = MutableStateFlow(false)
+        val failures = MutableStateFlow<String?>(null)
+        val runtime = RecordingModeRuntime(live = live, failures = failures)
+        val vm = viewModel(runtime)
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+        vm.state.value.runModePlan.startsLocalServer shouldBe false
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+
+        failures.value = "端口已被占用"
+        delay(200)
+
+        vm.state.value.modeInit shouldBe ModeInitStatus.IDLE
+        vm.state.value.modeMessage shouldBe null
+        vm.state.value.localServerRunning shouldBe false
+        serverRunStatusFor(vm.state.value) shouldBe ModeInitStatus.IDLE.label
+    }
+
+    @Test
     fun `a retry that fails for the same reason still reaches the failure page`(): Unit = runBlocking {
         // D-A495: the retry enters STARTING, and the service clears the previous reason
         // before attempting again. Without that clear the identical reason is deduped by
