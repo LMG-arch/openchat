@@ -2187,6 +2187,19 @@ class AppViewModel(
             _state.value.chat?.conversationId == pending.conversationId &&
             _state.value.outgoing.any { it.localId == pending.localId }
 
+    /**
+     * D-A-510: a media send batch belongs to the account and conversation it
+     * was started in. Cancelling the batch is cooperative, so a response that
+     * committed just before the cancel took effect can still resume its
+     * coroutine; without this check it would write the previous account's /
+     * conversation's upload progress, outbox row and "sent" banner into the
+     * context the user has since opened.
+     */
+    private fun ownsMediaBatch(accountKey: ServerAccountKey?, conversationId: String): Boolean =
+        accountKey != null &&
+            _state.value.activeAccount?.key == accountKey &&
+            _state.value.chat?.conversationId == conversationId
+
     // ---------------------------------------------------------------- images (T-P3-02)
 
     /**
@@ -2257,6 +2270,9 @@ class AppViewModel(
     fun sendPickedImages() {
         val (server, token) = context() ?: return
         val conversation = _state.value.chat ?: return
+        // D-A-510: remember whose batch this is; every write-back below must
+        // prove it still belongs to this account and conversation.
+        val accountKey = _state.value.activeAccount?.key
         if (_state.value.uploadingImages || _state.value.sending) return
         if (imageUploadJob?.isActive == true) return
         val prepared = imageSelection.images.mapNotNull { image ->
@@ -2282,7 +2298,7 @@ class AppViewModel(
         }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                runImageUploadBatch(prepared, conversation, server, token)
+                runImageUploadBatch(prepared, conversation, server, token, accountKey)
             } finally {
                 if (imageUploadJob === coroutineContext[Job]) imageUploadJob = null
             }
@@ -2301,13 +2317,23 @@ class AppViewModel(
         conversation: ConversationSummary,
         server: ServerProfile,
         token: String,
+        accountKey: ServerAccountKey?,
     ) {
             val queue = ImageUploadQueue(
                 gateway = mediaGatewayFactory(server, token),
                 keyFactory = { id, phase -> "img-$id-$phase" },
                 onState = { id, upload ->
+                    // D-A-510: an upload progress row belongs to the batch's
+                    // account and conversation; a late callback must not add a
+                    // row to whatever chat is open now.
                     _state.update { current ->
-                        current.copy(imageUploads = current.imageUploads + (id to upload))
+                        if (current.activeAccount?.key == accountKey &&
+                            current.chat?.conversationId == conversation.conversationId
+                        ) {
+                            current.copy(imageUploads = current.imageUploads + (id to upload))
+                        } else {
+                            current
+                        }
                     }
                 },
             )
@@ -2317,6 +2343,10 @@ class AppViewModel(
             var sendFailures = 0
             steps.forEach { step ->
                 currentCoroutineContext().ensureActive()
+                // D-A-510: cancellation is cooperative. If the account or chat
+                // changed while the uploads were finishing, stop the batch here
+                // instead of sending its media into the new context.
+                if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                 val pending = OutgoingMessage(
                     localId = UuidV7.newId(),
                     conversationId = conversation.conversationId,
@@ -2338,6 +2368,9 @@ class AppViewModel(
                     markOutgoingFailed(pending.localId)
                     throw cancelled
                 }
+                // D-A-510: the response may have committed just before the
+                // cancel took effect; never write it into another account/chat.
+                if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                 when (sent) {
                     is ApiResult.Success -> _state.update { current ->
                         current.copy(
@@ -2371,6 +2404,9 @@ class AppViewModel(
                     }
                 }
             }
+            // D-A-510: everything below mutates the current context's outbox and
+            // banners; a batch whose account or chat was left must stop silently.
+            if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
             // Images that became a message leave the outbox; failures stay for retry.
             val sentMediaIds = steps.map { it.mediaId }.toSet()
             outcomes.filterIsInstance<UploadOutcome.Success>()
@@ -2524,6 +2560,9 @@ class AppViewModel(
         val conversation = _state.value.chat ?: return
         val ready = _state.value.voice as? VoiceRecordingState.Ready ?: return
         if (_state.value.voiceSending || _state.value.sending) return
+        // D-A-510: remember whose batch this is; every write-back below must
+        // prove it still belongs to this account and conversation.
+        val accountKey = _state.value.activeAccount?.key
         if (voiceUploadJob?.isActive == true) return
         val id = voiceTakeId ?: return
         val bytes = voiceTakeBytes ?: return
@@ -2534,7 +2573,7 @@ class AppViewModel(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val self = coroutineContext[Job]
             try {
-                runVoiceSendBatch(voice, conversation, server, token, bytes)
+                runVoiceSendBatch(voice, conversation, server, token, bytes, accountKey)
             } finally {
                 if (voiceUploadJob === self) voiceUploadJob = null
             }
@@ -2550,23 +2589,42 @@ class AppViewModel(
         server: ServerProfile,
         token: String,
         bytes: ByteArray,
+        accountKey: ServerAccountKey?,
     ) {
             val uploader = VoiceUploader(
                 gateway = mediaGatewayFactory(server, token),
                 keyFactory = { takeId, phase -> "voice-$takeId-$phase" },
-                onState = { upload -> _state.update { it.copy(voiceUpload = upload) } },
+                onState = { upload ->
+                    // D-A-510: upload progress belongs to the batch's account
+                    // and conversation, never to whatever page is open now.
+                    _state.update { current ->
+                        if (current.activeAccount?.key == accountKey &&
+                            current.chat?.conversationId == conversation.conversationId
+                        ) {
+                            current.copy(voiceUpload = upload)
+                        } else {
+                            current
+                        }
+                    }
+                },
             )
             when (val outcome = uploader.upload(voice)) {
-                is VoiceUploadOutcome.Failure -> _state.update {
-                    it.copy(
-                        voiceSending = false,
-                        voiceAction = UiState.Failure(
-                            outcome.code?.let { code -> "${outcome.message}（$code）" } ?: outcome.message,
-                        ),
-                    )
+                is VoiceUploadOutcome.Failure -> {
+                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
+                    _state.update {
+                        it.copy(
+                            voiceSending = false,
+                            voiceAction = UiState.Failure(
+                                outcome.code?.let { code -> "${outcome.message}（$code）" } ?: outcome.message,
+                            ),
+                        )
+                    }
                 }
                 is VoiceUploadOutcome.Success -> {
                     currentCoroutineContext().ensureActive()
+                    // D-A-510: the account or chat may have changed while the
+                    // upload was finishing; do not send the clip into it.
+                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                     voiceClips.put(outcome.mediaId, bytes)
                     val pending = OutgoingMessage(
                         localId = UuidV7.newId(),
@@ -2596,6 +2654,9 @@ class AppViewModel(
                         markOutgoingFailed(pending.localId)
                         throw cancelled
                     }
+                    // D-A-510: the response may have committed just before the
+                    // cancel took effect; never write it into another account/chat.
+                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                     when (sent) {
                         is ApiResult.Success -> {
                             voiceTakeId = null
