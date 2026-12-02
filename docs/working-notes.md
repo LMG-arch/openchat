@@ -13485,3 +13485,4 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **问题**：`OpenchatRoot.kt` 的 `ServerHostFacts.of(plan, running = state.localServerRunning)` 是 AC-24 文案的唯一接线点，但所有单测都手工调用 `of(...)` 复刻逻辑；把 `running` 删掉或改成常量时全模块单测仍全绿（虚假保证）。
 - **计划（最保守，零契约改动）**：在 `ui` 包新增纯函数 `fun serverHostFactsFor(state: AppState): ServerHostFacts = ServerHostFacts.of(state.runModePlan, running = state.localServerRunning)`（`AppState` 本身就在 ui 包，无分层反转），`OpenchatRoot` 唯一调用点改为 `serverHostFactsFor(state)`；新增单测对 `AppState` 四种组合断言事实视图（与既有 `ServerHostFactsTest` 互补，锁住「AppState → 事实」派生）；再加一条源码级守卫单测读取 `OpenchatRoot.kt` 文本，断言存在 `serverHostFactsFor(state)` 调用且不存在 `ServerHostFacts.of(` 直调，防止接线被绕过。先红后绿：删掉 helper 的 `running` 传参 / 改 `OpenchatRoot` 直调常量各跑一次。
 - **下一步**：等 D-A-483 `da483-dc4.log` 门禁通过并合回 develop 后再开分支。
+- **更正上一行**：`da483-dc4.log` **EXIT=0 / ALL 13 STAGES GREEN**（unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1029 文件零命中；日志内 CK-02/CK-13 的 FAILED 为负向自测预期输出）。决策 D-A-483 门禁实测已更新。
