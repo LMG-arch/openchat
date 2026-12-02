@@ -6284,3 +6284,12 @@
 - **判据实测（2026-12-03）**：定向 `python -m unittest tests.unit.test_api_index_link_guard` **5 / 0**。先红后绿：临时把 `index.md` 第 4 行「契约唯一真相源」改为「契约来源说明」→ 恰 **1 FAILED / 5**（旧弱断言在同样篡改下仍绿）；`cp` 恢复后 `cmp` **RESTORED_IDENTICAL**。
 - **边界**：只改 `tests/unit/test_api_index_link_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁实测**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da504-dc.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。
+
+## 2026-12-03（无 T 编号，D-A-505）登出 / 切号后登录态 `auth` 残留泄漏上一账号身份（审查交接 SUGGESTION-1）
+
+- **问题（已坐实，跨账号 PII 残留）**：登录成功把 `auth = UiState.Content(sessions.activeAccount!!)`（`AppViewModel.kt:1383` / `:1502`）。`signOut()`（:2787）与 `switchAccount()`（:2739）的 `it.copy(...)` 清空了 profile / relations / credential / conversations / messages / groups / moments 等全部账号级字段，唯独不清 `auth`；`resetTransientState()`（:744-791 唯一 `_state.update` 块）同样未清。`AuthScreen` 用 `MessageBanner(state.auth)`（`OpenchatRoot.kt:234`）渲染，`UiState.Content` 是 data class（`core/UiState.kt:14`），对 `AccountSummary` 直接输出 `toString()`，含 `ServerAccountKey(serverId, accountId)` / displayName / username。共享设备上登出后登录页即打印上一账号身份。
+- **我的决定（最保守）**：三处各补 `auth = null`——`resetTransientState()` 覆盖 signOut / switchAccount 两个入口，两处最终 copy 再做本地兜底（防未来新增入口只走 copy 不走 reset）。不改 `ownsAuth`（只拦 in-flight 登录写回）、不改登录 / 注册请求逻辑、不改 `auth` 的 Loading / Failure / Offline 语义。
+- **依据**：`auth` 是账号级 `UiState`，与 profile / credential 同批；没有任何路径需要登录页复用上一账号身份（用户名输入框是独立 `rememberSaveable` 字段）。`ownsAuth` 守卫只防迟到写回，盖不到「已完成的登录结果」这条同步残留路径，故必须在清理点显式置空。切换账号成功落 Home 时 `auth=null` 也不影响任何渲染（`auth` 只被登录页的 busy 判定与 banner 消费）。
+- **判据实测（2026-12-03）**：新增 `AuthResidualStateTest` 2 项（登录成功 `auth is Content` → `signOut()` 后 `auth == null` 且 `screen == Auth`；登录成功后 `switchAccount(bob)` 恢复会话语义 → `auth == null` 且 `screen == Home`），定向 **2 / 0 / 0**（`D:/work/toolchain/tmp/da505-target2.log` EXIT=0）。**先红后绿**：临时删除三行 `auth = null,` → 恰 **2 FAILED / 2**（EXIT=1），备份恢复后 `cmp` **RESTORED_IDENTICAL**、工作树零残留。
+- **判据设施教训（非产品缺陷）**：首个测试版本用表达式体 `fun ... () = runBlocking { ... }`，末句 `shouldBe` 返回被断值，推断出非 Unit 返回类型，JUnit 5 不识别为测试，Gradle 报 `No tests found for given includes`。改为显式 `(): Unit = runBlocking` 即恢复发现；已写入本决策避免复发。
+- **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
