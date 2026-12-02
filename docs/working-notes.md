@@ -13964,3 +13964,6 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复计划**：`Registry` 四个变更方法 `@Synchronized`（同一监视器，短临界区；与 D-A-512 SessionController 同口径），读方法不加锁（单次读一致）。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT 改动。
 - **判据计划**：新增 `RegistryConcurrencyTest`——阻塞 `putStringBestEffort` 使 addServer 停在「已读未写」，另一线程调 removeServer 后释放：加锁时 remove 阻塞至 add 完成，最终恰为 [{S2}]（S1 已删）；无锁时最终为 []（S2 丢失）。另补 addAccount 与 servers 键隔离、以及单线程语义不变的 2 项。
 - **下一步**：读 `KeyValueStore` 接口 → 写测试先红 → 加锁转绿 → 全模块 → 门禁 → 决策/进度 → commit → 合并。
+- **D-A-513 定向证据（2026-12-03）**：`RegistryConcurrencyTest` 先红（无锁，`RegistryConcurrencyTest.kt:62`，EXIT=1）→ 四个变更方法加 `@Synchronized` 后 **3 / 0 / 0**（XML tests=3 failures=0 errors=0，`da513-target.log` EXIT=0）。实现 + 判据 + 决策已提交 `4750b5c`。全模块后台运行中（`da513-full.log`）。
+- **下一步**：全模块绿 → `dev check`（`run-da513-dc.sh`）→ 证据/进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-513 门禁首跑 EXIT=4（2026-12-03）**：`da513-dc.log` 单元阶段 985 中 109 失败，堆栈 106 处 `3221225794`（0xC0000142）git 子进程夹具故障（privacy / release / sparse / worktree 等测试），与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc2.sh` → `da513-dc2.log`。
