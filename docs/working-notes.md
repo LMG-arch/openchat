@@ -13598,3 +13598,15 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **门禁通过**：`da489-dc.log` **ALL 13 STAGES GREEN / EXIT=0**（零 `[FAIL]`）。决策 / 进度已更新。
 - **下一步**：commit 文档 → `--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选；下一 T 仍为 T-P8-02（B-004 真机缺失）。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a489-run-status` 经 `--no-ff` 合回 `develop`，合并提交 **`5af3ba4`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：新一轮增量审查交接，或继续甄别 `modeInit` / `screen` 派生一致性与 governance 两步写竞态（后者 D-A-442/448 已两度判闭）。
+
+## 2026-12-02 D-A-490 运行模式选择页「初始化状态」同样虚报就绪（无 T 编号，Android 客户端；AC-24 / D-A-489 同族）
+
+- **问题**：`ModeSelectionScreen` 的「初始化状态」直接读 `state.modeInit.label`（`OpenchatRoot.kt:1348`）。通知 STOP 后 D-A-483 live 流把 `localServerRunning` 置 false，同一页「当前模式 …（本进程未启动）」与「初始化状态 就绪」并存，仍是 AC-24 虚报。D-A-489 只收口了手机服务器页。
+- **决定（最保守，复用纯派生）**：模式选择页同样改用 `serverRunStatusFor(state)`；源码守卫升级为 `serverRunStatusFor(state)` 恰 2 处（两页各一）、`state.modeInit.label` 直接读取 0 处。新增 1 项合成守卫用例锁死「只接一页」被拒。
+- **下一步**：定向 -> 负向（模式选择页退回 `state.modeInit.label` 应恰 1 FAILED）-> 全模块 -> dev check -> 决策/进度 -> commit -> 合回 develop。
+- 定向 `ServerHostPresentation*` **14 / 0 / 0**（Presentation 8 + Wiring 6，`da490-target.log` EXIT=0）；负向模式选择页退回直读 → Wiring 恰 **1 FAILED / 6**（`da490-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。决策 D-A-490 已写入 `docs/decisions-auto.md`。
+- 全模块 + `dev check` 后台运行中（`run-da490-full-and-check.sh`）。
+
+### 2026-12-02 D-A-490 首次门禁运行的 Windows 环境异常（非代码失败）
+- `da490-dc.log` 首次运行 EXIT=4：911 单测中 250 失败，失败堆栈统一为 `git init` 返回 **0xC0000142（STATUS_DLL_INIT_FAILED）**；CK-08 判到瞬时泄漏的 `server/sample/Bad.kt`（git status 现为空，文件已不存在）。判定为并发进程爆发下的 Windows 进程/DLL 初始化耗尽，非实现或契约问题。
+- 处置：全模块构建已 EXIT=0；单独重跑 `dev check`（`da490-dc-rerun.log`，后台），据其结果决定是否再诊断。若复发，先排查残留 gradle/java 进程与桌面堆，再逐阶段定位。

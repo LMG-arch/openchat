@@ -124,7 +124,7 @@ internal object ServerHostWiring {
         """(?m)^[ \t]*val[ \t]+\w+[ \t]*=[ \t]*serverHostFactsFor\([ \t]*state[ \t]*\)[ \t]*$""",
     )
 
-    /** Exactly one assignment call to the run-status helper, passed the whole state. */
+    /** Exactly two assignment calls: phone-server page and mode-selection page (D-A-490). */
     private val RUN_STATUS_CALL = Regex(
         """(?m)^[ \t]*val[ \t]+\w+[ \t]*=[ \t]*serverRunStatusFor\([ \t]*state[ \t]*\)[ \t]*$""",
     )
@@ -132,7 +132,7 @@ internal object ServerHostWiring {
     /** Any direct or aliased use of the facts type is a bypass of the helper. */
     private val FACTS_TYPE = Regex("""\bServerHostFacts\b""")
 
-    /** Only the mode-selection page may read the raw mode-init label. */
+    /** No page may read the raw mode-init label; both status rows use the helper. */
     private val RAW_MODE_INIT_LABEL = Regex("""\bstate\s*\.\s*modeInit\s*\.\s*label\b""")
 
     fun violations(source: String): List<String> {
@@ -143,15 +143,15 @@ internal object ServerHostWiring {
             problems += "expected exactly one 'val <name> = serverHostFactsFor(state)' call, found $calls"
         }
         val statusCalls = RUN_STATUS_CALL.findAll(code).count()
-        if (statusCalls != 1) {
-            problems += "expected exactly one 'val <name> = serverRunStatusFor(state)' call, found $statusCalls"
+        if (statusCalls != 2) {
+            problems += "expected exactly two 'val <name> = serverRunStatusFor(state)' calls, found $statusCalls"
         }
         if (FACTS_TYPE.containsMatchIn(code)) {
             problems += "OpenchatRoot must not reference ServerHostFacts directly (bypasses the helper)"
         }
         val rawLabels = RAW_MODE_INIT_LABEL.findAll(code).count()
-        if (rawLabels != 1) {
-            problems += "state.modeInit.label must appear exactly once (mode selection only), found $rawLabels"
+        if (rawLabels != 0) {
+            problems += "state.modeInit.label must not be read directly (both rows use the helper), found $rawLabels"
         }
         return problems
     }
@@ -219,6 +219,16 @@ class ServerHostPresentationWiringTest {
         val source = "// val facts = serverHostFactsFor(state)\nval facts = somethingElse(state)\n"
 
         ServerHostWiring.violations(source).any { it.contains("serverHostFactsFor(state)") } shouldBe true
+    }
+
+    @Test
+    fun `a single run-status call site is rejected because both pages must use it`() {
+        val source = """
+            val facts = serverHostFactsFor(state)
+            val status = serverRunStatusFor(state)
+        """.trimIndent()
+
+        ServerHostWiring.violations(source).any { it.contains("serverRunStatusFor(state)") } shouldBe true
     }
 
     @Test
