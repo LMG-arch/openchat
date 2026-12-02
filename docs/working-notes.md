@@ -13744,3 +13744,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 建议负向验证单测：`ServerHostPresentationWiringTest` 增一项——把 `val note = """abc""""` + 一行 `val facts = serverHostFactsFor(state)` + 两行 `serverRunStatusFor(state)` 喂入 `violations()`，断言 `shouldBe emptyList()`；当前实现会返回 `expected ... found 0`（先红），修复后绿。
 
 **去重提醒（勿重复报）**：Lexer B1/B2/B3/B4、D-A-493/494/495 主链、failure collect 粘性重放（agent D-A-496 在办）、AC-24 通知家族、stale-response 全家族、模式切换回滚家族、成功审计静默、data root、会话恢复、符号链接守卫、治理两步写均判定闭合/权衡/在办，勿重复。下轮候选新面（未坐实）：`ServerLiveState` 三流在进程重建后的初值一致性、其它纯函数守卫（如 ids.js / error 字段）的负向自证强度。
+
+## 2026-12-02 D-A-496 收口（续）
+- 实现已提交 `358f773`；负向实测已完成：精确匹配条件改 `if (false)` → 恰 1 FAILED / 29（`da496-negative.log` EXIT=1），恢复后 `cmp RESTORED_IDENTICAL`、工作树零改动。
+- 全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`da496-full2.log` EXIT=0）；client 387 / 0 / 0、server 126 / 0 / 0。
+- 决策已落 `docs/decisions-auto.md` D-A-496。`dev check` 重跑中（`da496-dc2.log`，后台）；绿后更新进度表 → commit → `--no-ff` 合回 develop。
+- **下一候选**：审查交接 NIT-1（`ServerHostPresentationTest.kt` `rawStringBody` 原始字符串尾引号 off-by-one：连续引号 n>3 时前 n-3 作内容、末 3 作结束符；加一项 `""abc""""` 负向/正向单测）。之后继续无 T 编号终态加固；T-P8-02 仍因 B-004 缺席不伪造。
