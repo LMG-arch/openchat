@@ -13958,3 +13958,18 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da512-dc3.log` ALL 13 GREEN / EXIT=0（unit 985/0）。首跑 `da512-dc.log` EXIT=4 为 0xC0000142 git 子进程抖动（D-A-502/509 同型）；`da512-dc2.log` 被后台时限截断无 EXIT，均弃用。合并：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - 下一候选 D-A-513：继续排查 `AppViewModel` 其余 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）中未加 ownership 守卫的跨账号写回，先坐实一个可复现竞态再修。
 - **D-A-512 合并哈希补记**：`feature/T-P8-08-d-a512-auth-signout-atomic` 经 `--no-ff` 合回 `develop`，合并提交 **`3364527`**（`47184b1` 首跑抖动笔记 / `5a4ce9d` 门禁证据与进度 / 实现与判据在前序提交）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-513 Registry 索引读-改-写跨线程丢失更新（无 T 编号；Android 客户端；D-A-512 同族）
+- **缺陷（已坐实代码面）**：`Registry.addServer` / `removeServer` / `addAccount` / `removeAccount` 均为 `read → transform → write` 多步，未加锁；`addServer` 探针在 `scope`（IO）线程回调里调用 `registry.addServer(profile)`（`AppViewModel.kt:1011`），`removeServer`（`:1064`）与 `signOut` 在 Main 线程调用。同键 `registry.servers` 并发 RMW 可丢失更新：两者同读 [S1] → add 写 [S1,S2] → remove 写 []（S2 凭空消失），或 remove 写 [] → add 写 [S1,S2]（刚删除的 S1 复活）。`KeyValueStore` 单次 put 线程安全不覆盖多步复合操作。
+- **修复计划**：`Registry` 四个变更方法 `@Synchronized`（同一监视器，短临界区；与 D-A-512 SessionController 同口径），读方法不加锁（单次读一致）。零路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT 改动。
+- **判据计划**：新增 `RegistryConcurrencyTest`——阻塞 `putStringBestEffort` 使 addServer 停在「已读未写」，另一线程调 removeServer 后释放：加锁时 remove 阻塞至 add 完成，最终恰为 [{S2}]（S1 已删）；无锁时最终为 []（S2 丢失）。另补 addAccount 与 servers 键隔离、以及单线程语义不变的 2 项。
+- **下一步**：读 `KeyValueStore` 接口 → 写测试先红 → 加锁转绿 → 全模块 → 门禁 → 决策/进度 → commit → 合并。
+- **D-A-513 定向证据（2026-12-03）**：`RegistryConcurrencyTest` 先红（无锁，`RegistryConcurrencyTest.kt:62`，EXIT=1）→ 四个变更方法加 `@Synchronized` 后 **3 / 0 / 0**（XML tests=3 failures=0 errors=0，`da513-target.log` EXIT=0）。实现 + 判据 + 决策已提交 `4750b5c`。全模块后台运行中（`da513-full.log`）。
+- **下一步**：全模块绿 → `dev check`（`run-da513-dc.sh`）→ 证据/进度 → commit → `--no-ff` 合 develop → 补哈希。
+- **D-A-513 门禁首跑 EXIT=4（2026-12-03）**：`da513-dc.log` 单元阶段 985 中 109 失败，堆栈 106 处 `3221225794`（0xC0000142）git 子进程夹具故障（privacy / release / sparse / worktree 等测试），与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc2.sh` → `da513-dc2.log`。
+
+- **D-A-513 门禁二跑 EXIT=4（2026-12-03）**：`da513-dc2.log` 单元阶段 974 中 214 失败，日志含 **205** 处 `3221225794`（0xC0000142）git 子进程夹具故障；崩溃中断留下 `server/sample/Bad.kt` 残留，连带 CK-08 反模式扫描误报（工作树现已无该文件、git 干净）。与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc3.sh` → `da513-dc3.log`。
+
+### 2026-12-03 D-A-513 收口
+- 门禁 `da513-dc3.log` ALL 13 GREEN / EXIT=0（unit 985 / 0）；`da513-dc.log` / `da513-dc2.log` 均 0xC0000142 抖动弃用（dc2 另留 `server/sample/Bad.kt` 残留已消失）。
+- 下一步：提交证据 → `--no-ff` 合回 develop → 补哈希 → 继续下一候选（D-A-514：`AppViewModel` 其余 `scope.launch` 分支 ownership 守卫审计）。

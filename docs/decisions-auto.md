@@ -6381,3 +6381,11 @@
 ### 2026-12-03 D-A-512 门禁补记
 - `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da512-dc3.log`；13 段逐段 `[PASS]`，unit **985 / 0**）。
 - 首跑 `da512-dc.log` EXIT=4：unit 985 中 88 失败，失败行全部为 git 子进程返回 `3221225794`（0xC0000142）的宿主瞬时故障（`git init` / `git ls-files` / `for-each-ref` 夹具），与 D-A-502/509 同型，按既有口径弃用；`da512-dc2.log` 因后台会话时限被截断、无 `EXIT=`，同样弃用。定向 `SessionControllerConditionalTest` **4 / 0 / 0**（`da512-target.log` EXIT=0）；负向恰 1 FAILED / 4；全模块 `da512-full.log` EXIT=0、client debug XML **403 / 0 / 0**。
+
+## 2026-12-03 D-A-513 Registry 索引读-改-写跨线程丢失更新（无 T 编号；Android 客户端；D-A-512 同族）
+- **问题**：`Registry.addServer` / `removeServer` / `addAccount` / `removeAccount` 都是「读列表 → 变换 → 写回」多步组合，`mutate()` 内无任何互斥。`addServer` 的网络探针成功回调在 `AppViewModel` 的 IO scope 上执行 `registry.addServer(profile)`（`AppViewModel.kt:1011`），而 `removeServer`（`:1064`）与登录写回在 Main 线程，二者真并行。同一 `registry.servers` 键的两次 RMW 会交错：同读 [S1] 后，add 写 [S1,S2]、remove 写 [] → S2 凭空消失；或 remove 先写 []、add 后写 [S1,S2] → 用户刚删除的 S1 复活。`KeyValueStore` 的每次 `putString` 自带线程安全，但不覆盖跨多次调用的复合操作。
+- **决定**（最保守、零契约改动）：`Registry` 的四个变更方法统一 `@Synchronized`（同一监视器，临界区仅一次读 + 一次写；与 D-A-512 SessionController 同口径）。只读方法（`servers` / `accounts` / `find` / `lastActive`）保持无锁——单次读本身一致，且不参与复合写。`setLastActive` / `clearLastActive` 是单次写不同键，纳入锁无必要性，保持原样。
+- **依据**：规格 v1.1.3 账号 / 数据隔离；冻结基线零改动。该丢失更新会直接破坏切换器可见的服务器与账号索引，属可复现的正确性缺陷而非设计权衡。
+- **判据实测（2026-12-03）**：新增 `RegistryConcurrencyTest` 3 项——(a) `BlockingPutStore` 让 `addServer(S2)` 停在「已读未写」，另一线程 `removeServer(S1)`：加锁时 remove 阻塞、最终恰 `[S2]`；无锁时 add 后写复活 S1（`[S1,S2]`）。(b) 服务器键与账号键互不影响。(c) 单线程替换 / 删除语义不变。定向 **3 / 0 / 0**（`da513-target.log` EXIT=0，XML `tests="3" failures="0" errors="0"`）。**先红后绿**：加锁前同一用例失败于 `RegistryConcurrencyTest.kt:62`（EXIT=1），加锁后转绿。
+- **边界**：只改 `client/android/.../data/Registry.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **门禁**：`dev check` 结果见收口补记。
