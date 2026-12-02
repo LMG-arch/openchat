@@ -13858,3 +13858,10 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复**：三处 copy 各补 `auth = null`（`resetTransientState` 覆盖 signOut / switchAccount 两个入口，两处最终 copy 再做本地兜底）；不改 auth 请求逻辑 / `ownsAuth` / 路由 / 契约。
 - **判据计划**：新增 `AuthResidualStateTest` 2 项——登录成功 `auth is Content<AccountSummary>` → `signOut()` 后 `auth == null` 且 `screen == Auth`；登录成功 → `switchAccount(bob)`（bob 有已存会话）后 `auth == null` 且 `screen == Home`。先红：删三行 `auth = null` → 2 FAILED；还原 `cmp` 一致。全模块 `:client:android:testDebugUnitTest` + `dev check`。
 - **下一步**：写测试 → 定向先红 → 修复 → 定向绿 → 全模块 → `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
+
+### 2026-12-03 D-A-505 实现与判据证据（门禁运行中）
+- 实现：`AppViewModel.resetTransientState()`（:744-791 copy 块）、`switchAccount()`（:2739 copy）、`signOut()`（:2787 copy）三处各补 `auth = null`；登录成功仍写 `UiState.Content(activeAccount)`（:1383/:1502），登出/切号后登录页 `MessageBanner(state.auth)` 不再打印上一账号。
+- 判据：新增 `AuthResidualStateTest` 2 项。注意 JUnit5 只认 void 返回——表达式体 `= runBlocking { ... }` 末句 `shouldBe` 返回被断值，推断出非 Unit 导致 Gradle「No tests found」；显式标注 `(): Unit = runBlocking` 后正常发现。
+- 定向 `AuthResidualStateTest` **2 / 0 / 0**（`da505-target2.log` EXIT=0）；**先红后绿**：删除三行 `auth = null,` → 恰 **2 FAILED / 2**（`da505-target2.log` 负向覆盖前，EXIT=1），备份 `cmp RESTORED_IDENTICAL`。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da505-full.log` EXIT=0）；client debug XML **391 / 0 / 0**（389 → +2）。
+- 实现 + 判据提交 `308ed9e`。`dev check` 后台运行中（`da505-dc.log`）。绿后：决策 D-A-505 → 进度 → commit → `--no-ff` 合回 develop → 补记合并哈希。
