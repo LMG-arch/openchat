@@ -13807,3 +13807,34 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **证据更正**：上一轮笔记声称 `run-da502-dc3.sh` → `da502-dc3.log` 已重跑，但 `D:/work/toolchain/tmp/` 下无该脚本与日志；D-A-502 的最终工作树此前并无留存的全量门禁证据。
 - **本轮复跑**：`sh D:/work/toolchain/tmp/run-da502-dc4.sh`（全 3 个 `OPENCHATCTL_*` 变量齐备）→ `da502-dc4.log`：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（unit 983 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK；CK-08 / privacy / CK-02 的 FAILED 行为负向夹具）。
 - **下一步**：commit 证据与进度 → `--no-ff` 合回 develop → 补记合并哈希 → 进入下一无 T 编号加固（审查交接候选见并行只读审查结果）。
+
+## 2026-12-03 D-A-503 API 速览三段结构守卫弱断言硬化（无 T 编号；仅测试设施）
+- **候选（可复现假绿）**：`tests/unit/test_api_index_meta_field_guard.py::test_scan_surface_is_nontrivial_and_live` 末行 `assertIn("meta", INDEX.read_text())`，其断言文案声称校验「index.md 未出现 `meta` 三段结构描述」，实际只要全文任意位置出现 `meta`（含第 70 行路由链接 `/api/server/v1/metadata`）即通过；「统一封装」行的 `data` / `meta` / `error` 三段承诺缺失时该行仍绿。
+- **决定（最保守，纯测试设施）**：新增纯函数 `three_section_problems(text)`——取首个「统一封装」行，要求同时出现「三段结构」与 `` `data` `` / `` `meta` `` / `` `error` `` 三个标签，缺一即逐项点名；测试改为对真实 `index.md` 断言 `[]`，并新增合成负向用例（缺 `error` / 缺「三段结构」/ 无该行）锁定守卫本身。不动 `overview_meta_fields` / 契约 / 文档。
+- **下一步**：实现 + 定向 `python -m unittest tests.unit.test_api_index_meta_field_guard` → 负向（恢复弱断言）→ `dev check` → 决策 / 进度 → commit → `--no-ff` 合回 develop。
+
+
+## 审查交接 2026-12-03 00:21
+
+**边界声明**：本段为增量只读审查结论。不新增 T 任务、不改三件套文档版本、不放宽 AC / CT / 契约；需改契约的停下登记待裁决。以下发现只涉及客户端 Kotlin 现有状态清理 / 原子性语义，零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+
+**审查范围**：基线 `7964a2a` → 审查 HEAD `593c8ae`（含 D-A-496 / D-A-498 两处生产 Kotlin，NIT-1 与 D-A-500/501/502/503 测试设施）。上轮交接 NIT-1（raw string 尾引号 off-by-one）已由 `b7d0097` 闭合；D-A-496/498 主链推演闭合无回归。本轮 2 条新发现 + 1 条 NIT 如下。
+
+### SUGGESTION-1（跨账号 PII 残留，可酌情升 BLOCKER）：登出 / 切号不清 auth，登录页展示上一账号身份
+- **file:line**：`client/android/.../AppViewModel.kt:2784-2824`（signOut 状态块）、`:2714-2782`（switchAccount 状态块）、字段 `:194`、写回 `:1383` / `:1502`；渲染 `client/android/.../OpenchatRoot.kt:234`（`MessageBanner(state.auth)`）+ `:1473-1483`（Content 分支渲染 `state.value?.toString()`）。
+- **现象**：登录成功写 `auth = UiState.Content(activeAccount)`（:1383/:1502）后，`signOut` / `switchAccount` 的 `it.copy(...)` 清空了 profile / relations / credential / conversations / messages / groups / moments 等全部账号级字段，唯独不清 `auth`；两处都把 `screen` 置 Auth。AuthScreen 的 `MessageBanner(state.auth)` 对 `UiState.Content` 渲染 `AccountSummary.toString()`，即 `AccountSummary(key=ServerAccountKey(serverId, accountId), displayName, username)`。登出后登录页 banner 直接打印上一账号的用户名 / 显示名 / 账号 ID。
+- **为何是真 bug**：`auth` 是账号级 `UiState`，与 profile / credential 同批；对照 `resetTransientState()`（:675-795，清 20+ 账号级字段并递增全令牌）与两处状态块，其他字段逐个置 null，auth 是唯一例外。`ownsAuth`（:1400）只拦截 in-flight 登录写回，不负责清理已完成的登录结果，守卫再严密也盖不到这条同步残留路径。共享设备上构成前用户身份信息泄漏，非设计权衡（无任何路径需要登录页复用上一账号身份，用户名输入框是独立 rememberSaveable 字段）。
+- **具体修复**：在 signOut 与 switchAccount 的 `it.copy(...)` 中与 `profile = null` 并列补 `auth = null`；`resetTransientState()` 的 `_state.update` 块同步补 `auth = null` 覆盖所有入口。零契约改动。
+- **建议负向单测**：登录 alice 使 `state.auth is Content` → `vm.signOut()` → 断言 `state.auth == null` 且 `screen == Auth`；再补 `switchAccount(bob)` 且 restored=false 分支 → 断言 auth==null。现有 `AuthStaleResponseTest` 的 signOut 用例只断言 activeAccount / accounts / screen（:100-110），未覆盖 auth，当前实现必失败（真红）。
+
+### SUGGESTION-2（D-A-498 残留 TOCTOU）：失败 reason 守卫与写回非原子，切 CLIENT_ONLY 仍可落 Failure
+- **file:line**：`AppViewModel.kt:851-855`（failure collector 守卫 → `serviceFailureMessage` 写 → `failMode`）、`:1097-1101`（selectMode）、`:1200`（stopLocalServer）、`failMode` 定义 `:...`；scope 注入 `AppContainer.kt:50`（`Dispatchers.IO`）。
+- **现象**：collector 在 `scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)` 上执行，`if (reason != null && _state.value.runModePlan.startsLocalServer)`（:851）是一次读，随后 `serviceFailureMessage = message`（:853）与 `failMode(message)` 内部 `_state.update`（写 `modeInit=FAILED` / `modeMessage=Failure`）是两次独立写。selectMode 在 UI 线程先 `serviceFailureMessage=null`（:1101）再一次 `_state.update` 把 plan 改为 CLIENT_ONLY。若 reason 到达与切 CLIENT_ONLY 交错，可落在「守卫读到旧 plan 仍 serving → UI 切 CLIENT_ONLY 并清记忆 → collector 写回 Failure + 记忆」，最终留下 `plan=CLIENT_ONLY + modeMessage=Failure("手机服务器启动失败…") + serviceFailureMessage≠null`，正是 D-A-498 声称消除的状态。
+- **为何是真 bug**：check-then-act 跨线程（IO collector vs UI）无原子性，StateFlow 的 `update` 各自 CAS 但守卫读不在同一 update 内；现有 ModeSwitchServerTest 用顺序 delay 无法覆盖该交错。后果是客户端单机页错误显示手机服务器启动失败，且陈旧 serviceFailureMessage 残留，下一次成功 bind 时误清真实失败页。
+- **具体修复**：把守卫与写回并入同一个 `_state.update` lambda——在 lambda 内校验 `state.runModePlan.startsLocalServer` 后再决定写 message / modeMessage，`serviceFailureMessage` 的更新依据 update 是否实际发生（而非 lambda 内副作用 `cleared`）；并对 `serviceFailureMessage` 加 `@Volatile` 或收敛进 AppState 统一原子读写。零契约。
+- **建议负向单测**：用 CountDownLatch 在守卫读后、failMode 写前插入 `selectMode(CLIENT_ONLY)`，断言 `modeInit=IDLE` / `modeMessage=null` / `serviceFailureMessage` 被清。另补一条：running collector 的 `cleared` 副作用位于 `_state.update` CAS lambda 内（:817-830），CAS 重试时不幂等，可「清了记忆却未清失败页」——用并发 state 更新触发重试。
+
+### NIT
+- D-A-498 负向测试（ModeSwitchServerTest）只把精确匹配改 `if(false)`，仅证明「清空动作」必要，不证明「精确匹配」必要；「running=true 无条件清 modeMessage」的错误实现仍绿，无法防 D-A-491 探测失败被误清。建议补：live=true 且 modeMessage 为探测失败文案时断言不被清。
+
+**去重提醒**：本轮已交接 auth 残留与 D-A-498 TOCTOU；NIT-1 / D-A-496/498 主链、D-A-500/501/502/503 测试设施、stale-response 全家族、data/ 存储、符号链接守卫、身份写盘、成功审计、data root、会话恢复、治理两步写、restoreStoredSession、ServerHostFacts/Lexer、通知家族、模式切换回滚家族均已判定闭合勿重复。下轮候选（未坐实）：其它登出 / 切号未清的账号级 UiState 字段全量对齐审计、`serviceFailureMessage` 收敛进 AppState 的原子化、其它跨 IO/UI 的 check-then-act 守卫。

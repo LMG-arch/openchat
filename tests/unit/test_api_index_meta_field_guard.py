@@ -97,6 +97,29 @@ def meta_field_problems(fields: list[str], registered: set[str]) -> list[str]:
             if name not in registered]
 
 
+THREE_SECTION_ANCHOR = "三段结构"
+SECTION_LABELS = ("`data`", "`meta`", "`error`")
+
+
+def three_section_problems(index_text: str) -> list[str]:
+    """「统一封装」行必须声明 data / meta / error 三段结构，缺一即点名（D-A-503）。
+
+    旧判据只断言全文任意位置出现 `meta`，路由链接 `/api/server/v1/metadata`
+    即可满足；本函数把观察面收窄到首个「统一封装」行，结构承诺缺失时响亮失败。
+    """
+    rows = OVERVIEW_ROW.findall(index_text)
+    if not rows:
+        return ["速览缺少「统一封装」行"]
+    row = rows[0]
+    problems: list[str] = []
+    if THREE_SECTION_ANCHOR not in row:
+        problems.append("「统一封装」行缺少「三段结构」声明")
+    problems.extend(
+        f"「统一封装」行缺少 {label} 段" for label in SECTION_LABELS if label not in row
+    )
+    return problems
+
+
 class ApiIndexMetaFieldGuardTest(unittest.TestCase):
     def test_overview_meta_fields_registered_in_contract(self):
         fields = overview_meta_fields()
@@ -116,7 +139,21 @@ class ApiIndexMetaFieldGuardTest(unittest.TestCase):
         for name in LIVE_FIELDS:
             self.assertIn(name, fields, f"活体字段 {name} 未从速览解析到，判据可能空转")
             self.assertIn(name, registered, f"活体字段 {name} 不在契约 $defs.Meta 里，守卫基准已漂移")
-        self.assertIn("meta", INDEX.read_text(encoding="utf-8"), "index.md 未出现 `meta` 三段结构描述")
+        self.assertEqual(
+            three_section_problems(INDEX.read_text(encoding="utf-8")), [],
+            "index.md「统一封装」行必须声明 data / meta / error 三段结构",
+        )
+
+    def test_three_section_negative_selfcheck(self):
+        row = "| 统一封装 | 成功失败同一三段结构：`data`（…）/ `meta`（…）/ `error`（…） |"
+        self.assertEqual(three_section_problems(row), [])
+        missing_error = row.replace("`error`", "ERROR")
+        self.assertEqual(len(three_section_problems(missing_error)), 1)
+        self.assertIn("`error`", three_section_problems(missing_error)[0])
+        no_anchor = row.replace("三段结构", "封装")
+        self.assertEqual(len(three_section_problems(no_anchor)), 1)
+        self.assertIn("三段结构", three_section_problems(no_anchor)[0])
+        self.assertEqual(three_section_problems("| 别的 | 内容 |"), ["速览缺少「统一封装」行"])
 
     def test_pure_function_negative_selfcheck(self):
         registered = {"request_id", "api_version", "server_seq"}
