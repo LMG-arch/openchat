@@ -13967,3 +13967,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **D-A-513 定向证据（2026-12-03）**：`RegistryConcurrencyTest` 先红（无锁，`RegistryConcurrencyTest.kt:62`，EXIT=1）→ 四个变更方法加 `@Synchronized` 后 **3 / 0 / 0**（XML tests=3 failures=0 errors=0，`da513-target.log` EXIT=0）。实现 + 判据 + 决策已提交 `4750b5c`。全模块后台运行中（`da513-full.log`）。
 - **下一步**：全模块绿 → `dev check`（`run-da513-dc.sh`）→ 证据/进度 → commit → `--no-ff` 合 develop → 补哈希。
 - **D-A-513 门禁首跑 EXIT=4（2026-12-03）**：`da513-dc.log` 单元阶段 985 中 109 失败，堆栈 106 处 `3221225794`（0xC0000142）git 子进程夹具故障（privacy / release / sparse / worktree 等测试），与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc2.sh` → `da513-dc2.log`。
+
+- **D-A-513 门禁二跑 EXIT=4（2026-12-03）**：`da513-dc2.log` 单元阶段 974 中 214 失败，日志含 **205** 处 `3221225794`（0xC0000142）git 子进程夹具故障；崩溃中断留下 `server/sample/Bad.kt` 残留，连带 CK-08 反模式扫描误报（工作树现已无该文件、git 干净）。与 D-A-502/509/512 同型，非本次代码缺陷；按既有口径弃用并重跑 `run-da513-dc3.sh` → `da513-dc3.log`。
