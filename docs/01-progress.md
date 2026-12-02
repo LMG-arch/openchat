@@ -1171,3 +1171,9 @@
 - **门禁**：首次 `dev check` EXIT=4 系 Windows 环境异常（250 个失败均为 `git init` 返回 `0xC0000142` + CK-08 瞬时夹具泄漏，工作树已无该文件）；单独重跑 `dev check` **ALL 13 STAGES GREEN / exit 0**（`da490-dc-rerun.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
 - **D-A-490 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a490-mode-selection-status` 以 `799c355`（接线）/ `48412c8`（定向证据与决策）/ `dbf3827`（首跑环境异常记录）/ `06d8f70`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`563e321`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+
+## 2026-12-02 D-A-491 live 监听事实为真时「运行状态」不得显示启动失败（无 T 编号，Android 客户端；AC-24 / D-A-487 同族）
+- **问题 / 决定**：D-A-487 在探测失败但服务 live 事实为真时保留 `localServerRunning=true`，`probeLoopback` 耗尽仍把 `modeInit` 置 FAILED，导致手机服务器页「运行状态 启动失败」+「监听地址 127.0.0.1:17650」自相矛盾。`serverRunStatusFor` 增加最高优先分支：`localServerRunning==true && modeInit==FAILED` → `READY.label`；其余语义不变。纯派生、零状态写入、零契约 / AC / CT 改动；详见 `docs/decisions-auto.md` D-A-491。
+- **判据**：`ServerHostPresentationTest` 8 → **9**（`a live listener outranks a failed probe status`）；定向 **9 / 0 / 0**（`da491-target.log` EXIT=0）；先红后绿：退回 committed 版 → 恰 **1 FAILED / 9**（`da491-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **378 / 0 / 0**（`da491-full.log`）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da491-dc-rerun5.log`；13 阶段逐段 PASS、零 FAIL）。前期 `da491-dc.log` / `da491-dc-rerun*.log` 的失败均为后台时限截断或既有 Windows `0xC0000142` git 子进程夹具故障，按既往口径弃用。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。

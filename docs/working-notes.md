@@ -13611,3 +13611,21 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - `da490-dc.log` 首次运行 EXIT=4：911 单测中 250 失败，失败堆栈统一为 `git init` 返回 **0xC0000142（STATUS_DLL_INIT_FAILED）**；CK-08 判到瞬时泄漏的 `server/sample/Bad.kt`（git status 现为空，文件已不存在）。判定为并发进程爆发下的 Windows 进程/DLL 初始化耗尽，非实现或契约问题。
 - 处置：全模块构建已 EXIT=0；单独重跑 `dev check`（`da490-dc-rerun.log`，后台），据其结果决定是否再诊断。若复发，先排查残留 gradle/java 进程与桌面堆，再逐阶段定位。
 - **合并（2026-12-02）**：分支 `feature/T-P8-08-d-a490-mode-selection-status` 经 `--no-ff` 合回 `develop`，合并提交 **`563e321`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。下一加固候选：`modeInit` / `screen` 派生缓存一致性、governance 两步写跨请求竞态（D-A-442/448 两度判闭，先甄别），或新一轮增量审查。
+
+## 2026-12-02 D-A-491 live 事实为真时「运行状态」仍显示启动失败（无 T 编号，Android 客户端；AC-24 / D-A-487 同族）
+
+- **问题**：D-A-487 明确「探测失败只证明监听器不应答，不证明它消失」，有 live 通道时保留 `localServerRunning=true`，但 `probeLoopback` 耗尽后仍 `failMode` 置 `modeInit=FAILED`。此后手机服务器页 `serverRunStatusFor` 只处理 READY→未运行，于是同一页出现「运行状态 启动失败」+「监听地址 127.0.0.1:17650」（`localServerRunning=true` 派生）——AC-24 反方向虚报（明明在监听却宣称失败）。
+- **决定（最保守，纯派生）**：`serverRunStatusFor` 增一条优先级最高分支——`localServerRunning==true` 且 `modeInit==FAILED` → 返回 `ModeInitStatus.READY.label`（运行事实权威，失败详情仍由 `modeMessage` 展示）。保留既有 READY→未运行、FAILED/STARTING/IDLE 其余语义不变。
+- **判据**：新增 1 项派生用例（live=true + FAILED → READY.label）；负向删除该分支应恰 1 FAILED。随后全模块 + dev check。
+- **下一步**：实现 → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-491 实测进度
+- 实现：`serverRunStatusFor` 新增最高优先分支 live=true + FAILED → READY.label；测试 +1 派生用例。
+- 定向 `ServerHostPresentationTest` 9 / 0 / 0（`da491-target.log` EXIT=0）。
+- 先红后绿：退回 committed 版 `serverRunStatusFor` → 恰 1 FAILED / 9（`da491-negative.log` EXIT=1，失败用例 `a live listener outranks a failed probe status`），备份还原 `cmp` RESTORED_IDENTICAL。
+- 实现 + 判据已提交 `f58a915`；全模块 + dev check 后台运行中（`run-da491-full-and-check.sh`）。
+- 全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da491-full.log` EXIT=0）；client debug 单测 XML 合计 **378 / 0 / 0**（377 → +1）。
+- 首次合并式后台脚本（全模块 + dev check 串行）在 dev check 测试阶段被后台 10 分钟上限杀掉，日志截断无 EXIT 行；全模块结果已独立取得，dev check 改为单独脚本 `run-da491-dc.sh` 重跑（`da491-dc-rerun.log`，后台，30 分钟上限）。
+- **门禁重跑环境修正（2026-12-02）**：`da491-dc-rerun.log` 的 162 测试失败 + CK-08 `server/sample/Bad.kt` 仍属既有 Windows `0xC0000142` 夹具故障；随后两次重跑分别因缺 `yaml`（需用 `D:/work/toolchain/venv-contract/Scripts/python.exe`）与第 7 阶段 `FileNotFoundError`（须设 `OPENCHATCTL_GRADLE_HOME` / `OPENCHATCTL_JAVA_HOME` / `GRADLE_USER_HOME`）失败。最终环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2 OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9 GRADLE_USER_HOME=D:/work/toolchain/gradle-home PYTHONPATH=tools/openchatctl <venv>/python -m openchatctl dev check`（`da491-dc-rerun4.log`）。
+- **门禁通过（2026-12-02 15:4x）**：`da491-dc-rerun5.log` **ALL 13 STAGES GREEN / EXIT=0**（13 阶段逐段 `[PASS]`、零 `[FAIL]`）。环境：`OPENCHATCTL_GRADLE_HOME=D:/tools/gradle-8.14.2` / `OPENCHATCTL_JAVA_HOME=D:/tools/jdk21/jdk-21.0.13+9` / `GRADLE_USER_HOME=D:/work/toolchain/gradle-home` / `PYTHONPATH=tools/openchatctl` + `D:/work/toolchain/venv-contract/Scripts/python.exe`；D-A-491 文档证据已提交 `20f2072`。
+- **下一步**：`--no-ff` 合回 develop → 补记合并哈希 → 甄别下一加固候选。下一加固候选（已初步甄别，待实现）：`serverRunStatusFor` 对 live=true + `modeInit==STARTING`（SERVER_ONLY 无回环探测，启动后永不进入 READY）仍显示「初始化中」，与同页监听地址矛盾；可把 `localServerRunning==true` 作为最高优先运行事实统一返回 READY.label。

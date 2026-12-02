@@ -23,14 +23,18 @@ internal fun serverHostFactsFor(state: AppState): ServerHostFacts =
  * live fact already retracts the address; this keeps the status line consistent with
  * it. A genuine FAILED or in-progress STARTING status is preserved as-is, and plans
  * that start no local server keep the plain mode-init label.
+ *
+ * D-A-491: the same authority applies in the other direction. D-A-487 keeps the live
+ * fact true when the loopback probe fails only at the HTTP layer, so a confirmed
+ * listener can coexist with `modeInit = FAILED`. The status row must then report the
+ * listener as ready instead of pairing "启动失败" with a live listening address; the
+ * probe failure stays visible through `modeMessage`.
  */
-internal fun serverRunStatusFor(state: AppState): String =
-    if (
-        state.runModePlan.startsLocalServer &&
+internal fun serverRunStatusFor(state: AppState): String = when {
+    state.localServerRunning && state.modeInit == ModeInitStatus.FAILED ->
+        ModeInitStatus.READY.label
+    state.runModePlan.startsLocalServer &&
         !state.localServerRunning &&
-        state.modeInit == ModeInitStatus.READY
-    ) {
-        "未运行"
-    } else {
-        state.modeInit.label
-    }
+        state.modeInit == ModeInitStatus.READY -> "未运行"
+    else -> state.modeInit.label
+}

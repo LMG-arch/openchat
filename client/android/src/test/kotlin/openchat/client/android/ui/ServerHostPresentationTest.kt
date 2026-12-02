@@ -98,6 +98,21 @@ class ServerHostPresentationTest {
     }
 
     @Test
+    fun `a live listener outranks a failed probe status`() {
+        // D-A-491: D-A-487 keeps the live fact true when only the HTTP probe failed,
+        // so the status row must not claim failure next to a live listening address.
+        val status = serverRunStatusFor(
+            AppState(
+                runModePlan = AppRunMode.COMBINED.plan(),
+                localServerRunning = true,
+                modeInit = ModeInitStatus.FAILED,
+            ),
+        )
+
+        status shouldBe ModeInitStatus.READY.label
+    }
+
+    @Test
     fun `a client-only state keeps the plain mode-init status`() {
         val status = serverRunStatusFor(
             AppState(
