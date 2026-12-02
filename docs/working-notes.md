@@ -13618,3 +13618,9 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **决定（最保守，纯派生）**：`serverRunStatusFor` 增一条优先级最高分支——`localServerRunning==true` 且 `modeInit==FAILED` → 返回 `ModeInitStatus.READY.label`（运行事实权威，失败详情仍由 `modeMessage` 展示）。保留既有 READY→未运行、FAILED/STARTING/IDLE 其余语义不变。
 - **判据**：新增 1 项派生用例（live=true + FAILED → READY.label）；负向删除该分支应恰 1 FAILED。随后全模块 + dev check。
 - **下一步**：实现 → 定向 → 负向 → 全模块 → dev check → 决策/进度 → commit → 合回 develop。
+
+### 2026-12-02 D-A-491 实测进度
+- 实现：`serverRunStatusFor` 新增最高优先分支 live=true + FAILED → READY.label；测试 +1 派生用例。
+- 定向 `ServerHostPresentationTest` 9 / 0 / 0（`da491-target.log` EXIT=0）。
+- 先红后绿：退回 committed 版 `serverRunStatusFor` → 恰 1 FAILED / 9（`da491-negative.log` EXIT=1，失败用例 `a live listener outranks a failed probe status`），备份还原 `cmp` RESTORED_IDENTICAL。
+- 实现 + 判据已提交 `f58a915`；全模块 + dev check 后台运行中（`run-da491-full-and-check.sh`）。
