@@ -6258,3 +6258,11 @@
 - **依据**：错误码的两种合法实现形态都在代码或字符串字面量中；注释不参与编译，不构成可达证据。保留字符串字面量是设计内行为（`BackupException` 等运维异常以 `"OCH-XXXX"` 抛出）。Kotlin `${...}` 模板与 Python f-string 花括号内的引用会被当作字符串内容忽略——这只会造成「真实引用被漏判」的响亮失败（测试转红迫使人工复核），不会静默放行，故选最小实现而非完整词法器；已在函数 KDoc 明示。**残留候选（未在本轮改动）**：Python 三引号 docstring 属字符串字面量，其中提及的码仍会被计为可达；需用 `ast` 定位 docstring 区间单独清空才能闭合，另立下一轮硬化项，先坐实是否有实际依赖再动。
 - **边界**：只改 `tests/unit/test_error_code_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **判据实测（2026-12-02）**：新增 4 项合成用例（Kotlin 行注释与块注释提及不计数、字符串字面量形态仍计数、枚举形态仍计数、Python 行注释不计数），`ErrorCodeGuardTest` 5 → **9 / 0**（`D:/work/toolchain/tmp/da501-target.log` 口径，EXIT=0）。**先红后绿**：临时令 `_strip_comments` 原样返回（复刻旧注释盲口径）→ 恰 **2 FAILED / 9**（两条注释不计数用例，`NEG_EXIT=1`）；备份恢复后 `cmp` **RESTORED_IDENTICAL**，工作树零残留。`dev check` 证据见 `docs/01-progress.md` D-A-501 条目。
+
+## D-A-502 错误码可达性守卫 Python docstring 假绿硬化（2026-12-02，无 T 编号；工程守卫测试设施；D-A-501 / D-A-500 / D-A-215 同族）
+
+- **可复现假绿（D-A-501 尾部登记的残留候选，本轮坐实）**：D-A-501 的 `_strip_comments` 刻意保留字符串字面量内容（合法，因为 `BackupException("OCH-XXXX")` 等运维异常以字符串字面量抛出）。但 Python 三引号 docstring 也属字符串字面量，于是在任一 `server/` `relay/` `tools/` `adapters/` 的 `.py` 文件里加一句 `"""...OchErrorCode.OCH_6001..."""` 的模块/类/函数说明，就能让该码被判「可达」——注释换了个语法外衣后假绿重新打开，与 D-A-501 想关闭的缺口同型。
+- **决定（最保守，纯测试设施）**：新增纯函数 `_blank_python_docstrings(source)`——用 `ast` 解析源码，定位 `Module` / `ClassDef` / `FunctionDef` / `AsyncFunctionDef` 的首条 `Expr(Constant(str))`（即 docstring 区间），把区间内非换行字符替换为空格（保留行号列号以免破坏其它断言行号断言）；`ast` 解析失败时原样返回，由其余判据保持既有响亮失败行为。`_strip_comments` 对 `.py` 入口先调用它。docstring 之外的字符串字面量（真正的抛出处）仍计入可达面。
+- **依据**：docstring 是可执行表达式但语义上是文档，不参与运行路径；错误码的合法形态是代码引用或非 docstring 字符串字面量。用 `ast` 而非正则切分，是因为三引号边界与注释/字符串交错时正则不可判定；`ast` 已覆盖 Python ≥3.8 的 `end_lineno/end_col_offset`，本仓测试跑在 Python 3.13，无兼容缺口。`col_offset` 是 UTF-8 字节偏移，实现里显式转成字符偏移，中文 docstring 也精确清空。
+- **边界**：只改 `tests/unit/test_error_code_guard.py`；零生产源码 / 路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **判据实测（2026-12-02）**：新增 2 项合成用例（模块/函数 docstring 提及不计数、中文 docstring 字节偏移正确清空），`ErrorCodeGuardTest` 9 → **11 / 0**（EXIT=0）。**先红后绿**：把 `_strip_comments` 的 `.py` docstring 剥离入口改为 `if False and ...`（复刻 D-A-501 后的残留口径）→ 恰 **2 FAILED / 11**（正是这两条 docstring 用例，`NEG_EXIT=1`）；备份恢复后 `cmp` **RESTORED_IDENTICAL**、工作树零残留。
