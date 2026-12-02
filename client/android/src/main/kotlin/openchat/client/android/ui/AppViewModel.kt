@@ -780,6 +780,11 @@ class AppViewModel(
                 groupMembers = null,
                 groupBusy = false,
                 groupAction = null,
+                // D-A-505: the login banner shows `auth` on the auth screen, so a
+                // successful login left in this account-level field would print
+                // the previous account's key / display name / username on a
+                // shared device after sign-out or switch.
+                auth = null,
                 // D-A-371: presence / deletion belong to the account being left.
                 accountStatus = null,
                 accountStatusBusy = false,
@@ -2747,6 +2752,9 @@ class AppViewModel(
                 // (D-A-404). Land on the auth page for the same server instead
                 // of a dead home screen.
                 screen = if (restored) AppScreen.Home else AppScreen.Auth,
+                // D-A-505: `auth` is account-level; the login banner must not
+                // keep the account being left.
+                auth = null,
                 profile = null,
                 relations = null,
                 credential = null,
@@ -2788,6 +2796,8 @@ class AppViewModel(
             it.copy(
                 activeAccount = null,
                 accounts = registry.accounts(),
+                // D-A-505: the login page must not show the signed-out account.
+                auth = null,
                 profile = null,
                 relations = null,
                 credential = null,
