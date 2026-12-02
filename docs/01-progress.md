@@ -1177,3 +1177,4 @@
 - **判据**：`ServerHostPresentationTest` 8 → **9**（`a live listener outranks a failed probe status`）；定向 **9 / 0 / 0**（`da491-target.log` EXIT=0）；先红后绿：退回 committed 版 → 恰 **1 FAILED / 9**（`da491-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 BUILD SUCCESSFUL，client debug 单测 XML 合计 **378 / 0 / 0**（`da491-full.log`）。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da491-dc-rerun5.log`；13 阶段逐段 PASS、零 FAIL）。前期 `da491-dc.log` / `da491-dc-rerun*.log` 的失败均为后台时限截断或既有 Windows `0xC0000142` git 子进程夹具故障，按既往口径弃用。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-491 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a491-failed-vs-live` 以 `f58a915` / `c009fb5` / `5f81413` / `d92c2c1` / `a0d4683` / `20f2072` / `6bdb5be` 经 `--no-ff` 合回 `develop`，合并提交 **`de769ad`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
