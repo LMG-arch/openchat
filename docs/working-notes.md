@@ -13532,6 +13532,8 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - 首轮门禁 `da486-dc.log` **EXIT=4**：unit 974 / **199 failed**，全部为 `3221225794`（0xC0000142 STATUS_DLL_INIT_FAILED）的 `git init` / `git ls-files` 子进程夹具故障；CK-08 报错项为负向自测探针 `server/sample/Bad.kt`（当前不存在、无 git 记录、工作树干净）。与 D-A-483/484/485 同型宿主瞬时假红，按既往口径弃用，已用 `run-devcheck-da486-dc2.sh` 后台重跑 → `D:/work/toolchain/tmp/da486-dc2.log`（2026-12-02 11:3x 起）。
 - `da486-dc2.log` 在后台 10 分钟时限处被宿主中止（无 `EXIT=`，unit 阶段仍在跑且已出现同型 0xC0000142 失败），已确认无残留 `openchatctl` python 进程；改用 `run-devcheck-da486-dc3.sh`、后台时限 30 分钟重跑 → `D:/work/toolchain/tmp/da486-dc3.log`。
 - `da486-dc2.log` 事后仍写入了 `EXIT=4`（unit 974 / **60 failed**）：逐条核对全部为 `3221225794`（0xC0000142）的 `git` 子进程夹具断言，CK-13 报错项为负向自测探针 `samples/real-note.txt`（预期输出），无一项指向 D-A-486 改动；仍按宿主瞬时假红口径弃用，以 dc3 为准。
+- **门禁通过**：`da486-dc3.log` **ALL 13 STAGES GREEN / EXIT=0**（unit **974 / 0**、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。决策与 `docs/01-progress.md` 已更新。
+- **下一步**：commit → `--no-ff` 合回 develop → 补记合并哈希；下一加固候选在合回后再甄别（governance 两步写竞态已由 D-A-442 / D-A-448 两度判定闭合，不再重复）。
 
 ## 审查交接 2026-12-02 11:50
 

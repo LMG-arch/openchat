@@ -1138,3 +1138,12 @@
 - 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动，生产代码零改动。
 - **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da485-dc2.log`；unit **974 / 0**、contract **23 / 0**、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 扫描面 1031 文件零命中、CK-14 OK）；首轮 `da485-dc.log` 为宿主 `git` 子进程 `0xC0000142` 瞬时假红，按既往口径弃用。
 - **D-A-485 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a485-rollback-facts` 以 `2cf5ba9` / `6bea8dd` / `bbcfb10` / `e379c16` 经 `--no-ff` 合回 `develop`，合并提交 **`6beccbe`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+
+## 2026-12-02 D-A-486 绑定失败后乐观监听事实无法被收回（无 T 编号，Android 客户端；AC-24 / D-A-478 / D-A-483 同族）
+- **问题**：`AppViewModel.selectMode` 在 `startLocalServer` 返回 null 后无条件置 `localServerRunning=true`；服务随后绑定失败走 `enterFailed` → `ServerLiveState.markStopped()` 时流值 `false → false` 被 `StateFlow` 去重不发射，`init` 的 `collect` 收不到纠正，UI 永久虚报「监听中」，违反 AC-24（端口占用 / 地址无效 / 模块未装配均可达）。
+- **修复**：仅当 `runtime.localServerRunning == null`（JVM 假运行时无 live 权威通道）保留 D-A-478 乐观 true；有 live 通道时只信服务真实报告。生产改动仅 `AppViewModel.kt` 一处条件化。
+- **测试夹具**：改用 `ObservedStateFlow`（包装 `MutableStateFlow` + 订阅计数），先等收集器建立再发启动意图，消除 `init` 收集与测试线程的调度竞态（首版负向曾被竞态掩盖为虚假保证）。
+- **判据**：`ModeSwitchServerTest` 24 → **25**；定向 **25 / 0 / 0**（`da486-target.log`）；负向恢复无条件 true → 恰 **1 FAILED / 25**（`da486-negative.log`，备份 `cmp RESTORED_IDENTICAL`）；全模块 **367 / 0 / 0**、BUILD SUCCESSFUL（`da486-full.log`）。
+- **门禁**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da486-dc3.log`；unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。dc1（199 failed）与 dc2（60 failed，且被后台 10 分钟时限中止后仍写入）逐条核对全部为 `3221225794`（0xC0000142）宿主 git 子进程夹具故障，按既往口径弃用。
+- 零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。决策已补录 `docs/decisions-auto.md`。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
