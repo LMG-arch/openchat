@@ -13838,3 +13838,8 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - D-A-498 负向测试（ModeSwitchServerTest）只把精确匹配改 `if(false)`，仅证明「清空动作」必要，不证明「精确匹配」必要；「running=true 无条件清 modeMessage」的错误实现仍绿，无法防 D-A-491 探测失败被误清。建议补：live=true 且 modeMessage 为探测失败文案时断言不被清。
 
 **去重提醒**：本轮已交接 auth 残留与 D-A-498 TOCTOU；NIT-1 / D-A-496/498 主链、D-A-500/501/502/503 测试设施、stale-response 全家族、data/ 存储、符号链接守卫、身份写盘、成功审计、data root、会话恢复、治理两步写、restoreStoredSession、ServerHostFacts/Lexer、通知家族、模式切换回滚家族均已判定闭合勿重复。下轮候选（未坐实）：其它登出 / 切号未清的账号级 UiState 字段全量对齐审计、`serviceFailureMessage` 收敛进 AppState 的原子化、其它跨 IO/UI 的 check-then-act 守卫。
+
+### 2026-12-03 D-A-503 收口
+- 定向 4 / 0；负向篡改速览行 `error` 段 → 恰 1 FAILED / 4，`cmp RESTORED_IDENTICAL`；门禁 `da503-dc.log` ALL 13 GREEN / EXIT=0（unit 984 / 0）。
+- 合并：分支 `feature/T-P8-08-d-a503-meta-three-section`（`9e34869` / `593c8ae` / `871f5c2`）经 `--no-ff` 合回 `develop`，合并提交 **`3a2152b`**。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选 D-A-504**：`tests/unit/test_api_index_link_guard.py:62` 裸 `assertIn("contracts/", self.text)`，任意 `contracts/` 字样即可转绿；收窄为 index.md 第 4 行「**契约唯一真相源始终是 `contracts/`**」声明（正则匹配该句），并补合成负向用例。
