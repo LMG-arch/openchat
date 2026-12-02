@@ -1170,3 +1170,4 @@
 - **判据**：定向 `ServerHostPresentation*` **14 / 0 / 0**（Presentation 8 + Wiring 6，`da490-target.log` EXIT=0）；负向模式选择页退回直读 → Wiring 恰 **1 FAILED / 6**（`da490-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`；全模块 `:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da490-full.log` EXIT=0）。
 - **门禁**：首次 `dev check` EXIT=4 系 Windows 环境异常（250 个失败均为 `git init` 返回 `0xC0000142` + CK-08 瞬时夹具泄漏，工作树已无该文件）；单独重跑 `dev check` **ALL 13 STAGES GREEN / exit 0**（`da490-dc-rerun.log`；unit **974 / 0**、contract 23 / 0、契约 144 文件逐字节复现、CK-10 135 路由 / 63 CLI、CK-08 706 文件、CK-13 1031 文件零命中、CK-14 OK）。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；后续继续无 T 编号终态加固。
+- **D-A-490 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a490-mode-selection-status` 以 `799c355`（接线）/ `48412c8`（定向证据与决策）/ `dbf3827`（首跑环境异常记录）/ `06d8f70`（门禁证据与进度）经 `--no-ff` 合回 `develop`，合并提交 **`563e321`**。工作树零未提交改动。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
