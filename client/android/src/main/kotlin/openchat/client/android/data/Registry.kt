@@ -19,11 +19,13 @@ class Registry(
 
     fun servers(): List<ServerProfile> = view(SERVERS_KEY, serverSerializer)
 
+    @Synchronized
     fun addServer(profile: ServerProfile): List<ServerProfile> =
         mutate(SERVERS_KEY, serverSerializer) { current ->
             current.filterNot { it.serverId == profile.serverId } + profile
         }
 
+    @Synchronized
     fun removeServer(serverId: String) {
         mutate(SERVERS_KEY, serverSerializer) { current ->
             current.filterNot { it.serverId == serverId }
@@ -32,11 +34,13 @@ class Registry(
 
     fun accounts(): List<AccountSummary> = view(ACCOUNTS_KEY, accountSerializer)
 
+    @Synchronized
     fun addAccount(account: AccountSummary): List<AccountSummary> =
         mutate(ACCOUNTS_KEY, accountSerializer) { current ->
             current.filterNot { it.key == account.key } + account
         }
 
+    @Synchronized
     fun removeAccount(key: ServerAccountKey) {
         mutate(ACCOUNTS_KEY, accountSerializer) { current ->
             current.filterNot { it.key == key }
