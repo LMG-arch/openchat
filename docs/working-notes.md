@@ -13765,3 +13765,5 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复**：失败收集器条件改为 `reason != null && _state.value.runModePlan.startsLocalServer`；不改变任何路由 / 字段 / 错误码 / 事件 / 迁移 / contracts / AC / CT。
 - **判据**：`ModeSwitchServerTest` +1（切到 CLIENT_ONLY 后派发失败原因 → modeInit 仍 IDLE、modeMessage null、localServerRunning false、状态文案 IDLE）。
 - **已提交** `401eede`。**下一步**：定向 → 负向（去掉计划态守卫）→ 全模块 → dev check → 决策 D-A-498 → 进度 → `--no-ff` 合回 develop。
+- **D-A-498 收口（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / EXIT=0**（`da498-dc.log`；unit 974/0、contract 23/0、CK-10 135 路由 / 63 CLI、CK-13 1032 文件零命中、CK-14 OK）。进度已更新，下一步 commit → `--no-ff` 合回 develop。
+- **下一候选**：`ServerLiveState` 三流（running / failure / …）在进程重建后的初值一致性；其它纯函数守卫（`ids.js` / error 字段）的负向自证强度（审查交接未坐实面，先证实再修）。
