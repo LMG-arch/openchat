@@ -13944,3 +13944,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 任务：跨 IO/UI 异步写回守卫系统性排查续篇（D-A-510 交接候选）。已确认 `markRead` 由 D-A-383 `ownsReadConfirmation` 覆盖；`SyncPollingConnection.onResult` 默认空回调、AppContainer 未接写回，连接层无跨账号写回面。下一排查点：未加 `owns*` 守卫的 `scope.launch` 分支（个人空间 / 群组 / 账号状态 / 注销 / 草稿删除）。
 - 纪律：本文件先落盘再改代码；每小步 commit。
 - **D-A-511 实现**：`failLocalAuth(attemptToken, targetServerId, message)` 首行 `ownsAuth` 守卫，7 处调用点补参；`AuthResidualStateTest` 新增「切号后旧登录本地失败不关新 live / 不打回 Auth」用例（7→8）。定向 8/0/0；负向删守卫恰 1 FAILED/8，`cmp` RESTORED_IDENTICAL；全模块 399/0/0。下一步：门禁 → 补记 → commit → `--no-ff` 合 develop。
+- **D-A-511 门禁（2026-12-03）**：`da511-dc.log` ALL 13 GREEN / EXIT=0（unit 985/0）。合并待做。

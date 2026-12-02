@@ -6365,3 +6365,7 @@
 - **判据**：`AuthResidualStateTest` 7 → **8 / 0 / 0**（新增：`SupersededFailingConnectionFactory` 在 alice 的 `openLive` 阻塞、释放后 `open()` 抛 IOException 走到 :1442；阻塞期 `switchAccount(bob)`；断言 bob 的 live `isOpen==true`、`activeAccount==bobKey`、`screen==Home`、`auth` 非 Failure）。**先红后绿**：临时删除守卫一行 → 恰 **1 FAILED / 8**（EXIT=1），备份恢复 `cmp` **RESTORED_IDENTICAL**。全模块 `:client:android:testDebugUnitTest --rerun-tasks` BUILD SUCCESSFUL（`da511-full.log` EXIT=0），client debug XML **399 / 0 / 0**（398 → +1）。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `AuthResidualStateTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+### 2026-12-03 D-A-511 门禁补记
+- `dev check` **ALL 13 STAGES GREEN / EXIT=0**（`D:/work/toolchain/tmp/da511-dc.log`；13 段逐段 `[PASS]`，unit 985 / 0、contract 23 / 0、CK-10 135 路由 / 63 CLI、CK-13 1033 文件零命中、CK-14 OK）。
+- 定向 `AuthResidualStateTest` **8 / 0 / 0**；负向恰 1 FAILED / 8；全模块 `da511-full.log` EXIT=0、client debug XML **399 / 0 / 0**。
