@@ -222,7 +222,9 @@ internal object ServerHostWiring {
      * single-line string literals and char literals so that a mention in
      * documentation or message text can neither satisfy nor trip the guard.
      * Triple-quoted raw strings are lexed as their own mode (an inner lone quote
-     * does not terminate them), and `${...}` template expressions are treated as
+     * does not terminate them; only a run of three or more consecutive quotes does,
+     * with any surplus leading quotes belonging to the content), and `${...}`
+     * template expressions are treated as
      * code because they are evaluated. Code is copied verbatim apart from one
      * separator space wherever a literal or block comment was removed.
      */
@@ -312,9 +314,16 @@ internal object ServerHostWiring {
         private fun rawStringBody() {
             while (i < source.length) {
                 when {
-                    source[i] == '"' && peek(1) == '"' && peek(2) == '"' -> {
-                        i += 3
-                        return
+                    source[i] == '"' -> {
+                        // Count the whole run of consecutive quotes. A run of three or
+                        // more ends the raw string, and when n > 3 the leading n - 3
+                        // quotes are content (e.g. `"""abc""""` holds one content quote).
+                        var count = 0
+                        while (i + count < source.length && source[i + count] == '"') {
+                            count++
+                        }
+                        i += count
+                        if (count >= 3) return
                     }
                     source[i] == '$' && peek(1) == '{' -> {
                         i += 2
@@ -418,6 +427,19 @@ class ServerHostPresentationWiringTest {
         ServerHostWiring.violations(source).any {
             it.contains("serverHostFactsFor(state)")
         } shouldBe true
+    }
+
+    @Test
+    fun `a raw string whose content ends with a quote does not swallow the real wiring`() {
+        // Kotlin's `"""abc""""` is one content quote followed by the closing triple;
+        // the lexer must consume the whole trailing run. Leaving the fourth quote
+        // behind would open a new string that eats the wiring rows below.
+        val source = "val note = \"\"\"abc\"\"\"\"\n" +
+            "val facts = serverHostFactsFor(state)\n" +
+            "val left = serverRunStatusFor(state)\n" +
+            "val right = serverRunStatusFor(state)\n"
+
+        ServerHostWiring.violations(source) shouldBe emptyList()
     }
 
     @Test

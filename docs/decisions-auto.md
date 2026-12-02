@@ -6218,3 +6218,11 @@
 - **边界**：`client/android/.../ui/AppViewModel.kt`（记忆字段 + running 收集器条件清理 + 两处入口清空）、`ModeSwitchServerTest.kt`（+1：服务失败后 live=true → IDLE / null / live / 就绪 / `0.0.0.0` 地址；另有 1 项既存用例补等待 live 订阅生效，消除收集器调度竞态）。
 - **判据实测（2026-12-02）**：`ModeSwitchServerTest` 28 → **29**（green，`da496-target.log` EXIT=0）。先红后绿负向：把精确匹配条件改为 `if (false)`，定向运行恰 **1 FAILED / 29**（新用例 `TimeoutCancellationException`，`da496-negative.log` EXIT=1）；备份恢复后 `cmp` **RESTORED_IDENTICAL**，工作树零改动。全模块 `:client:android:testDebugUnitTest :server:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` **BUILD SUCCESSFUL**（`da496-full2.log` EXIT=0）；client XML **387 / 0 / 0**（386 → +1）、server XML **126 / 0 / 0**。
 - **门禁**：见进度表 D-A-496 条目（`dev check` 结果与日志）。
+
+## D-A-497 源码接线守卫原始字符串连续引号边界（2026-12-02，无 T 编号，Android 客户端测试设施；审查交接 NIT-1 / D-A-493 同族）
+
+- **可复现缺陷**：`ServerHostWiring.rawStringBody()` 在原字符串体里只要看到连续三个 `"` 就 `i += 3` 并结束。合法 Kotlin 构造 `val note = """abc""""`（原字符串内容以一个 `"` 结尾，末尾 4 连引号 = 1 内容引号 + 3 结束引号）会被判为在第 7 位结束，遗留第 4 个裸 `"`；外层 `stringLiteral` 随后把它当作新字符串起点，吞掉文件余下全部代码，守卫报 `expected exactly one ... found 0`（假红），与本 D-A-493 KDoc「inner lone quote does not terminate」承诺矛盾，也会掩盖真实接线状态。当前 `OpenchatRoot.kt` 接线均为普通单行赋值，不触发，定 NIT。
+- **决定（最保守，仅测试设施词法器）**：`rawStringBody()` 遇到 `"` 时向后数连续引号总数 n：`i += n`；`n >= 3` 时结束（前 n - 3 个属于内容，末 3 个是结束符），`n < 3` 时继续扫描。`${...}` 模板分支与其余状态不变。零生产源码 / 契约 / AC / CT 改动。
+- **依据**：Kotlin 语言规则中三引号原字符串的结束符是恰好三个连续 `"`，其前紧邻的单个引号属于内容；按连续引号总数切分是确定性的最小修复，不需要引入 Kotlin 编译器词法器依赖。
+- **边界**：`client/android/src/test/kotlin/openchat/client/android/ui/ServerHostPresentationTest.kt`（`rawStringBody` + 新增 1 项正向用例 `a raw string whose content ends with a quote does not swallow the real wiring`）。
+- **判据实测（2026-12-02）**：定向 `ServerHostPresentation*` **22 / 0 / 0**（Presentation 12 + Wiring 10，`D:/work/toolchain/tmp/nit1-target.log` EXIT=0）。**先红后绿**：恢复旧的「见三个引号即结束」实现 → 恰 **1 FAILED / 22**（正是新增用例，`nit1-negative.log` EXIT=1）；恢复修复版后 `cmp` **RESTORED_IDENTICAL**。
