@@ -6305,3 +6305,6 @@
 - **门禁首跑暴露的既有测试设施脆弱性（非本次生产改动）**：`da506-dc.log`（EXIT=4）在 release 单测中 `a failed probe cannot retract the service's live listening fact` 于「等待 init 订阅回放 live=true」的前置断言失败（`expected:<true> but was:<false>`）。该用固定 `delay(50)` 等待异步订阅，release 门禁并行负载下偶发超时；debug 两轮均绿。按最保守测试设施修复：改为 `withTimeout(20_000) { while (!localServerRunning) delay(10) }` 等待事实落地，不改任何生产语义。release 定向重跑 `da506-rel.log` BUILD SUCCESSFUL / EXIT=0。
 - **边界**：只改 `client/android/.../ui/AppViewModel.kt` 与 `ModeSwitchServerTest.kt`；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁复跑（2026-12-03）**：`dev check` 结果见下条补记。
+
+### 2026-12-03 D-A-506 门禁复跑补记
+- `dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da506-dc2.log`；13 段逐段 `[PASS]`、零 `[FAIL]`；`dev test unit: OK (985 test(s), 0 failed)`，release 单测同轮全绿）。首跑 `da506-dc.log` EXIT=4 为上述 release 订阅等待假红，已由 `f8e9c6f` 测试设施修复覆盖。
