@@ -13604,3 +13604,5 @@ SUGGESTION-1（D-A-468 引入；状态脱节 + wildcard 暴露；可裁定升 BL
 - **问题**：`ModeSelectionScreen` 的「初始化状态」直接读 `state.modeInit.label`（`OpenchatRoot.kt:1348`）。通知 STOP 后 D-A-483 live 流把 `localServerRunning` 置 false，同一页「当前模式 …（本进程未启动）」与「初始化状态 就绪」并存，仍是 AC-24 虚报。D-A-489 只收口了手机服务器页。
 - **决定（最保守，复用纯派生）**：模式选择页同样改用 `serverRunStatusFor(state)`；源码守卫升级为 `serverRunStatusFor(state)` 恰 2 处（两页各一）、`state.modeInit.label` 直接读取 0 处。新增 1 项合成守卫用例锁死「只接一页」被拒。
 - **下一步**：定向 -> 负向（模式选择页退回 `state.modeInit.label` 应恰 1 FAILED）-> 全模块 -> dev check -> 决策/进度 -> commit -> 合回 develop。
+- 定向 `ServerHostPresentation*` **14 / 0 / 0**（Presentation 8 + Wiring 6，`da490-target.log` EXIT=0）；负向模式选择页退回直读 → Wiring 恰 **1 FAILED / 6**（`da490-negative.log` EXIT=1），备份 `cmp RESTORED_IDENTICAL`。决策 D-A-490 已写入 `docs/decisions-auto.md`。
+- 全模块 + `dev check` 后台运行中（`run-da490-full-and-check.sh`）。

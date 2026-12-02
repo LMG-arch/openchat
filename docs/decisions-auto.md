@@ -6151,3 +6151,11 @@
 - **判据实测（2026-12-02）**：定向 `ServerHostPresentationTest` **8 / 0 / 0**（`D:/work/toolchain/tmp/da489-target.log` EXIT=0）；**先红后绿**：helper 退化为直接返回 `state.modeInit.label` → 恰 **1 FAILED / 8**，失败用例名 `a stopped server never keeps a stale ready status`（`da489-negative.log` EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。
 - **全模块实测（2026-12-02）**：`:client:android:testDebugUnitTest :app:android:assembleDebug --rerun-tasks` BUILD SUCCESSFUL（`D:/work/toolchain/tmp/da489-full.log` EXIT=0）；client debug 单测 XML 合计 **376 / 0 / 0**（372 → +4）。
 - **门禁实测（2026-12-02）**：`dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（`D:/work/toolchain/tmp/da489-dc.log`；零 `[FAIL]`）。
+
+## D-A-490 运行模式选择页「初始化状态」同样虚报就绪（2026-12-02，无 T 编号，Android 客户端；AC-24 / D-A-489 同族）
+
+- **问题**：`ModeSelectionScreen` 的「初始化状态」直接使用 `state.modeInit.label`。通知 STOP 或服务异常停止后，D-A-483 live 流把 `localServerRunning` 置 false，同一页面同时显示「当前模式 SERVER_ONLY（本进程未启动）」与「初始化状态 就绪」——与 D-A-489 完全同型的剩余虚报面（D-A-489 只收口了手机服务器页）。
+- **决定（最保守，复用既有纯派生）**：模式选择页改用 `serverRunStatusFor(state)`；源码接线守卫升级为 `serverRunStatusFor(state)` 恰 2 处（手机服务器页 + 模式选择页）、`state.modeInit.label` 直接读取 0 处；新增 1 项合成守卫用例，断言只接一页时守卫拒绝。
+- **依据**：AC-24；`localServerRunning` 已是运行事实唯一权威（D-A-483/486/487），表现层两处状态行必须同源派生。零状态写入、零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
+- **边界**：`OpenchatRoot.kt`（模式选择页接线一行）、`ServerHostPresentationTest.kt`（守卫计数升级 + 1 项合成用例）。`serverRunStatusFor` 本身不变。
+- **判据实测（2026-12-02）**：定向 `ServerHostPresentation*` **14 / 0 / 0**（Presentation 8 + Wiring 6，`D:/work/toolchain/tmp/da490-target.log` EXIT=0）；**先红后绿**：模式选择页退回 `state.modeInit.label` → Wiring 恰 **1 FAILED / 6**（`da490-negative.log` EXIT=1），备份还原 `cmp` **RESTORED_IDENTICAL**。全模块与 `dev check` 随后运行（`da490-full.log` / `da490-dc.log`）。
