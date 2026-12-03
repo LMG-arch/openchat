@@ -14060,3 +14060,9 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - file:line：AppViewModel.kt:469-470 / :2289 / :2318 / :2590 / :2593，IO 协程 finally 写 null、Main 线程读 isActive，无 happens-before；_state.uploadingImages/sending 提供第二道守卫，影响有限。若要加固改 @Volatile / AtomicReference。
 
 去重提醒（已核实闭合，勿重复）：D-A-510/511/512/513/515/517 主路径全闭合；上轮 failLocalAuth 七分支守卫由 D-A-511 闭合；D-A-517 open/close/isOpen 锁内启动无锁环（onResult 生产为空 lambda、launch 派发 IO）；SessionController @Synchronized getter 无生产调用点、无锁序反转；abandonLateAuth sessionId 传参正确；Registry / ServerLiveState / AddressNoticeHolder 并发路径闭合；failLocalAuth 同账号 re-login 误关已由 token++ 排除（唯一例外为 SUGGESTION-1 的 restore 路径）；D-A-515 回调擦写失败原因已被 holder monitor + volatile 相位排除。下轮先验本轮 3 条是否闭合，再找新面（候选：client/android/media 录音/上传生命周期；agent D-A-518+ 若开工先核实优先级）。
+
+## 2026-12-03 D-A-518 候选：录音采集生命周期跨线程非原子 + 重复收尾（无 T 编号；Android 客户端；D-A-413 同族）
+- **缺陷定位**：`voiceTickJob` 运行在 `scope`（Dispatchers.IO，AppContainer 已确认），60 s 上限时 tick 协程在 IO 线程调用 `finalizeVoiceTake()`（读 `voiceMachine`、调用 `voiceRecorder.stop()`、写 `voiceTakeBytes` / `_state`）；Main 线程的 `stopVoiceRecording()` / `cancelVoiceRecording()` / `resetTransientState()` 同时操作同一组无同步字段。两次并发 finalize 会二次消费 `VoiceRecorderPort.stop()`（第二次返回 null）→ 误报「录音未能保存，请重试」并覆盖已就绪 take；cancel 与 limit finalize 交错还能在取消后复活 Ready take。`VoiceRecorderMachine` 本非线程安全。
+- **修复计划**：新增 `voiceCaptureLock` 串行化 machine / recorder / take 字段；`finalizeVoiceTake` 在锁内且 `voiceTakeBytes != null` 时幂等跳过二次 `stop()`；新增 `voiceCaptureToken`，tick 只在 token 仍属于本次 take 时更新 UI / 收尾，避免陈旧 limit 收尾取消新录音；stop / cancel / reset / 账号切换的 voice 段均走同一锁。
+- **判据计划**：新增 `VoiceCaptureRaceTest`——fake recorder 首次 `stop()` 阻塞在 latch；A 线程 `stopVoiceRecording()` 阻塞其中，B 线程再调 `stopVoiceRecording()`（旧实现会二次 stop 返回 null → 失败横幅），释放后断言 `stopCalls == 1`、`voice is Ready`、`voiceAction` 非 Failure。先红后绿（回退锁与幂等）→ 旧实现失败。
+- **下一步**：实现 → 定向先红/绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
