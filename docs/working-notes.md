@@ -14085,3 +14085,8 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **先红**：临时移除 `authToken++` → `da519-target-red.log` EXIT=1，9 tests / 1 failed（恰为该用例）。
 - **后绿**：恢复实现 → `da519-target1.log` EXIT=0，`AuthResidualStateTest` 9 tests / 0 failed。
 - **下一步**：全模块（client + server 测试 + app assembleDebug）→ `dev check` → 决策/进度 → commit → `--no-ff` 合 develop → 补哈希。
+
+## 2026-12-03 实施主体交接：Claude Code → Google Antigravity
+- 用户已人工停止 Claude Code 长跑链路（计划任务 Disabled + STOP.flag + 进程全停），改由 Antigravity 单点实施。**勿重启旧链路，避免双写。**
+- 新增 `docs/HANDOFF-ANTIGRAVITY.md`（交接书：当前状态 79/80、开工必读顺序、续跑工作流、待修复清单、Android 环境约束、红线、网络前提）。根目录 `AGENTS.md` 已修正旧盘路径与 GLM 模型说明，指向 D 盘与 Antigravity。
+- 本交接不升版本、不改三件套、不放宽 AC/CT；T-P8-02 仍受 B-004 真机缺失维持缺席。
