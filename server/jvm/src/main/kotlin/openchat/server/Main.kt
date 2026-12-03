@@ -1,5 +1,6 @@
 package openchat.server
 
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.netty.Netty
 import io.ktor.server.engine.embeddedServer
@@ -411,6 +412,13 @@ fun buildOpenchatServer(
     val wsSigner = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private)
 
     val server = embeddedServer(Netty, port = config.listenPort) {
+        // D-A-527: release background schedulers and bus subscription when the server stops.
+        monitor.subscribe(ApplicationStopped) {
+            runCatching { webhookScheduler.shutdownNow() }
+            runCatching { transcriptionScheduler.shutdownNow() }
+            runCatching { deletionScheduler.shutdownNow() }
+            runCatching { wsRegistry.close() }
+        }
         install(WebSockets) {
             pingPeriod = config.wsHeartbeatSeconds.seconds
             timeout = (config.wsHeartbeatSeconds * 2).seconds

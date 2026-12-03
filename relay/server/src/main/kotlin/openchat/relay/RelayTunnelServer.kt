@@ -141,8 +141,10 @@ class RelayTunnelServer(
 
     private fun singleTunnelServerId(): String? = pumps.keys.firstOrNull()
 
-    private fun removePump(serverId: String) {
-        pumps.remove(serverId)
+    private fun removePump(serverId: String, pump: TunnelPump) {
+        // D-A-527: conditional remove prevents an exiting superseded tunnel from
+        // erasing the newly reconnected tunnel for the same serverId.
+        pumps.remove(serverId, pump)
     }
 
     /**
@@ -157,7 +159,7 @@ class RelayTunnelServer(
         private val serverId: String,
         private val tunnelIn: DataInputStream,
         private val tunnelOut: DataOutputStream,
-        private val onExit: (String) -> Unit,
+        private val onExit: (String, TunnelPump) -> Unit,
     ) {
         private val streams = ConcurrentHashMap<Long, Socket>()
         private val writeLock = Any()
@@ -262,8 +264,14 @@ class RelayTunnelServer(
             if (!closed.compareAndSet(false, true)) return
             streams.values.forEach { runCatching { it.close() } }
             streams.clear()
-            runCatching { TunnelFrame.write(tunnelOut, TunnelFrame(0, FrameType.CLOSE, ByteArray(0))) }
-            onExit(serverId)
+            // D-A-527: serialize CLOSE frame write with writeLock so concurrent send()
+            // calls cannot interleave bytes on tunnelOut.
+            runCatching {
+                synchronized(writeLock) {
+                    TunnelFrame.write(tunnelOut, TunnelFrame(0, FrameType.CLOSE, ByteArray(0)))
+                }
+            }
+            onExit(serverId, this)
         }
 
         /** 供测试与运维观察：当前活跃逻辑流数（不含内容）。 */

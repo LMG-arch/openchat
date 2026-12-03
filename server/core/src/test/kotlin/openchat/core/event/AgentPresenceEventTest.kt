@@ -157,6 +157,12 @@ class AgentPresenceEventTest {
             presenceEvents(db, EventType.AGENT_OFFLINE).size shouldBe 0
             // 恢复事件仍在（首次连接），不因吊销被追加
             presenceEvents(db, EventType.AGENT_RECOVERED).size shouldBe 1
+
+            // D-A-527: 吊销断链虽不发 offline（D-A-191），但必须清理 onlineAccounts，
+            // 否则后续使用新凭证重连（0 → 正）将永久丢失 agent.recovered 事件。
+            registry.register(account, "cred-new", "conn-2") { }
+            presenceEvents(db, EventType.AGENT_RECOVERED).size shouldBe 2
+            presenceEvents(db, EventType.AGENT_OFFLINE).size shouldBe 0
             registry.close()
         }
     }
