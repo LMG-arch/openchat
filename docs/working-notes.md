@@ -14132,3 +14132,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **审查交接 2026-12-03 09:00 闭环状态**：SUGGESTION-1（D-A-519 `159240b`）、SUGGESTION-3（D-A-520 `c16de4d`）、SUGGESTION-2（D-A-521 `edf2ca0`）已**全部闭合**；NIT-1 维持观察。
 - **D-A-521 合并哈希补记**：`feature/T-P8-08-d-a521-media-batch-atomic` 经 `--no-ff` 合回 `develop`，合并提交 **`edf2ca0`**（补记与计划 `b7fbd3b`、实现与判据 `f11d239`、决策与门禁证据 `19941cb`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - **下一候选 D-A-522**：先审计 `OpenchatApiClient` 的重试 / 超时 / 取消边界与 `AppViewModel.startVoicePlayback` 下载写回（`voiceDurations` / `voicePlayer` 状态同步）的跨账号竞态面，坐实可复现缺陷后再开分支修复。
+
+### 2026-12-03 D-A-522 收口
+- **实现与判据（提交 `e447da4`，合并规划 `fb1d8aa`）**：
+  - A 面（`OpenchatApiClient`）：审计确认无自动重试缺陷且 Ktor CIO 取消传播正确，零生产改动；`ApiClientTimeoutTest` 2 → 3 项（新增读取错误响应体取消传播 `CancellationException` 锁定）。
+  - B 面（`AppViewModel.startVoicePlayback`）：新增 `voicePlaybackLock` 统一串行化播放控制、切号/离开会话清理与下载写回，`voicePlaybackToken` 标 `@Volatile`，播放器回调绑定 `playbackToken` + `accountKey` 双重校验；`VoicePlaybackStaleResponseTest` 4 → 8 项。
+  - 定向 **11 / 0 / 0**（`da522-target-green.log` EXIT=0）；四点负向变异 **4 FAILED / 8**（`da522-negative.log` EXIT=1），逐字节还原 SHA256 一致。
+- **全模块与打包**：`da522-full2.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **421 / 0 / 0**（416 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da522-dc5.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1041** 文件零命中、CK-14 OK；前序中断的 `da522-dc`/`dc2`/`dc3`/`dc4` 均无终结 `EXIT=`，已弃用）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-523（`client/android` 本地存储与持久化并发/原子性面：`AccountScopedStore` 条件原子操作、`DraftStore`/`MomentDraftStore` 跨账号清理与 `load` TOCTOU、`AppViewModel.publishMoment` 挂起后二次归属校验、`ModePreferences`/`ThemePreferences` 并发写入序）。
