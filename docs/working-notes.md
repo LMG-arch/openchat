@@ -14165,5 +14165,15 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 先红：`da523-target-red.log` EXIT=1（未修复基线 **3 FAILED / 3**）；转绿：`da523-target-green.log` EXIT=0（定向 **27 / 0 / 0**，含新增 `ScopedStoreConcurrencyTest` **5 / 0 / 0**）。
 - **全模块与打包**：`da523-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **426 / 0 / 0**（421 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
 - **门禁**：`da523-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1042** 文件零命中、CK-14 OK）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a523-scoped-store-atomic` 经 `--no-ff` 合回 `develop`，合并提交 **`d96badb`**（计划 `043c8cd`、实现 `c50210c`、证据与进度 `3317467`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-524（`client/android/media` 媒体管线与宿主桥接面：`AndroidVoicePlayer` 播放失败/完成/暂停/停止资源释放与临时文件清理、`AndroidImageIntake` 有界读取防 OOM 与 Bitmap 回收）。
+
+## 2026-12-03 D-A-524 媒体宿主资源释放与有界读取加固（无 T 编号；Android 客户端媒体层）
+- **坐实缺陷**：
+  1. `AndroidVoicePlayer.play()` 创建临时文件后若 `writeBytes` 抛异常未删除残留空文件；`handler.post` 中 `MediaPlayer` 在 `setDataSource`/`prepare`/`start` 抛异常时未调用 `created.release()` 泄漏原生句柄；`onCompletion` / `onError` 回调未释放 `MediaPlayer`、未删除 `voice-play-*.m4a` 临时文件、未清空 `onProgressRef`；`pause()` 未调用 `stopProgress()` 致暂停期 200ms 轮询持续空转；`stop()` 未清空 `onProgressRef` 持有闭包引用。
+  2. `AndroidImageIntake.prepare()` 在任何大小检查之前对未知大小 URI 直接 `it.readBytes()` 全量读入内存，选择大文件触发 OOM；缩放/旋转/压缩流程中的中间与终态 `Bitmap` 未 `recycle()`。
+  3. 其余 5 文件（`ImageUploadPipeline` / `ImageCompression` / `ImageSelection` / `HttpMediaGateway` / `VoiceClipCache`）经核查无新增可复现缺陷。
+- **修复计划（零契约 / 零路由 / 零破坏性 API 改动）**：
+  - `AndroidVoiceAudio.kt`：抽取 `releaseActivePlayer()` 统一在 `onCompletion`、`onError`、`stop()` 释放 `MediaPlayer`、删除临时文件并置空 `onProgressRef`；`play()` 异常分支补 `created.release()`；`pause()` 补 `stopProgress()`；抽取 `writeTempClip()` 确保写入失败立即清理临时文件。
+  - `AndroidImageIntake.kt`：新增流式有界读取 `readBoundedBytes(input, maxBytes)`，超出 `ImageCompression.SERVER_MAX_BYTES` 立即停止读取并拒绝 `TOO_LARGE`；中间与终态 `Bitmap` 全部配对 `recycle()`。
+- **下一步**：先写判据单测跑红 → 实现转绿 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
