@@ -14200,3 +14200,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `ServerRuntime.kt`：`KtorAndroidServerRuntime` 增加 `lock` + `@Volatile engine`，串行化 `start`/`stop`。
   - `OpenchatServerService.kt`：覆写 `onTimeout(startId: Int, fgsType: Int)` 优雅停止引擎、标记 `ServerLiveState.markStopped()`、持久化并 `stopSelf(startId)`。
 - **下一步**：先写 4 项判据单测跑红 → 实现转绿 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-525 收口
+- **实现与判据（提交 `49b39bf`）**：
+  - `ServerStateStore.kt`：`OutboxStore.parseLine` 严格拒绝非数字/非正数序列号（保 D-A-419 损坏队列拒启）；`ServerStateStore.save` / `OutboxStore.save` 异常路径清理 `.tmp`。
+  - `ServerRuntime.kt`：`KtorAndroidServerRuntime` 加 `lock` + `@Volatile engine` 串行化启停。
+  - `OpenchatServerService.kt`：覆写 `onTimeout(startId, fgsType)` 优雅停服并保留数据。
+  - 先红：`da525-target-red.log` EXIT=1（**4 FAILED / 4**）；转绿：`da525-target-green.log` EXIT=0（定向 **32 / 0 / 0**，含新增 `AndroidServerRuntimeHardeningTest` **4 / 0 / 0**）。
+- **全模块与打包**：`da525-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **431 / 0 / 0**、server debug XML **134 / 0 / 0**（130 → +4）、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da525-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 710 文件、CK-13 扫描 **1044** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-526（`web/console` 5 项缺陷：5xx 非 JSON `retryable`/`status`、非对象 `error` 防御、`moderation.js` 路径 `encodeURIComponent`、`useMetadata` 重试前同步 `loading`、`router.js` `hashchange` 卸载清理）。
