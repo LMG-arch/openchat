@@ -14266,4 +14266,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - **已知问题与阻塞**：`docs/known-issues.md` 18 条（7 开放：`KI-002 / 009 / 010 / 011 / 012 / 013 / 018`，10 已解决，1 已关闭纪律登记）；`docs/blockers.md` 唯一开放阻塞 `B-004`。
   - **终态实测**：Android 三模块 + APK 打包 `da528-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android` **431 / 0 / 0**、`:server:android` **134 / 0 / 0**、`:app:android` **2 / 0 / 0**，合计 **567 / 0 / 0**；`android-debug.apk` 19.28 MB）；发布与验收文档守卫 **21 / 0**；13 阶段终态门禁 `da528-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（unit **990 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 713 文件、CK-13 扫描 **1048** 文件零命中、CK-14 OK）。
 - **两层 DoD 诚实声明**：本轮后期规划（PLAN + D-A-522 至 D-A-528）已达「**无真机条件下的软件工程终态 DoD**」；冻结启动包 4.5 节完整 80/80 交付仍须待真机可用、解除 `B-004` 并实测 `T-P8-02` 后达成。
+- **D-A-528 合并哈希补记**：`feature/T-P8-08-d-a528-final-verification` 经 `--no-ff` 合回 `develop`，合并提交 **`21204d8`**（核对与基线更新 `52b5ffb`、终态门禁证据 `4c55a0c`）。工作树零未提交。
 - **本轮后期规划队列已全部收口，仅余 B-004 阻塞**。
