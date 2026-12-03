@@ -14068,3 +14068,9 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **下一步**：实现 → 定向先红/绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
 - **D-A-518 实现**：`voiceCaptureLock` 串行化 start/stop/cancel/reset/离开会话/发送清理；`finalizeVoiceTake` 锁内执行且 `voiceTakeBytes != null` 时跳过二次 `recorder.stop()`；`voiceCaptureToken` 使陈旧 60 s 上限收尾失效。新增 `VoiceCaptureRaceTest`（并发 stop 只消费一次 recorder、Ready 不被覆盖）。定向 `da518-target2.log` EXIT=0（VoiceCaptureRaceTest 1 / 0 / 0）；先红 `da518-target-red.log` BUILD FAILED（旧实现二次 stop → 失败横幅）。全模块 `da518-full.log` BUILD SUCCESSFUL，client XML **411 / 0 / 0**（410 → +1）。
 - **下一步**：`dev check`（`run-da518-dc2.sh` → `da518-dc2.log`）→ 门禁证据/进度 → commit → `--no-ff` 合 `develop` → 补哈希。
+
+## 2026-12-03 D-A-519 候选：restoreStoredSession 不推进 authToken，旧 login attempt 误关恢复连接（无 T 编号；Android 客户端；审查交接 09:00 SUGGESTION-1）
+- **缺陷（审查已坐实）**：全仓 `authToken++` 仅在 selectServer / switchAccount / signOut / login / register；`restoreStoredSession`（AppViewModel.kt:1128-1146）与 selectMode(CLIENT_ONLY) 不递增。login(alice) 挂起 → 切 client-only 触发 restoreStoredSession 建立同 key 新 live 并进 Home（token 不变）→ 挂起 login 返回 persisted=false → failLocalAuth 的 ownsAuth(T, aliceKey) 仍 true → closeLiveIf(aliceKey) 关掉刚恢复的连接并打回 Auth。abandonLateAuth 经 signOutIf 同族。
+- **修复计划**：`restoreStoredSession` 入口 `authToken++`（最小、零契约），使在飞 attempt 的 ownsAuth 失败；不触碰 SessionController 契约。
+- **判据计划**：`AuthResidualStateTest` 新增——慢 AuthGateway + 延迟抛错 KeyStore：login(alice) 挂起时 `selectMode(CLIENT_ONLY)`（lastActive 同账号）→ 释放登录 → 断言 `sessions.liveConnectionCount == 1`、`screen == Home`、`activeAccount.key == aliceKey`、auth 非 Failure。先红（去掉 token++）应失败。
+- **下一步**：D-A-518 合并后开工；先写测试 → 定向红 → 实现 → 绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
