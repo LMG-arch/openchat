@@ -443,10 +443,17 @@ class OpenchatServerService : Service() {
         // None clears the subtext: a recovered interface must not keep showing the old
         // "address unavailable" notice (D-A-456). Only a live run owns this subtext; in
         // FAILED it is the failure reason and must survive network callbacks (D-A-460).
-        val phase = lifecycle.state.phase
         val evaluated = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot())
         addressNotice.update { current ->
-            nextAddressNotice(phase = phase, current = current, evaluated = evaluated)
+            // Read the phase inside the holder's monitor: a transition published before
+            // this point is visible here and keeps a FAILED run's reason intact
+            // (D-A-460/D-A-515). A stale pre-transition phase evaluated outside the lock
+            // could otherwise clear the notice the main thread just published.
+            nextAddressNotice(
+                phase = lifecycle.state.phase,
+                current = current,
+                evaluated = evaluated,
+            )
         }
         refreshNotification()
     }

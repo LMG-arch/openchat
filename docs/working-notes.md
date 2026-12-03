@@ -13993,3 +13993,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **先红**：去掉 `@Synchronized`，定向 `da515-target-red.log` EXIT=1，失败于 `AddressNoticeHolderTest.kt:48`（set 未等待在途 update）。
 - **后绿**：恢复同步后 `da515-target2.log` EXIT=0（4 / 0 / 0），含 service 编译。
 - **下一步**：全模块（server+client 测试 + app assembleDebug）→ `dev check` → 进度/收口 → commit → `--no-ff` 合 develop → 补哈希。
+- **补强（同日）**：`ServerLifecycle.state` 改 `@Volatile`，`refreshNetwork()` 的相位读取移入 holder 锁内（网络枚举仍在锁外）。原因：仅串行化 RMW 不够——回调可能持旧 RUNNING 相位快照在失败原因发布后写回 null；volatile 相位 + 锁内读相位共同保证 FAILED 后回调保留原因。待重跑定向/全模块/门禁。
