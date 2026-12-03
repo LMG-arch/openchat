@@ -37,6 +37,7 @@ import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.client.android.media.HttpMediaGateway
+import openchat.client.android.mode.AppRunMode
 import openchat.client.android.media.ImagePickOutcome
 import openchat.client.android.media.MediaGateway
 import openchat.client.android.media.PickedImage
@@ -277,6 +278,40 @@ class AuthResidualStateTest {
         (vm.state.value.auth is UiState.Failure) shouldBe false
     }
 
+    @Test
+    fun `restoring a stored session supersedes a login attempt still in flight`(): Unit = runBlocking {
+        // D-A-519: restoreStoredSession did not advance `authToken`, so a login
+        // attempt already in flight for the same account kept passing `ownsAuth`.
+        // Its local-failure branch then closed the restored live channel and threw
+        // the user back to Auth, even though the restore had taken them Home.
+        val live = RecordingLive(aliceKey)
+        val auth = GatedExpiredAuth()
+        val vm = viewModel(
+            connectionFactory = { key, _, _ -> if (key == aliceKey) live else IdleConnection(key) },
+            auth = auth,
+            storedKey = aliceKey,
+            // A cold start has no active namespace yet: the stored session and the
+            // last-active marker exist, but `sessions.activeAccount` is null, so
+            // selecting client-only is what actually triggers the restore.
+            coldStart = true,
+        )
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        withTimeout(5_000) { while (!auth.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+
+        vm.selectMode(AppRunMode.CLIENT_ONLY)
+        vm.state.value.screen shouldBe AppScreen.Home
+        live.isOpen shouldBe true
+
+        auth.release.countDown()
+        delay(300)
+
+        live.isOpen shouldBe true
+        sessionsRef!!.liveConnectionCount shouldBe 1
+        vm.state.value.screen shouldBe AppScreen.Home
+        (vm.state.value.auth is UiState.Failure) shouldBe false
+    }
+
     private suspend fun awaitAuthContent(vm: AppViewModel) {
         withTimeout(5_000) { while (vm.state.value.auth !is UiState.Content) delay(10) }
         vm.state.value.auth.shouldBeInstanceOf<UiState.Content<AccountSummary>>()
@@ -289,6 +324,8 @@ class AuthResidualStateTest {
         auth: AuthGateway = SucceedingAuth(),
         messageSender: MessageSendGateway? = null,
         mediaGatewayFactory: ((ServerProfile, String) -> MediaGateway)? = null,
+        storedKey: ServerAccountKey = bobKey,
+        coldStart: Boolean = false,
     ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
@@ -303,16 +340,20 @@ class AuthResidualStateTest {
             connectionFactory = connectionFactory,
         )
         sessionsRef = sessions
-        // Bob must have a readable stored session so the switch really lands home.
-        sessions.activate(bobKey)
+        // The stored account must have a readable session so a restore / switch
+        // really lands home. Defaults to Bob for the account-switch scenarios.
+        sessions.activate(storedKey)
         sessions.saveSession(
             StoredDeviceSession(
-                "session-bob",
-                "token-bob",
-                "refresh-bob",
+                "session-${storedKey.accountId}",
+                "token-${storedKey.accountId}",
+                "refresh-${storedKey.accountId}",
                 "2030-01-01T00:00:00Z",
             ),
         )
+        // Emulate a cold process: the session and last-active marker are stored,
+        // but no namespace is active and the view model therefore has no account.
+        if (coldStart) sessions.abandonActiveSession()
         val api = OpenchatApiClient(HttpClient(CIO))
         return AppViewModel(
             api = api,
@@ -443,6 +484,40 @@ class AuthResidualStateTest {
             request: HumanRegistrationRequest,
             idempotencyKey: String,
         ): ApiResult<AccountRegistrationView> = awaitCancellation()
+    }
+
+    /**
+     * D-A-519: keeps the login response pending until released, then returns a
+     * session the server considers expired. That routes the late attempt into the
+     * `failLocalAuth` branch, which is the one that used to close the restored
+     * live channel.
+     */
+    private class GatedExpiredAuth : AuthGateway {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override suspend fun login(
+            baseUrl: String,
+            request: HumanLoginRequest,
+        ): ApiResult<HumanLoginView> {
+            entered.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            return ApiResult.Success(
+                HumanLoginView(
+                    accountId = "0190a000-0000-7000-8000-0000000000a1",
+                    sessionId = "session-late",
+                    accessToken = "token-late",
+                    refreshToken = "refresh-late",
+                    expiresAt = "2020-01-01T00:00:00Z",
+                ),
+            )
+        }
+
+        override suspend fun register(
+            baseUrl: String,
+            request: HumanRegistrationRequest,
+            idempotencyKey: String,
+        ): ApiResult<AccountRegistrationView> = error("register is not used in this test")
     }
 
     /** D-A-510: completes uploads immediately so the batch reaches sendMessage. */

@@ -14077,3 +14077,25 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **D-A-518 门禁（2026-12-03）**：`da518-dc2.log` ALL 13 STAGES GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 扫描 1039 文件零命中、CK-14 OK）。首份 `da518-dc.log` 无 EXIT（上轮会话截断）。
 ### 2026-12-03 D-A-518 收口
 - 门禁 `da518-dc2.log` ALL 13 GREEN / EXIT=0。`--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- **D-A-518 合并哈希补记**：`feature/T-P8-08-d-a518-voice-capture-race` 经 `--no-ff` 合回 `develop`，合并提交 **`8e46cc7`**（实现 `2f3f7a7`、证据笔记 `a864d8b` / `baabefc`、候选笔记 `0d871b0`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）；下一候选 D-A-519。
+
+### 2026-12-03 D-A-519 实现与定向证据
+- **实现**：`AppViewModel.restoreStoredSession` 入口 `authToken++`（零契约），使在飞 login/register attempt 的 `ownsAuth` 立即失效，不再关闭刚恢复的 live 连接或把用户打回 Auth。
+- **判据**：`AuthResidualStateTest` 新增「restoring a stored session supersedes a login attempt still in flight」（`GatedExpiredAuth` 延迟返回 expired session；`selectMode(CLIENT_ONLY)` 冷启动触发 restore → 释放登录 → 断言 live 保持打开、`liveConnectionCount == 1`、screen 仍 Home、auth 非 Failure）。`viewModel()` 增 `storedKey` / `coldStart` 参数。
+- **先红**：临时移除 `authToken++` → `da519-target-red.log` EXIT=1，9 tests / 1 failed（恰为该用例）。
+- **后绿**：恢复实现 → `da519-target1.log` EXIT=0，`AuthResidualStateTest` 9 tests / 0 failed。
+- **下一步**：全模块（client + server 测试 + app assembleDebug）→ `dev check` → 决策/进度 → commit → `--no-ff` 合 develop → 补哈希。
+
+## 2026-12-03 实施主体交接：Claude Code → Google Antigravity
+- 用户已人工停止 Claude Code 长跑链路（计划任务 Disabled + STOP.flag + 进程全停），改由 Antigravity 单点实施。**勿重启旧链路，避免双写。**
+- 新增 `docs/HANDOFF-ANTIGRAVITY.md`（交接书：当前状态 79/80、开工必读顺序、续跑工作流、待修复清单、Android 环境约束、红线、网络前提）。根目录 `AGENTS.md` 已修正旧盘路径与 GLM 模型说明，指向 D 盘与 Antigravity。
+- 本交接不升版本、不改三件套、不放宽 AC/CT；T-P8-02 仍受 B-004 真机缺失维持缺席。
+
+### 2026-12-03 D-A-519 收口（Antigravity 首轮续接）
+- **全模块测试与打包**：`da519-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android:testDebugUnitTest` XML **412 / 0 / 0**（411 → +1）、`:server:android:testDebugUnitTest` XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁排障与结果**：
+  - 首跑 `da519-dc.log` EXIT=4：前序全模块测试遗留 IDLE Gradle daemon 占用 `journal-1.lock` 导致阶段 7 瞬时失败，已 `gradle --stop` 后重跑。
+  - 次跑 `da519-dc2.log` EXIT=4（unit 985 中 3 失败）：真实失败——交接提交 `ea18e47` 清理 `AGENTS.md` 中的旧盘路径与用户目录路径后，`docs/privacy-exemptions.json` 中对应 `AGENTS.md` 行 3 / 7 / 18 / 9 的 4 条历史豁免变为失效豁免，触发 `test_privacy_exemption_scope_guard` / `test_privacy_exemption_stale_guard` / `PublishCheckTest`。提交 `e2d721b` 移除该 4 条失效豁免（属纯收紧脱密面，定向 24 / 0 全绿）。
+  - 三跑 `da519-dc3.log`：**ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选 D-A-520**：审查交接 09:00 **SUGGESTION-3**——D-A-511 负向测试（`AuthResidualStateTest.kt:256-279`）的 `SupersededFailingConnectionFactory` 在 `SessionController.openLive` 的 `@Synchronized` 监视器内 `release.await(20s)`，导致主线程 `vm.switchAccount(bob)` 阻塞 20 秒超时后才拿到锁，premise 不成立且每次测试平白卡 20 秒；需改写以确定性复现切号/换服覆盖并做变异测试实证（删 `failLocalAuth` 的 `ownsAuth` 与 `closeLiveIf` 的 key 比较均确定性失败）。之后再核 SUGGESTION-2（D-A-510 写回判据位置）。
