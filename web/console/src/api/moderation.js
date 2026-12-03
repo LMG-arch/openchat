@@ -57,9 +57,12 @@ export async function banWithResolution({
   // 管理面当前只用幂等键写审计、不做去重，因此不改变服务端语义。
   const key = idempotentKey || `console-ban-${reportId}`
 
+  const encodedReportId = encodeURIComponent(String(reportId))
+  const encodedAccountId = encodeURIComponent(String(accountId))
+
   let preconditionSatisfied = false
   try {
-    await request(`/api/admin/v1/moderation/reports/${reportId}/resolution`, {
+    await request(`/api/admin/v1/moderation/reports/${encodedReportId}/resolution`, {
       method: 'POST',
       authToken,
       idempotentKey: `${key}-resolution`,
@@ -71,7 +74,7 @@ export async function banWithResolution({
   }
 
   try {
-    const payload = await request(`/api/admin/v1/moderation/accounts/${accountId}/ban`, {
+    const payload = await request(`/api/admin/v1/moderation/accounts/${encodedAccountId}/ban`, {
       method: 'POST',
       authToken,
       idempotentKey: `${key}-ban`,
@@ -142,7 +145,7 @@ export async function resolveReportOrAlreadyHandled({
   const key = idempotentKey || `console-resolve-${reportId}-${decision}${action ? `-${action}` : ''}`
 
   try {
-    const payload = await request(`/api/admin/v1/moderation/reports/${reportId}/resolution`, {
+    const payload = await request(`/api/admin/v1/moderation/reports/${encodeURIComponent(String(reportId))}/resolution`, {
       method: 'POST',
       authToken,
       idempotentKey: key,
@@ -224,7 +227,7 @@ export async function liftBanOrAlreadyLifted({
   const key = idempotentKey || `console-unban-${accountId}`
 
   try {
-    const payload = await request(`/api/admin/v1/moderation/accounts/${accountId}/ban`, {
+    const payload = await request(`/api/admin/v1/moderation/accounts/${encodeURIComponent(String(accountId))}/ban`, {
       method: 'DELETE',
       authToken,
       idempotentKey: key,
