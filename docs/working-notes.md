@@ -14019,3 +14019,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 全模块 `da517-full.log` EXIT=0：client XML **410 / 0 / 0**（406 → +4）、server **130 / 0 / 0**、app `assembleDebug` SUCCESSFUL。
 - 门禁 `da517-dc.log` **ALL 13 STAGES GREEN**：unit 985 / 0、contract 23 / 0、CK-13 扫描 1038 文件零命中、CK-14 OK。
 - 下一步：提交证据 → `--no-ff` 合回 `develop` → 补哈希；下一候选 `client/android/media` 录音 / 上传生命周期。
+- **D-A-517 合并哈希**：`--no-ff` 合并提交 **`5755cc7`**（branch commits `4e2dbb5` / `1701e2d` / `472c5da`）。下一候选：`client/android/media` 录音 / 上传生命周期。
