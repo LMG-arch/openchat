@@ -1,37 +1,5 @@
 [
   {
-    "file": "AGENTS.md",
-    "rule": "内部工作区路径",
-    "line": 3,
-    "reason": "工程规则文档必须登记只读冻结基线与迁移备份的机器绝对路径（开发环境事实，非用户隐私内容，R63 内部绝对路径类别）",
-    "expires": "2027-11-13",
-    "reviewer": "openchat-impl-agent"
-  },
-  {
-    "file": "AGENTS.md",
-    "rule": "内部工作区路径",
-    "line": 7,
-    "reason": "工程规则文档必须登记只读冻结基线与迁移备份的机器绝对路径（开发环境事实，非用户隐私内容，R63 内部绝对路径类别）",
-    "expires": "2027-11-13",
-    "reviewer": "openchat-impl-agent"
-  },
-  {
-    "file": "AGENTS.md",
-    "rule": "内部工作区路径",
-    "line": 18,
-    "reason": "工程规则文档必须登记只读冻结基线与迁移备份的机器绝对路径（开发环境事实，非用户隐私内容，R63 内部绝对路径类别）",
-    "expires": "2027-11-13",
-    "reviewer": "openchat-impl-agent"
-  },
-  {
-    "file": "AGENTS.md",
-    "rule": "用户目录绝对路径",
-    "line": 9,
-    "reason": "工程规则文档指明规划文档原件存放位置（开发环境事实，非用户隐私内容）",
-    "expires": "2027-11-13",
-    "reviewer": "openchat-impl-agent"
-  },
-  {
     "file": "CLAUDE.md",
     "rule": "内部工作区路径",
     "line": 3,
