@@ -6397,3 +6397,9 @@
 - **判据实测（2026-12-03）**：新增 `AddressNoticeHolderTest` 4 项——(a) 回调线程 `update` 在 transform 内读旧值后驻留，主线程 `set("启动失败：端口被占用")`：加锁时 set 必须等待（`setReturned` 200ms 未完成），释放后最终值为失败原因；无锁时 set 立即完成、回调随后用旧值覆盖，断言失败。(b) update 基于最新值并返回结果。(c) set / 清空语义。(d) 顺序更新的次序。**先红后绿**：去掉 `@Synchronized` 时用例 (a) 失败于 `AddressNoticeHolderTest.kt:48`（EXIT=1）；恢复后定向 **4 / 0 / 0**（`da515-target2.log` EXIT=0）。
 - **边界**：只改 `server/android/.../lifecycle/AddressNoticeHolder.kt`（新增）、`.../service/OpenchatServerService.kt` 与新增测试；零路由 / 字段 / 错误码 / 事件 / 迁移 / `contracts/` / AC / CT 改动。
 - **门禁**：`dev check` 结果见收口补记。
+
+## D-A-517 实时通道生命周期加锁与死 job 重开（2026-12-03，无 T 编号）
+- **问题**：`SyncPollingConnection.open()` 以 `job != null` 判定，轮询协程自行结束（如结果回调抛错）后 job 引用残留，`isOpen=false` 但此后 `open()` 永远静默 no-op，账号失去实时通道且无法恢复；`job` 为普通 `var`，open/close/isOpen 无同步，登录线程（IO）与登出/切号线程（Main）可交错；`SessionController.activeConnection` / `liveConnectionCount` 无锁读，与写侧无 happens-before，可能读到切换前的过期连接状态。
+- **决定**：连接自身用私有 `lock` 串行化 `open`/`close`/`isOpen`，open 仅在 `job?.isActive == true` 时 no-op（死 job 直接替换重开）；`SessionController` 两个只读访问器改 `@get:Synchronized`，与 mutator 共用监视器。锁序固定为「SessionController 监视器 → 连接 lock」，连接不回调控制器，无环。
+- **依据**：规格 v1.1.3 对「同一时刻至多一条活跃连接」的会话不变量；沿用 D-A-512/513/515 的跨线程读-改-写收口口径；较小改动即可让公开生命周期在契约层自洽。
+- **验证**：`SyncPollingConnectionTest` 3 项 + `SessionControllerConditionalTest` 新增读侧协调用例（5 项）；回退守卫与 getter 同步后恰 2 项定向失败（`da517-target-red.log`），恢复后定向 8 / 0 / 0（`da517-target3.log`）。

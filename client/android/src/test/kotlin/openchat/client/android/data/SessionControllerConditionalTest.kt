@@ -118,6 +118,40 @@ class SessionControllerConditionalTest {
         sessions.currentSession()?.sessionId shouldBe aliceSession.sessionId
     }
 
+    /**
+     * D-A-517: the live state is written on the login thread and read by the
+     * UI on the main thread. The reader must take the same monitor as the
+     * mutators, otherwise it can observe the pre-transition snapshot after the
+     * transition committed (no happens-before edge).
+     */
+    @Test
+    fun `connection state reads wait for an in-flight transition`() {
+        val closeEntered = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        val sessions = prepareSessions { key, _, _ ->
+            BlockingCloseConnection(key, closeEntered, releaseClose)
+        }
+        sessions.openLive(server.baseUrl, aliceSession.accessToken)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val signOut = executor.submit<Boolean> { sessions.signOutIf(alice.key, aliceSession.sessionId) }
+            closeEntered.await(2, TimeUnit.SECONDS).shouldBeTrue()
+
+            val read = executor.submit<Int> { sessions.liveConnectionCount }
+            // Without the monitor the read returns the stale value at once;
+            // with it, the reader cannot finish until the sign-out commits.
+            runCatching { read.get(300, TimeUnit.MILLISECONDS) }
+            read.isDone.shouldBeFalse()
+
+            releaseClose.countDown()
+            signOut.get(2, TimeUnit.SECONDS).shouldBeTrue()
+            read.get(2, TimeUnit.SECONDS) shouldBe 0
+        } finally {
+            releaseClose.countDown()
+            executor.shutdown()
+        }
+    }
+
     @Test
     fun `a conditional close only closes the connection of its own account`() {
         val sessions = prepareSessions { key, _, _ -> OpenConnection(key) }

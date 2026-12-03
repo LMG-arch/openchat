@@ -30,22 +30,41 @@ class SyncPollingConnection(
     private val intervalMillis: Long = 5_000,
     private val onResult: (ApiResult<JsonElement>) -> Unit = {},
 ) : LiveConnection {
+    /*
+     * D-A-517: `open` / `close` / `isOpen` are called from the login thread
+     * (Dispatchers.IO) and from the main thread (sign-out / account switch).
+     * The job reference needs one monitor so those callers cannot interleave
+     * into two polling loops, and so a reader can never observe a stale
+     * `isOpen`. The monitor is on this connection only; nothing called while
+     * holding it calls back into SessionController, so no lock cycle exists.
+     */
+    private val lock = Any()
     private var job: Job? = null
 
-    override val isOpen: Boolean get() = job?.isActive == true
+    override val isOpen: Boolean
+        get() = synchronized(lock) { job?.isActive == true }
 
     override fun open() {
-        if (job != null) return
-        job = scope.launch {
-            while (isActive) {
-                onResult(api.sync(baseUrl, accessToken))
-                delay(intervalMillis)
+        synchronized(lock) {
+            // Only a still-running job suppresses a new one. The previous
+            // `job != null` guard leaked a dead reference when the polling
+            // coroutine ended (e.g. the result callback threw): `isOpen` then
+            // reported false while every later open() was silently ignored,
+            // leaving the account without a live channel for good.
+            if (job?.isActive == true) return
+            job = scope.launch {
+                while (isActive) {
+                    onResult(api.sync(baseUrl, accessToken))
+                    delay(intervalMillis)
+                }
             }
         }
     }
 
     override fun close() {
-        job?.cancel()
-        job = null
+        synchronized(lock) {
+            job?.cancel()
+            job = null
+        }
     }
 }
