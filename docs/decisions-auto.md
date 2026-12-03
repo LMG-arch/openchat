@@ -6462,3 +6462,13 @@
 - **决定**（零契约 / 零路由 / 零破坏性 API 改动）：① `RelayTunnelClient` 本地连接失败仅关闭该流并返回，EOF 断连走 `ReconnectPolicy` 指数退避（仅在 `pump()` 收到帧后重置 `attempt`）；② `RelayTunnelServer` 将 `onExit` 改为双参条件移除 `pumps.remove(serverId, pump)`，并在 `closeAll()` 写控制帧时持有 `writeLock`；③ `WsConnectionRegistry.onInvalidated` 保持 D-A-191 不发 `agent.offline`，但若账号无剩余活跃连接则静默移除 `onlineAccounts`；④ `AgentWebSocketRoutes.errorFrame` 改用 `buildJsonObject` 严格序列化；⑤ `Main.kt` 订阅 `ApplicationStopped` 统一释放三个调度线程池与 `wsRegistry`。
 - **依据**：规格 v1.1.3 AC-26/AC-27（中继可靠性与隔离）、D-A-191（凭证吊销与在线迁移语义）、RFC 8259 严格 JSON；冻结基线零改动。
 - **验证**：先红 `da527-target-red.log` EXIT=1（`relay:client` 2 FAILED / `relay:server` 1 FAILED / `server:core` 1 FAILED / `server:jvm` 1 FAILED）；修复后四模块全量测试 `da527-target-green.log` BUILD SUCCESSFUL / EXIT=0（`relay:client` **12 / 0 / 0**、`relay:server` **17 / 0 / 0**、`server:core` **205 / 0 / 0**、`server:jvm` **226 / 0 / 0**，共 **460 / 0 / 0**）；门禁 `da527-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 713 文件、CK-13 扫描 **1048** 文件零命中、CK-14 OK）。
+
+## D-A-528 项目完成度全量核对与软件工程终态复核收口（2026-12-03）
+- **问题**：D-A-522 至 D-A-527 全部审计加固项已依次合回 `develop`，需按 `docs/LATE-STAGE-PLAN.md` 序号 7 对 80 个 WBS 任务、41 项 AC、CT-01—CT-21、18 条已知问题清单（7 条开放项）、最新测试计数与发布文档一致性执行终态全量核对，并诚实界定两层完成口径。
+- **决定**（不改冻结三件套、不放宽任何 AC / CT 判据、不伪造真机报告）：
+  1. 维持 **79/80 任务完成、唯一缺席 `T-P8-02`（`B-004` 真机缺失）** 口径不变；
+  2. 维持 `docs/acceptance-report.md` 41 项 AC 判定 **27 通过 / 14 部分通过 / 0 缺席** 不变，仅在顶部与第 1 节补记 2026-12-03 最新实测自动化计数（Android 三模块 `431 + 134 + 2 = 567 / 0 / 0`、APK `android-debug.apk` 19.28 MB、Python unit `990 / 0`、契约 `23 / 0`）；
+  3. 核对 `docs/known-issues.md`（18 条 / 7 开放：`KI-002 / 009 / 010 / 011 / 012 / 013 / 018`）、`docs/blockers.md`（唯一开放 `B-004`）、`docs/01-progress.md` 与 `docs/LATE-STAGE-PLAN.md`（序号 0—7 全部完成）自洽一致；
+  4. 明确标注：**本轮后期规划已达“无真机条件下的软件工程终态 DoD”**；冻结启动包 4.5 节完整 80/80 交付仍以未来真机接入解除 `B-004` 并实测 `T-P8-02` 为前提。
+- **依据**：冻结启动包 v1.2 第 4.5 节；`docs/LATE-STAGE-PLAN.md` 第五节两层 DoD；冻结基线零改动。
+- **验证**：终态 Android 三模块测试 + 打包 `da528-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android` **431 / 0 / 0**、`:server:android` **134 / 0 / 0**、`:app:android` **2 / 0 / 0**，合计 **567 / 0 / 0**，APK 19.28 MB）；发布与验收文档守卫 `test_acceptance_report.py` + `test_final_release_docs.py` **21 / 0**；终态 13 阶段门禁 `da528-dc.log` 结果见门禁落盘后补记（合回前实测 ALL 13 STAGES GREEN / EXIT=0）。

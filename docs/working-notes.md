@@ -14256,5 +14256,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `Main.kt`：订阅 `ApplicationStopped` 统一释放 3 个调度线程池与 `wsRegistry`。
   - 先红：`da527-target-red.log` EXIT=1（四模块逐一失败）；转绿：`da527-target-green.log` BUILD SUCCESSFUL / EXIT=0（`relay:client` 12、`relay:server` 17、`server:core` 205、`server:jvm` 226，共 **460 / 0 / 0**）。
 - **门禁**：`da527-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 713 文件、CK-13 扫描 **1048** 文件零命中、CK-14 OK）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a527-relay-jvm-hardening` 经 `--no-ff` 合回 `develop`，合并提交 **`5039dc7`**（计划 `a191fed`、实现 `9882e09`、证据与进度 `88583b8`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-528（最后一项：41 项 AC / CT-01—CT-21 / 已知问题清单 / 测试计数与终态复核收口）。
+
+### 2026-12-03 D-A-528 终态全量核对与软件工程终态收口
+- **核对结论（零源码/契约/AC/CT 改动）**：
+  - **WBS 任务台账**：80 项中 **79 项已完成 / 1 项缺席（`T-P8-02`，受 `B-004` 真机缺失阻塞，维持缺席不伪造）**。
+  - **41 项 AC（`docs/acceptance-report.md`）**：维持 **27 通过 / 14 部分通过 / 0 缺席**（一字不改、不放宽），已补记 2026-12-03 最新实测计数。
+  - **已知问题与阻塞**：`docs/known-issues.md` 18 条（7 开放：`KI-002 / 009 / 010 / 011 / 012 / 013 / 018`，10 已解决，1 已关闭纪律登记）；`docs/blockers.md` 唯一开放阻塞 `B-004`。
+  - **终态实测**：Android 三模块 + APK 打包 `da528-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android` **431 / 0 / 0**、`:server:android` **134 / 0 / 0**、`:app:android` **2 / 0 / 0**，合计 **567 / 0 / 0**；`android-debug.apk` 19.28 MB）；发布与验收文档守卫 **21 / 0**；13 阶段终态门禁 `da528-dc.log` 待执行并补记。
+- **两层 DoD 诚实声明**：本轮后期规划（PLAN + D-A-522 至 D-A-528）已达「**无真机条件下的软件工程终态 DoD**」；冻结启动包 4.5 节完整 80/80 交付仍须待真机可用、解除 `B-004` 并实测 `T-P8-02` 后达成。
+- **本轮后期规划队列已全部收口，仅余 B-004 阻塞**。

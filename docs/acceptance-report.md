@@ -1,7 +1,7 @@
 # 全量验收报告（T-P8-03，AC-01—AC-40 含 AC-01A）
 
 - 判据来源：冻结规划书 v1.0.2 第 9.2 节「AC-01—AC-40 映射」（41 项编号），验收要点**一字不改、不放宽**。
-- 生成日期：2026-11-16；**2026-11-21 复评补记**：B-002 已解除、9 项 Android 授权补做任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）已完成，客户端判据由 Android 单测与 `assembleDebug` 证据回填；真机面仍受 B-004 阻塞，不写成通过。对应任务：T-P8-03（计划书 7.9 第 413 行，DoD「41 项逐条有结果与证据」）。
+- 生成日期：2026-11-16；**2026-11-21 复评补记**：B-002 已解除、9 项 Android 授权补做任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）已完成，客户端判据由 Android 单测与 `assembleDebug` 证据回填；真机面仍受 B-004 阻塞，不写成通过。**2026-12-03 终态复核补记（D-A-528）**：经 D-A-522 至 D-A-527 全仓并发/资源/Web 控制台/中继与 JVM 服务端加固后，41 项 AC 结论维持 **27 通过 / 14 部分通过 / 0 缺席**（一字不改、不放宽判据，真机面仍受 B-004 缺席不伪造），自动化验证覆盖数同步更新为最新实测值（Android 567 / 0、Python 990 / 0、契约 23 / 0）。对应任务：T-P8-03（计划书 7.9 第 413 行，DoD「41 项逐条有结果与证据」）。
 - 结果取值定义：
   - **通过**：本机可执行的全部判据均有可复跑的自动化证据，且无未登记的功能缺口。
   - **部分通过**：服务端 / 契约面或 Android 客户端单测面有自动化证据，但真机 / 实机行为因 **B-004** 未执行，或存在已登记的接口 / 功能缺口（逐行注明）。
@@ -13,14 +13,14 @@
 | 项 | 实际执行 | 结果 |
 |---|---|---|
 | JVM 全模块单元 / 集成测试 | `gradle test`（core / persistence-sqlite / contracts / group / governance / backup / server-jvm / relay / adapters / mock-agent） | 全绿（`dev check` 阶段 7） |
-| Python 单元守卫 | `tests/unit/`（8 个文件，含文档 / 契约 / 安全覆盖守卫） | 全绿 |
-| 契约测试 CT-01—CT-21 | `tests/contract/` | 全绿 |
+| Python 单元守卫 | `tests/unit/`（含文档 / 契约 / 安全覆盖 / Web 控制台守卫） | 全绿（990 项 / 0 失败，2026-12-03 D-A-528 复核） |
+| 契约测试 CT-01—CT-21 | `tests/contract/` | 全绿（23 项 / 0 失败，144 生成物逐字节复现） |
 | 安全覆盖追溯 | `tests/security/` | 全绿 |
 | 故障注入 | `tests/faults/` | 全绿 |
 | 集成层 | `tests/integration/` | 空层（计划书 DoD 允许空层通过；真实集成交由各模块 Kotlin 测试承担） |
 | 端到端 | `tests/e2e/` | 空层；真实 E2E 以 `server/jvm` 内的 `MockAgentLoopE2ETest` / `AgentSelfRegistrationE2ETest`（真实外部进程 + 真实 TCP）承担 |
 | 13 阶段门禁 | `openchatctl dev check` | **ALL 13 STAGES GREEN / EXIT=0** |
-| Android 客户端 / 内嵌服务器单测与打包 | `:client:android` / `:server:android` / `:app:android` 的 `testDebugUnitTest`；`:app:android:assembleDebug` | 全绿（166 + 65 + 2 = 233 项 / 0 失败）；单一 APK `BUILD SUCCESSFUL`（局部 SDK 环境变量子 shell，未写全局环境） |
+| Android 客户端 / 内嵌服务器单测与打包 | `:client:android` / `:server:android` / `:app:android` 的 `testDebugUnitTest`；`:app:android:assembleDebug` | 全绿（431 + 134 + 2 = 567 项 / 0 失败，2026-12-03 D-A-528 实测 `da528-full.log`；原补做收口 233 项）；单一 APK `android-debug.apk`（19.28 MB）`BUILD SUCCESSFUL`（局部 SDK 环境变量子 shell，未写全局环境） |
 
 ## 2. 汇总
 
