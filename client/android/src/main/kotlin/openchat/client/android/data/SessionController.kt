@@ -36,8 +36,17 @@ class SessionController(
     var activeAccount: AccountSummary? = null
         private set
 
+    /*
+     * D-A-517: reads take the same monitor as the mutators. Login installs the
+     * live channel on Dispatchers.IO while the UI polls these getters from the
+     * main thread; an unsynchronized read had no happens-before edge with the
+     * write and could report a signed-out account as still connected (or the
+     * reverse) after a switch.
+     */
+    @get:Synchronized
     val activeConnection: LiveConnection? get() = live
 
+    @get:Synchronized
     val liveConnectionCount: Int get() = if (live?.isOpen == true) 1 else 0
 
     /** Activate an account namespace without opening a connection. */
