@@ -1151,6 +1151,12 @@ class AppViewModel(
         val key = registry.lastActive() ?: return
         val account = registry.find(key) ?: return
         val server = registry.servers().firstOrNull { it.serverId == key.serverId } ?: return
+        // D-A-519: restoring is a new navigation that supersedes any login attempt
+        // still in flight from the auth page. Without advancing the token, that
+        // attempt's `ownsAuth` still matches (same server, same account) and its
+        // local-failure branch would close the freshly restored live channel and
+        // bounce the user back to Auth with a stale error.
+        authToken++
         val restored = runCatching { sessions.switchTo(key, server.baseUrl) }.getOrDefault(false)
         if (!restored) {
             runCatching { sessions.abandonActiveSession() }

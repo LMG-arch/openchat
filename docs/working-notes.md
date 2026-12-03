@@ -14078,3 +14078,10 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 ### 2026-12-03 D-A-518 收口
 - 门禁 `da518-dc2.log` ALL 13 GREEN / EXIT=0。`--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - **D-A-518 合并哈希补记**：`feature/T-P8-08-d-a518-voice-capture-race` 经 `--no-ff` 合回 `develop`，合并提交 **`8e46cc7`**（实现 `2f3f7a7`、证据笔记 `a864d8b` / `baabefc`、候选笔记 `0d871b0`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）；下一候选 D-A-519。
+
+### 2026-12-03 D-A-519 实现与定向证据
+- **实现**：`AppViewModel.restoreStoredSession` 入口 `authToken++`（零契约），使在飞 login/register attempt 的 `ownsAuth` 立即失效，不再关闭刚恢复的 live 连接或把用户打回 Auth。
+- **判据**：`AuthResidualStateTest` 新增「restoring a stored session supersedes a login attempt still in flight」（`GatedExpiredAuth` 延迟返回 expired session；`selectMode(CLIENT_ONLY)` 冷启动触发 restore → 释放登录 → 断言 live 保持打开、`liveConnectionCount == 1`、screen 仍 Home、auth 非 Failure）。`viewModel()` 增 `storedKey` / `coldStart` 参数。
+- **先红**：临时移除 `authToken++` → `da519-target-red.log` EXIT=1，9 tests / 1 failed（恰为该用例）。
+- **后绿**：恢复实现 → `da519-target1.log` EXIT=0，`AuthResidualStateTest` 9 tests / 0 failed。
+- **下一步**：全模块（client + server 测试 + app assembleDebug）→ `dev check` → 决策/进度 → commit → `--no-ff` 合 develop → 补哈希。
