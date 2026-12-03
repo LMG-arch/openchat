@@ -67,8 +67,14 @@ class ServerStateStore(private val dataRoot: DataRoot) {
             state.lastError?.let { setProperty(KEY_ERROR, it) }
         }
         val temporary = target.resolveSibling("${target.fileName}.tmp")
-        Files.newOutputStream(temporary).use { properties.store(it, "openchat phone server state") }
-        moveAtomically(temporary, target)
+        try {
+            Files.newOutputStream(temporary).use { properties.store(it, "openchat phone server state") }
+            moveAtomically(temporary, target)
+        } catch (failure: Throwable) {
+            // D-A-525: do not leave orphaned .tmp files behind on write/move failure.
+            runCatching { Files.deleteIfExists(temporary) }
+            throw failure
+        }
     }
 
     private fun moveAtomically(from: Path, to: Path) {
@@ -184,11 +190,17 @@ class OutboxStore(
         val target = dataRoot.outboxFile
         Files.createDirectories(target.parent)
         val temporary = target.resolveSibling("${target.fileName}.tmp")
-        writeLines(temporary, entries.map(::formatLine))
         try {
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+            writeLines(temporary, entries.map(::formatLine))
+            try {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (failure: Throwable) {
+            // D-A-525: clean up partial .tmp file on write/move failure.
+            runCatching { Files.deleteIfExists(temporary) }
+            throw failure
         }
     }
 
@@ -241,8 +253,16 @@ class OutboxStore(
         val messageId = parts[0].trim()
         if (messageId.isEmpty()) return null
         val state = DeliveryState.entries.firstOrNull { it.name == parts[1].trim() } ?: return null
-        val sequence = parts[2].trim().takeIf { it.isNotEmpty() && it != "-" }?.toLongOrNull()
-        if (sequence != null && sequence <= 0) return null
+        val rawSequence = parts[2].trim()
+        val sequence = if (rawSequence.isEmpty() || rawSequence == "-") {
+            null
+        } else {
+            // D-A-525: a non-numeric or non-positive sequence token is file corruption,
+            // never a valid "absent sequence" (preserves D-A-419 fail-closed recovery).
+            val parsed = rawSequence.toLongOrNull() ?: return null
+            if (parsed <= 0) return null
+            parsed
+        }
         return try {
             OutboxEntry(messageId, state, sequence)
         } catch (_: IllegalArgumentException) {
