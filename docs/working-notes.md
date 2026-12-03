@@ -14074,3 +14074,6 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **修复计划**：`restoreStoredSession` 入口 `authToken++`（最小、零契约），使在飞 attempt 的 ownsAuth 失败；不触碰 SessionController 契约。
 - **判据计划**：`AuthResidualStateTest` 新增——慢 AuthGateway + 延迟抛错 KeyStore：login(alice) 挂起时 `selectMode(CLIENT_ONLY)`（lastActive 同账号）→ 释放登录 → 断言 `sessions.liveConnectionCount == 1`、`screen == Home`、`activeAccount.key == aliceKey`、auth 非 Failure。先红（去掉 token++）应失败。
 - **下一步**：D-A-518 合并后开工；先写测试 → 定向红 → 实现 → 绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
+- **D-A-518 门禁（2026-12-03）**：`da518-dc2.log` ALL 13 STAGES GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 扫描 1039 文件零命中、CK-14 OK）。首份 `da518-dc.log` 无 EXIT（上轮会话截断）。
+### 2026-12-03 D-A-518 收口
+- 门禁 `da518-dc2.log` ALL 13 GREEN / EXIT=0。`--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
