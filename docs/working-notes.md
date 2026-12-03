@@ -14020,3 +14020,43 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da517-dc.log` **ALL 13 STAGES GREEN**：unit 985 / 0、contract 23 / 0、CK-13 扫描 1038 文件零命中、CK-14 OK。
 - 下一步：提交证据 → `--no-ff` 合回 `develop` → 补哈希；下一候选 `client/android/media` 录音 / 上传生命周期。
 - **D-A-517 合并哈希**：`--no-ff` 合并提交 **`5755cc7`**（branch commits `4e2dbb5` / `1701e2d` / `472c5da`）。下一候选：`client/android/media` 录音 / 上传生命周期。
+
+## 审查交接 2026-12-03 09:00（第三十八轮增量审查；基线 12ba72b → 审查 HEAD 1701e2d，审查期间 agent 合回 develop 7ce0b9c）
+
+边界声明：本交接不新增 T 任务、不改三件套文档版本、不放宽 AC/CT/契约；需改契约的停下登记待裁决。以下均为只读审查结论，审查方未改任何生产源码。
+
+本轮范围：基线 12ba72b..HEAD 共 47 提交，源码改动 8 组（D-A-510/511/512/513/515/517 并发加固 + 4 测试）。上轮交接 SUGGESTION-1（failLocalAuth 七分支无守卫）经核实由 D-A-511 闭合。主审 + 两路独立复核交叉裁决，各组主路径闭合，无崩溃级运行时缺陷。以下 3 条为确信残余项。
+
+---
+
+SUGGESTION-1（可升 BLOCKER；跨账号/身份 + live 连接误关）— restoreStoredSession 不推进 authToken，旧 login attempt 误关同 key 恢复连接并踢回 Auth
+- file:line：client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt:1128-1146（restoreStoredSession，无 authToken++）、:1205（selectMode CLIENT_ONLY 调用点）、:1518（failLocalAuth ownsAuth）、:1522（closeLiveIf(attemptKey)）、:1451-1452 / :1607-1608（abandonLateAuth）；client/android/src/main/kotlin/openchat/client/android/data/SessionController.kt:157-165（signOutIf）/:134-145（signOut 内无条件 closeLive）
+- 现象：全仓 authToken++ 仅在 :734 / :1015 / :1044 / :1388(login) / :1542(register)，restoreStoredSession 与 selectMode 均不递增；ownsAuth(:1480) 只比 attemptToken==authToken && serverId。复现：用户在 Auth 页 login(alice)（:1388 token=T）于网络/保存阶段挂起 → 切 client-only 触发 restoreStoredSession → sessions.switchTo(aliceKey) 建立新连接并进入 Home，token 仍 T → 挂起的 login 返回 persisted=false → failLocalAuth(T, aliceKey, S) 因 ownsAuth 仍为 true 而执行 → closeLiveIf(aliceKey) 关掉刚恢复的连接，_state.update 写 screen=Auth / auth=Failure。abandonLateAuth 同理：signOutIf(key, sessionId) 在 key+sessionId 匹配时调 signOut()，其内部无条件 closeLive() 并清 namespace。
+- 为何真 bug：signOut / switchAccount / selectServer / relogin 全部递增 token 作为「废弃旧 attempt」的唯一不变量，restoreStoredSession 是同 key、同 session 却新连接、新 Home 的路径，恰好落在守卫盲区；用户已被恢复到 Home，却被一个他已导航离开的失败 login 踢回 Auth 并失去 live channel。非设计权衡。
+- 修复：restoreStoredSession 入口 authToken++（最小、零契约），使在飞 attempt 的 ownsAuth 失败；或给 SessionController 增单调 sessionEpoch，openLive/switchTo 时递增，closeLiveIf/signOutIf 比 epoch 而非仅 key+sessionId。
+- 负向单测：AuthResidualStateTest 新增——慢 AuthGateway + 延迟抛错 FailingKeyStore；login 挂起时 vm.selectMode(CLIENT_ONLY)（lastActive 指向同账号）；释放登录；断言 sessions.liveConnectionCount==1、state.screen==Home、activeAccount?.key==aliceKey。修复前该断言失败。
+
+---
+
+SUGGESTION-2（低优先级/窄窗口；判据位置不一致）— D-A-510 ownsMediaBatch 判据在写回之外，pending 行与 voiceClips 写回未进 _state.update lambda
+- file:line：AppViewModel.kt:2361（图片批前判据）/:2370（outgoing+sending 裸 update）/:2639（语音批前判据）/:2640（voiceClips.put 裸写）/:2380 / :2666（markOutgoingFailed）；对照 :2341-2349 / :2612-2620（onState 回调已把判据放进 update lambda）
+- 现象：onState 回调把归属判据放进 _state.update lambda，但 OutgoingMessage 的 pending 行写回（:2370）与 voiceClips.put（:2640）是判据通过后的独立写。scope 为 Dispatchers.IO（AppContainer.kt:50）多线程，切号在 Main 线程；若 resetTransientState（:750，含 voiceClips.clear）恰好落在判据与写回之间的极窄无挂起窗口，旧账号行/字节会在切号清空后重新写回新账号上下文。
+- 为何真 bug：同一批次内两类写回的判据口径不一致（onState 原子、pending/clip 非原子），是 D-A-510 归属契约的覆盖盲区。诚实标注：窗口无挂起点、依赖 IO/Main 真并行交错，复现概率低；两路复核对此有分歧（一路判真 bug、一路判测试权衡），故列低优先级，请 agent 据变异测试自行裁决。
+- 修复：把 :2370 / :2650 的判据移入 _state.update lambda（与 onState 一致）；voiceClips.put 前二次校验或按账号 key 分片；提前 return 路径先 markOutgoingFailed 并复位 sending/voiceSending。
+- 负向单测：复用 LateCompletingSender，在 sendMessage 入口 latch 处切号并注入判据-写回间线程切换，断言新账号 outgoing 无 SENDING 行、voiceClips 无旧 mediaId。
+
+---
+
+SUGGESTION-3（测试设施虚假保证；建议变异测试实证）— D-A-511 负向测试 premise 因 openLive 持有监视器而不成立
+- file:line：client/android/src/test/kotlin/openchat/client/android/ui/AuthResidualStateTest.kt:251-278（测试）/:385-408（SupersededFailingConnectionFactory）；SessionController.kt:98-103（@Synchronized openLive 内调 connectionFactory）/:90-96（@Synchronized switchTo）
+- 现象：测试声称「账号切换发生在 openLive 仍建立时」，但 factory.invoke 对 alice 在 release.await(20s) 阻塞于 openLive 的监视器内，测试线程的 vm.switchAccount(bob) → sessions.switchTo 需同一监视器而被阻塞到 20s 超时后；切换从未「在 openLive 期间」发生。测试稳定通过更可能来自 resetTransientState 在 switchAccount 早期就 authToken++ 令 ownsAuth 失败，而非被测的 closeLiveIf/ownsAuth 守卫。
+- 为何真 bug：若删掉守卫，failLocalAuth 与 switchAccount 的状态写回谁先谁后取决于调度，测试可能假通过（switchAccount 后写覆盖），不构成可靠的先红后绿证据。工程以变异测试作为验证标准，此类时序依赖负向用例削弱 D-A-511 的证据强度。静态分析判定其 premise 不成立为确定结论；「删守卫仍通过」需 agent 跑变异测试实证。
+- 修复：改用不进入 SessionController 监视器的失效路径（如 selectServer，与 D-A-508 用例一致）制造 supersession，或测试线程提前 countDown release 消除 20s 停顿；断言精确化（删 :1518 ownsAuth 必须确定性失败；删 SessionController.kt:175-176 key 比较后 bobLive.isOpen 必须变 false）。
+- 负向单测：按上述改法重写该用例后跑一次变异——删 ownsAuth 与 key 比较，确认用例确定性失败。
+
+---
+
+NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploadJob 跨线程读写非 volatile
+- file:line：AppViewModel.kt:469-470 / :2289 / :2318 / :2590 / :2593，IO 协程 finally 写 null、Main 线程读 isActive，无 happens-before；_state.uploadingImages/sending 提供第二道守卫，影响有限。若要加固改 @Volatile / AtomicReference。
+
+去重提醒（已核实闭合，勿重复）：D-A-510/511/512/513/515/517 主路径全闭合；上轮 failLocalAuth 七分支守卫由 D-A-511 闭合；D-A-517 open/close/isOpen 锁内启动无锁环（onResult 生产为空 lambda、launch 派发 IO）；SessionController @Synchronized getter 无生产调用点、无锁序反转；abandonLateAuth sessionId 传参正确；Registry / ServerLiveState / AddressNoticeHolder 并发路径闭合；failLocalAuth 同账号 re-login 误关已由 token++ 排除（唯一例外为 SUGGESTION-1 的 restore 路径）；D-A-515 回调擦写失败原因已被 holder monitor + volatile 相位排除。下轮先验本轮 3 条是否闭合，再找新面（候选：client/android/media 录音/上传生命周期；agent D-A-518+ 若开工先核实优先级）。
