@@ -14077,3 +14077,4 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **D-A-518 门禁（2026-12-03）**：`da518-dc2.log` ALL 13 STAGES GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 扫描 1039 文件零命中、CK-14 OK）。首份 `da518-dc.log` 无 EXIT（上轮会话截断）。
 ### 2026-12-03 D-A-518 收口
 - 门禁 `da518-dc2.log` ALL 13 GREEN / EXIT=0。`--no-ff` 合回 develop（合并哈希待补记）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+- **D-A-518 合并哈希补记**：`feature/T-P8-08-d-a518-voice-capture-race` 经 `--no-ff` 合回 `develop`，合并提交 **`8e46cc7`**（实现 `2f3f7a7`、证据笔记 `a864d8b` / `baabefc`、候选笔记 `0d871b0`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）；下一候选 D-A-519。
