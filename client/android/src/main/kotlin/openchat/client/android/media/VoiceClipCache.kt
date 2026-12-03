@@ -34,4 +34,14 @@ class VoiceClipCache(private val limit: Int = 20) {
     /** Snapshot of the keys in least-recently-used order; for assertions. */
     @Synchronized
     fun keys(): List<String> = entries.keys.toList()
+
+    companion object {
+        /**
+         * D-A-521: namespace cache entries by account scope so a late write
+         * from a previous account can never be read by another account even if
+         * it races with [clear].
+         */
+        fun scopedKey(accountScope: String?, mediaId: String): String =
+            if (accountScope.isNullOrBlank()) mediaId else "$accountScope:$mediaId"
+    }
 }
