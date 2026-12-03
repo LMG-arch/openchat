@@ -14006,3 +14006,10 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **VoiceRecorderMachine**：唯一调用点是 `AppViewModel`（`:452` 实例、`:2490` 录音 tick），tick 协程在 `resetTransientState()` 时取消（D-A-514 已审）；状态机为纯 Kotlin、单调用线程，无并发共享。
 - **结论**：两者均无新增可复现缺陷。下一候选转向 `LiveConnection` 的连接 / 关闭 / 重连竞态（异步回调 vs 主动 close，与 D-A-511 SessionController 同族）。
 - **下一步**：读 `client/android/.../data/LiveConnection.kt` 与其调用点，坐实可复现竞态后再开分支修复。
+
+## 2026-12-03 D-A-517 候选：SyncPollingConnection 生命周期非原子 + 死 job 无法重开（无 T 编号）
+- **已读**：`LiveConnection.kt` / `SessionController.kt`（mutator 已 @Synchronized，getter `activeConnection` / `liveConnectionCount` 无锁）/ `AppContainer.kt` 装配（`onResult` 用默认空 lambda）。
+- **缺陷定位**：`SyncPollingConnection.open()` 以 `if (job != null) return` 守卫，但 job 在协程异常结束（如 `onResult` 抛错）后仍非 null 且 `isOpen=false`——此后 `open()` 静默 no-op，通道永久死亡且无法重开；同时 `job` 为普通 `var`，`open/close/isOpen` 无同步，open 与 close 在 IO（登录）/ Main（登出、切号）之间并发调用时可能双开轮询循环或读到过期 `isOpen`（D-A-512/513/515 同族）。`SessionController` getter 无锁读 `live` 亦无 happens-before。
+- **修复设计**：`SyncPollingConnection` 用私有 lock 串行化 open/close/isOpen，open 守卫改为「仅在 job 仍 active 时 no-op」；`SessionController.activeConnection` / `liveConnectionCount` 改为 `@get:Synchronized`，与 mutator 同一监视器，读侧不再观察半完成状态。
+- **判据计划**：新增 `SyncPollingConnectionTest`：① open 幂等（一个活通道只发一轮请求）；② onResult 首轮抛错致 job 死亡后 `open()` 能重开（旧实现 no-op）；③ close 后 open 重启；④ 并发 open 只产生一条轮询循环（多轮 executor）。再补 `SessionController` 读侧与写侧同监视器的锁序用例（沿用 D-A-512 BlockingClose 手法）。
+- **下一步**：先写测试 → 定向跑出红 → 实现 → 转绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
