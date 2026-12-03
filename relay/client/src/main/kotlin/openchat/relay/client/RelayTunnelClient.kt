@@ -131,7 +131,14 @@ class RelayTunnelClient(
         while (running.get()) {
             try {
                 connectAndServe()
-                attempt = 0
+                // D-A-527: peer closed the tunnel (EOF, e.g. auth/limit rejection) while
+                // we are still running; treat it as a disconnect and back off instead of
+                // spinning with zero delay.
+                if (!running.get()) return
+                attempt += 1
+                val delay = reconnectPolicy.delayFor(attempt)
+                setState(TunnelState.Retrying(attempt, delay, "tunnel closed by peer"))
+                runCatching { sleep(delay) }
             } catch (e: Exception) {
                 if (!running.get()) return
                 attempt += 1
@@ -152,7 +159,6 @@ class RelayTunnelClient(
             val output = DataOutputStream(socket.getOutputStream().buffered())
             // 首帧：仅携带身份与票据（不含业务数据）
             Frame.write(output, Frame(0, FrameType.OPEN, "$serverId\n$tunnelToken".toByteArray(Charsets.UTF_8)))
-            attempt = 0
             setState(TunnelState.Connected("$relayDataHost:$relayDataPort"))
             pump(input, output)
         } finally {
@@ -167,6 +173,8 @@ class RelayTunnelClient(
         val writeLock = Any()
         while (running.get()) {
             val frame = Frame.read(input) ?: return
+            // Only reset backoff once the peer actually accepted the tunnel and sent traffic.
+            attempt = 0
             when (frame.type) {
                 FrameType.OPEN -> openLocalStream(frame.streamId, output, writeLock)
                 FrameType.DATA -> streams[frame.streamId]?.let { local ->
@@ -186,10 +194,12 @@ class RelayTunnelClient(
         try {
             local.tcpNoDelay = true
             local.connect(InetSocketAddress(localHost, localPort), CONNECT_TIMEOUT_MILLIS)
-        } catch (e: IOException) {
-            synchronized(writeLock) { Frame.write(output, Frame(streamId, FrameType.CLOSE, ByteArray(0))) }
+        } catch (_: IOException) {
+            // D-A-527: local dial failure belongs only to this stream; inform the peer
+            // with CLOSE and keep the shared tunnel alive for all other streams.
+            runCatching { synchronized(writeLock) { Frame.write(output, Frame(streamId, FrameType.CLOSE, ByteArray(0))) } }
             runCatching { local.close() }
-            throw e
+            return
         }
         streams[streamId] = local
         thread(isDaemon = true, name = "relay-local-$streamId") {

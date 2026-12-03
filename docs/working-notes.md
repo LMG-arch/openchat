@@ -14234,5 +14234,27 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `router.js`：`useHashRoute()` 改命名监听并在 `onUnmounted` 移除监听。
   - 先红：`da526-target-red.log` EXIT=1（**5 FAILED / 5**）；转绿：`da526-target-green.log` EXIT=0（全控制台套件 **106 / 0**，含新增 5 项）；Vite `npm run build` 通过（`built in 1.17s`）。
 - **门禁**：`da526-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**（985 → +5）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 712 文件、CK-13 扫描 **1045** 文件零命中、CK-14 OK）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a526-web-console-hardening` 经 `--no-ff` 合回 `develop`，合并提交 **`746349f`**（计划 `5973b75`、实现 `a8006df`、证据与进度 `8516e44`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-527（中继与 JVM 服务端 5 项缺陷：`RelayTunnelClient` 本地连接失败不引爆隧道 + EOF 退避重连、`RelayTunnelServer` 旧泵退出不误删新泵 + `closeAll` 写锁、`WsConnectionRegistry.onInvalidated` 吊销后清理 `onlineAccounts`、`AgentWebSocketRoutes.errorFrame` 合法 JSON 序列化、`Main.kt` 停机释放调度池与 `wsRegistry`）。
+
+## 2026-12-03 D-A-527 中继与 JVM 服务端并发、断连退避与资源释放加固（无 T 编号；中继 + 服务端）
+- **坐实缺陷（5 项）**：
+  1. `RelayTunnelClient.kt:130-164, 184-193`：`openLocalStream` 连接本地失败发送 `CLOSE` 后继续 `throw e` 引爆整条隧道并掐断其余健康流；且对端主动关闭隧道（EOF）返回 `null` 时 `loop()` 将 `attempt` 归零、无退避死循环重连。
+  2. `RelayTunnelServer.kt:105-112, 144-146, 261-267`：同 `serverId` 重连时旧泵 `closeAll()` 调单参 `onExit(serverId)`（`pumps.remove(serverId)`）误删刚建立的新泵；且 `closeAll()` 写 `CLOSE` 帧未持有 `writeLock`。
+  3. `AgentWebSocketGateway.kt:136-144`：`onInvalidated` 吊销移除最后一条连接后未静默清理 `onlineAccounts`（仍按 D-A-191 不发 `agent.offline`），导致新凭证重连后 `onlineAccounts.add` 返回 `false`、永久丢失后续 `agent.recovered` 事件。
+  4. `AgentWebSocketRoutes.kt:214-223`：`errorFrame` 手工拼接 JSON 仅替换双引号未转义 `\` 与 `\n`/`\r`，遇到含特殊字符的控制帧或异常详情时输出非法 JSON 帧。
+  5. `Main.kt:334-415`：`buildOpenchatServer` 启动 3 个后台调度线程池与 `wsRegistry` 订阅，未监听 Ktor `ApplicationStopped` 释放。
+- **修复计划（零契约 / 零路由 / 零破坏性 API 改动）**：按上述 5 处做最小精准修复并逐项先红后绿验证。
+- **下一步**：先写 6 项判据单测跑红 → 实现转绿 → 全模块测试 + `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-527 收口
+- **实现与判据（提交 `9882e09`）**：
+  - `RelayTunnelClient.kt`：本地连接失败仅发 `CLOSE` 并关闭局部 socket 后返回；对端 EOF 断连进入指数退避（仅在 `pump()` 收到帧后重置 `attempt`）。
+  - `RelayTunnelServer.kt`：`onExit` 改为双参 `pumps.remove(serverId, pump)` 防旧泵误删新泵；`closeAll()` 写 `CLOSE` 帧加 `synchronized(writeLock)`。
+  - `AgentWebSocketGateway.kt`：`onInvalidated` 保持 D-A-191 不发 `agent.offline`，但无剩余连接时静默清理 `onlineAccounts` 使新凭证重连恢复 `agent.recovered`。
+  - `AgentWebSocketRoutes.kt`：`errorFrame` 改用 `buildJsonObject` 严格转义序列化。
+  - `Main.kt`：订阅 `ApplicationStopped` 统一释放 3 个调度线程池与 `wsRegistry`。
+  - 先红：`da527-target-red.log` EXIT=1（四模块逐一失败）；转绿：`da527-target-green.log` BUILD SUCCESSFUL / EXIT=0（`relay:client` 12、`relay:server` 17、`server:core` 205、`server:jvm` 226，共 **460 / 0 / 0**）。
+- **门禁**：`da527-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 713 文件、CK-13 扫描 **1048** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-528（最后一项：41 项 AC / CT-01—CT-21 / 已知问题清单 / 测试计数与终态复核收口）。

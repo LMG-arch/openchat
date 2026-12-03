@@ -5,7 +5,7 @@
 - **制定日期**：2026-12-03
 - **实施主体**：Google Antigravity（单点串行实施；Claude Code 旧长跑链路已停用，禁止重启）
 - **规划基线**：`develop` 处于 `e9bf266`（2246 次提交）；在途分支 `feature/T-P8-08-d-a522-api-cancel-voice-playback` 处于 `e447da4`（2247 次提交）
-- **最后更新**：2026-12-03（D-A-526 13 阶段门禁全绿收口待合回 `develop`；下一步推进 D-A-527）
+- **最后更新**：2026-12-03（D-A-527 13 阶段门禁全绿收口待合回 `develop`；下一步推进终态核对 D-A-528）
 
 ---
 
@@ -51,8 +51,8 @@
 | 2 | **D-A-523** | ② 审计/加固 | `client/android` 本地存储与持久化并发/原子性面：`AccountScopedStore` / `DraftStore` / `MomentDraftStore` / `AgentCredentialStore` / `ModePreferences` / `ThemePreferences` / `AndroidAdapters`（跨账号隔离、多步读写、异常与部分失败语义） | `[x]` 已完成 | `feature/T-P8-08-d-a523-scoped-store-atomic` / `d96badb` | 先红 3 FAILED/3、定向 27/0（+5）、全模块 426/130、`da523-dc.log` ALL 13 STAGES GREEN / EXIT=0 |
 | 3 | **D-A-524** | ② 审计/加固 | `client/android/media` 媒体管线与宿主桥接面：`ImageUploadPipeline` / `ImageCompression` / `ImageSelection` / `HttpMediaGateway` / `AndroidImageIntake` / `AndroidVoiceAudio` / `VoiceClipCache`（资源关闭、取消语义、大文件边界、缓冲并发） | `[x]` 已完成 | `feature/T-P8-08-d-a524-media-resource-bounds` / `596d175` | 先红 2 FAILED/2、定向 5/0、全模块 431/130、`da524-dc.log` ALL 13 STAGES GREEN / EXIT=0 |
 | 4 | **D-A-525** | ② 审计/加固 | `server/android` 与 `app/android` 运行时装配与进程边界面：`ServerRuntime` / `MetadataServerModule` / `AndroidServerBootstrap` / `ServerIdentityStore` / `ServerStateStore` / `OutboxRecovery` / `DataRoot` / `AndroidModeRuntime` / `OpenchatApplication` | `[x]` 已完成 | `feature/T-P8-08-d-a525-android-server-runtime` / `fedb944` | 先红 4 FAILED/4、定向 32/0（+4）、全模块 431/134、`da525-dc.log` ALL 13 STAGES GREEN / EXIT=0 |
-| 5 | **D-A-526** | ② 审计/加固 | `web/console`（Vue 3 控制台）除 `useMetadata` 与 `ModerationPage` 外的其余页面、API 客户端与 composable（异步请求竞态、会话失效、组件卸载清理、错误降级） | `[x]` 已完成（待补合并哈希） | `feature/T-P8-08-d-a526-web-console-hardening` / 待合并 | 先红 5 FAILED/5、控制台 106/0（+5）、Vite build 绿、`da526-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 990/0） |
-| 6 | **D-A-527** | ② 审计/加固 | 服务端与工具链并发/取消/资源关闭抽检：`server/jvm` / `server/core` / `relay/server` / `relay/client` / `tools/mock-agent`（WebSocket 连接注销、Webhook 投递、中继隧道取消、数据根关闭） | `[ ]` 待开始 | 待开分支 | 先审计坐实，无缺陷则如实登记 |
+| 5 | **D-A-526** | ② 审计/加固 | `web/console`（Vue 3 控制台）除 `useMetadata` 与 `ModerationPage` 外的其余页面、API 客户端与 composable（异步请求竞态、会话失效、组件卸载清理、错误降级） | `[x]` 已完成 | `feature/T-P8-08-d-a526-web-console-hardening` / `746349f` | 先红 5 FAILED/5、控制台 106/0（+5）、Vite build 绿、`da526-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 990/0） |
+| 6 | **D-A-527** | ② 审计/加固 | 服务端与工具链并发/取消/资源关闭抽检：`server/jvm` / `server/core` / `relay/server` / `relay/client` / `tools/mock-agent`（WebSocket 连接注销、Webhook 投递、中继隧道取消、数据根关闭） | `[x]` 已完成（待补合并哈希） | `feature/T-P8-08-d-a527-relay-jvm-hardening` / 待合并 | 先红 4 模块全坐实、全量 460/0、`da527-dc.log` ALL 13 STAGES GREEN / EXIT=0（unit 990/0） |
 | 7 | **D-A-528** | ③ 完成度核对 | 41 项 AC / CT-01—CT-21 / 已知问题清单（7 条开放项）/ 发布文档 / 守卫自洽全量核对；更新最新测试计数证据，输出诚实的未完成项清单与终态复核报告（不放宽任何判据） | `[ ]` 待开始 | 待开分支 | 核对结果写入文档并过全量门禁 |
 | — | **B-004 / T-P8-02** | ④ 已知阻塞 | 真机兼容（低配 + 主流设备，性能 / 电量 / 弱网，第 15 节指标） | `[!]` 长期缺席（环境阻塞） | — | 维持缺席登记，绝不伪造报告；待真机可用后由用户另行授权补测 |
 

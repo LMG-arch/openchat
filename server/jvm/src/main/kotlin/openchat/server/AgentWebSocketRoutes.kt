@@ -16,11 +16,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import openchat.core.auth.AgentCredential
 import openchat.core.auth.AgentCredentialService
 import openchat.core.auth.CredentialDeactivatedException
@@ -211,14 +213,13 @@ internal fun parsePullFrame(text: String): Pair<Long, Int?> {
 }
 
 /** 错误控制帧（code 为 null 表示协议级错误，不带错误码字段；detail 压缩到 200 字符防帧膨胀）。 */
-private fun errorFrame(code: String?, retryable: Boolean, backoff: Long?, detail: String?): String = buildString {
-    append("""{"kind":"error"""")
-    if (code != null) append(""","code":"$code"""")
-    append(""","retryable":$retryable""")
-    if (backoff != null) append(""","backoff_seconds":$backoff""")
-    if (detail != null) {
-        val safe = detail.replace("\"", "'").take(200)
-        append(""","detail":"$safe"""")
-    }
-    append("}")
-}
+private fun errorFrame(code: String?, retryable: Boolean, backoff: Long?, detail: String?): String =
+    // D-A-527: serialize via buildJsonObject so backslashes, quotes and control characters
+    // (e.g. \n, \r) are always escaped into RFC 8259-compliant JSON.
+    buildJsonObject {
+        put("kind", "error")
+        if (code != null) put("code", code)
+        put("retryable", retryable)
+        if (backoff != null) put("backoff_seconds", backoff)
+        if (detail != null) put("detail", detail.take(200))
+    }.toString()

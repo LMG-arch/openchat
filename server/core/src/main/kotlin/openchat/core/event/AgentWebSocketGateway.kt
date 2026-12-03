@@ -139,6 +139,12 @@ class WsConnectionRegistry(
             .forEach { registration ->
                 val closer = closers.remove(registration.connectionId) ?: return@forEach
                 connections.remove(registration.connectionId)
+                // D-A-527: keep D-A-191 (do not emit agent.offline on credential revocation),
+                // but silently clear onlineAccounts when no active connection remains so a
+                // subsequent reconnect with a new credential emits agent.recovered again.
+                if (connections.values.none { it.accountId == registration.accountId }) {
+                    onlineAccounts.remove(registration.accountId)
+                }
                 closer(invalidation)
             }
     }
