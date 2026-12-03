@@ -39,10 +39,13 @@ import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
 import openchat.client.android.data.StoredDeviceSession
 import openchat.client.android.media.HttpMediaGateway
-import openchat.client.android.mode.AppRunMode
 import openchat.client.android.media.ImagePickOutcome
 import openchat.client.android.media.MediaGateway
 import openchat.client.android.media.PickedImage
+import openchat.client.android.media.VoiceClipCache
+import openchat.client.android.media.VoiceRecorderPort
+import openchat.client.android.media.VoiceRecordingState
+import openchat.client.android.mode.AppRunMode
 import openchat.contracts.model.AccountRegistrationView
 import openchat.contracts.model.ConversationListPage
 import openchat.contracts.model.ConversationSendMessageRequest
@@ -255,6 +258,97 @@ class AuthResidualStateTest {
     }
 
     @Test
+    fun `a voice batch that returns after an account switch does not banner or mutate the new account`(): Unit = runBlocking {
+        // D-A-510 / D-A-521: voice send batches run on IO and cancellation is
+        // cooperative. When `sendMessage` commits after an account switch, the
+        // atomic CAS ownership guard drops the late result so the new account
+        // never receives "语音已发送", a SENDING/ACCEPTED row or a cleared flag.
+        val sender = LateCompletingSender()
+        val vm = viewModel(
+            messageSender = sender,
+            mediaGatewayFactory = { _, _ -> InlineVoiceMediaGateway() },
+            voiceRecorder = ImmediateMp4Recorder(),
+        )
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        awaitAuthContent(vm)
+        vm.openChat(conversation)
+        vm.startVoiceRecording()
+        delay(1_150)
+        vm.stopVoiceRecording()
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Ready>()
+
+        vm.sendRecordedVoice()
+        withTimeout(5_000) { while (!sender.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+        vm.switchAccount(bob)
+        sender.release.countDown()
+        delay(300)
+
+        vm.state.value.activeAccount?.key shouldBe bobKey
+        vm.state.value.chat shouldBe null
+        vm.state.value.voiceAction shouldBe null
+        vm.state.value.outgoing shouldBe emptyList()
+        vm.state.value.sending shouldBe false
+        vm.state.value.voiceSending shouldBe false
+        vm.state.value.voiceDurations shouldBe emptyMap()
+    }
+
+    @Test
+    fun `a voice upload finishing after an account switch neither queues a SENDING row nor sends`(): Unit = runBlocking {
+        // D-A-521: if the upload finishes in a non-cancellable callback right
+        // after an account switch, `updateIfMediaBatchOwned` rejects the pending
+        // enqueue inside the CAS step so no SENDING row, voice duration or
+        // sendMessage call leaks into the new account.
+        val uploadGateway = LateCompletingVoiceMediaGateway()
+        val sender = LateCompletingSender()
+        val vm = viewModel(
+            messageSender = sender,
+            mediaGatewayFactory = { _, _ -> uploadGateway },
+            voiceRecorder = ImmediateMp4Recorder(),
+        )
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        awaitAuthContent(vm)
+        vm.openChat(conversation)
+        vm.startVoiceRecording()
+        delay(1_150)
+        vm.stopVoiceRecording()
+        vm.state.value.voice.shouldBeInstanceOf<VoiceRecordingState.Ready>()
+
+        vm.sendRecordedVoice()
+        withTimeout(5_000) { while (!uploadGateway.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+        vm.switchAccount(bob)
+        uploadGateway.release.countDown()
+        delay(300)
+
+        sender.calls.get() shouldBe 0
+        vm.state.value.activeAccount?.key shouldBe bobKey
+        vm.state.value.outgoing shouldBe emptyList()
+        vm.state.value.voiceDurations shouldBe emptyMap()
+        vm.state.value.sending shouldBe false
+        vm.state.value.voiceSending shouldBe false
+        vm.state.value.voiceAction shouldBe null
+    }
+
+    @Test
+    fun `VoiceClipCache scopedKey isolates identical media ids across accounts`() {
+        // D-A-521: even if a late upload/playback write races with `clear()` on
+        // account switch, scoping cache keys by account prevents one account
+        // from ever reading audio bytes cached by another account.
+        val cache = VoiceClipCache(limit = 4)
+        val mediaId = "0190a000-0000-7000-8000-0000000000d2"
+        val aliceScope = "${aliceKey.serverId}:${aliceKey.accountId}"
+        val bobScope = "${bobKey.serverId}:${bobKey.accountId}"
+        val aliceBytes = byteArrayOf(1, 2, 3, 4)
+
+        cache.put(VoiceClipCache.scopedKey(aliceScope, mediaId), aliceBytes)
+
+        cache[VoiceClipCache.scopedKey(aliceScope, mediaId)] shouldBe aliceBytes
+        cache[VoiceClipCache.scopedKey(bobScope, mediaId)] shouldBe null
+        cache[mediaId] shouldBe null
+    }
+
+    @Test
     fun `a login local failure after an account switch leaves the new live channel and Home intact`(): Unit = runBlocking {
         // D-A-511 / D-A-520: `failLocalAuth` (seven login / registration branches)
         // used to close the single live channel and paint `screen = Auth` without
@@ -361,6 +455,7 @@ class AuthResidualStateTest {
         coldStart: Boolean = false,
         store: KeyValueStore = InMemoryKeyValueStore(),
         registerAlice: Boolean = true,
+        voiceRecorder: VoiceRecorderPort? = null,
     ): AppViewModel {
         val registry = Registry(store)
         registry.addServer(server)
@@ -406,6 +501,7 @@ class AuthResidualStateTest {
             messageSender = messageSender ?: HttpMessageSendGateway(api),
             mediaGatewayFactory = mediaGatewayFactory
                 ?: { probeServer, probeToken -> HttpMediaGateway(api, probeServer.baseUrl, probeToken) },
+            voiceRecorder = voiceRecorder,
         )
     }
 
@@ -608,6 +704,84 @@ class AuthResidualStateTest {
         )
     }
 
+    /** D-A-521: produces a valid minimal MP4 header so VoiceValidator accepts it. */
+    private class ImmediateMp4Recorder : VoiceRecorderPort {
+        override fun start(): String? = null
+        override fun stop(): ByteArray = byteArrayOf(
+            0, 0, 0, 16,
+            'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 0,
+        )
+        override fun cancel() = Unit
+    }
+
+    /** D-A-521: completes voice uploads immediately so the batch reaches sendMessage. */
+    private class InlineVoiceMediaGateway : MediaGateway {
+        override suspend fun requestUpload(
+            request: MediaUploadRequest,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(asset(MediaStatus.PENDING))
+
+        override suspend fun uploadContent(
+            mediaId: String,
+            bytes: ByteArray,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> =
+            ApiResult.Success(asset(MediaStatus.AVAILABLE).copy(byteSize = bytes.size.toLong()))
+
+        private fun asset(status: MediaStatus): MediaAssetView = MediaAssetView(
+            mediaId = "0190a000-0000-7000-8000-0000000000d2",
+            mediaType = MediaType.VOICE,
+            format = MediaFormat.MP4,
+            byteSize = 16,
+            status = status,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            durationMs = 1_200,
+        )
+    }
+
+    /**
+     * D-A-521: holds `uploadContent` in a non-cancellable `suspendCoroutine` so
+     * an account switch can complete before the upload returns.
+     */
+    private class LateCompletingVoiceMediaGateway : MediaGateway {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override suspend fun requestUpload(
+            request: MediaUploadRequest,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> = ApiResult.Success(asset(MediaStatus.PENDING))
+
+        override suspend fun uploadContent(
+            mediaId: String,
+            bytes: ByteArray,
+            idempotencyKey: String,
+        ): ApiResult<MediaAssetView> {
+            entered.countDown()
+            return suspendCoroutine { continuation ->
+                Thread {
+                    release.await(5, TimeUnit.SECONDS)
+                    continuation.resume(
+                        ApiResult.Success(asset(MediaStatus.AVAILABLE).copy(byteSize = bytes.size.toLong())),
+                    )
+                }.start()
+            }
+        }
+
+        private fun asset(status: MediaStatus): MediaAssetView = MediaAssetView(
+            mediaId = "0190a000-0000-7000-8000-0000000000d3",
+            mediaType = MediaType.VOICE,
+            format = MediaFormat.MP4,
+            byteSize = 16,
+            status = status,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            durationMs = 1_200,
+        )
+    }
+
     /**
      * D-A-510: resumes with success from a plain thread even after the batch was
      * cancelled. `suspendCoroutine` is not cancellable, so this models the race
@@ -617,6 +791,7 @@ class AuthResidualStateTest {
     private class LateCompletingSender : MessageSendGateway {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val calls = AtomicInteger()
 
         override suspend fun sendMessage(
             baseUrl: String,
@@ -625,6 +800,7 @@ class AuthResidualStateTest {
             request: ConversationSendMessageRequest,
             idempotencyKey: String,
         ): ApiResult<MessageView> {
+            calls.incrementAndGet()
             entered.countDown()
             return suspendCoroutine { continuation ->
                 Thread {

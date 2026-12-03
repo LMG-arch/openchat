@@ -2240,9 +2240,47 @@ class AppViewModel(
      * context the user has since opened.
      */
     private fun ownsMediaBatch(accountKey: ServerAccountKey?, conversationId: String): Boolean =
+        ownsMediaBatch(_state.value, accountKey, conversationId)
+
+    private fun ownsMediaBatch(
+        state: AppState,
+        accountKey: ServerAccountKey?,
+        conversationId: String,
+    ): Boolean =
         accountKey != null &&
-            _state.value.activeAccount?.key == accountKey &&
-            _state.value.chat?.conversationId == conversationId
+            state.activeAccount?.key == accountKey &&
+            state.chat?.conversationId == conversationId
+
+    /**
+     * D-A-521: check media-batch ownership and mutate [AppState] in the same
+     * `_state.update` CAS step (D-A-506 family). Resets `applied` on every CAS
+     * attempt so a concurrent account/chat switch between check and write can
+     * never leave a stale SENDING row, banner or cleared sending flag in the
+     * new context.
+     */
+    private inline fun updateIfMediaBatchOwned(
+        accountKey: ServerAccountKey?,
+        conversationId: String,
+        crossinline transform: (AppState) -> AppState,
+    ): Boolean {
+        var applied = false
+        _state.update { current ->
+            if (ownsMediaBatch(current, accountKey, conversationId)) {
+                applied = true
+                transform(current)
+            } else {
+                applied = false
+                current
+            }
+        }
+        return applied
+    }
+
+    private fun voiceClipKey(accountKey: ServerAccountKey?, mediaId: String): String =
+        VoiceClipCache.scopedKey(
+            accountKey?.let { "${it.serverId}:${it.accountId}" },
+            mediaId,
+        )
 
     // ---------------------------------------------------------------- images (T-P3-02)
 
@@ -2367,17 +2405,11 @@ class AppViewModel(
                 gateway = mediaGatewayFactory(server, token),
                 keyFactory = { id, phase -> "img-$id-$phase" },
                 onState = { id, upload ->
-                    // D-A-510: an upload progress row belongs to the batch's
-                    // account and conversation; a late callback must not add a
-                    // row to whatever chat is open now.
-                    _state.update { current ->
-                        if (current.activeAccount?.key == accountKey &&
-                            current.chat?.conversationId == conversation.conversationId
-                        ) {
-                            current.copy(imageUploads = current.imageUploads + (id to upload))
-                        } else {
-                            current
-                        }
+                    // D-A-510 / D-A-521: an upload progress row belongs to the
+                    // batch's account and conversation; check and write inside
+                    // one CAS step.
+                    updateIfMediaBatchOwned(accountKey, conversation.conversationId) { current ->
+                        current.copy(imageUploads = current.imageUploads + (id to upload))
                     }
                 },
             )
@@ -2387,10 +2419,6 @@ class AppViewModel(
             var sendFailures = 0
             steps.forEach { step ->
                 currentCoroutineContext().ensureActive()
-                // D-A-510: cancellation is cooperative. If the account or chat
-                // changed while the uploads were finishing, stop the batch here
-                // instead of sending its media into the new context.
-                if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                 val pending = OutgoingMessage(
                     localId = UuidV7.newId(),
                     conversationId = conversation.conversationId,
@@ -2399,7 +2427,15 @@ class AppViewModel(
                     delivery = OutgoingDelivery.SENDING,
                     mediaId = step.mediaId,
                 )
-                _state.update { it.copy(outgoing = it.outgoing + pending, sending = true) }
+                // D-A-510 / D-A-521: cancellation is cooperative. Check
+                // ownership and enqueue the SENDING row inside one CAS step so
+                // a concurrent switch cannot receive a stale SENDING row.
+                if (!updateIfMediaBatchOwned(accountKey, conversation.conversationId) {
+                        it.copy(outgoing = it.outgoing + pending, sending = true)
+                    }
+                ) {
+                    return
+                }
                 val sent = try {
                     messageSender.sendMessage(
                         server.baseUrl,
@@ -2412,28 +2448,30 @@ class AppViewModel(
                     markOutgoingFailed(pending.localId)
                     throw cancelled
                 }
-                // D-A-510: the response may have committed just before the
-                // cancel took effect; never write it into another account/chat.
-                if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
+                // D-A-510 / D-A-521: the response may have committed just before
+                // the cancel took effect; check ownership and write in one CAS.
                 when (sent) {
-                    is ApiResult.Success -> _state.update { current ->
-                        current.copy(
-                            sending = false,
-                            outgoing = current.outgoing.map { row ->
-                                if (row.localId == pending.localId) {
-                                    row.copy(
-                                        delivery = OutgoingDelivery.ACCEPTED,
-                                        serverMessageId = sent.value.messageId,
-                                    )
-                                } else {
-                                    row
-                                }
-                            },
-                        )
+                    is ApiResult.Success -> {
+                        val updated = updateIfMediaBatchOwned(accountKey, conversation.conversationId) { current ->
+                            current.copy(
+                                sending = false,
+                                outgoing = current.outgoing.map { row ->
+                                    if (row.localId == pending.localId) {
+                                        row.copy(
+                                            delivery = OutgoingDelivery.ACCEPTED,
+                                            serverMessageId = sent.value.messageId,
+                                        )
+                                    } else {
+                                        row
+                                    }
+                                },
+                            )
+                        }
+                        if (!updated) return
                     }
                     is ApiResult.Failure -> {
                         sendFailures += 1
-                        _state.update { current ->
+                        val updated = updateIfMediaBatchOwned(accountKey, conversation.conversationId) { current ->
                             current.copy(
                                 sending = false,
                                 outgoing = current.outgoing.map { row ->
@@ -2445,25 +2483,27 @@ class AppViewModel(
                                 },
                             )
                         }
+                        if (!updated) return
                     }
                 }
             }
-            // D-A-510: everything below mutates the current context's outbox and
-            // banners; a batch whose account or chat was left must stop silently.
-            if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
-            // Images that became a message leave the outbox; failures stay for retry.
+            // D-A-510 / D-A-521: images that became a message leave the outbox;
+            // failures stay for retry. Check ownership and publish the final
+            // summary inside one CAS step before mutating selection or reloading.
             val sentMediaIds = steps.map { it.mediaId }.toSet()
-            outcomes.filterIsInstance<UploadOutcome.Success>()
+            val sentImageIds = outcomes.filterIsInstance<UploadOutcome.Success>()
                 .filter { it.mediaId in sentMediaIds }
-                .forEach { imageSelection.remove(it.id) }
+                .map { it.id }
+                .toSet()
             val failedCount = (prepared.size - steps.size) + sendFailures
-            _state.update {
-                it.copy(
+            val finished = updateIfMediaBatchOwned(accountKey, conversation.conversationId) { current ->
+                val remainingImages = current.pickedImages.filterNot { it.id in sentImageIds }
+                current.copy(
                     uploadingImages = false,
                     sending = false,
-                    pickedImages = imageSelection.images,
-                    imageUploads = it.imageUploads.filterKeys { key ->
-                        imageSelection.images.any { image -> image.id == key }
+                    pickedImages = remainingImages,
+                    imageUploads = current.imageUploads.filterKeys { key ->
+                        remainingImages.any { image -> image.id == key }
                     },
                     imageAction = if (failedCount > 0) {
                         UiState.Failure("$failedCount 张图片未发送成功，可重试")
@@ -2472,6 +2512,8 @@ class AppViewModel(
                     },
                 )
             }
+            if (!finished) return
+            sentImageIds.forEach { imageSelection.remove(it) }
             if (steps.isNotEmpty()) loadMessages()
     }
 
@@ -2667,23 +2709,16 @@ class AppViewModel(
                 gateway = mediaGatewayFactory(server, token),
                 keyFactory = { takeId, phase -> "voice-$takeId-$phase" },
                 onState = { upload ->
-                    // D-A-510: upload progress belongs to the batch's account
-                    // and conversation, never to whatever page is open now.
-                    _state.update { current ->
-                        if (current.activeAccount?.key == accountKey &&
-                            current.chat?.conversationId == conversation.conversationId
-                        ) {
-                            current.copy(voiceUpload = upload)
-                        } else {
-                            current
-                        }
+                    // D-A-510 / D-A-521: upload progress belongs to the batch's
+                    // account and conversation; check and write inside one CAS.
+                    updateIfMediaBatchOwned(accountKey, conversation.conversationId) { current ->
+                        current.copy(voiceUpload = upload)
                     }
                 },
             )
             when (val outcome = uploader.upload(voice)) {
                 is VoiceUploadOutcome.Failure -> {
-                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
-                    _state.update {
+                    updateIfMediaBatchOwned(accountKey, conversation.conversationId) {
                         it.copy(
                             voiceSending = false,
                             voiceAction = UiState.Failure(
@@ -2694,10 +2729,6 @@ class AppViewModel(
                 }
                 is VoiceUploadOutcome.Success -> {
                     currentCoroutineContext().ensureActive()
-                    // D-A-510: the account or chat may have changed while the
-                    // upload was finishing; do not send the clip into it.
-                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
-                    voiceClips.put(outcome.mediaId, bytes)
                     val pending = OutgoingMessage(
                         localId = UuidV7.newId(),
                         conversationId = conversation.conversationId,
@@ -2707,13 +2738,19 @@ class AppViewModel(
                         mediaId = outcome.mediaId,
                         mediaKind = "voice",
                     )
-                    _state.update {
-                        it.copy(
-                            outgoing = it.outgoing + pending,
-                            sending = true,
-                            voiceDurations = it.voiceDurations + (outcome.mediaId to outcome.durationMs),
-                        )
+                    // D-A-510 / D-A-521: check ownership and enqueue the SENDING
+                    // row + duration atomically before caching the clip bytes.
+                    if (!updateIfMediaBatchOwned(accountKey, conversation.conversationId) {
+                            it.copy(
+                                outgoing = it.outgoing + pending,
+                                sending = true,
+                                voiceDurations = it.voiceDurations + (outcome.mediaId to outcome.durationMs),
+                            )
+                        }
+                    ) {
+                        return
                     }
+                    voiceClips.put(voiceClipKey(accountKey, outcome.mediaId), bytes)
                     val sent = try {
                         messageSender.sendMessage(
                             server.baseUrl,
@@ -2726,20 +2763,12 @@ class AppViewModel(
                         markOutgoingFailed(pending.localId)
                         throw cancelled
                     }
-                    // D-A-510: the response may have committed just before the
-                    // cancel took effect; never write it into another account/chat.
-                    if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
+                    // D-A-510 / D-A-521: the response may have committed just
+                    // before cancel took effect; check ownership and write back
+                    // inside one CAS step before touching capture state.
                     when (sent) {
                         is ApiResult.Success -> {
-                            synchronized(voiceCaptureLock) {
-                                // D-A-518: the accepted take is consumed; a stale
-                                // limit tick must not touch it afterwards.
-                                voiceCaptureToken++
-                                voiceTakeId = null
-                                voiceTakeBytes = null
-                                voiceMachine.reset()
-                            }
-                            _state.update {
+                            val updated = updateIfMediaBatchOwned(accountKey, conversation.conversationId) {
                                 it.copy(
                                     sending = false,
                                     voiceSending = false,
@@ -2758,6 +2787,17 @@ class AppViewModel(
                                     },
                                 )
                             }
+                            if (!updated) return
+                            synchronized(voiceCaptureLock) {
+                                // D-A-518 / D-A-521: only consume the take that
+                                // belongs to this accepted send.
+                                if (voiceTakeId == voice.id) {
+                                    voiceCaptureToken++
+                                    voiceTakeId = null
+                                    voiceTakeBytes = null
+                                    voiceMachine.reset()
+                                }
+                            }
                             loadMessages()
                         }
                         is ApiResult.Failure -> {
@@ -2765,15 +2805,7 @@ class AppViewModel(
                             // the only retry path is retryMessage(), which reuses the same
                             // idempotency key. Clearing the take stops "send" from creating
                             // a second pending row under a fresh key (D-A-343, SUGGESTION-3).
-                            synchronized(voiceCaptureLock) {
-                                // D-A-518: the accepted take is consumed; a stale
-                                // limit tick must not touch it afterwards.
-                                voiceCaptureToken++
-                                voiceTakeId = null
-                                voiceTakeBytes = null
-                                voiceMachine.reset()
-                            }
-                            _state.update {
+                            val updated = updateIfMediaBatchOwned(accountKey, conversation.conversationId) {
                                 it.copy(
                                     sending = false,
                                     voiceSending = false,
@@ -2788,6 +2820,16 @@ class AppViewModel(
                                         }
                                     },
                                 )
+                            }
+                            if (!updated) return
+                            synchronized(voiceCaptureLock) {
+                                // D-A-518 / D-A-521: only consume this take.
+                                if (voiceTakeId == voice.id) {
+                                    voiceCaptureToken++
+                                    voiceTakeId = null
+                                    voiceTakeBytes = null
+                                    voiceMachine.reset()
+                                }
                             }
                         }
                     }
@@ -2829,7 +2871,7 @@ class AppViewModel(
             failPlayback(mediaId, "播放组件不可用")
             return
         }
-        val cached = voiceClips[mediaId]
+        val cached = voiceClips[voiceClipKey(accountKey, mediaId)]
         if (cached != null) {
             startPlayer(port, mediaId, cached)
             return
@@ -2855,7 +2897,7 @@ class AppViewModel(
                 is ApiResult.Failure -> failPlayback(mediaId, content.error.message)
                 is ApiResult.Success -> {
                     val bytes = content.value
-                    voiceClips.put(mediaId, bytes)
+                    voiceClips.put(voiceClipKey(accountKey, mediaId), bytes)
                     asset.durationMs?.let { duration ->
                         _state.update { it.copy(voiceDurations = it.voiceDurations + (mediaId to duration)) }
                     }
