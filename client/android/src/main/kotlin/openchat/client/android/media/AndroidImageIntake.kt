@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import openchat.contracts.model.MediaFormat
 import kotlin.math.max
 
@@ -25,15 +26,44 @@ object AndroidImageIntake {
         data class Rejected(val message: String) : Result
     }
 
+    sealed interface BoundedRead {
+        data class Ok(val bytes: ByteArray) : BoundedRead
+        data object TooLarge : BoundedRead
+    }
+
+    /**
+     * D-A-524: bounded stream read so an oversized gallery URI (e.g. hundreds
+     * of MiB) is rejected as soon as it exceeds [maxBytes], instead of calling
+     * unbounded `InputStream.readBytes()` and triggering an OOM before
+     * [ImageCompression.decide] runs.
+     */
+    internal fun readBoundedBytes(input: InputStream, maxBytes: Long): BoundedRead {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return BoundedRead.TooLarge
+            out.write(buffer, 0, read)
+        }
+        return BoundedRead.Ok(out.toByteArray())
+    }
+
     fun prepare(context: Context, uri: Uri): Result {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         val name = displayName(context, uri)
-        val original = try {
-            resolver.openInputStream(uri)?.use { it.readBytes() }
+        val readOutcome = try {
+            resolver.openInputStream(uri)?.use { readBoundedBytes(it, ImageCompression.SERVER_MAX_BYTES) }
         } catch (error: Exception) {
             null
         } ?: return Result.Rejected("无法读取所选图片")
+        val original = when (readOutcome) {
+            BoundedRead.TooLarge -> return Result.Rejected(SelectionRejection.TOO_LARGE.message)
+            is BoundedRead.Ok -> readOutcome.bytes
+        }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(original, 0, original.size, bounds)
@@ -63,8 +93,14 @@ object AndroidImageIntake {
         val decoded = decodeScaled(original, plan.targetWidth, plan.targetHeight)
             ?: return Result.Rejected(SelectionRejection.INVALID_IMAGE.message)
         val rotated = applyExifRotation(original, decoded)
-        val encoded = compress(rotated, plan.outputFormat, plan.quality)
-            ?: return Result.Rejected(SelectionRejection.INVALID_IMAGE.message)
+        if (rotated !== decoded) decoded.recycle()
+        val outWidth = rotated.width
+        val outHeight = rotated.height
+        val encoded = try {
+            compress(rotated, plan.outputFormat, plan.quality)
+        } finally {
+            rotated.recycle()
+        } ?: return Result.Rejected(SelectionRejection.INVALID_IMAGE.message)
         if (encoded.size.toLong() > ImageCompression.SERVER_MAX_BYTES) {
             return Result.Rejected(SelectionRejection.TOO_LARGE.message)
         }
@@ -77,8 +113,8 @@ object AndroidImageIntake {
                 id = uri.toString() + "#" + encoded.size,
                 bytes = encoded,
                 mimeType = outputMime,
-                width = rotated.width,
-                height = rotated.height,
+                width = outWidth,
+                height = outHeight,
                 displayName = name,
             ),
         )
@@ -116,7 +152,9 @@ object AndroidImageIntake {
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         if (decoded.width == targetWidth && decoded.height == targetHeight) return decoded
-        return Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+        val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+        if (scaled !== decoded) decoded.recycle()
+        return scaled
     }
 
     private fun applyExifRotation(original: ByteArray, bitmap: Bitmap): Bitmap {
