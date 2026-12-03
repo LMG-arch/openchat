@@ -44,6 +44,18 @@ class DraftStore(
         }
     }
 
+    /**
+     * D-A-523: clear only when [accountKey] is still the active account inside
+     * [AccountScopedStore]'s monitor, so a late IO completion after an account
+     * switch cannot wipe the next account's draft or throw on sign-out.
+     */
+    fun clearIfActive(accountKey: ServerAccountKey): Boolean =
+        try {
+            scoped.removeIfActive(accountKey, KEY)
+        } catch (_: PersistenceException) {
+            false
+        }
+
     private companion object {
         const val KEY = "draft.profile"
     }

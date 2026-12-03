@@ -5,7 +5,7 @@
 - **制定日期**：2026-12-03
 - **实施主体**：Google Antigravity（单点串行实施；Claude Code 旧长跑链路已停用，禁止重启）
 - **规划基线**：`develop` 处于 `e9bf266`（2246 次提交）；在途分支 `feature/T-P8-08-d-a522-api-cancel-voice-playback` 处于 `e447da4`（2247 次提交）
-- **最后更新**：2026-12-03（D-A-522 13 阶段门禁全绿收口待合回 `develop`；全仓只读审查已完成，D-A-523~527 待修复缺陷已就位）
+- **最后更新**：2026-12-03（D-A-523 13 阶段门禁全绿收口待合回 `develop`；下一步推进 D-A-524）
 
 ---
 
@@ -47,8 +47,8 @@
 | 序号 | 编号 | 类别 | 范围与目标 | 状态 | 分支 / 合并哈希 | 关键证据 / 结论 |
 |---|---|---|---|---|---|---|
 | 0 | PLAN | 规划 | 产出并提交 `docs/LATE-STAGE-PLAN.md` | `[x]` 已完成 | `feature/T-P8-08-late-stage-plan` / `d7ddd71` | 规划首版落盘并合入 `develop` |
-| 1 | **D-A-522** | ① 在途收口 | 收口 `OpenchatApiClient` 取消锁定 + `startVoicePlayback` 跨账号播放写回竞态（全模块复核 → 13 阶段门禁 → 决策/进度/收口 → `--no-ff` 合 `develop` → 补哈希） | `[x]` 已完成（待补合并哈希） | `feature/T-P8-08-d-a522-api-cancel-voice-playback` / 待合并 | 定向 11/0、变异 4 FAILED/8、全模块 421/130、`da522-dc5.log` ALL 13 STAGES GREEN / EXIT=0 |
-| 2 | **D-A-523** | ② 审计/加固 | `client/android` 本地存储与持久化并发/原子性面：`AccountScopedStore` / `DraftStore` / `MomentDraftStore` / `AgentCredentialStore` / `ModePreferences` / `ThemePreferences` / `AndroidAdapters`（跨账号隔离、多步读写、异常与部分失败语义） | `[ ]` 待开始 | 待开分支 | 先审计坐实，无缺陷则如实登记 |
+| 1 | **D-A-522** | ① 在途收口 | 收口 `OpenchatApiClient` 取消锁定 + `startVoicePlayback` 跨账号播放写回竞态（全模块复核 → 13 阶段门禁 → 决策/进度/收口 → `--no-ff` 合 `develop` → 补哈希） | `[x]` 已完成 | `feature/T-P8-08-d-a522-api-cancel-voice-playback` / `ff0f7b6` | 定向 11/0、变异 4 FAILED/8、全模块 421/130、`da522-dc5.log` ALL 13 STAGES GREEN / EXIT=0 |
+| 2 | **D-A-523** | ② 审计/加固 | `client/android` 本地存储与持久化并发/原子性面：`AccountScopedStore` / `DraftStore` / `MomentDraftStore` / `AgentCredentialStore` / `ModePreferences` / `ThemePreferences` / `AndroidAdapters`（跨账号隔离、多步读写、异常与部分失败语义） | `[x]` 已完成（待补合并哈希） | `feature/T-P8-08-d-a523-scoped-store-atomic` / 待合并 | 先红 3 FAILED/3、定向 27/0（+5）、全模块 426/130、`da523-dc.log` ALL 13 STAGES GREEN / EXIT=0 |
 | 3 | **D-A-524** | ② 审计/加固 | `client/android/media` 媒体管线与宿主桥接面：`ImageUploadPipeline` / `ImageCompression` / `ImageSelection` / `HttpMediaGateway` / `AndroidImageIntake` / `AndroidVoiceAudio` / `VoiceClipCache`（资源关闭、取消语义、大文件边界、缓冲并发） | `[ ]` 待开始 | 待开分支 | 先审计坐实，无缺陷则如实登记 |
 | 4 | **D-A-525** | ② 审计/加固 | `server/android` 与 `app/android` 运行时装配与进程边界面：`ServerRuntime` / `MetadataServerModule` / `AndroidServerBootstrap` / `ServerIdentityStore` / `ServerStateStore` / `OutboxRecovery` / `DataRoot` / `AndroidModeRuntime` / `OpenchatApplication` | `[ ]` 待开始 | 待开分支 | 先审计坐实，无缺陷则如实登记 |
 | 5 | **D-A-526** | ② 审计/加固 | `web/console`（Vue 3 控制台）除 `useMetadata` 与 `ModerationPage` 外的其余页面、API 客户端与 composable（异步请求竞态、会话失效、组件卸载清理、错误降级） | `[ ]` 待开始 | 待开分支 | 先审计坐实，无缺陷则如实登记 |

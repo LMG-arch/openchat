@@ -1764,9 +1764,21 @@ class AppViewModel(
                 when (val result = profileFeed.updateProfile(server.baseUrl, token, request, UuidV7.newId())) {
                     is ApiResult.Success -> {
                         if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
-                        drafts.clear()
-                        _state.update {
-                            it.copy(
+                        // D-A-523: scope draft deletion to accountKey inside the
+                        // store monitor so a concurrent account switch cannot
+                        // wipe the next account's draft, and re-verify inside
+                        // the state CAS before applying UI state.
+                        var applied = false
+                        _state.update { current ->
+                            applied = false
+                            if (submitToken != profileSubmitToken ||
+                                current.activeAccount?.key != accountKey ||
+                                current.screen != AppScreen.ProfileEdit
+                            ) {
+                                return@update current
+                            }
+                            applied = true
+                            current.copy(
                                 submitting = false,
                                 profile = UiState.Content(result.value),
                                 screen = AppScreen.Profile,
@@ -1774,11 +1786,18 @@ class AppViewModel(
                                 draftRecovered = false,
                             )
                         }
+                        if (applied && accountKey != null) drafts.clearIfActive(accountKey)
                     }
                     is ApiResult.Failure -> {
                         if (!ownsProfileSubmit(submitToken, accountKey)) return@launch
-                        _state.update {
-                            it.copy(
+                        _state.update { current ->
+                            if (submitToken != profileSubmitToken ||
+                                current.activeAccount?.key != accountKey ||
+                                current.screen != AppScreen.ProfileEdit
+                            ) {
+                                return@update current
+                            }
+                            current.copy(
                                 submitting = false,
                                 actionMessage = result.error.toUiState(),
                             )
@@ -3344,8 +3363,15 @@ class AppViewModel(
                     // instead of overwriting the composer now on screen.
                     if (!ownsComposerDraft(loadToken, accountKey)) return@launch
                     _state.update { current ->
-                        if (composerLocalEdited) return@update current
-                        val audienceNow = momentDrafts.load()?.let {
+                        if (composerLocalEdited ||
+                            loadToken != composerDraftLoadToken ||
+                            accountKey == null ||
+                            current.activeAccount?.key != accountKey ||
+                            current.screen != AppScreen.MomentComposer
+                        ) {
+                            return@update current
+                        }
+                        val audienceNow = momentDrafts.loadIfActive(accountKey)?.let {
                             MomentAudienceChoice(it.audienceScope, it.targetAccountIds)
                         } ?: current.composer.audience
                         current.copy(
@@ -3490,16 +3516,27 @@ class AppViewModel(
                 is ApiResult.Success -> {
                     momentPublishKey = null
                     momentDraftKey = null
-                    momentDrafts.clear()
+                    // D-A-523: clear only if accountKey is still active inside
+                    // AccountScopedStore's monitor, never wiping another account.
+                    if (accountKey != null) momentDrafts.clearIfActive(accountKey)
                     // A published moment supersedes the server draft; best effort, not a user-visible step.
                     runCatching { api.deleteMomentDraft(server.baseUrl, token, UuidV7.newId()) }
-                    _state.update {
-                        it.copy(
+                    // D-A-523: deleteMomentDraft is a suspension point; re-verify
+                    // ownership inside CAS so a switch during cleanup never
+                    // hijacks the new account's screen or injects Alice's moment.
+                    _state.update { current ->
+                        if (mutationToken != momentMutationToken ||
+                            accountKey == null ||
+                            current.activeAccount?.key != accountKey
+                        ) {
+                            return@update current
+                        }
+                        current.copy(
                             screen = AppScreen.Moments,
                             composer = MomentComposerState(),
                             composerBusy = false,
                             composerNotice = null,
-                            moments = upsertFeed(it.moments ?: UiState.Empty, result.value),
+                            moments = upsertFeed(current.moments ?: UiState.Empty, result.value),
                             momentAction = UiState.Content("动态已发布"),
                         )
                     }
@@ -3509,7 +3546,15 @@ class AppViewModel(
                     runCatching {
                         api.saveMomentDraft(server.baseUrl, token, composer.toDraftRequest(), momentDraftKey ?: UuidV7.newId())
                     }
-                    _state.update { it.copy(composerBusy = false, composerNotice = result.error.toUiState()) }
+                    _state.update { current ->
+                        if (mutationToken != momentMutationToken ||
+                            accountKey == null ||
+                            current.activeAccount?.key != accountKey
+                        ) {
+                            return@update current
+                        }
+                        current.copy(composerBusy = false, composerNotice = result.error.toUiState())
+                    }
                 }
             }
         }

@@ -16,6 +16,12 @@ class ModePreferences(private val store: KeyValueStore) {
     private val _mode = MutableStateFlow(loadMode())
     val mode: StateFlow<AppRunMode> = _mode.asStateFlow()
 
+    /**
+     * D-A-523: serialize memory StateFlow and backing store updates under one
+     * monitor so main-thread mode selection and IO-thread rollback cannot write
+     * disk in the reverse order of the final in-memory state.
+     */
+    @Synchronized
     fun choose(mode: AppRunMode) {
         _mode.value = mode
         // Best effort: the device choice stays effective for this session even

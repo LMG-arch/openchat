@@ -40,6 +40,51 @@ class AccountScopedStore(
     fun get(key: String): String? = getFor(requireActive(), key)
 
     /**
+     * D-A-523: atomic active check + read. Eliminates the TOCTOU window where
+     * callers checked `scoped.active == null` and then called [get], throwing
+     * [CrossAccountAccessException] if a concurrent sign-out deactivated the
+     * namespace between the two lock acquisitions.
+     */
+    @Synchronized
+    fun getOrNull(key: String): String? {
+        val scoped = activeKey ?: return null
+        return backing.getString(storageKey(scoped, key))
+    }
+
+    /**
+     * D-A-523: write only if [expected] is still the active account under one
+     * monitor. Returns false without touching any other account's namespace.
+     */
+    @Synchronized
+    fun putIfActive(expected: ServerAccountKey, key: String, value: String): Boolean {
+        if (activeKey != expected) return false
+        backing.putString(storageKey(expected, key), value)
+        return true
+    }
+
+    /**
+     * D-A-523: read only if [expected] is still the active account under one
+     * monitor; returns null instead of reading another account or throwing.
+     */
+    @Synchronized
+    fun getIfActive(expected: ServerAccountKey, key: String): String? {
+        if (activeKey != expected) return null
+        return backing.getString(storageKey(expected, key))
+    }
+
+    /**
+     * D-A-523: remove only if [expected] is still the active account under one
+     * monitor. Prevents an IO coroutine whose writeback raced with an account
+     * switch from deleting the newly active account's key.
+     */
+    @Synchronized
+    fun removeIfActive(expected: ServerAccountKey, key: String): Boolean {
+        if (activeKey != expected) return false
+        backing.remove(storageKey(expected, key))
+        return true
+    }
+
+    /**
      * Read an explicit account's value. Only legal while that account is the
      * active one — the explicit overload exists for session restore / sign-out
      * code paths, not for cross-account cache sharing.
