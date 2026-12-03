@@ -14115,3 +14115,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **门禁**：`da520-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
 - **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选 D-A-521**：审查交接 09:00 **SUGGESTION-2**——D-A-510 `ownsMediaBatch` 判据在写回之外（`runImageUploadBatch` / `runVoiceSendBatch` 的 pending 行、发送结果与最终写回均在 `_state.update` 之外判归属，且 `voiceClips.put` 在切号清空后可能写入旧账号字节）；将归属判据统一迁入 `_state.update` lambda（参考 D-A-506 原子化口径）并收口 `voiceClips` 跨账号写入。
+- **D-A-520 合并哈希补记**：`feature/T-P8-08-d-a520-d511-negative-premise` 经 `--no-ff` 合回 `develop`，合并提交 **`c16de4d`**（补记与计划 `a375447`、测试修复 `f0cbe6c`、决策与门禁证据 `0bee4b8`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-521 媒体批次归属判据迁入 _state.update 与 voiceClips 账号分片（无 T 编号；Android 客户端；审查交接 09:00 SUGGESTION-2 / D-A-510/506 同族）
+- **缺陷与不一致性**：`runImageUploadBatch` / `runVoiceSendBatch` 仅 `onState` 把归属判据放进 `_state.update`，其余 pending 行追加、send 返回写回与最终收尾均为「先在锁外 `ownsMediaBatch()`，再裸 `_state.update`」的 check-then-act；`voiceClips` 仅以裸 `mediaId` 为键，在切号 `resetTransientState()` 调 `voiceClips.clear()` 后若有迟到 `put` 会把上一账号音频字节塞入新账号缓存；且 D-A-510 曾记录 `runVoiceSendBatch` 尚缺独立行为判据。
+- **修复计划（零契约 / 零路由 / 零公开 API 改动）**：
+  1. 新增 `ownsMediaBatch(state, accountKey, conversationId)` 与 `updateIfMediaBatchOwned(accountKey, conversationId) { ... }`（每次 CAS 重置 `applied`，同 D-A-506 口径），将图片 / 语音两批次的全部 `_state.update` 统一迁入 CAS 原子归属判据。
+  2. `runVoiceSendBatch` 仅在 `updateIfMediaBatchOwned` 原子入队成功后写入 `voiceClips`，且所有 `voiceClips` 读写（发送入队、播放查缓存、下载写缓存）改用按账号作用域分片键 `VoiceClipCache.scopedKey(accountKey, mediaId)`（`VoiceClipCache` 零破坏性变更，新增纯辅助函数，原有裸 key 方法不动兼容既有单测）；发送成功/失败清理 `voiceCaptureLock` 仅在 `updateIfMediaBatchOwned` 返回 true 且 `voiceTakeId == voice.id` 时执行，不误伤新录音。
+  3. 判据：补齐语音批次迟到返回独立用例（`LateCompletingSender` + 切号）、上传完成后切号不入队 SENDING/不调 `sendMessage` 用例、以及 `VoiceClipCache` 账号分片隔离用例；跑先红后绿 + 负向变异验证。
+- **下一步**：提交补记与计划 → 实现与判据（先红后绿）→ 全模块 → 门禁 → 决策/进度 → `--no-ff` 合 develop。
