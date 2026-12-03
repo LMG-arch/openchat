@@ -14140,5 +14140,18 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 定向 **11 / 0 / 0**（`da522-target-green.log` EXIT=0）；四点负向变异 **4 FAILED / 8**（`da522-negative.log` EXIT=1），逐字节还原 SHA256 一致。
 - **全模块与打包**：`da522-full2.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **421 / 0 / 0**（416 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
 - **门禁**：`da522-dc5.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1041** 文件零命中、CK-14 OK；前序中断的 `da522-dc`/`dc2`/`dc3`/`dc4` 均无终结 `EXIT=`，已弃用）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a522-api-cancel-voice-playback` 经 `--no-ff` 合回 `develop`，合并提交 **`ff0f7b6`**（实现 `e447da4`、合入规划 `fb1d8aa`、证据与进度 `3d5152d`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-523（`client/android` 本地存储与持久化并发/原子性面：`AccountScopedStore` 条件原子操作、`DraftStore`/`MomentDraftStore` 跨账号清理与 `load` TOCTOU、`AppViewModel.publishMoment` 挂起后二次归属校验、`ModePreferences`/`ThemePreferences` 并发写入序）。
+
+## 2026-12-03 D-A-523 本地存储与持久化并发/原子性加固（无 T 编号；Android 客户端；D-A-512/513/521/522 同族）
+- **坐实缺陷**：
+  1. `AppViewModel.publishMoment()` 在 `ownsMomentMutation` 通过后先调无账号约束的 `momentDrafts.clear()`，又在 `api.deleteMomentDraft()` / `api.saveMomentDraft()` 挂起点之后裸 `_state.update`（无二次归属校验）；挂起期间切号会把新账号强行切回 Moments 页、清空其草稿并把旧账号动态写入新账号 Feed。
+  2. `AppViewModel.submitProfile()` 与 `openMomentComposer()` 同样在 IO 协程使用无账号约束的 `drafts.clear()` / `momentDrafts.load()`，切号窗口下会误删新账号草稿或跨号读取新账号受众。
+  3. `MomentDraftStore.load()` 先无锁外读 `scoped.active == null` 再二次加锁调 `scoped.get(KEY)`，并发 `deactivate()`（登出）落在两步之间时抛未捕获 `CrossAccountAccessException`。
+  4. `ModePreferences.choose()` 与 `ThemePreferences.choose()` 对内存 `StateFlow` 与磁盘 `KeyValueStore` 两步写无同步，`AppViewModel` 主线程选模式与 IO 线程 `failMode` 回滚并发时可导致内存态与落盘态顺序反转。
+- **修复计划（零契约 / 零路由 / 零破坏性 API 改动）**：
+  - `AccountScopedStore` 新增 `@Synchronized` 的 `putIfActive` / `getIfActive` / `removeIfActive` / `getOrNull`；
+  - `DraftStore` 新增 `clearIfActive(key)`，`MomentDraftStore` `load()` 改用 `getOrNull` 并新增 `loadIfActive(key)` / `clearIfActive(key)`；
+  - `AppViewModel` 的 `submitProfile` / `openMomentComposer` / `publishMoment` 全部改为条件原子清理/读取并在挂起点后做 CAS 内归属校验；
+  - `ModePreferences.choose` 与 `ThemePreferences.choose` 加 `@Synchronized`。
+- **下一步**：先写行为判据单测跑红 → 实现转绿 → 负向变异自证 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
