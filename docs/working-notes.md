@@ -14013,3 +14013,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **修复设计**：`SyncPollingConnection` 用私有 lock 串行化 open/close/isOpen，open 守卫改为「仅在 job 仍 active 时 no-op」；`SessionController.activeConnection` / `liveConnectionCount` 改为 `@get:Synchronized`，与 mutator 同一监视器，读侧不再观察半完成状态。
 - **判据计划**：新增 `SyncPollingConnectionTest`：① open 幂等（一个活通道只发一轮请求）；② onResult 首轮抛错致 job 死亡后 `open()` 能重开（旧实现 no-op）；③ close 后 open 重启；④ 并发 open 只产生一条轮询循环（多轮 executor）。再补 `SessionController` 读侧与写侧同监视器的锁序用例（沿用 D-A-512 BlockingClose 手法）。
 - **下一步**：先写测试 → 定向跑出红 → 实现 → 转绿 → 全模块 → 门禁 → 决策/进度 → commit → `--no-ff` 合 develop。
+
+### 2026-12-03 D-A-517 收口
+- 定向 8 / 0 / 0（`SyncPollingConnectionTest` 3 + `SessionControllerConditionalTest` 5；`da517-target3.log` EXIT=0）；回退守卫与 getter 同步后恰 2 FAILED（`da517-target-red.log`）。
+- 全模块 `da517-full.log` EXIT=0：client XML **410 / 0 / 0**（406 → +4）、server **130 / 0 / 0**、app `assembleDebug` SUCCESSFUL。
+- 门禁 `da517-dc.log` **ALL 13 STAGES GREEN**：unit 985 / 0、contract 23 / 0、CK-13 扫描 1038 文件零命中、CK-14 OK。
+- 下一步：提交证据 → `--no-ff` 合回 `develop` → 补哈希；下一候选 `client/android/media` 录音 / 上传生命周期。
