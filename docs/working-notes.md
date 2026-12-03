@@ -13980,3 +13980,18 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 未带 `owns*` 的 5 处均无跨账号状态写回：`:845` / `:882` 为 init 内 modeRuntime 流 collector（写 mode 级状态，D-A-498/506 已在同一 `update` 内判定）；`:999 addServer` 只按 `serverCheckToken` 丢弃 UI 抢占（注册行为本身按 D-A-374 保留）；`:1300 probeLoopback` 全程 `ownsModeProbe`；`:2487` 录音 tick 仅本机录音状态且 reset 时取消；`:3322` 草稿删除为 fire-and-forget 且无状态写回（DELETE 只用 idempotency key，语义正确）。
 - **结论**：AppViewModel 归属守卫面无新增可复现缺陷；下一候选转向 `server/android` 内嵌 Ktor 服务的生命周期 / 并发（`AppContainer` scope 为 `Dispatchers.IO` 已确认）。
 - **下一步**：读 `server/android` 服务启动/停止与并发写状态代码，先坐实一个可复现竞态再开分支修复。
+
+## 2026-12-03 D-A-515 候选：服务通知 addressNotice 跨线程丢失更新（无 T 编号）
+- **已读**：`ServerRuntime.kt` / `ServerLifecycle.kt` / `ServerLiveState.kt` / `OpenchatServerService.kt` / `AndroidServerBootstrap.kt`。
+- **缺陷定位**：`OpenchatServerService.addressNotice` 是普通 `var`，存在两条线程访问路径：`onStartCommand` / `handleStart` / `enterFailed`（主线程写）与 `registerDefaultNetworkCallback` 的回调线程 `refreshNetwork()`（读 `addressNotice` → `nextAddressNotice(...)` → 写回）。这是读-改-写，无同步：FAILED 时主线程刚写入失败原因，已派发的网络回调若先读了旧值、后在主线程写之后写回，会把失败原因覆盖掉（`ServerNotifications` 的 subText 丢诊断，违反 D-A-460 的“失败原因必须存活于网络回调”）。
+- **修复设计**：抽出纯 Kotlin `AddressNotice`（lifecycle 包）：`@Volatile` 当前值 + `@Synchronized update(transform)` / `set(value)`，把“读 → 变换 → 写回”收进同一临界区；service 内所有对 addressNotice 的赋值/读改写改走该类。`value` 单次读无锁。
+- **判据计划**：新增 `AddressNoticeTest`：① 阻塞 transform 制造“已读未写”，另一线程 `set("failure")`，加锁时必须等到 update 完成后执行，最终值为 failure；无锁时被旧值覆盖（先红后绿）。② 单线程 update 语义不变。③ set/update 交替顺序性。
+- **下一步**：读 `AddressChange.kt` 确认 `nextAddressNotice` 契约 → 写测试先红 → 实现转绿 → service 接线 → 全模块 → 门禁 → 决策/进度 → commit → 合并。
+
+### 2026-12-03 D-A-515 实现与定向证据
+- 新增 `AddressNoticeHolder`（`@Synchronized` update/set + `@Volatile` value）+ `AddressNoticeHolderTest` 4 项；service 的 `handleStart` / `enterFailed` / 成功绑定 / `refreshNetwork` 全部改走 holder。
+- **先红**：去掉 `@Synchronized`，定向 `da515-target-red.log` EXIT=1，失败于 `AddressNoticeHolderTest.kt:48`（set 未等待在途 update）。
+- **后绿**：恢复同步后 `da515-target2.log` EXIT=0（4 / 0 / 0），含 service 编译。
+- **下一步**：全模块（server+client 测试 + app assembleDebug）→ `dev check` → 进度/收口 → commit → `--no-ff` 合 develop → 补哈希。
+- **补强（同日）**：`ServerLifecycle.state` 改 `@Volatile`，`refreshNetwork()` 的相位读取移入 holder 锁内（网络枚举仍在锁外）。原因：仅串行化 RMW 不够——回调可能持旧 RUNNING 相位快照在失败原因发布后写回 null；volatile 相位 + 锁内读相位共同保证 FAILED 后回调保留原因。待重跑定向/全模块/门禁。
+- **门禁首跑 EXIT=4**：`da515-dc.log`，unit 916 中 248 失败，堆栈大量 `CalledProcessError ... git ... 3221225794`（0xC0000142）git 子进程抖动，与 D-A-502/509/512/513 同型，非本次代码缺陷；按既有口径弃用并重跑 `da515-dc2.log`。

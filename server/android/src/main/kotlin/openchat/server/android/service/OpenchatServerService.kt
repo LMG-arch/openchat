@@ -14,6 +14,7 @@ import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import openchat.server.android.lifecycle.AddressChangeDetector
+import openchat.server.android.lifecycle.AddressNoticeHolder
 import openchat.server.android.lifecycle.LifecycleChange
 import openchat.server.android.lifecycle.nextAddressNotice
 import openchat.server.android.lifecycle.startAddressNotice
@@ -72,7 +73,13 @@ class OpenchatServerService : Service() {
     private var destroying = false
 
     private var notificationManager: NotificationManager? = null
-    private var addressNotice: String? = null
+
+    /**
+     * Notification subtext shared with the network callback thread (D-A-515). A plain var
+     * let a callback that read the old notice overwrite a failure reason published by the
+     * main thread, so every read-transform-write goes through this holder's monitor.
+     */
+    private val addressNotice = AddressNoticeHolder()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -152,7 +159,7 @@ class OpenchatServerService : Service() {
         val recovery = outboxStore.recoverOnStartup()
         // Only a previous FAILED run carries a notice; any other phase clears one left
         // by an earlier command so it cannot describe this run's address (D-A-456).
-        addressNotice = startAddressNotice(restored)
+        addressNotice.set(startAddressNotice(restored))
 
         val address = parseAddress(intent) ?: run {
             enterFailed("监听地址无效或缺失，无法启动")
@@ -174,7 +181,7 @@ class OpenchatServerService : Service() {
             return START_NOT_STICKY
         }
         persistState()
-        postNotification(ServerNotifications.forState(lifecycle.state, addressNotice))
+        postNotification(ServerNotifications.forState(lifecycle.state, addressNotice.value))
 
         val module = ServerModuleRegistry.current()
         if (module == null) {
@@ -191,7 +198,7 @@ class OpenchatServerService : Service() {
                 // A notice inherited from the failed previous attempt no longer describes
                 // the server that just bound successfully; drop it before re-rendering
                 // so the RUNNING notification does not keep showing that error (D-A-462).
-                addressNotice = startedAddressNotice(addressNotice)
+                addressNotice.set(startedAddressNotice(addressNotice.value))
                 persistState()
                 refreshNotification()
                 START_NOT_STICKY
@@ -289,7 +296,7 @@ class OpenchatServerService : Service() {
         // This failure's reason is the only diagnostic the user sees: it must replace any
         // address notice left by an earlier command and must survive later network
         // callbacks, which re-render the notification from the field (D-A-460/D-A-461).
-        addressNotice = reason
+        addressNotice.set(reason)
         // Keep the foreground notification visible with a restart action so the user sees
         // the failure; the service stays alive only until the user stops it.
         postNotification(ServerNotifications.forFailure(lifecycle.state, reason))
@@ -436,11 +443,18 @@ class OpenchatServerService : Service() {
         // None clears the subtext: a recovered interface must not keep showing the old
         // "address unavailable" notice (D-A-456). Only a live run owns this subtext; in
         // FAILED it is the failure reason and must survive network callbacks (D-A-460).
-        addressNotice = nextAddressNotice(
-            phase = lifecycle.state.phase,
-            current = addressNotice,
-            evaluated = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot()),
-        )
+        val evaluated = AddressChangeDetector.evaluate(lifecycle.state.bound, networkSnapshot())
+        addressNotice.update { current ->
+            // Read the phase inside the holder's monitor: a transition published before
+            // this point is visible here and keeps a FAILED run's reason intact
+            // (D-A-460/D-A-515). A stale pre-transition phase evaluated outside the lock
+            // could otherwise clear the notice the main thread just published.
+            nextAddressNotice(
+                phase = lifecycle.state.phase,
+                current = current,
+                evaluated = evaluated,
+            )
+        }
         refreshNotification()
     }
 
@@ -461,7 +475,7 @@ class OpenchatServerService : Service() {
     private fun refreshNotification() {
         val phase = lifecycle.state.phase
         if (!ServerNotifications.shouldRefreshNotification(phase, explicitlyStopped, destroying)) return
-        postNotification(ServerNotifications.forState(lifecycle.state, addressNotice))
+        postNotification(ServerNotifications.forState(lifecycle.state, addressNotice.value))
     }
 
     companion object {

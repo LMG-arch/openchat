@@ -65,6 +65,13 @@ sealed interface LifecycleChange {
  * and only a user-initiated start may bring it up.
  */
 class ServerLifecycle(initial: ServerLifecycleState = ServerLifecycleState()) {
+    /**
+     * D-A-515: network callbacks read this snapshot off the main thread while commands
+     * transition it, so the reference must be volatile. Without visibility a callback can
+     * still evaluate against a pre-FAILED phase after the failure reason was published and
+     * clear it again; the notice holder only serializes the read-modify-write itself.
+     */
+    @Volatile
     var state: ServerLifecycleState = initial
         private set
 
