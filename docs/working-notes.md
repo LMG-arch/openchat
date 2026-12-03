@@ -13995,3 +13995,8 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **下一步**：全模块（server+client 测试 + app assembleDebug）→ `dev check` → 进度/收口 → commit → `--no-ff` 合 develop → 补哈希。
 - **补强（同日）**：`ServerLifecycle.state` 改 `@Volatile`，`refreshNetwork()` 的相位读取移入 holder 锁内（网络枚举仍在锁外）。原因：仅串行化 RMW 不够——回调可能持旧 RUNNING 相位快照在失败原因发布后写回 null；volatile 相位 + 锁内读相位共同保证 FAILED 后回调保留原因。待重跑定向/全模块/门禁。
 - **门禁首跑 EXIT=4**：`da515-dc.log`，unit 916 中 248 失败，堆栈大量 `CalledProcessError ... git ... 3221225794`（0xC0000142）git 子进程抖动，与 D-A-502/509/512/513 同型，非本次代码缺陷；按既有口径弃用并重跑 `da515-dc2.log`。
+
+### 2026-12-03 D-A-515 收口
+- 门禁 `da515-dc2.log` ALL 13 GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 1037 文件零命中、CK-14 OK）；`da515-dc.log` 为 0xC0000142 git 子进程抖动（248 失败）弃用。
+- 合并 `fd6d8db`（feature 分支 `515f009` / `aceb0f1` / `5c4899c` / `4636d84` / `e83e62a`）。
+- **下一步候选**：审计 `ServerLiveState` 三个多字段写方法在服务命令（主线程）与 UI 观察者之间的一致性；无可复现缺陷则转向 `client/android/media` 录音 / 上传生命周期。下一 T 仍为 T-P8-02（B-004 缺席）。
