@@ -453,6 +453,17 @@ class AppViewModel(
     private val voicePlayback = VoicePlaybackController()
     private var voiceTickJob: Job? = null
     /**
+     * Serialises every mutation of one recording lifecycle (D-A-518). The 60 s
+     * limit is detected on the tick coroutine (IO), while stop / cancel / the
+     * account switch run on the main thread; the machine, the recorder port and
+     * the take fields are not thread-safe on their own. A second finalize must
+     * never consume the recorder again, and a stale limit must not touch the
+     * next take.
+     */
+    private val voiceCaptureLock = Any()
+    /** Newest take; a limit detection carrying an older token is ignored. */
+    private var voiceCaptureToken = 0
+    /**
      * Monotonic id of the newest voice-playback start (D-A-373). A media
      * metadata / content response is applied only if it still belongs to the
      * newest start, the requesting account is still active, and the clip is
@@ -646,31 +657,36 @@ class AppViewModel(
             )
         }
         val voiceState = _state.value.voice
-        if (voiceState !is VoiceRecordingState.Recording) {
-            // D-A-417: a stopped but unsent take (Ready / Failure / TooShort) is
-            // unreachable once the chat screen is gone — Chat is only entered
-            // through openChat, which discards it. Drop the cached audio bytes
-            // now instead of holding private recording data until the next
-            // conversation or account change (D-A-413 left this half open).
-            if (voiceState is VoiceRecordingState.Idle) return
+        synchronized(voiceCaptureLock) {
+            // D-A-518: a limit finalize may be inside the recorder right now; the
+            // leaving chat must wait for it and then invalidate its token.
+            voiceCaptureToken++
+            if (voiceState !is VoiceRecordingState.Recording) {
+                // D-A-417: a stopped but unsent take (Ready / Failure / TooShort) is
+                // unreachable once the chat screen is gone — Chat is only entered
+                // through openChat, which discards it. Drop the cached audio bytes
+                // now instead of holding private recording data until the next
+                // conversation or account change (D-A-413 left this half open).
+                if (voiceState is VoiceRecordingState.Idle) return
+                voiceMachine.reset()
+                voiceTakeId = null
+                voiceTakeBytes = null
+                _state.update { it.copy(voice = VoiceRecordingState.Idle) }
+                return
+            }
+            voiceTickJob?.cancel()
+            voiceTickJob = null
+            voiceRecorder?.cancel()
             voiceMachine.reset()
             voiceTakeId = null
             voiceTakeBytes = null
-            _state.update { it.copy(voice = VoiceRecordingState.Idle) }
-            return
-        }
-        voiceTickJob?.cancel()
-        voiceTickJob = null
-        voiceRecorder?.cancel()
-        voiceMachine.reset()
-        voiceTakeId = null
-        voiceTakeBytes = null
-        _state.update {
-            it.copy(
-                voice = VoiceRecordingState.Idle,
-                voiceUpload = null,
-                microphoneNotice = null,
-            )
+            _state.update {
+                it.copy(
+                    voice = VoiceRecordingState.Idle,
+                    voiceUpload = null,
+                    microphoneNotice = null,
+                )
+            }
         }
     }
 
@@ -740,12 +756,17 @@ class AppViewModel(
         cancelMediaSendJobs()
         voiceTickJob?.cancel()
         voiceTickJob = null
-        voiceRecorder?.cancel()
-        voiceMachine.reset()
+        synchronized(voiceCaptureLock) {
+            // D-A-518: an in-flight limit finalize owns the recorder; the switch
+            // must wait for it, then drop the take it may have produced.
+            voiceCaptureToken++
+            voiceRecorder?.cancel()
+            voiceMachine.reset()
+            voiceTakeId = null
+            voiceTakeBytes = null
+        }
         voicePlayer?.stop()
         voicePlayback.stop()
-        voiceTakeId = null
-        voiceTakeBytes = null
         imageSelection.clear()
         voiceClips.clear()
         momentPublishKey = null
@@ -1957,12 +1978,17 @@ class AppViewModel(
             )
         }
         imageSelection.clear()
-        voiceTickJob?.cancel()
-        voiceTickJob = null
-        voiceRecorder?.cancel()
-        voiceMachine.reset()
-        voiceTakeId = null
-        voiceTakeBytes = null
+        synchronized(voiceCaptureLock) {
+            // D-A-518: opening a chat drops any previous take; a limit finalize in
+            // flight must not resurrect it.
+            voiceCaptureToken++
+            voiceTickJob?.cancel()
+            voiceTickJob = null
+            voiceRecorder?.cancel()
+            voiceMachine.reset()
+            voiceTakeId = null
+            voiceTakeBytes = null
+        }
         voicePlayer?.stop()
         voicePlayback.stop()
         loadMessages()
@@ -2463,79 +2489,107 @@ class AppViewModel(
             _state.update { it.copy(voiceAction = UiState.Failure("录音组件不可用")) }
             return
         }
-        voiceMachine.reset()
-        if (!voiceMachine.start(System.currentTimeMillis())) return
-        val error = port.start()
-        if (error != null) {
-            voiceMachine.fail(VoiceFailure.RECORDER_ERROR)
-            _state.update {
-                it.copy(voice = voiceMachine.state, voiceAction = UiState.Failure(error))
+        var takeToken = 0
+        synchronized(voiceCaptureLock) {
+            // A fresh take invalidates any limit detection still in flight.
+            voiceCaptureToken++
+            takeToken = voiceCaptureToken
+            voiceMachine.reset()
+            if (!voiceMachine.start(System.currentTimeMillis())) return
+            val error = port.start()
+            if (error != null) {
+                voiceMachine.fail(VoiceFailure.RECORDER_ERROR)
+                _state.update {
+                    it.copy(voice = voiceMachine.state, voiceAction = UiState.Failure(error))
+                }
+                return
             }
-            return
-        }
-        voiceTakeId = UuidV7.newId()
-        voiceTakeBytes = null
-        _state.update {
-            it.copy(
-                voice = VoiceRecordingState.Recording(0),
-                voiceAction = null,
-                voiceUpload = null,
-                microphoneNotice = null,
-            )
+            voiceTakeId = UuidV7.newId()
+            voiceTakeBytes = null
+            _state.update {
+                it.copy(
+                    voice = VoiceRecordingState.Recording(0),
+                    voiceAction = null,
+                    voiceUpload = null,
+                    microphoneNotice = null,
+                )
+            }
         }
         voiceTickJob?.cancel()
         voiceTickJob = scope.launch {
             while (isActive) {
                 delay(100)
-                val tick = voiceMachine.tick(System.currentTimeMillis())
-                if (tick.limitReached) {
-                    // The 60 s limit stops capture by itself; nothing is trimmed.
-                    finalizeVoiceTake()
-                    break
+                val limitReached = synchronized(voiceCaptureLock) {
+                    // A stop / cancel / new take may have replaced this one.
+                    if (takeToken != voiceCaptureToken) return@launch
+                    if (voiceMachine.tick(System.currentTimeMillis()).limitReached) {
+                        // The 60 s limit stops capture by itself; nothing is trimmed.
+                        finalizeVoiceTakeLocked()
+                        true
+                    } else {
+                        _state.update { it.copy(voice = voiceMachine.state) }
+                        false
+                    }
                 }
-                _state.update { it.copy(voice = voiceMachine.state) }
+                if (limitReached) break
             }
         }
     }
 
     fun stopVoiceRecording() {
-        if (_state.value.voice !is VoiceRecordingState.Recording) return
-        voiceMachine.stop(System.currentTimeMillis())
-        finalizeVoiceTake()
+        synchronized(voiceCaptureLock) {
+            if (_state.value.voice !is VoiceRecordingState.Recording) return
+            voiceMachine.stop(System.currentTimeMillis())
+            finalizeVoiceTakeLocked()
+        }
     }
 
     /** Cancel drops the take locally; no upload request is ever sent. */
     fun cancelVoiceRecording() {
         voiceTickJob?.cancel()
         voiceTickJob = null
-        voiceRecorder?.cancel()
-        voiceMachine.reset()
-        voiceTakeId = null
-        voiceTakeBytes = null
-        _state.update {
-            it.copy(
-                voice = VoiceRecordingState.Idle,
-                voiceUpload = null,
-                voiceAction = UiState.Content("已取消录音"),
-            )
+        synchronized(voiceCaptureLock) {
+            voiceCaptureToken++
+            voiceRecorder?.cancel()
+            voiceMachine.reset()
+            voiceTakeId = null
+            voiceTakeBytes = null
+            _state.update {
+                it.copy(
+                    voice = VoiceRecordingState.Idle,
+                    voiceUpload = null,
+                    voiceAction = UiState.Content("已取消录音"),
+                )
+            }
         }
     }
 
     /** Acknowledge a failed / too-short result so the controls return to idle. */
     fun resetVoiceResult() {
-        voiceMachine.reset()
-        voiceTakeId = null
-        voiceTakeBytes = null
-        _state.update {
-            it.copy(voice = VoiceRecordingState.Idle, voiceAction = null)
+        synchronized(voiceCaptureLock) {
+            voiceCaptureToken++
+            voiceMachine.reset()
+            voiceTakeId = null
+            voiceTakeBytes = null
+            _state.update {
+                it.copy(voice = VoiceRecordingState.Idle, voiceAction = null)
+            }
         }
     }
 
-    private fun finalizeVoiceTake() {
+    /** Finalises at most once per take; concurrent callers serialise (D-A-518). */
+    private fun finalizeVoiceTakeLocked() {
         voiceTickJob?.cancel()
         voiceTickJob = null
         when (val state = voiceMachine.state) {
             is VoiceRecordingState.Ready -> {
+                if (voiceTakeBytes != null) {
+                    // The limit tick and an explicit stop raced; the recorder was
+                    // already consumed, so never call stop() twice or report a
+                    // spurious "录音未能保存".
+                    _state.update { it.copy(voice = state) }
+                    return
+                }
                 val bytes = voiceRecorder?.stop()
                 if (bytes == null || bytes.isEmpty()) {
                     voiceMachine.fail(VoiceFailure.RECORDER_ERROR)
@@ -2671,9 +2725,14 @@ class AppViewModel(
                     if (!ownsMediaBatch(accountKey, conversation.conversationId)) return
                     when (sent) {
                         is ApiResult.Success -> {
-                            voiceTakeId = null
-                            voiceTakeBytes = null
-                            voiceMachine.reset()
+                            synchronized(voiceCaptureLock) {
+                                // D-A-518: the accepted take is consumed; a stale
+                                // limit tick must not touch it afterwards.
+                                voiceCaptureToken++
+                                voiceTakeId = null
+                                voiceTakeBytes = null
+                                voiceMachine.reset()
+                            }
                             _state.update {
                                 it.copy(
                                     sending = false,
@@ -2700,9 +2759,14 @@ class AppViewModel(
                             // the only retry path is retryMessage(), which reuses the same
                             // idempotency key. Clearing the take stops "send" from creating
                             // a second pending row under a fresh key (D-A-343, SUGGESTION-3).
-                            voiceTakeId = null
-                            voiceTakeBytes = null
-                            voiceMachine.reset()
+                            synchronized(voiceCaptureLock) {
+                                // D-A-518: the accepted take is consumed; a stale
+                                // limit tick must not touch it afterwards.
+                                voiceCaptureToken++
+                                voiceTakeId = null
+                                voiceTakeBytes = null
+                                voiceMachine.reset()
+                            }
                             _state.update {
                                 it.copy(
                                     sending = false,
