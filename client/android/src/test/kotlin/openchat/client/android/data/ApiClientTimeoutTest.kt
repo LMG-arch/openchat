@@ -3,11 +3,20 @@ package openchat.client.android.data
 import io.ktor.client.HttpClient
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -82,6 +91,64 @@ class ApiClientTimeoutTest {
             )
         } finally {
             http.close()
+        }
+    }
+
+    @Test
+    fun cancellationWhileReadingErrorBodyPropagatesCancellationException() = runBlocking {
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val headersSent = CountDownLatch(1)
+        val releaseServer = CountDownLatch(1)
+        val peer = thread(isDaemon = true, name = "stalled-error-body-peer") {
+            runCatching {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    val buf = ByteArray(1024)
+                    input.read(buf)
+                    val out = socket.getOutputStream()
+                    // Write 500 headers promising 128 body bytes, then stall so
+                    // errorFrom()'s response.bodyAsText() suspends on the socket.
+                    out.write(
+                        (
+                            "HTTP/1.1 500 Internal Server Error\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: 128\r\n" +
+                                "\r\n"
+                            ).toByteArray(Charsets.US_ASCII),
+                    )
+                    out.flush()
+                    headersSent.countDown()
+                    releaseServer.await(10, TimeUnit.SECONDS)
+                }
+            }
+        }
+        val (http, api) = client(connectTimeoutMillis = 5_000, socketTimeoutMillis = 5_000)
+        val outcome = AtomicReference<ApiResult<*>?>(null)
+        val cancelled = AtomicBoolean(false)
+        try {
+            val job = launch(Dispatchers.IO) {
+                try {
+                    outcome.set(api.checkServer("http://127.0.0.1:${server.localPort}"))
+                } catch (ce: CancellationException) {
+                    cancelled.set(true)
+                    throw ce
+                }
+            }
+            assertTrue(headersSent.await(5, TimeUnit.SECONDS), "测试服务端未收到请求")
+            delay(150)
+            job.cancel()
+            withTimeout(5_000) { job.join() }
+
+            assertNull(
+                outcome.get(),
+                "读取错误响应体期间协程取消必须抛出 CancellationException，而非返回伪造结果: ${outcome.get()}",
+            )
+            assertTrue(cancelled.get(), "取消异常必须向调用方传播")
+        } finally {
+            releaseServer.countDown()
+            http.close()
+            runCatching { server.close() }
+            peer.join(1_000)
         }
     }
 }

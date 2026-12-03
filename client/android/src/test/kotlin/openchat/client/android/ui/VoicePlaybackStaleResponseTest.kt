@@ -38,6 +38,12 @@ import openchat.contracts.model.MediaType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * D-A-373: a playback read is bound to the account and clip that started it.
@@ -130,6 +136,125 @@ class VoicePlaybackStaleResponseTest {
         vm.state.value.voicePlayback shouldBe VoicePlaybackState.Failed("a", "解码失败")
     }
 
+    @Test
+    fun `a stale player callback for the same mediaId after switching accounts does not poison the new account`(): Unit =
+        runBlocking {
+            val reader = ControllableMediaReader()
+            reader.setDuration("shared-m1", 3_000L)
+            reader.respondDownload("shared-m1", ApiResult.Success(byteArrayOf(1, 2)))
+            val player = CallbackCapturingPlayer()
+            val vm = viewModel(reader, player)
+
+            vm.toggleVoicePlayback("shared-m1")
+            withTimeout(5_000) { while (player.playCount.get() < 1) delay(10) }
+            val aliceCallbacks = player.callbacks[0]
+
+            // Switch to Bob and play the exact same shared mediaId (e.g. same group/chat voice message).
+            vm.switchAccount(bob)
+            reader.setDuration("shared-m1", 5_000L)
+            vm.toggleVoicePlayback("shared-m1")
+            withTimeout(5_000) { while (player.playCount.get() < 2) delay(10) }
+            withTimeout(5_000) { while (vm.state.value.voiceDurations["shared-m1"] != 5_000L) delay(10) }
+            val bobPlaying = vm.state.value.voicePlayback
+            (bobPlaying as VoicePlaybackState.Playing).mediaId shouldBe "shared-m1"
+
+            // Late callbacks from Alice's superseded MediaPlayer instance must all be ignored.
+            aliceCallbacks.onProgress(2_500L, 9_999L)
+            vm.state.value.voicePlayback shouldBe bobPlaying
+            vm.state.value.voiceDurations["shared-m1"] shouldBe 5_000L
+
+            aliceCallbacks.onCompleted()
+            vm.state.value.voicePlayback shouldBe bobPlaying
+
+            aliceCallbacks.onError("旧账号解码错误")
+            vm.state.value.voicePlayback shouldBe bobPlaying
+        }
+
+    @Test
+    fun `a late download success from the previous account does not write duration or start playback`(): Unit =
+        runBlocking {
+            val reader = ControllableMediaReader()
+            reader.setDuration("m-late", 4_200L)
+            reader.holdDownload("m-late")
+            val player = CallbackCapturingPlayer()
+            val vm = viewModel(reader, player)
+
+            vm.toggleVoicePlayback("m-late")
+            withTimeout(5_000) { reader.downloadStarted("m-late").await() }
+            vm.switchAccount(bob)
+            vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+            vm.state.value.voiceDurations shouldBe emptyMap()
+
+            reader.respondDownload("m-late", ApiResult.Success(byteArrayOf(7, 8, 9)))
+            withTimeout(5_000) { reader.downloadReturned("m-late").await() }
+            delay(200)
+
+            vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+            vm.state.value.voiceDurations.containsKey("m-late") shouldBe false
+            player.playCount.get() shouldBe 0
+        }
+
+    @Test
+    fun `an account switch waits for an in-flight playback start so stop never runs before stale play`(): Unit =
+        runBlocking {
+            val reader = ControllableMediaReader()
+            reader.setDuration("m-race", 4_200L)
+            reader.respondDownload("m-race", ApiResult.Success(byteArrayOf(4, 5, 6)))
+            val playEntered = CountDownLatch(1)
+            val releasePlay = CountDownLatch(1)
+            val player = BlockingStartPlayer(playEntered, releasePlay)
+            val vm = viewModel(reader, player)
+
+            vm.toggleVoicePlayback("m-race")
+            playEntered.await(5, TimeUnit.SECONDS) shouldBe true
+
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val switchFuture = executor.submit { vm.switchAccount(bob) }
+                // Without a shared playback monitor, switchAccount runs voicePlayer.stop()
+                // and finishes while Alice's startPlayer is still inside port.play().
+                runCatching { switchFuture.get(300, TimeUnit.MILLISECONDS) }
+                switchFuture.isDone shouldBe false
+
+                releasePlay.countDown()
+                switchFuture.get(5, TimeUnit.SECONDS)
+
+                val playEndIndex = player.events.indexOf("play-end")
+                val stopAfterPlayIndex = player.events.lastIndexOf("stop")
+                (playEndIndex >= 0 && stopAfterPlayIndex > playEndIndex) shouldBe true
+                vm.state.value.activeAccount?.key shouldBe bob.key
+                vm.state.value.voicePlayback shouldBe VoicePlaybackState.Idle
+                vm.state.value.voiceDurations shouldBe emptyMap()
+            } finally {
+                releasePlay.countDown()
+                executor.shutdown()
+            }
+        }
+
+    @Test
+    fun `a completed playback syncs controller state and ignores late duplicate completion`(): Unit =
+        runBlocking {
+            val reader = ControllableMediaReader()
+            reader.setDuration("m1", 2_000L)
+            reader.respondDownload("m1", ApiResult.Success(byteArrayOf(1)))
+            reader.setDuration("m2", 3_000L)
+            reader.respondDownload("m2", ApiResult.Success(byteArrayOf(2)))
+            val player = CallbackCapturingPlayer()
+            val vm = viewModel(reader, player)
+
+            vm.toggleVoicePlayback("m1")
+            withTimeout(5_000) { while (player.playCount.get() < 1) delay(10) }
+            val stopCountBeforeComplete = player.stopCount.get()
+
+            player.callbacks[0].onCompleted()
+            vm.state.value.voicePlayback shouldBe VoicePlaybackState.Finished("m1")
+
+            // Starting m2 after m1 already finished should not see m1 as still active in controller.
+            vm.toggleVoicePlayback("m2")
+            withTimeout(5_000) { while (player.playCount.get() < 2) delay(10) }
+            player.stopCount.get() shouldBe stopCountBeforeComplete
+        }
+
     private fun viewModel(reader: MediaReadGateway, player: VoicePlayerPort): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
@@ -162,11 +287,12 @@ class VoicePlaybackStaleResponseTest {
     }
 
     private companion object {
-        fun voiceAsset(mediaId: String) = MediaAssetView(
+        fun voiceAsset(mediaId: String, durationMs: Long? = null) = MediaAssetView(
             mediaId = mediaId,
             mediaType = MediaType.VOICE,
             format = MediaFormat.MP4,
             byteSize = 1,
+            durationMs = durationMs,
             status = MediaStatus.AVAILABLE,
             createdAt = "2026-11-28T00:00:00.000Z",
             updatedAt = "2026-11-28T00:00:00.000Z",
@@ -179,6 +305,11 @@ class VoicePlaybackStaleResponseTest {
         private val downloadReplies = ConcurrentHashMap<String, ApiResult<ByteArray>>()
         private val downloadStarts = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
         private val downloadReturnedGates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+        private val durations = ConcurrentHashMap<String, Long>()
+
+        fun setDuration(mediaId: String, durationMs: Long) {
+            durations[mediaId] = durationMs
+        }
 
         fun holdDownload(mediaId: String) {
             downloadGates[mediaId] = CompletableDeferred()
@@ -199,7 +330,7 @@ class VoicePlaybackStaleResponseTest {
             baseUrl: String,
             token: String,
             mediaId: String,
-        ): ApiResult<MediaAssetView> = ApiResult.Success(voiceAsset(mediaId))
+        ): ApiResult<MediaAssetView> = ApiResult.Success(voiceAsset(mediaId, durations[mediaId]))
 
         override suspend fun downloadMediaContent(
             baseUrl: String,
@@ -233,6 +364,64 @@ class VoicePlaybackStaleResponseTest {
         override fun pause() = Unit
         override fun resume() = Unit
         override fun stop() = Unit
+    }
+
+    private data class CapturedCallbacks(
+        val onProgress: (Long, Long) -> Unit,
+        val onCompleted: () -> Unit,
+        val onError: (String) -> Unit,
+    )
+
+    private class CallbackCapturingPlayer : VoicePlayerPort {
+        val playCount = AtomicInteger(0)
+        val stopCount = AtomicInteger(0)
+        val callbacks = CopyOnWriteArrayList<CapturedCallbacks>()
+
+        override fun play(
+            bytes: ByteArray,
+            onProgress: (Long, Long) -> Unit,
+            onCompleted: () -> Unit,
+            onError: (String) -> Unit,
+        ): Boolean {
+            callbacks.add(CapturedCallbacks(onProgress, onCompleted, onError))
+            playCount.incrementAndGet()
+            return true
+        }
+
+        override fun pause() = Unit
+        override fun resume() = Unit
+        override fun stop() {
+            stopCount.incrementAndGet()
+        }
+    }
+
+    private class BlockingStartPlayer(
+        private val entered: CountDownLatch,
+        private val release: CountDownLatch,
+    ) : VoicePlayerPort {
+        private val blockedOnce = AtomicBoolean(false)
+        val events = CopyOnWriteArrayList<String>()
+
+        override fun play(
+            bytes: ByteArray,
+            onProgress: (Long, Long) -> Unit,
+            onCompleted: () -> Unit,
+            onError: (String) -> Unit,
+        ): Boolean {
+            events.add("play-start")
+            if (blockedOnce.compareAndSet(false, true)) {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+            events.add("play-end")
+            return true
+        }
+
+        override fun pause() = Unit
+        override fun resume() = Unit
+        override fun stop() {
+            events.add("stop")
+        }
     }
 }
 

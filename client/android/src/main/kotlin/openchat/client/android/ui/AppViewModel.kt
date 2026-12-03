@@ -451,6 +451,12 @@ class AppViewModel(
     /** Voice take in progress; the machine owns all limits (T-P3-03). */
     private val voiceMachine = VoiceRecorderMachine()
     private val voicePlayback = VoicePlaybackController()
+    /**
+     * Serialises voice-playback transitions, player start/stop and stale-callback
+     * checks across the main thread (user controls / account switch) and IO
+     * download coroutines (D-A-522, same family as D-A-518's [voiceCaptureLock]).
+     */
+    private val voicePlaybackLock = Any()
     private var voiceTickJob: Job? = null
     /**
      * Serialises every mutation of one recording lifecycle (D-A-518). The 60 s
@@ -470,6 +476,7 @@ class AppViewModel(
      * still the one being played; otherwise a late failure from a replaced
      * clip would poison the clip now playing.
      */
+    @Volatile
     private var voicePlaybackToken = 0
     /**
      * In-flight media send batches. A batch uploads on an IO coroutine, while a
@@ -736,9 +743,6 @@ class AppViewModel(
         // belongs to the account being left.
         composerDraftLoadToken++
         composerSaveToken++
-        // D-A-373: playback state and its in-flight reads belong to the
-        // account being left.
-        voicePlaybackToken++
         // D-A-375: an add-server probe started for the account being left must
         // not re-open the auth page for the next account.
         serverCheckToken++
@@ -765,10 +769,23 @@ class AppViewModel(
             voiceTakeId = null
             voiceTakeBytes = null
         }
-        voicePlayer?.stop()
-        voicePlayback.stop()
+        synchronized(voicePlaybackLock) {
+            // D-A-373 / D-A-522: playback state, player control and in-flight
+            // download writebacks share one monitor so an account switch waits
+            // for any in-flight startPlayer before stopping the player and
+            // clearing cached clips / durations.
+            voicePlaybackToken++
+            voicePlayer?.stop()
+            voicePlayback.stop()
+            voiceClips.clear()
+            _state.update {
+                it.copy(
+                    voicePlayback = VoicePlaybackState.Idle,
+                    voiceDurations = emptyMap(),
+                )
+            }
+        }
         imageSelection.clear()
-        voiceClips.clear()
         momentPublishKey = null
         momentDraftKey = null
         momentAudienceKey = null
@@ -1995,8 +2012,14 @@ class AppViewModel(
             voiceTakeId = null
             voiceTakeBytes = null
         }
-        voicePlayer?.stop()
-        voicePlayback.stop()
+        synchronized(voicePlaybackLock) {
+            // D-A-522: invalidate in-flight downloads and player callbacks for
+            // the chat being left before stopping the player.
+            voicePlaybackToken++
+            voicePlayer?.stop()
+            voicePlayback.stop()
+            _state.update { it.copy(voicePlayback = VoicePlaybackState.Idle) }
+        }
         loadMessages()
     }
 
@@ -2841,69 +2864,102 @@ class AppViewModel(
 
     /** Play / pause / resume one clip; starting another stops the previous. */
     fun toggleVoicePlayback(mediaId: String) {
-        val current = _state.value.voicePlayback
-        when {
-            current is VoicePlaybackState.Playing && current.mediaId == mediaId -> {
-                voicePlayer?.pause()
-                _state.update { it.copy(voicePlayback = voicePlayback.pause(current.positionMs)) }
+        synchronized(voicePlaybackLock) {
+            val current = _state.value.voicePlayback
+            when {
+                current is VoicePlaybackState.Playing && current.mediaId == mediaId -> {
+                    voicePlayer?.pause()
+                    _state.update { it.copy(voicePlayback = voicePlayback.pause(current.positionMs)) }
+                    return
+                }
+                current is VoicePlaybackState.Paused && current.mediaId == mediaId -> {
+                    voicePlayer?.resume()
+                    _state.update { it.copy(voicePlayback = voicePlayback.resume(current.positionMs).state) }
+                    return
+                }
             }
-            current is VoicePlaybackState.Paused && current.mediaId == mediaId -> {
-                voicePlayer?.resume()
-                _state.update { it.copy(voicePlayback = voicePlayback.resume(current.positionMs).state) }
-            }
-            else -> startVoicePlayback(mediaId)
         }
+        startVoicePlayback(mediaId)
     }
 
     fun stopVoicePlayback() {
-        voicePlayer?.stop()
-        voicePlayback.stop()
-        _state.update { it.copy(voicePlayback = VoicePlaybackState.Idle) }
+        synchronized(voicePlaybackLock) {
+            voicePlaybackToken++
+            voicePlayer?.stop()
+            voicePlayback.stop()
+            _state.update { it.copy(voicePlayback = VoicePlaybackState.Idle) }
+        }
     }
 
     private fun startVoicePlayback(mediaId: String) {
-        val accountKey = _state.value.activeAccount?.key
-        val playbackToken = ++voicePlaybackToken
-        val transition = voicePlayback.play(mediaId, _state.value.voiceDurations[mediaId] ?: 0L)
-        transition.stopPreviousMediaId?.let { voicePlayer?.stop() }
-        _state.update { it.copy(voicePlayback = transition.state) }
-        val port = voicePlayer ?: run {
-            failPlayback(mediaId, "播放组件不可用")
+        val accountKey: ServerAccountKey?
+        val playbackToken: Int
+        val port: VoicePlayerPort
+        synchronized(voicePlaybackLock) {
+            accountKey = _state.value.activeAccount?.key
+            playbackToken = ++voicePlaybackToken
+            val transition = voicePlayback.play(mediaId, _state.value.voiceDurations[mediaId] ?: 0L)
+            transition.stopPreviousMediaId?.let { voicePlayer?.stop() }
+            _state.update { it.copy(voicePlayback = transition.state) }
+            val currentPort = voicePlayer ?: run {
+                failPlayback(mediaId, "播放组件不可用", playbackToken, accountKey)
+                return
+            }
+            port = currentPort
+            val cached = voiceClips[voiceClipKey(accountKey, mediaId)]
+            if (cached != null) {
+                startPlayerLocked(port, playbackToken, accountKey, mediaId, cached)
+                return
+            }
+        }
+        val (server, token) = context() ?: run {
+            failPlayback(mediaId, "会话已失效", playbackToken, accountKey)
             return
         }
-        val cached = voiceClips[voiceClipKey(accountKey, mediaId)]
-        if (cached != null) {
-            startPlayer(port, mediaId, cached)
-            return
-        }
-        val (server, token) = context() ?: run { failPlayback(mediaId, "会话已失效"); return }
         scope.launch {
             val meta = mediaReader.getMedia(server.baseUrl, token, mediaId)
             if (!ownsVoicePlayback(playbackToken, accountKey, mediaId)) return@launch
             val asset = when (meta) {
                 is ApiResult.Failure -> {
-                    failPlayback(mediaId, meta.error.message)
+                    failPlayback(mediaId, meta.error.message, playbackToken, accountKey)
                     return@launch
                 }
                 is ApiResult.Success -> meta.value
             }
             if (asset.mediaType != openchat.contracts.model.MediaType.VOICE) {
-                failPlayback(mediaId, "该媒体不是语音")
+                failPlayback(mediaId, "该媒体不是语音", playbackToken, accountKey)
                 return@launch
             }
             val content = mediaReader.downloadMediaContent(server.baseUrl, token, mediaId)
-            if (!ownsVoicePlayback(playbackToken, accountKey, mediaId)) return@launch
             when (content) {
-                is ApiResult.Failure -> failPlayback(mediaId, content.error.message)
+                is ApiResult.Failure -> failPlayback(mediaId, content.error.message, playbackToken, accountKey)
                 is ApiResult.Success -> {
                     val bytes = content.value
-                    voiceClips.put(voiceClipKey(accountKey, mediaId), bytes)
-                    asset.durationMs?.let { duration ->
-                        _state.update { it.copy(voiceDurations = it.voiceDurations + (mediaId to duration)) }
-                    }
-                    val current = _state.value.voicePlayback
-                    if (current is VoicePlaybackState.Playing && current.mediaId == mediaId) {
-                        startPlayer(port, mediaId, bytes)
+                    synchronized(voicePlaybackLock) {
+                        var applied = false
+                        var shouldStart = false
+                        _state.update { current ->
+                            applied = false
+                            shouldStart = false
+                            if (!ownsVoicePlayback(current, playbackToken, accountKey, mediaId)) {
+                                current
+                            } else {
+                                applied = true
+                                val active = current.voicePlayback
+                                shouldStart = active is VoicePlaybackState.Playing && active.mediaId == mediaId
+                                val duration = asset.durationMs
+                                if (duration != null) {
+                                    current.copy(voiceDurations = current.voiceDurations + (mediaId to duration))
+                                } else {
+                                    current
+                                }
+                            }
+                        }
+                        if (!applied) return@launch
+                        voiceClips.put(voiceClipKey(accountKey, mediaId), bytes)
+                        if (shouldStart) {
+                            startPlayerLocked(port, playbackToken, accountKey, mediaId, bytes)
+                        }
                     }
                 }
             }
@@ -2911,14 +2967,19 @@ class AppViewModel(
     }
 
     /**
-     * True when a playback read may still write its result (D-A-373): it is the
-     * newest start, the account that started it is still active, and the clip is
-     * still the one shown as playing / paused / just finished.
+     * True when a playback read may still write its result (D-A-373 / D-A-522):
+     * it is the newest start, the account that started it is still active, and
+     * the clip is still the one shown as playing / paused / just finished.
      */
-    private fun ownsVoicePlayback(token: Int, accountKey: ServerAccountKey?, mediaId: String): Boolean {
+    private fun ownsVoicePlayback(
+        state: AppState,
+        token: Int,
+        accountKey: ServerAccountKey?,
+        mediaId: String,
+    ): Boolean {
         if (token != voicePlaybackToken) return false
-        if (_state.value.activeAccount?.key != accountKey) return false
-        return when (val active = _state.value.voicePlayback) {
+        if (state.activeAccount?.key != accountKey) return false
+        return when (val active = state.voicePlayback) {
             is VoicePlaybackState.Playing -> active.mediaId == mediaId
             is VoicePlaybackState.Paused -> active.mediaId == mediaId
             is VoicePlaybackState.Finished -> active.mediaId == mediaId
@@ -2926,65 +2987,96 @@ class AppViewModel(
         }
     }
 
-    private fun startPlayer(port: VoicePlayerPort, mediaId: String, bytes: ByteArray) {
+    private fun ownsVoicePlayback(token: Int, accountKey: ServerAccountKey?, mediaId: String): Boolean =
+        ownsVoicePlayback(_state.value, token, accountKey, mediaId)
+
+    private fun startPlayerLocked(
+        port: VoicePlayerPort,
+        playbackToken: Int,
+        accountKey: ServerAccountKey?,
+        mediaId: String,
+        bytes: ByteArray,
+    ) {
         val ok = port.play(
             bytes = bytes,
             onProgress = { position, duration ->
-                _state.update { current ->
-                    val playing = current.voicePlayback
-                    if (playing is VoicePlaybackState.Playing && playing.mediaId == mediaId) {
-                        current.copy(
-                            voicePlayback = VoicePlaybackState.Playing(
-                                mediaId = mediaId,
-                                positionMs = position,
-                                durationMs = if (duration > 0) duration else playing.durationMs,
-                            ),
-                            voiceDurations = if (duration > 0) {
-                                current.voiceDurations + (mediaId to duration)
-                            } else {
-                                current.voiceDurations
-                            },
-                        )
-                    } else {
-                        current
+                synchronized(voicePlaybackLock) {
+                    _state.update { current ->
+                        val playing = current.voicePlayback
+                        if (
+                            playbackToken == voicePlaybackToken &&
+                            current.activeAccount?.key == accountKey &&
+                            playing is VoicePlaybackState.Playing &&
+                            playing.mediaId == mediaId
+                        ) {
+                            current.copy(
+                                voicePlayback = VoicePlaybackState.Playing(
+                                    mediaId = mediaId,
+                                    positionMs = position,
+                                    durationMs = if (duration > 0) duration else playing.durationMs,
+                                ),
+                                voiceDurations = if (duration > 0) {
+                                    current.voiceDurations + (mediaId to duration)
+                                } else {
+                                    current.voiceDurations
+                                },
+                            )
+                        } else {
+                            current
+                        }
                     }
                 }
             },
             onCompleted = {
-                _state.update { current ->
-                    val active = current.voicePlayback
-                    val same = active is VoicePlaybackState.Playing && active.mediaId == mediaId
-                    if (same) {
-                        current.copy(voicePlayback = VoicePlaybackState.Finished(mediaId))
-                    } else {
-                        current
+                synchronized(voicePlaybackLock) {
+                    var completed = false
+                    _state.update { current ->
+                        completed = false
+                        val active = current.voicePlayback
+                        val same = playbackToken == voicePlaybackToken &&
+                            current.activeAccount?.key == accountKey &&
+                            active is VoicePlaybackState.Playing &&
+                            active.mediaId == mediaId
+                        if (same) {
+                            completed = true
+                            current.copy(voicePlayback = VoicePlaybackState.Finished(mediaId))
+                        } else {
+                            current
+                        }
+                    }
+                    if (completed) {
+                        voicePlayback.finished()
                     }
                 }
             },
-            onError = { message -> failPlayback(mediaId, message) },
+            onError = { message -> failPlayback(mediaId, message, playbackToken, accountKey) },
         )
-        if (!ok) failPlayback(mediaId, "录音播放失败")
+        if (!ok) failPlayback(mediaId, "录音播放失败", playbackToken, accountKey)
     }
 
-    private fun failPlayback(mediaId: String, message: String) {
-        // A failure belongs to the clip that produced it (D-A-373). If the user
-        // has since started another clip (or switched account), the controller
-        // and the UI both keep the current clip untouched.
-        val active = _state.value.voicePlayback
-        val same = (active as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
-            (active as? VoicePlaybackState.Paused)?.mediaId == mediaId ||
-            (active as? VoicePlaybackState.Finished)?.mediaId == mediaId
-        if (!same) return
-        voicePlayback.fail(mediaId, message)
-        _state.update { current ->
-            val shown = current.voicePlayback
-            val stillSame = (shown as? VoicePlaybackState.Playing)?.mediaId == mediaId ||
-                (shown as? VoicePlaybackState.Paused)?.mediaId == mediaId ||
-                (shown as? VoicePlaybackState.Finished)?.mediaId == mediaId
-            if (stillSame) {
-                current.copy(voicePlayback = VoicePlaybackState.Failed(mediaId, message))
-            } else {
-                current
+    private fun failPlayback(
+        mediaId: String,
+        message: String,
+        playbackToken: Int,
+        accountKey: ServerAccountKey?,
+    ) {
+        // A failure belongs to the playback attempt and account that produced it
+        // (D-A-373 / D-A-522). Check ownership and publish failure under the
+        // playback monitor + CAS so a late failure for the same mediaId after an
+        // account switch or replay cannot poison the active playback.
+        synchronized(voicePlaybackLock) {
+            var applied = false
+            _state.update { current ->
+                applied = false
+                if (ownsVoicePlayback(current, playbackToken, accountKey, mediaId)) {
+                    applied = true
+                    current.copy(voicePlayback = VoicePlaybackState.Failed(mediaId, message))
+                } else {
+                    current
+                }
+            }
+            if (applied) {
+                voicePlayback.fail(mediaId, message)
             }
         }
     }
