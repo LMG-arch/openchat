@@ -6403,3 +6403,9 @@
 - **决定**：连接自身用私有 `lock` 串行化 `open`/`close`/`isOpen`，open 仅在 `job?.isActive == true` 时 no-op（死 job 直接替换重开）；`SessionController` 两个只读访问器改 `@get:Synchronized`，与 mutator 共用监视器。锁序固定为「SessionController 监视器 → 连接 lock」，连接不回调控制器，无环。
 - **依据**：规格 v1.1.3 对「同一时刻至多一条活跃连接」的会话不变量；沿用 D-A-512/513/515 的跨线程读-改-写收口口径；较小改动即可让公开生命周期在契约层自洽。
 - **验证**：`SyncPollingConnectionTest` 3 项 + `SessionControllerConditionalTest` 新增读侧协调用例（5 项）；回退守卫与 getter 同步后恰 2 项定向失败（`da517-target-red.log`），恢复后定向 8 / 0 / 0（`da517-target3.log`）。
+
+## D-A-519 恢复存储会话时推进 authToken（2026-12-03）
+- **问题**：`restoreStoredSession` 走同 key / 同 session 的新连接路径却不递增 `authToken`；在飞 login attempt 的 `ownsAuth(attemptToken == authToken && serverId)` 仍成立，其本地失败分支会 `closeLiveIf(key)` 关闭刚恢复的 live 并写回 Auth 失败态。
+- **决定**：在 `restoreStoredSession` 入口执行 `authToken++`，使任何在飞 attempt 立即失去归属。零契约、零路由改动，与现有 login/register/selectServer/switchAccount/signOut 的 token 单调递增不变量一致。
+- **依据**：规格 v1.1.3 关于登录态与单活跃会话的约束；审查交接 2026-12-03 09:00 SUGGESTION-1；`AuthResidualStateTest` 先红后绿实证。
+- **备选（未采用）**：给 SessionController 增 sessionEpoch——改动面更大，且 D-A-511/512 已确立 token 为唯一废弃判据。
