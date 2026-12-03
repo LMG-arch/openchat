@@ -14129,6 +14129,6 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **实现与判据**：`AppViewModel.kt` 新增 `ownsMediaBatch(state, ...)` 与 `updateIfMediaBatchOwned`（每轮 CAS 重置 `applied`），图片/语音两批次全部 `_state.update` 统一迁入 CAS 原子判据；`VoiceClipCache.kt` 新增 `scopedKey(accountScope, mediaId)`，发送入队与播放读写统一使用账号分片键，且 `runVoiceSendBatch` 仅原子入队成功后才写缓存、消费 take 时校验 `voiceTakeId == voice.id`。`AuthResidualStateTest` 10 → **13 / 0 / 0**（`da521-target.log` EXIT=0）；**双点负向变异**（`updateIfMediaBatchOwned` 恒真 + `scopedKey` 退化为裸 `mediaId`）→ **3 FAILED / 13**（`da521-negative.log` EXIT=1，精确命中语音迟到、图像迟到与缓存隔离用例），还原核验 `RESTORED_APP=True RESTORED_CACHE=True`。
 - **全模块与打包**：`da521-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **416 / 0 / 0**（413 → +3）、server XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
 - **门禁**：`da521-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
-- **审查交接 2026-12-03 09:00 闭环状态**：SUGGESTION-1（D-A-519 `159240b`）、SUGGESTION-3（D-A-520 `c16de4d`）、SUGGESTION-2（D-A-521 待合回）已**全部闭合**；NIT-1 维持观察。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **审查交接 2026-12-03 09:00 闭环状态**：SUGGESTION-1（D-A-519 `159240b`）、SUGGESTION-3（D-A-520 `c16de4d`）、SUGGESTION-2（D-A-521 `edf2ca0`）已**全部闭合**；NIT-1 维持观察。
+- **D-A-521 合并哈希补记**：`feature/T-P8-08-d-a521-media-batch-atomic` 经 `--no-ff` 合回 `develop`，合并提交 **`edf2ca0`**（补记与计划 `b7fbd3b`、实现与判据 `f11d239`、决策与门禁证据 `19941cb`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
 - **下一候选 D-A-522**：先审计 `OpenchatApiClient` 的重试 / 超时 / 取消边界与 `AppViewModel.startVoicePlayback` 下载写回（`voiceDurations` / `voicePlayer` 状态同步）的跨账号竞态面，坐实可复现缺陷后再开分支修复。
