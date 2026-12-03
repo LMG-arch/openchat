@@ -18,7 +18,10 @@ export function useMetadata(fetchMetadata = () => fetchServerMetadata()) {
 
   /** 发起一次加载（首次进入与「重试」按钮共用）；组件卸载后不再写 ref。 */
   async function load() {
-    const snapshot = await controller.load()
+    const pending = controller.load()
+    // D-A-526：同步发布 loading 快照，避免重试期间页面仍停留在错误态且允许重复连点。
+    if (!disposed) state.value = controller.snapshot
+    const snapshot = await pending
     if (!disposed) state.value = snapshot
   }
 

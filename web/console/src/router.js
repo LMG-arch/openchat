@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { getCurrentInstance, onUnmounted, ref } from 'vue'
 
 // 骨架导航（计划书 T-P1-10 五页）：总览 / 账号与凭证 / 自助注册配置 / 服务器设置 / 管理员与角色。
 // 规格 1499 行最小导航集合的其余项（开放接口凭证 / 中继 / 备份恢复 / 日志与用量）
@@ -20,8 +20,14 @@ function currentHash() {
 
 export function useHashRoute() {
   const active = ref(currentHash())
-  window.addEventListener('hashchange', () => {
+  const onHashChange = () => {
     active.value = currentHash()
-  })
+  }
+  window.addEventListener('hashchange', onHashChange)
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      window.removeEventListener('hashchange', onHashChange)
+    })
+  }
   return active
 }

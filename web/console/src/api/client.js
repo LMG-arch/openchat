@@ -83,6 +83,7 @@ export async function request(path, options = {}) {
       throw clientError(
         'CLIENT-INVALID-RESPONSE',
         `响应不是 JSON（HTTP ${response.status}）`,
+        { status: response.status, retryable: response.status >= 500 },
       )
     }
 
@@ -90,13 +91,14 @@ export async function request(path, options = {}) {
       throw clientError(
         'CLIENT-INVALID-RESPONSE',
         `响应不是三段封装对象（HTTP ${response.status}）`,
-        { status: response.status },
+        { status: response.status, retryable: response.status >= 500 },
       )
     }
-    if (body.error) {
+    if (body.error && typeof body.error === 'object' && !Array.isArray(body.error)) {
+      const code = String(body.error.code ?? 'CLIENT-INVALID-RESPONSE')
       const err = clientError(
-        String(body.error.code ?? 'CLIENT-INVALID-RESPONSE'),
-        body.error.message || `请求失败（${body.error.code}）`,
+        code,
+        body.error.message || `请求失败（${code}）`,
         {
           retryable: body.error.retryable === true,
           retryAfterSeconds: body.error.retryAfterSeconds ?? null,

@@ -14209,5 +14209,30 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 先红：`da525-target-red.log` EXIT=1（**4 FAILED / 4**）；转绿：`da525-target-green.log` EXIT=0（定向 **32 / 0 / 0**，含新增 `AndroidServerRuntimeHardeningTest` **4 / 0 / 0**）。
 - **全模块与打包**：`da525-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **431 / 0 / 0**、server debug XML **134 / 0 / 0**（130 → +4）、`:app:android:assembleDebug` SUCCESSFUL）。
 - **门禁**：`da525-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 710 文件、CK-13 扫描 **1044** 文件零命中、CK-14 OK）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a525-android-server-runtime` 经 `--no-ff` 合回 `develop`，合并提交 **`fedb944`**（计划 `ad4030d`、实现 `49b39bf`、证据与进度 `e0a9fe8`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-526（`web/console` 5 项缺陷：5xx 非 JSON `retryable`/`status`、非对象 `error` 防御、`moderation.js` 路径 `encodeURIComponent`、`useMetadata` 重试前同步 `loading`、`router.js` `hashchange` 卸载清理）。
+
+## 2026-12-03 D-A-526 Web 控制台错误分类、路径编码与生命周期加固（无 T 编号；Web 控制台）
+- **坐实缺陷（5 项）**：
+  1. `client.js:73-87`：反向代理/网关返回 5xx 且响应体非 JSON（如 502 HTML）时抛出 `CLIENT-INVALID-RESPONSE` 丢失 `status` 与 `retryable: response.status >= 500`，使元信息页与封禁第二步无法提示重试。
+  2. `client.js:96-107`：`body.error` 为非对象值（如字符串 `{"error":"upstream timeout"}`）时拼出 `"请求失败（undefined）"` 并丢失 `5xx` 可重试判定。
+  3. `moderation.js:62/74/145/227`：路径拼接 `reportId`/`accountId` 未做 `encodeURIComponent`。
+  4. `useMetadata.js:20-23`：`load()` 在 `await controller.load()` 前未将 `controller.snapshot`（`loading`）同步到 `state.value`，导致重试期间按钮保持可连点、无加载反馈。
+  5. `router.js:21-27`：`useHashRoute()` 注册的 `window` `hashchange` 监听未在组件卸载时移除。
+- **修复计划（零契约 / 零路由 / 零破坏性 API 改动）**：
+  - `client.js`：非 JSON 分支补 `{ status: response.status, retryable: response.status >= 500 }`；结构化 `body.error` 判定收窄为非 null 非数组对象，否则走 `CLIENT-HTTP-ERROR` 分支。
+  - `moderation.js`：4 处路径参数统一 `encodeURIComponent(...)`。
+  - `useMetadata.js`：`const pending = controller.load(); if (!disposed) state.value = controller.snapshot; const snapshot = await pending`。
+  - `router.js`：`useHashRoute()` 使用命名监听并在存在 Vue 组件实例时通过 `onUnmounted` 移除监听。
+- **下一步**：先写 5 项判据单测跑红 → 实现转绿 → 运行全部 `test_console_*` + `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-526 收口
+- **实现与判据（提交 `a8006df`）**：
+  - `client.js`：非 JSON 与非三段对象分支补 `{ status, retryable: response.status >= 500 }`；`body.error` 严格校验非 null 非数组对象，消除 `"请求失败（undefined）"`。
+  - `moderation.js`：4 处路径参数统一 `encodeURIComponent(...)`。
+  - `useMetadata.js`：`await pending` 前先发布 `controller.snapshot`（`loading`）。
+  - `router.js`：`useHashRoute()` 改命名监听并在 `onUnmounted` 移除监听。
+  - 先红：`da526-target-red.log` EXIT=1（**5 FAILED / 5**）；转绿：`da526-target-green.log` EXIT=0（全控制台套件 **106 / 0**，含新增 5 项）；Vite `npm run build` 通过（`built in 1.17s`）。
+- **门禁**：`da526-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**（985 → +5）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 712 文件、CK-13 扫描 **1045** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-527（中继与 JVM 服务端 5 项缺陷：`RelayTunnelClient` 本地连接失败不引爆隧道 + EOF 退避重连、`RelayTunnelServer` 旧泵退出不误删新泵 + `closeAll` 写锁、`WsConnectionRegistry.onInvalidated` 吊销后清理 `onlineAccounts`、`AgentWebSocketRoutes.errorFrame` 合法 JSON 序列化、`Main.kt` 停机释放调度池与 `wsRegistry`）。
