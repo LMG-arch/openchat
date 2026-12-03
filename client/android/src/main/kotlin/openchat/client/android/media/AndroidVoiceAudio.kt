@@ -96,6 +96,26 @@ class AndroidVoiceRecorder(private val context: Context) : VoiceRecorderPort {
 }
 
 /**
+ * D-A-524: write playback bytes into a temp file and immediately delete the
+ * temp file if writing fails (e.g. disk full) so empty files never accumulate
+ * in `cacheDir`.
+ */
+internal fun writeTempClip(
+    cacheDir: File,
+    bytes: ByteArray,
+    writer: (File, ByteArray) -> Unit = File::writeBytes,
+): File {
+    val source = File.createTempFile("voice-play-", ".m4a", cacheDir)
+    try {
+        writer(source, bytes)
+        return source
+    } catch (error: Exception) {
+        source.delete()
+        throw error
+    }
+}
+
+/**
  * Android executor for [VoicePlaybackController]: MediaPlayer from a private
  * temporary file, because the contract delivers bytes, not a public URI.
  * Only one clip plays at a time; the controller tells the caller to stop the
@@ -116,33 +136,34 @@ class AndroidVoicePlayer(private val context: Context) : VoicePlayerPort {
     ): Boolean {
         stop()
         val source = try {
-            File.createTempFile("voice-play-", ".m4a", context.cacheDir).also {
-                it.writeBytes(bytes)
-            }
+            writeTempClip(context.cacheDir, bytes)
         } catch (error: Exception) {
             onError(error.message ?: "无法准备播放文件")
             return false
         }
         handler.post {
+            var created: MediaPlayer? = null
             try {
-                val created = MediaPlayer()
-                created.setDataSource(source.absolutePath)
-                created.setOnCompletionListener {
-                    stopProgress()
+                val mediaPlayer = MediaPlayer()
+                created = mediaPlayer
+                mediaPlayer.setDataSource(source.absolutePath)
+                mediaPlayer.setOnCompletionListener {
+                    releaseActivePlayer()
                     onCompleted()
                 }
-                created.setOnErrorListener { _, _, _ ->
-                    stopProgress()
+                mediaPlayer.setOnErrorListener { _, _, _ ->
+                    releaseActivePlayer()
                     onError("录音播放失败")
                     true
                 }
-                created.prepare()
-                created.start()
-                player = created
+                mediaPlayer.prepare()
+                mediaPlayer.start()
+                player = mediaPlayer
                 file = source
                 onProgressRef = onProgress
                 startProgress()
             } catch (error: Exception) {
+                runCatching { created?.release() }
                 source.delete()
                 onError(error.message ?: "录音播放失败")
             }
@@ -151,7 +172,10 @@ class AndroidVoicePlayer(private val context: Context) : VoicePlayerPort {
     }
 
     override fun pause() {
-        handler.post { runCatching { player?.takeIf { it.isPlaying }?.pause() } }
+        handler.post {
+            stopProgress()
+            runCatching { player?.takeIf { it.isPlaying }?.pause() }
+        }
     }
 
     override fun resume() {
@@ -164,16 +188,20 @@ class AndroidVoicePlayer(private val context: Context) : VoicePlayerPort {
     }
 
     override fun stop() {
-        handler.post {
-            stopProgress()
-            player?.let {
-                runCatching { it.stop() }
-                runCatching { it.release() }
-            }
-            player = null
-            file?.delete()
-            file = null
+        handler.post { releaseActivePlayer() }
+    }
+
+    /** D-A-524: single cleanup boundary for stop, completion and error paths. */
+    private fun releaseActivePlayer() {
+        stopProgress()
+        onProgressRef = null
+        player?.let {
+            runCatching { it.stop() }
+            runCatching { it.release() }
         }
+        player = null
+        file?.delete()
+        file = null
     }
 
     fun currentPositionMs(): Long = runCatching { player?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L)
