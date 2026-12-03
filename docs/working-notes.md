@@ -14000,3 +14000,9 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - 门禁 `da515-dc2.log` ALL 13 GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 1037 文件零命中、CK-14 OK）；`da515-dc.log` 为 0xC0000142 git 子进程抖动（248 失败）弃用。
 - 合并 `fd6d8db`（feature 分支 `515f009` / `aceb0f1` / `5c4899c` / `4636d84` / `e83e62a`）。
 - **下一步候选**：审计 `ServerLiveState` 三个多字段写方法在服务命令（主线程）与 UI 观察者之间的一致性；无可复现缺陷则转向 `client/android/media` 录音 / 上传生命周期。下一 T 仍为 T-P8-02（B-004 缺席）。
+
+## 2026-12-03 D-A-516 候选审计（无 T 编号；仅审计，本轮未改生产代码）
+- **ServerLiveState**：全仓写入点仅 `OpenchatServerService`（`onDestroy` / `handleStart` / `handleStop` / `enterFailed`，均为 Android 主线程回调），`app/android/AndroidModeRuntime` 只读桥接两个 StateFlow；无第二写线程，不存在跨线程丢失更新。`markRunning` / `markStopped` / `markFailed` 的双字段写入顺序可能让 `combine` 观察者看到一个瞬态中间值（running=false + failure=null），但每次写入仍是同一主线程串行、下一次写入立即收敛，且 UI 以该瞬态显示“启动中”属可接受语义；无确定性可复现缺陷，不为此改动既有 D-A-494/495 契约。
+- **VoiceRecorderMachine**：唯一调用点是 `AppViewModel`（`:452` 实例、`:2490` 录音 tick），tick 协程在 `resetTransientState()` 时取消（D-A-514 已审）；状态机为纯 Kotlin、单调用线程，无并发共享。
+- **结论**：两者均无新增可复现缺陷。下一候选转向 `LiveConnection` 的连接 / 关闭 / 重连竞态（异步回调 vs 主动 close，与 D-A-511 SessionController 同族）。
+- **下一步**：读 `client/android/.../data/LiveConnection.kt` 与其调用点，坐实可复现竞态后再开分支修复。
