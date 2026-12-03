@@ -14155,3 +14155,15 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `AppViewModel` 的 `submitProfile` / `openMomentComposer` / `publishMoment` 全部改为条件原子清理/读取并在挂起点后做 CAS 内归属校验；
   - `ModePreferences.choose` 与 `ThemePreferences.choose` 加 `@Synchronized`。
 - **下一步**：先写行为判据单测跑红 → 实现转绿 → 负向变异自证 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-523 收口
+- **实现与判据（提交 `c50210c`）**：
+  - `AccountScopedStore` 新增 `@Synchronized` `getOrNull` / `putIfActive` / `getIfActive` / `removeIfActive`；
+  - `DraftStore` 新增 `clearIfActive(key)`，`MomentDraftStore` `load()` 改单次原子 `getOrNull` 并新增 `loadIfActive` / `clearIfActive`；
+  - `AppViewModel` 的 `submitProfile` / `openMomentComposer` / `publishMoment` 全部改为条件原子清理/读取与挂起后 CAS 内归属校验；
+  - `ModePreferences.choose` / `ThemePreferences.choose` 加 `@Synchronized`。
+  - 先红：`da523-target-red.log` EXIT=1（未修复基线 **3 FAILED / 3**）；转绿：`da523-target-green.log` EXIT=0（定向 **27 / 0 / 0**，含新增 `ScopedStoreConcurrencyTest` **5 / 0 / 0**）。
+- **全模块与打包**：`da523-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **426 / 0 / 0**（421 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da523-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1042** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-524（`client/android/media` 媒体管线与宿主桥接面：`AndroidVoicePlayer` 播放失败/完成/暂停/停止资源释放与临时文件清理、`AndroidImageIntake` 有界读取防 OOM 与 Bitmap 回收）。
