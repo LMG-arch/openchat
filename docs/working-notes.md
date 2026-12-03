@@ -14177,3 +14177,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `AndroidVoiceAudio.kt`：抽取 `releaseActivePlayer()` 统一在 `onCompletion`、`onError`、`stop()` 释放 `MediaPlayer`、删除临时文件并置空 `onProgressRef`；`play()` 异常分支补 `created.release()`；`pause()` 补 `stopProgress()`；抽取 `writeTempClip()` 确保写入失败立即清理临时文件。
   - `AndroidImageIntake.kt`：新增流式有界读取 `readBoundedBytes(input, maxBytes)`，超出 `ImageCompression.SERVER_MAX_BYTES` 立即停止读取并拒绝 `TOO_LARGE`；中间与终态 `Bitmap` 全部配对 `recycle()`。
 - **下一步**：先写判据单测跑红 → 实现转绿 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-524 收口
+- **实现与判据（提交 `4fcac0c`）**：
+  - `AndroidVoiceAudio.kt`：新增 `writeTempClip()` 写失败即删残留文件；`AndroidVoicePlayer` 新增 `releaseActivePlayer()` 统一收口 `onCompletion`/`onError`/`stop()` 播放器释放、删临时文件与置空 `onProgressRef`，`play()` 异常补 `created?.release()`，`pause()` 补 `stopProgress()`。
+  - `AndroidImageIntake.kt`：新增 `readBoundedBytes(input, maxBytes)` 流式有界读取，超 20 MiB 早停拒绝 `TOO_LARGE`；缩放/旋转/压缩后配对 `recycle()` 并保留旋转后宽高。
+  - 先红：`da524-target-red.log` EXIT=1（**2 FAILED / 2**）；转绿：`da524-target-green.log` EXIT=0（`MediaHostResourceGuardTest` **5 / 0 / 0**）。
+- **全模块与打包**：`da524-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **431 / 0 / 0**（426 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da524-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1043** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-525（`server/android` 与 `app/android` 运行时装配与进程边界面：`OutboxStore.parseLine` 非数字序列号静默吞损、`KtorAndroidServerRuntime` 跨线程同步、`ServerStateStore`/`OutboxStore` 原子写失败残留 `.tmp` 清理、`OpenchatServerService` Android 15+ `onTimeout` 优雅停服）。
