@@ -14090,3 +14090,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - 用户已人工停止 Claude Code 长跑链路（计划任务 Disabled + STOP.flag + 进程全停），改由 Antigravity 单点实施。**勿重启旧链路，避免双写。**
 - 新增 `docs/HANDOFF-ANTIGRAVITY.md`（交接书：当前状态 79/80、开工必读顺序、续跑工作流、待修复清单、Android 环境约束、红线、网络前提）。根目录 `AGENTS.md` 已修正旧盘路径与 GLM 模型说明，指向 D 盘与 Antigravity。
 - 本交接不升版本、不改三件套、不放宽 AC/CT；T-P8-02 仍受 B-004 真机缺失维持缺席。
+
+### 2026-12-03 D-A-519 收口（Antigravity 首轮续接）
+- **全模块测试与打包**：`da519-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android:testDebugUnitTest` XML **412 / 0 / 0**（411 → +1）、`:server:android:testDebugUnitTest` XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁排障与结果**：
+  - 首跑 `da519-dc.log` EXIT=4：前序全模块测试遗留 IDLE Gradle daemon 占用 `journal-1.lock` 导致阶段 7 瞬时失败，已 `gradle --stop` 后重跑。
+  - 次跑 `da519-dc2.log` EXIT=4（unit 985 中 3 失败）：真实失败——交接提交 `ea18e47` 清理 `AGENTS.md` 中的旧盘路径与用户目录路径后，`docs/privacy-exemptions.json` 中对应 `AGENTS.md` 行 3 / 7 / 18 / 9 的 4 条历史豁免变为失效豁免，触发 `test_privacy_exemption_scope_guard` / `test_privacy_exemption_stale_guard` / `PublishCheckTest`。提交 `e2d721b` 移除该 4 条失效豁免（属纯收紧脱密面，定向 24 / 0 全绿）。
+  - 三跑 `da519-dc3.log`：**ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选 D-A-520**：审查交接 09:00 **SUGGESTION-3**——D-A-511 负向测试（`AuthResidualStateTest.kt:256-279`）的 `SupersededFailingConnectionFactory` 在 `SessionController.openLive` 的 `@Synchronized` 监视器内 `release.await(20s)`，导致主线程 `vm.switchAccount(bob)` 阻塞 20 秒超时后才拿到锁，premise 不成立且每次测试平白卡 20 秒；需改写以确定性复现切号/换服覆盖并做变异测试实证（删 `failLocalAuth` 的 `ownsAuth` 与 `closeLiveIf` 的 key 比较均确定性失败）。之后再核 SUGGESTION-2（D-A-510 写回判据位置）。

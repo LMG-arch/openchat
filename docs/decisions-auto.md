@@ -6409,3 +6409,4 @@
 - **决定**：在 `restoreStoredSession` 入口执行 `authToken++`，使任何在飞 attempt 立即失去归属。零契约、零路由改动，与现有 login/register/selectServer/switchAccount/signOut 的 token 单调递增不变量一致。
 - **依据**：规格 v1.1.3 关于登录态与单活跃会话的约束；审查交接 2026-12-03 09:00 SUGGESTION-1；`AuthResidualStateTest` 先红后绿实证。
 - **备选（未采用）**：给 SessionController 增 sessionEpoch——改动面更大，且 D-A-511/512 已确立 token 为唯一废弃判据。
+- **验证**：`AuthResidualStateTest` 9 / 0 / 0（先红 `da519-target-red.log` 1 FAILED → 转绿 `da519-target1.log`）；全模块 `da519-full.log` EXIT=0（client XML 412 / 0 / 0、server XML 130 / 0 / 0、app `assembleDebug` BUILD SUCCESSFUL）；门禁 `da519-dc3.log` ALL 13 STAGES GREEN / EXIT=0（unit 985 / 0、contract 23 / 0、CK-13 扫描 1040 文件零命中、CK-14 OK；同步清理交接 `ea18e47` 后 `docs/privacy-exemptions.json` 中 4 条已失效的 `AGENTS.md` 豁免条目 `e2d721b`）。
