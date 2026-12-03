@@ -59,15 +59,19 @@ object ServerModuleRegistry {
 class KtorAndroidServerRuntime(
     private val engineFactory: (ServerAddress, ServerModule) -> ServerEngine = ::ktorNettyEngine,
 ) : AndroidServerRuntime {
+    /** D-A-525: serialize start/stop so concurrent calls cannot leak a second engine. */
+    private val lock = Any()
+
+    @Volatile
     private var engine: ServerEngine? = null
 
     override val running: Boolean get() = engine != null
 
-    override fun start(address: ServerAddress, module: ServerModule): ServerStartResult {
+    override fun start(address: ServerAddress, module: ServerModule): ServerStartResult = synchronized(lock) {
         if (engine != null) {
-            return ServerStartResult.Failed("服务器已在运行，不能重复启动")
+            return@synchronized ServerStartResult.Failed("服务器已在运行，不能重复启动")
         }
-        return try {
+        try {
             val created = engineFactory(address, module)
             try {
                 created.start()
@@ -88,9 +92,11 @@ class KtorAndroidServerRuntime(
     }
 
     override fun stop() {
-        val current = engine ?: return
-        engine = null
-        runCatching { current.stop() }
+        synchronized(lock) {
+            val current = engine ?: return
+            engine = null
+            runCatching { current.stop() }
+        }
     }
 }
 

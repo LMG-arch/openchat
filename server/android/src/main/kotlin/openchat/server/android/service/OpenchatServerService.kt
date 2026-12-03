@@ -134,9 +134,27 @@ class OpenchatServerService : Service() {
         if (lifecycle.state.isActive) {
             runtime.stop()
             lifecycle.crash("前台服务被系统终止，数据与未确认队列已保留")
-            persistState()
+            if (::stateStore.isInitialized) persistState()
         }
         super.onDestroy()
+    }
+
+    /**
+     * D-A-525: Android 15+ enforces a time quota on `dataSync` foreground services
+     * and invokes [onTimeout] before throwing a fatal `RemoteServiceException`.
+     * Stop the listener cleanly, persist state and call [stopSelf] so the process
+     * never crashes and the outbox stays intact.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        explicitlyStopped = true
+        runtime.stop()
+        ServerLiveState.markStopped()
+        if (lifecycle.state.isActive) {
+            lifecycle.crash("系统限制前台服务运行超时，服务已优雅停止并保留数据")
+            if (::stateStore.isInitialized) persistState()
+        }
+        removeForegroundNotification()
+        stopSelf(startId)
     }
 
     private fun handleStart(intent: Intent): Int {

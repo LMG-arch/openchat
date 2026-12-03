@@ -14185,5 +14185,29 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 先红：`da524-target-red.log` EXIT=1（**2 FAILED / 2**）；转绿：`da524-target-green.log` EXIT=0（`MediaHostResourceGuardTest` **5 / 0 / 0**）。
 - **全模块与打包**：`da524-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **431 / 0 / 0**（426 → +5）、server debug XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
 - **门禁**：`da524-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1043** 文件零命中、CK-14 OK）。
-- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **合回状态**：`feature/T-P8-08-d-a524-media-resource-bounds` 经 `--no-ff` 合回 `develop`，合并提交 **`596d175`**（计划 `8054bdf`、实现 `4fcac0c`、证据与进度 `1b2c149`）。工作树零未提交。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选**：D-A-525（`server/android` 与 `app/android` 运行时装配与进程边界面：`OutboxStore.parseLine` 非数字序列号静默吞损、`KtorAndroidServerRuntime` 跨线程同步、`ServerStateStore`/`OutboxStore` 原子写失败残留 `.tmp` 清理、`OpenchatServerService` Android 15+ `onTimeout` 优雅停服）。
+
+## 2026-12-03 D-A-525 Android 内嵌服务解析、运行时同步与 FGS 超时加固（无 T 编号；Android 手机服务器）
+- **坐实缺陷**：
+  1. `OutboxStore.parseLine`（`ServerStateStore.kt:244`）用 `parts[2].trim().takeIf { ... }?.toLongOrNull()`，将非数字损坏序列号（如 `m1|DELIVERED|corrupt`）静默吞为 `null` 而非判损坏行，违背 D-A-419「损坏未确认队列拒绝启动并保持原样」契约。
+  2. `KtorAndroidServerRuntime`（`ServerRuntime.kt:59-95`）的 `engine` 字段与 `start`/`stop` 无同步保护，并发 `start()` 可同时实例化两个引擎并覆盖泄漏前者。
+  3. `ServerStateStore.save` / `OutboxStore.save` 写 `.tmp` 或 `Files.move` 抛异常时未清理临时文件残留。
+  4. `OpenchatServerService` 在 `targetSdk = 36` 下声明 `foregroundServiceType="dataSync"`，未覆写 Android 15+ 的 `onTimeout(startId, fgsType)`，6 小时配额到期会被系统抛 `RemoteServiceException` 崩溃而非优雅停服。
+  5. `MetadataServerModule` / `AndroidServerBootstrap` / `ServerIdentityStore` / `OutboxRecovery` / `DataRoot` / `AndroidModeRuntime` / `OpenchatApplication` 经核查无新增可复现缺陷。
+- **修复计划（零契约 / 零路由 / 零破坏性 API 改动）**：
+  - `ServerStateStore.kt`：严格区分 `""`/`"-"` 与非法非数字序列号（非法返回 `null` 触发 `OutboxLoad.Unreadable`）；两处 `save()` 在异常路径删除 `.tmp`。
+  - `ServerRuntime.kt`：`KtorAndroidServerRuntime` 增加 `lock` + `@Volatile engine`，串行化 `start`/`stop`。
+  - `OpenchatServerService.kt`：覆写 `onTimeout(startId: Int, fgsType: Int)` 优雅停止引擎、标记 `ServerLiveState.markStopped()`、持久化并 `stopSelf(startId)`。
+- **下一步**：先写 4 项判据单测跑红 → 实现转绿 → 全模块 + `assembleDebug` → `dev check` → 落盘 → commit → `--no-ff` 合 `develop`。
+
+### 2026-12-03 D-A-525 收口
+- **实现与判据（提交 `49b39bf`）**：
+  - `ServerStateStore.kt`：`OutboxStore.parseLine` 严格拒绝非数字/非正数序列号（保 D-A-419 损坏队列拒启）；`ServerStateStore.save` / `OutboxStore.save` 异常路径清理 `.tmp`。
+  - `ServerRuntime.kt`：`KtorAndroidServerRuntime` 加 `lock` + `@Volatile engine` 串行化启停。
+  - `OpenchatServerService.kt`：覆写 `onTimeout(startId, fgsType)` 优雅停服并保留数据。
+  - 先红：`da525-target-red.log` EXIT=1（**4 FAILED / 4**）；转绿：`da525-target-green.log` EXIT=0（定向 **32 / 0 / 0**，含新增 `AndroidServerRuntimeHardeningTest` **4 / 0 / 0**）。
+- **全模块与打包**：`da525-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **431 / 0 / 0**、server debug XML **134 / 0 / 0**（130 → +4）、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da525-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 710 文件、CK-13 扫描 **1044** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选**：D-A-526（`web/console` 5 项缺陷：5xx 非 JSON `retryable`/`status`、非对象 `error` 防御、`moderation.js` 路径 `encodeURIComponent`、`useMetadata` 重试前同步 `loading`、`router.js` `hashchange` 卸载清理）。
