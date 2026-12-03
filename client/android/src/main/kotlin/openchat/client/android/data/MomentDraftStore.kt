@@ -40,8 +40,20 @@ class MomentDraftStore(
     fun load(): MomentDraftMemory? {
         // Before an account is restored there is no draft to show; this is not a
         // cross-account read, so return empty instead of failing loudly.
-        if (scoped.active == null) return null
-        val raw = scoped.get(KEY) ?: return null
+        // D-A-523: read atomically under AccountScopedStore's monitor so a
+        // concurrent sign-out cannot trigger CrossAccountAccessException between
+        // active check and get.
+        val raw = scoped.getOrNull(KEY) ?: return null
+        return runCatching { json.decodeFromString(MomentDraftMemory.serializer(), raw) }.getOrNull()
+    }
+
+    /**
+     * D-A-523: load only if [accountKey] is still active under one monitor,
+     * preventing a late IO draft fetch from reading the newly switched account's
+     * local audience choice.
+     */
+    fun loadIfActive(accountKey: ServerAccountKey): MomentDraftMemory? {
+        val raw = scoped.getIfActive(accountKey, KEY) ?: return null
         return runCatching { json.decodeFromString(MomentDraftMemory.serializer(), raw) }.getOrNull()
     }
 
@@ -52,6 +64,17 @@ class MomentDraftStore(
             // D-A-356: discarding a local draft is not worth crashing over.
         }
     }
+
+    /**
+     * D-A-523: clear only when [accountKey] is still active under one monitor,
+     * preventing a late publish completion from wiping the next account's draft.
+     */
+    fun clearIfActive(accountKey: ServerAccountKey): Boolean =
+        try {
+            scoped.removeIfActive(accountKey, KEY)
+        } catch (_: PersistenceException) {
+            false
+        }
 
     private companion object {
         const val KEY = "draft.moment"

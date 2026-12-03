@@ -22,6 +22,11 @@ class ThemePreferences(
     private val _selection = MutableStateFlow(load())
     val selection: StateFlow<ThemeSelection> = _selection.asStateFlow()
 
+    /**
+     * D-A-523: serialize memory StateFlow and backing store writes under one
+     * monitor so concurrent updates keep in-memory and persisted choice aligned.
+     */
+    @Synchronized
     fun choose(selection: ThemeSelection) {
         val normalized = normalize(selection)
         _selection.value = normalized
