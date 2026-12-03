@@ -25,12 +25,14 @@ import openchat.client.android.data.DraftStore
 import openchat.client.android.data.HttpConversationFeedGateway
 import openchat.client.android.data.HttpMessageSendGateway
 import openchat.client.android.data.InMemoryKeyValueStore
+import openchat.client.android.data.KeyValueStore
 import openchat.client.android.data.LiveConnection
 import openchat.client.android.data.MessageSendGateway
 import openchat.client.android.data.MomentDraftStore
 import openchat.client.android.data.NetworkMonitor
 import openchat.client.android.data.OpenchatApiClient
 import openchat.client.android.data.Paged
+import openchat.client.android.data.PersistenceException
 import openchat.client.android.data.Registry
 import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerProfile
@@ -254,28 +256,59 @@ class AuthResidualStateTest {
 
     @Test
     fun `a login local failure after an account switch leaves the new live channel and Home intact`(): Unit = runBlocking {
-        // D-A-511: `failLocalAuth` (seven login / registration branches) closed the
-        // single live channel and painted `screen = Auth` without an ownership check.
-        // If the account was switched while `openLive` was still setting up, the old
-        // attempt's local failure killed the new account's connection and threw the
-        // user back to the auth page with the previous account's error banner.
+        // D-A-511 / D-A-520: `failLocalAuth` (seven login / registration branches)
+        // used to close the single live channel and paint `screen = Auth` without
+        // an ownership check. The pause happens inside `registry.addAccount` (no
+        // SessionController monitor held), so `switchAccount(bob)` finishes and
+        // opens Bob's live channel *before* Alice's local persistence failure
+        // enters `failLocalAuth` — eliminating the old 20s monitor deadlock where
+        // the switch waited until `openLive`'s latch timed out.
         val bobLive = RecordingLive(bobKey)
-        val factory = SupersededFailingConnectionFactory(aliceKey.accountId, bobLive)
+        val store = GatedFailingAccountsStore()
+        val vm = viewModel(
+            connectionFactory = { key, _, _ -> if (key == bobKey) bobLive else IdleConnection(key) },
+            store = store,
+            registerAlice = false,
+        )
+        store.arm()
+        vm.selectServer(server)
+        vm.login("alice", "pw")
+        withTimeout(5_000) { while (!store.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
+
+        vm.switchAccount(bob)
+        bobLive.isOpen shouldBe true
+        vm.state.value.screen shouldBe AppScreen.Home
+
+        store.release.countDown()
+        delay(200)
+
+        store.timedOut shouldBe false
+        bobLive.isOpen shouldBe true
+        vm.state.value.activeAccount?.key shouldBe bobKey
+        vm.state.value.screen shouldBe AppScreen.Home
+        (vm.state.value.auth is UiState.Failure) shouldBe false
+    }
+
+    @Test
+    fun `an openLive failure after a server switch does not overwrite the new auth page`(): Unit = runBlocking {
+        // D-A-511 / D-A-520: covers the `openLive` local-failure branch without
+        // blocking on SessionController's monitor — `selectServer` does not enter
+        // SessionController, so it supersedes the in-flight login deterministically
+        // before `openLive` fails and enters `failLocalAuth`.
+        val factory = SupersededFailingConnectionFactory(aliceKey.accountId)
         val vm = viewModel(connectionFactory = factory)
         vm.selectServer(server)
         vm.login("alice", "pw")
         withTimeout(5_000) { while (!factory.entered.await(10, TimeUnit.MILLISECONDS)) delay(10) }
 
-        vm.switchAccount(bob)
-        bobLive.isOpen shouldBe true
-
+        vm.selectServer(otherServer)
         factory.release.countDown()
-        delay(300)
+        delay(200)
 
-        bobLive.isOpen shouldBe true
-        vm.state.value.activeAccount?.key shouldBe bobKey
-        vm.state.value.screen shouldBe AppScreen.Home
-        (vm.state.value.auth is UiState.Failure) shouldBe false
+        factory.timedOut shouldBe false
+        vm.state.value.selectedServer shouldBe otherServer
+        vm.state.value.screen shouldBe AppScreen.Auth
+        vm.state.value.auth shouldBe null
     }
 
     @Test
@@ -326,12 +359,13 @@ class AuthResidualStateTest {
         mediaGatewayFactory: ((ServerProfile, String) -> MediaGateway)? = null,
         storedKey: ServerAccountKey = bobKey,
         coldStart: Boolean = false,
+        store: KeyValueStore = InMemoryKeyValueStore(),
+        registerAlice: Boolean = true,
     ): AppViewModel {
-        val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(server)
         registry.addServer(otherServer)
-        registry.addAccount(AccountSummary(aliceKey, "Alice", "alice"))
+        if (registerAlice) registry.addAccount(AccountSummary(aliceKey, "Alice", "alice"))
         registry.addAccount(bob)
         val scoped = AccountScopedStore(store)
         val sessions = SessionController(
@@ -419,21 +453,50 @@ class AuthResidualStateTest {
     }
 
     /**
-     * D-A-511: the superseded login attempt's own channel fails to open after the
-     * switch; the account switched to gets a recording channel whose open / close
-     * state the test observes.
+     * D-A-520: pauses Alice's `registry.addAccount` write outside SessionController's
+     * monitor so `switchAccount(bob)` completes deterministically before the write
+     * fails and routes Alice into `failLocalAuth`.
+     */
+    private class GatedFailingAccountsStore(
+        private val delegate: InMemoryKeyValueStore = InMemoryKeyValueStore(),
+    ) : KeyValueStore by delegate {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        @Volatile private var armed = false
+        @Volatile var timedOut = false
+            private set
+
+        fun arm() {
+            armed = true
+        }
+
+        override fun putString(key: String, value: String) {
+            if (armed && key == "openchat.registry.accounts") {
+                armed = false
+                entered.countDown()
+                if (!release.await(5, TimeUnit.SECONDS)) timedOut = true
+                throw PersistenceException("account index write failed")
+            }
+            delegate.putString(key, value)
+        }
+    }
+
+    /**
+     * D-A-511 / D-A-520: holds Alice's `openLive` until released, then throws
+     * IOException so the login enters the `openLive` `failLocalAuth` branch.
      */
     private class SupersededFailingConnectionFactory(
         private val aliceAccountId: String,
-        private val bobLive: RecordingLive,
     ) : (ServerAccountKey, String, String) -> LiveConnection {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        @Volatile var timedOut = false
+            private set
 
         override fun invoke(serverKey: ServerAccountKey, baseUrl: String, token: String): LiveConnection =
             if (serverKey.accountId == aliceAccountId) {
                 entered.countDown()
-                release.await(20, TimeUnit.SECONDS)
+                if (!release.await(5, TimeUnit.SECONDS)) timedOut = true
                 object : LiveConnection {
                     override val key: ServerAccountKey = serverKey
                     override val isOpen: Boolean = false
@@ -444,7 +507,7 @@ class AuthResidualStateTest {
                     override fun close() = Unit
                 }
             } else {
-                bobLive
+                IdleConnection(serverKey)
             }
     }
 

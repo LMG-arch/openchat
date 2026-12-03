@@ -14099,3 +14099,19 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 三跑 `da519-dc3.log`：**ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
 - **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
 - **下一候选 D-A-520**：审查交接 09:00 **SUGGESTION-3**——D-A-511 负向测试（`AuthResidualStateTest.kt:256-279`）的 `SupersededFailingConnectionFactory` 在 `SessionController.openLive` 的 `@Synchronized` 监视器内 `release.await(20s)`，导致主线程 `vm.switchAccount(bob)` 阻塞 20 秒超时后才拿到锁，premise 不成立且每次测试平白卡 20 秒；需改写以确定性复现切号/换服覆盖并做变异测试实证（删 `failLocalAuth` 的 `ownsAuth` 与 `closeLiveIf` 的 key 比较均确定性失败）。之后再核 SUGGESTION-2（D-A-510 写回判据位置）。
+- **D-A-519 合并哈希补记**：`feature/T-P8-08-d-a519-restore-token` 经 `--no-ff` 合回 `develop`，合并提交 **`159240b`**（实现 `706ab69`、决策 `904253b`、交接 `ea18e47`、失效豁免清理 `e2d721b`、门禁证据与进度 `3b205e5`）。工作树零未提交。**下一任务仍为 T-P8-02**（B-004 缺席不伪造）。
+
+## 2026-12-03 D-A-520 D-A-511 负向测试 premise 修复与变异实证（无 T 编号；Android 客户端测试设施；审查交接 09:00 SUGGESTION-3）
+- **坐实证据**：`TEST-openchat.client.android.ui.AuthResidualStateTest.xml` 实测 `a login local failure after an account switch leaves the new live channel and Home intact()` 耗时 **20.332s**（其余 8 项 2ms–343ms）。根因：`SessionController.openLive` 经 D-A-512 加 `@Synchronized` 后，`SupersededFailingConnectionFactory` 在监视器内 `release.await(20s)`，导致测试线程 `vm.switchAccount(bob)` → `sessions.switchTo` 死等 20s 超时，`factory.release.countDown()` 形同虚设，超时后双方竞态写回，测试 premise 不成立。
+- **修复计划（零生产源码改动）**：
+  1. 重塑该用例的阻塞/失败注入点至不持 `SessionController` 监视器的 `registry.addAccount`（通过 `GatedFailingAccountsStore` 在 `openchat.registry.accounts` 写入时挂起 → 主线程 `vm.switchAccount(bob)` 毫秒级完成、断言 `bobLive.isOpen == true` 与 `Home` → 释放 `alice` 抛错走 `:1451 failLocalAuth` → 断言 `bobLive.isOpen` / `bobKey` / `Home` / 非 `Failure`）。
+  2. 新增独立用例覆盖 `:1469 openLive` 失败分支 + `vm.selectServer(otherServer)`（不争 `SessionController` 监视器，毫秒级释放），断言新服 Auth 页不被旧失败横幅污染。
+  3. 变异测试实证：① 临时删 `AppViewModel.kt` `failLocalAuth` 首行 `ownsAuth` → 两条用例均确定性 FAILED；② 临时同时删 `ownsAuth` 与 `SessionController.kt` `closeLiveIf` key 比较 → 确认 `bobLive.isOpen` 确定性变 `false`（且 `SessionControllerConditionalTest` 亦捕获单删 key 比较）；还原并 `git diff` 核对零生产源码改动。
+- **下一步**：提交补记与计划 → 改写测试 → 跑变异红 + 还原绿 → 全模块 → 门禁 → 决策/进度 → `--no-ff` 合 develop。
+
+### 2026-12-03 D-A-520 收口
+- **定向与双点变异实证**：`AuthResidualStateTest` **10 / 0 / 0**（`da520-target.log` EXIT=0），原用例耗时由 **20.332s** 降至 **0.229s**，新增 `openLive` 失败 + `selectServer` 用例 `0.217s`；单删 `failLocalAuth` 首行 `ownsAuth` → 恰 **2 FAILED / 10**（`da520-mut1b.log` EXIT=1）；叠加删 `SessionController.closeLiveIf` key 比较 → 切号用例失败于 `bobLive.isOpen`（`expected:<true> but was:<false>`），且 `SessionControllerConditionalTest` 同步捕获（`da520-mut2.log` EXIT=1）；两生产文件已逐字节还原（零生产源码改动）。
+- **全模块与打包**：`da520-full.log` BUILD SUCCESSFUL / EXIT=0（client debug XML **413 / 0 / 0**（412 → +1）、server XML **130 / 0 / 0**、`:app:android:assembleDebug` SUCCESSFUL）。
+- **门禁**：`da520-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **985 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 709 文件、CK-13 扫描 **1040** 文件零命中、CK-14 OK）。
+- **合回状态**：待 commit 证据与进度后 `--no-ff` 合回 `develop` 并补记合并哈希。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）。
+- **下一候选 D-A-521**：审查交接 09:00 **SUGGESTION-2**——D-A-510 `ownsMediaBatch` 判据在写回之外（`runImageUploadBatch` / `runVoiceSendBatch` 的 pending 行、发送结果与最终写回均在 `_state.update` 之外判归属，且 `voiceClips.put` 在切号清空后可能写入旧账号字节）；将归属判据统一迁入 `_state.update` lambda（参考 D-A-506 原子化口径）并收口 `voiceClips` 跨账号写入。
