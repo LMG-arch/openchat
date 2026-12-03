@@ -13994,3 +13994,4 @@ NIT-1 — `ServerHostWiring` 词法器原始字符串尾引号 off-by-one
 - **后绿**：恢复同步后 `da515-target2.log` EXIT=0（4 / 0 / 0），含 service 编译。
 - **下一步**：全模块（server+client 测试 + app assembleDebug）→ `dev check` → 进度/收口 → commit → `--no-ff` 合 develop → 补哈希。
 - **补强（同日）**：`ServerLifecycle.state` 改 `@Volatile`，`refreshNetwork()` 的相位读取移入 holder 锁内（网络枚举仍在锁外）。原因：仅串行化 RMW 不够——回调可能持旧 RUNNING 相位快照在失败原因发布后写回 null；volatile 相位 + 锁内读相位共同保证 FAILED 后回调保留原因。待重跑定向/全模块/门禁。
+- **门禁首跑 EXIT=4**：`da515-dc.log`，unit 916 中 248 失败，堆栈大量 `CalledProcessError ... git ... 3221225794`（0xC0000142）git 子进程抖动，与 D-A-502/509/512/513 同型，非本次代码缺陷；按既有口径弃用并重跑 `da515-dc2.log`。
