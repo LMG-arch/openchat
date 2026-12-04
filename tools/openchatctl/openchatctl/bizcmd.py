@@ -151,6 +151,9 @@ class Request:
     accept_binary: bool = False
     # 两段式写：第一步成功后按第一步响应构造第二步请求（媒体上传「先声明、再传内容」）
     follow: Callable[[dict], "Request | None"] | None = None
+    # 两段式写第二步派生独立幂等键后缀（D-A-529）：避免第二步复用第一步幂等键被服务端
+    # WriteIdempotencyService 判跨端点参数冲突（OCH-4001），同时保持同键重试两步各自幂等。
+    idempotency_key_suffix: str | None = None
 
 
 @dataclass(frozen=True)
@@ -788,6 +791,7 @@ def _build_media_upload(parsed: dict) -> Request | None:
                 raw_body=raw,
                 content_type="application/octet-stream",
                 idempotent=True,
+                idempotency_key_suffix=":content",
             )
     return Request(method="POST", path=f"{_base(parsed)}/media/uploads", body=body,
                    idempotent=True, follow=follow)
@@ -1037,7 +1041,12 @@ def _send_raw(parsed: dict, request: Request) -> tuple[int, dict | None, str | N
         data = json.dumps(request.body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
     if request.idempotent:
-        headers[IDEMPOTENCY_HEADER] = parsed["idempotency_key"]
+        base_key = parsed["idempotency_key"]
+        headers[IDEMPOTENCY_HEADER] = (
+            f"{base_key}{request.idempotency_key_suffix}"
+            if request.idempotency_key_suffix
+            else base_key
+        )
     http_request = urllib.request.Request(
         url, data=data, headers=headers, method=request.method)
     try:

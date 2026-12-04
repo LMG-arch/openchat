@@ -160,8 +160,13 @@ async function loadReports(cursor = null) {
     nextCursor.value = payload.data.next_cursor || null
   } catch (exc) {
     if (!ownsReportResponse(requestId, epoch, requestedFilter)) return
+    if (exc.code === 'OCH-2001') {
+      const outcome = classifyMutationFailure(exc)
+      setToken('')
+      loginNotice.value = outcome.message
+      return
+    }
     listError.value = exc
-    if (exc.code === 'OCH-2001') setToken('')
   } finally {
     if (requestId === reportRequestSeq) listLoading.value = false
   }

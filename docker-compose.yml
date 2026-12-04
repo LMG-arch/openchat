@@ -7,7 +7,7 @@
 # 变量名与含义的唯一来源是 config/*.example（附录 I 字典），生成方式：
 #     grep -h '^OCH_' config/*.example > openchat.env   # 再逐项填值
 # 身份私钥放在数据根目录之外（CFG-04 / H23）：
-#     openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out deploy/container/identity-key.pem
+#     openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out deploy/container/identity-key.pem
 #
 # 自定义数据根目录：改下面 volumes 的宿主机一侧即可（容器内仍是唯一根目录 CFG-64）。
 name: openchat

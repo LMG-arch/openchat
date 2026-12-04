@@ -259,7 +259,7 @@ COMMANDS: list[tuple[str, str, str, str, Callable[[list[str], Path], int]]] = [
      "FG-11 / CT-11 / 手册 6.7", bizcmd.runner("media get")),
     ("media delete",
      "media delete --server <url> --token-env <name> --media-id <id> [--surface app|agent] --idempotency-key <key> [--json]",
-     "撤销媒体访问授权（DELETE /media/{id}，被伕用时 OCH-4008）",
+     "撤销媒体访问授权（DELETE /media/{id}，被引用时 OCH-4008）",
      "FG-11 / CT-11 / 手册 2.7 / 6.7", bizcmd.runner("media delete")),
     ("moment publish",
      "moment publish --server <url> --token-env <name> [--content <text>] [--media-id <id> ...] [--audience <all_contacts|specified|self_only> [--audience-account <id> ...]] [--surface app|agent] --idempotency-key <key> [--json]",
