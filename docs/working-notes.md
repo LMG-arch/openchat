@@ -14299,4 +14299,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 测试与判据：新增 `client/android/src/test/kotlin/openchat/client/android/data/SendMessageContractCodecTest.kt`（真实环回返回 `SendMessageResult` 信封），同步更新 `AuthResidualStateTest.kt`、`MediaSendJobCancellationTest.kt`、`MessageSendStaleResponseTest.kt` 替身返回类型。
   - 验证结果：先红 `da531-target-red.log`（`2 tests completed, 2 failed`, `RED_EXIT=1`）→ 定向全绿 `da531-target-green.log` → Android 三模块 + `assembleDebug`（`da531-full.log`）：`client/android` **433 / 0 / 0**、`server/android` **134 / 0 / 0**、`app/android` **2 / 0 / 0**（合计 **569 / 0 / 0**）→ 修复后生产字节码直连真实 `openchat-server.jar` 55 项跨端全接口（含手机内嵌 `KtorAndroidServerRuntime` 回环验证）复验 **55 PASS / 0 FAIL**。
 - **门禁**：`da531-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1051** 文件零命中、CK-14 OK）。
+- **D-A-531 合并哈希补记**：`feature/T-P8-08-d-a531-android-send-codec` 经 `--no-ff` 合回 `develop`，合并提交 **`35db2d7`**（实现与判据 `6fa6b6c`、决策与门禁证据 `97683a6`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
