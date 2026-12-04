@@ -14288,4 +14288,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `web/console/src/pages/ModerationPage.vue`：`resolveReport()` 前置拦截空理由返回 `CLIENT-INPUT` 提示、模板按 `resolveError.code` 条件渲染 `<code>`、`lastResult` 限定 `decision === 'resolved'` 才展示 `action`（消除 `dismiss` 误报 `（动作 warn）`）、队列外包 `.queue-wrap`（`overflow-x: auto`）并禁止 `.time` 列逐字竖排。
   - 新增判据：`tests/unit/test_console_ui_fixes_da530.py`（3 项）；先红 `da530-target-red.log` **3 FAILED / 3** → 定向控制台套件 **109 / 0** + Vite build（`917ms`）+ `openchat-server.jar` 重打包 → 内置浏览器真实复验 3 项全过。
 - **门禁**：`da530-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1050** 文件零命中、CK-14 OK）。
+- **D-A-530 合并哈希补记**：`feature/T-P8-08-d-a530-console-ui-fixes` 经 `--no-ff` 合回 `develop`，合并提交 **`19a5d48`**（实现与判据 `0b87044`、决策与门禁证据 `f8333af`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
