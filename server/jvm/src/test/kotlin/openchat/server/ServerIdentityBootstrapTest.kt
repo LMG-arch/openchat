@@ -2,6 +2,7 @@ package openchat.server
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -9,6 +10,8 @@ import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyPairGenerator
+import java.util.Base64
 
 /**
  * 服务器身份引导测试（T-P1-07 / CFG-03 / CFG-04 / M001）：
@@ -90,6 +93,42 @@ class ServerIdentityBootstrapTest {
             statement.executeQuery().use { rs ->
                 rs.next()
                 rs.getInt(1) shouldBe 0 // 不留半截身份行
+            }
+        }
+    }
+
+    @Test
+    fun `rsa or corrupt identity key fails startup with config validation naming ec p256`() {
+        val db = openDb()
+        val kpg = KeyPairGenerator.getInstance("RSA")
+        kpg.initialize(2048)
+        val encoded = Base64.getMimeEncoder(64, byteArrayOf('\n'.code.toByte()))
+            .encodeToString(kpg.generateKeyPair().private.encoded)
+        val pem = "-----BEGIN " + "PRIVATE KEY-----\n" + encoded + "\n-----END " + "PRIVATE KEY-----\n"
+        val rsaKeyFile = Path.of("build", "test-data", "rsa-identity-${System.nanoTime()}.pem").toAbsolutePath()
+        Files.createDirectories(rsaKeyFile.parent)
+        Files.writeString(rsaKeyFile, pem)
+        roots.add(rsaKeyFile)
+
+        val rsaFailure = shouldThrow<ConfigValidationException> {
+            ServerIdentityBootstrap.ensure(db, rsaKeyFile.toString())
+        }
+        rsaFailure.message shouldContain "OCH_SERVER_IDENTITY_KEY_PATH"
+        rsaFailure.message shouldContain "EC P-256"
+
+        val corruptKeyFile = Path.of("build", "test-data", "corrupt-identity-${System.nanoTime()}.pem").toAbsolutePath()
+        Files.writeString(corruptKeyFile, "not-a-valid-pem-content!!!")
+        roots.add(corruptKeyFile)
+        val corruptFailure = shouldThrow<ConfigValidationException> {
+            ServerIdentityBootstrap.ensure(db, corruptKeyFile.toString())
+        }
+        corruptFailure.message shouldContain "OCH_SERVER_IDENTITY_KEY_PATH"
+        corruptFailure.message shouldContain "EC P-256"
+
+        db.connection.prepareStatement("SELECT COUNT(*) FROM server_identity").use { statement ->
+            statement.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1) shouldBe 0
             }
         }
     }

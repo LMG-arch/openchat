@@ -46,7 +46,7 @@ onMounted(load)
     <div class="state-pending">
       数据目录路径与存储用量（规格 10.16：设置页显示绝对路径）依赖管理接口，该接口尚未登记。
       现阶段请以部署配置 <code>OCH_DATA_DIR</code> 为准确认数据根，数据根下的
-      <code>openchat.db</code> 与 <code>media/</code> 即存储占用；设置修改接口随
+      <code>db/openchat.sqlite3</code> 与 <code>media/</code> 即存储占用；设置修改接口随
       <code>/api/admin/v1</code> 契约登记后开放。
     </div>
   </template>

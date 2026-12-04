@@ -56,7 +56,18 @@ object ServerIdentityBootstrap {
                 "OCH_SERVER_IDENTITY_KEY_PATH 指向的文件不存在或不可读: $identityKeyPath " +
                     "（规格 I.5：身份私钥由部署方提供，禁止生成临时自签密钥蒙混过关）")
         }
-        val keyPair = IdentityCert.loadKeyPair(Files.readString(keyFile))
+        val keyPair = try {
+            IdentityCert.loadKeyPair(Files.readString(keyFile))
+        } catch (exc: Exception) {
+            if (exc is java.security.GeneralSecurityException || exc is IllegalArgumentException) {
+                throw ConfigValidationException(
+                    "OCH_SERVER_IDENTITY_KEY_PATH 指向的私钥无法作为 EC P-256 PKCS#8 PEM 解析: $identityKeyPath " +
+                        "（CFG-04：请使用 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 生成）: " +
+                        (exc.message ?: exc.javaClass.simpleName),
+                )
+            }
+            throw exc
+        }
         val serverId = UuidV7.generate()
         val certificate = IdentityCert.selfSign(keyPair, serverId, now)
         val fingerprint = IdentityCert.sha256Fingerprint(certificate)

@@ -6472,3 +6472,13 @@
   4. 明确标注：**本轮后期规划已达“无真机条件下的软件工程终态 DoD”**；冻结启动包 4.5 节完整 80/80 交付仍以未来真机接入解除 `B-004` 并实测 `T-P8-02` 为前提。
 - **依据**：冻结启动包 v1.2 第 4.5 节；`docs/LATE-STAGE-PLAN.md` 第五节两层 DoD；冻结基线零改动。
 - **验证**：终态 Android 三模块测试 + 打包 `da528-full.log` BUILD SUCCESSFUL / EXIT=0（`:client:android` **431 / 0 / 0**、`:server:android` **134 / 0 / 0**、`:app:android` **2 / 0 / 0**，合计 **567 / 0 / 0**，APK 19.28 MB）；发布与验收文档守卫 `test_acceptance_report.py` + `test_final_release_docs.py` **21 / 0**；终态 13 阶段门禁 `da528-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`、零 `[FAIL]`；unit **990 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 713 文件、CK-13 扫描 **1048** 文件零命中、CK-14 OK）。
+
+## D-A-529 电脑端全功能端到端实测与四项缺陷修复（2026-12-04）
+- **问题**：在本地真实拉起打包产物 `openchat-server.jar`（含内嵌 `web/console/dist`）与外部进程 `mock-agent.jar`，对服务发现/健康、账号注册登录/资料/状态/推送令牌/自助注销、好友关系、私聊与群聊全生命周期、媒体上传下载、朋友圈互动、屏蔽举报与管理面、单实例租约锁、中继与备份恢复执行全功能电脑端实测，真实坐实 4 项缺陷——① `docker-compose.yml` 与 `docs/deployment.md`（两处）给出的身份密钥命令为 `-algorithm RSA`，而 `IdentityCert.loadKeyPair` 仅接受 EC P-256 PKCS#8 PEM，且 `ServerIdentityBootstrap.ensure()` 未捕获格式/算法异常，按文档操作直接抛裸 `InvalidKeySpecException` 崩溃；② `openchatctl media upload --file`（`bizcmd.py`）两步上传对声明与内容上传复用同一 `X-Openchat-Idempotency-Key`，命中真实服务端 `WriteIdempotencyService` 跨端点校验 100% 返回 `OCH-4001`；③ Web 控制台 `ModerationPage.vue` 的 `loadReports()` 在捕获 `OCH-2001` 时调用 `setToken('')` 清空状态，导致读队列令牌过期被静默踢回登录表单且无任何过期提示（与 D-A-399 写操作口径不一致）；④ `ServerSettingsPage.vue` 将实际数据库文件路径 `db/openchat.sqlite3` 错写为 `openchat.db`，`commands.py` 存在错别字「被伕用时」。
+- **决定**（零契约 / 零路由 / 零字段 / 零错误码改动）：
+  1. `docker-compose.yml` 与 `docs/deployment.md` 三处私钥命令统一修正为 `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`；`ServerIdentityBootstrap.ensure()` 捕获 `GeneralSecurityException` / `IllegalArgumentException` 并包装为点名 `OCH_SERVER_IDENTITY_KEY_PATH` 与 `EC P-256` 的 `ConfigValidationException`；
+  2. `bizcmd.py` 的 `Request` 增加可选 `idempotency_key_suffix`，媒体两步上传第二步确定性派生 `:content` 后缀（两步互异且同键重试两步均幂等），同步修正 `commands.py` 帮助文案「被引用时」；
+  3. `ModerationPage.vue` 的 `loadReports()` 遇 `OCH-2001` 时先 `setToken('')` 再写入 `loginNotice.value = classifyMutationFailure(exc).message`；
+  4. `ServerSettingsPage.vue` 改为真实路径 `db/openchat.sqlite3`。
+- **依据**：规格 v1.1.3 I.5 / CFG-04、手册 2.7 幂等键规则、D-A-399 控制台令牌过期一致性；冻结基线零改动。
+- **验证**：先红 `da529-target-red.log`（Python 4 项 + JVM `ServerIdentityBootstrapTest` 1 项均坐实失败）；修复后定向全绿、Vite 重建与 `openchat-server.jar` 重打包通过；对新版真实服务端复验 `openchatctl media upload --file` 一键两步上传、同键幂等重放、逐字节下载及内嵌 `/console/` 静态资源全部通过；13 阶段门禁 `da529-dc2.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **994 / 0**（990 → +4）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **715** 文件、CK-13 扫描 **1049** 文件零命中、CK-14 OK）。

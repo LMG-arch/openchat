@@ -58,7 +58,7 @@ openchatctl docs check                             # 示例文件与字典逐项
 生成身份私钥（三端相同命令）：
 
 ```bash
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out identity-key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out identity-key.pem
 ```
 
 > 密钥文件不要放进数据根目录，也不要入库（`.gitignore` 已覆盖 `*.pem` 与 `secrets/`）。
@@ -162,7 +162,7 @@ gradle :server:jvm:jar
 
 # 2) 配置与私钥
 grep -h '^OCH_' config/*.example > openchat.env     # 逐项填值
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out deploy/container/identity-key.pem
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out deploy/container/identity-key.pem
 mkdir -p deploy/container/data
 
 # 3) 构建并启动

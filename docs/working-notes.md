@@ -14268,3 +14268,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **两层 DoD 诚实声明**：本轮后期规划（PLAN + D-A-522 至 D-A-528）已达「**无真机条件下的软件工程终态 DoD**」；冻结启动包 4.5 节完整 80/80 交付仍须待真机可用、解除 `B-004` 并实测 `T-P8-02` 后达成。
 - **D-A-528 合并哈希补记**：`feature/T-P8-08-d-a528-final-verification` 经 `--no-ff` 合回 `develop`，合并提交 **`21204d8`**（核对与基线更新 `52b5ffb`、终态门禁证据 `4c55a0c`）。工作树零未提交。
 - **本轮后期规划队列已全部收口，仅余 B-004 阻塞**。
+
+### 2026-12-04 D-A-529 电脑端全功能实测与四项缺陷修复收口
+- **实测范围**：真实启动 `openchat-server.jar`（内嵌 `web/console/dist`）与外部 `mock-agent.jar`，覆盖服务发现/健康、账号认证/资料/状态/推送令牌/注销四段流程、好友与私聊/群聊、媒体、朋友圈动态与互动、屏蔽举报与管理面、Web 控制台静态资源与管理 API 全链路（本地 Chrome 未开启远程调试，以 Node.js 驱动真实前端模块打向真实服务端全量验证）、Agent 自助注册 + Mock Agent 外部进程 WS+REST 自动回复、同数据根单实例防双开保护、中继隧道与备份恢复/全新部署演练。
+- **实现与判据（提交 `aefd73d`）**：
+  - `docker-compose.yml` / `docs/deployment.md`：三处身份私钥命令由 RSA 修正为 `EC P-256`；`ServerIdentityBootstrap.kt` 捕获非 EC/损坏私钥异常包装为点名 `OCH_SERVER_IDENTITY_KEY_PATH` 与 `EC P-256` 的 `ConfigValidationException`。
+  - `tools/openchatctl/openchatctl/bizcmd.py`：两步媒体上传第二步派生独立幂等键后缀 `:content`，解决真实服务端必报 `OCH-4001`；`commands.py` 修正错别字「被引用时」。
+  - `web/console/src/pages/ModerationPage.vue`：`loadReports()` 遇 `OCH-2001` 退回登录态后写入 `loginNotice.value`，不再被 `setToken('')` 静默清空。
+  - `web/console/src/pages/ServerSettingsPage.vue`：数据库文件说明由 `openchat.db` 修正为真实路径 `db/openchat.sqlite3`。
+  - 新增判据：`ServerIdentityBootstrapTest.kt`（+1）与 `tests/unit/test_pc_e2e_fixes_da529.py`（4 项）；先红 `da529-target-red.log` 坐实失败 → 修复后定向绿 + Vite 重建 + 新版 `openchat-server.jar` 真实服务端端到端复验全部通过。
+- **门禁**：`da529-dc2.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **994 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **715** 文件、CK-13 扫描 **1049** 文件零命中、CK-14 OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
