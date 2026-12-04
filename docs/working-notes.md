@@ -14278,4 +14278,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `web/console/src/pages/ServerSettingsPage.vue`：数据库文件说明由 `openchat.db` 修正为真实路径 `db/openchat.sqlite3`。
   - 新增判据：`ServerIdentityBootstrapTest.kt`（+1）与 `tests/unit/test_pc_e2e_fixes_da529.py`（4 项）；先红 `da529-target-red.log` 坐实失败 → 修复后定向绿 + Vite 重建 + 新版 `openchat-server.jar` 真实服务端端到端复验全部通过。
 - **门禁**：`da529-dc2.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **994 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **715** 文件、CK-13 扫描 **1049** 文件零命中、CK-14 OK）。
+- **D-A-529 合并哈希补记**：`feature/T-P8-08-d-a529-pc-e2e-fixes` 经 `--no-ff` 合回 `develop`，合并提交 **`aabe8d7`**（实现与判据 `aefd73d`、决策与门禁证据 `4018b69`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
