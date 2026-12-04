@@ -14280,3 +14280,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **门禁**：`da529-dc2.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **994 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **715** 文件、CK-13 扫描 **1049** 文件零命中、CK-14 OK）。
 - **D-A-529 合并哈希补记**：`feature/T-P8-08-d-a529-pc-e2e-fixes` 经 `--no-ff` 合回 `develop`，合并提交 **`aabe8d7`**（实现与判据 `aefd73d`、决策与门禁证据 `4018b69`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-04 D-A-530 内部浏览器全功能实测与控制台 3 项 UI/交互缺陷修复收口
+- **实测范围**：在内置浏览器 `1280x800` 视口实际访问 `http://127.0.0.1:18765/`，完成 `/` 与 `/console/` 重定向、全部 6 页渲染（总览/账号与凭证/自助注册配置/服务器设置/管理员与角色/内容审核与举报）及审核页登录/错密/空理由/dismiss/warn/ban/全状态切换/解封与重入/退出链路 14/15 实测（直接脚本注入 `sessionStorage` 因工具沙箱禁用 `evaluate` 未执行，已由单测与 D-A-526/529 覆盖），全程零 Console error 与 `pageerror`。
+- **实现与判据（提交 `0b87044`）**：
+  - `web/console/src/App.vue`：`.content` 补充 `min-width: 0` 并放宽 `max-width: 1200px`。
+  - `web/console/src/pages/ModerationPage.vue`：`resolveReport()` 前置拦截空理由返回 `CLIENT-INPUT` 提示、模板按 `resolveError.code` 条件渲染 `<code>`、`lastResult` 限定 `decision === 'resolved'` 才展示 `action`（消除 `dismiss` 误报 `（动作 warn）`）、队列外包 `.queue-wrap`（`overflow-x: auto`）并禁止 `.time` 列逐字竖排。
+  - 新增判据：`tests/unit/test_console_ui_fixes_da530.py`（3 项）；先红 `da530-target-red.log` **3 FAILED / 3** → 定向控制台套件 **109 / 0** + Vite build（`917ms`）+ `openchat-server.jar` 重打包 → 内置浏览器真实复验 3 项全过。
+- **门禁**：`da530-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1050** 文件零命中、CK-14 OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

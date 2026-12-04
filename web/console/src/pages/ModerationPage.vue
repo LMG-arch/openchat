@@ -174,6 +174,12 @@ async function loadReports(cursor = null) {
 
 async function resolveReport(report) {
   if (busy.value) return
+  const trimmedReason = reason.value.trim()
+  if (!trimmedReason) {
+    resolveError.value = { code: 'CLIENT-INPUT', message: '请先填写处置理由' }
+    lastResult.value = null
+    return
+  }
   const epoch = sessionEpoch
   busy.value = true
   resolveError.value = null
@@ -190,14 +196,14 @@ async function resolveReport(report) {
       reportId: report.report_id,
       decision,
       action,
-      reason: reason.value.trim(),
+      reason: trimmedReason,
     })
     if (epoch !== sessionEpoch) return
     lastResult.value = {
       kind: 'resolve',
       reportId: report.report_id,
       decision,
-      action: outcome.alreadyHandled ? null : (outcome.payload?.data?.action || null),
+      action: outcome.alreadyHandled || decision !== 'resolved' ? null : (outcome.payload?.data?.action || null),
       alreadyHandled: outcome.alreadyHandled,
     }
     await loadReports()
@@ -348,7 +354,7 @@ onMounted(() => {
         </span>
       </div>
       <div v-if="resolveError" class="state-error">
-        处置失败 <code>{{ resolveError.code }}</code>：{{ resolveError.message }}
+        处置失败<template v-if="resolveError.code"> <code>{{ resolveError.code }}</code></template>：{{ resolveError.message }}
       </div>
       <div v-if="lastResult" class="state-ok">
         <template v-if="lastResult.kind === 'resolve'">
@@ -381,51 +387,53 @@ onMounted(() => {
       <h3>举报队列（{{ reports.length }} 条）</h3>
       <p v-if="listLoading" class="hint">正在加载…</p>
       <p v-else-if="reports.length === 0" class="hint">当前过滤条件下没有举报。</p>
-      <table v-else class="queue">
-        <thead>
-          <tr>
-            <th>举报 ID</th>
-            <th>资源</th>
-            <th>原因</th>
-            <th>状态</th>
-            <th>创建时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in reports" :key="r.report_id">
-            <td><code>{{ r.report_id }}</code></td>
-            <td>
-              {{ r.resource_type }}
-              <div class="sub"><code>{{ r.resource_id }}</code></div>
-              <div v-if="r.conversation_id" class="sub">会话 <code>{{ r.conversation_id }}</code></div>
-            </td>
-            <td>
-              {{ r.reason_code }}
-              <div v-if="r.reason_detail" class="sub">{{ r.reason_detail }}</div>
-            </td>
-            <td>{{ r.report_status }}</td>
-            <td class="sub">{{ r.created_at }}</td>
-            <td class="actions">
-              <button v-if="r.report_status === 'open'" :disabled="busy" @click="resolveReport(r)">
-                {{ actionKind === 'dismiss' ? '判定不违规' : '处置' }}
-              </button>
-              <button
-                v-if="r.report_status === 'open' && r.target_account_id"
-                class="danger"
-                :disabled="busy"
-                @click="banTarget(r)"
-              >封禁并吊销</button>
-              <button
-                v-if="r.target_account_id"
-                class="ghost"
-                :disabled="busy"
-                @click="unbanTarget(r.target_account_id)"
-              >解封</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="queue-wrap">
+        <table class="queue">
+          <thead>
+            <tr>
+              <th>举报 ID</th>
+              <th>资源</th>
+              <th>原因</th>
+              <th>状态</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in reports" :key="r.report_id">
+              <td><code>{{ r.report_id }}</code></td>
+              <td>
+                {{ r.resource_type }}
+                <div class="sub"><code>{{ r.resource_id }}</code></div>
+                <div v-if="r.conversation_id" class="sub">会话 <code>{{ r.conversation_id }}</code></div>
+              </td>
+              <td>
+                {{ r.reason_code }}
+                <div v-if="r.reason_detail" class="sub">{{ r.reason_detail }}</div>
+              </td>
+              <td>{{ r.report_status }}</td>
+              <td class="sub time">{{ r.created_at }}</td>
+              <td class="actions">
+                <button v-if="r.report_status === 'open'" :disabled="busy" @click="resolveReport(r)">
+                  {{ actionKind === 'dismiss' ? '判定不违规' : '处置' }}
+                </button>
+                <button
+                  v-if="r.report_status === 'open' && r.target_account_id"
+                  class="danger"
+                  :disabled="busy"
+                  @click="banTarget(r)"
+                >封禁并吊销</button>
+                <button
+                  v-if="r.target_account_id"
+                  class="ghost"
+                  :disabled="busy"
+                  @click="unbanTarget(r.target_account_id)"
+                >解封</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-if="nextCursor" class="pager">
         <button @click="loadReports(nextCursor)">下一页</button>
       </div>
@@ -445,10 +453,12 @@ button:disabled { opacity: 0.55; cursor: default; }
 button.ghost { background: #fff; color: #3b82c4; }
 button.danger { background: #c0392b; border-color: #c0392b; }
 .hint { font-size: 12px; color: #5a6b7f; line-height: 1.7; margin: 6px 0 0; }
-.queue { width: 100%; border-collapse: collapse; font-size: 13px; }
+.queue-wrap { overflow-x: auto; max-width: 100%; }
+.queue { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13px; }
 .queue th, .queue td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e6ebf1; vertical-align: top; }
 .queue th { color: #5a6b7f; font-weight: 600; }
-.queue .sub { font-size: 11px; color: #7b8798; word-break: break-all; }
+.queue .sub { font-size: 11px; color: #7b8798; word-break: break-word; }
+.queue .time { white-space: nowrap; }
 .queue .actions { white-space: nowrap; }
 .queue .actions button { margin-right: 6px; }
 .pager { margin-top: 12px; }
