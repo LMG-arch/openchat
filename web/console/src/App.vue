@@ -57,7 +57,7 @@ body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; backgr
 .nav a:hover { background: rgba(255, 255, 255, 0.08); }
 .nav a.active { background: #3b82c4; color: #ffffff; }
 .sidebar-note { margin-top: 28px; font-size: 11px; line-height: 1.6; opacity: 0.6; }
-.content { flex: 1; padding: 28px 36px; max-width: 880px; }
+.content { flex: 1; min-width: 0; padding: 28px 36px; max-width: 1200px; }
 h2 { font-size: 20px; margin: 0 0 16px; }
 .card { background: #ffffff; border: 1px solid #dfe5ec; border-radius: 8px; padding: 18px 20px; margin-bottom: 16px; }
 .card h3 { margin: 0 0 10px; font-size: 15px; }
