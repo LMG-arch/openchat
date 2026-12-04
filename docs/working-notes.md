@@ -14290,3 +14290,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **门禁**：`da530-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1050** 文件零命中、CK-14 OK）。
 - **D-A-530 合并哈希补记**：`feature/T-P8-08-d-a530-console-ui-fixes` 经 `--no-ff` 合回 `develop`，合并提交 **`19a5d48`**（实现与判据 `0b87044`、决策与门禁证据 `f8333af`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-04 D-A-531 Android 端跨端真服全接口验证与发消息解码缺陷修复收口
+- **验证范围与真机阻塞说明**：本机 `adb devices -l` 为空且无模拟器镜像，故物理真机实跑 `T-P8-02`（`B-004`）仍维持缺席不伪造；在此约束下完成 Android 三模块构建/Lint/签名与 `openchat-server.jar` 真服跨端联调验证——初测 47 项调用 `45 PASS, 2 FAIL`，暴露纯 mock 单测未覆盖的跨端协议解码缺陷：`OpenchatApiClient.sendMessage` 与 `MessageSendGateway.sendMessage` 将服务端 `SendMessageResult` 响应误按 `MessageView` 解码导致真实文字与媒体发送必报 `ApiFailure.Decode`。
+- **实现与判据（提交 `6fa6b6c`）**：
+  - `client/android/src/main/kotlin/openchat/client/android/data/ApiClient.kt`：将 `sendMessage()` 解码与返回类型由 `MessageView` 改为 `SendMessageResult`。
+  - `client/android/src/main/kotlin/openchat/client/android/data/MessageSendGateway.kt`：接口及 `HttpMessageSendGateway.sendMessage()` 返回类型同步改为 `ApiResult<SendMessageResult>`。
+  - 测试与判据：新增 `client/android/src/test/kotlin/openchat/client/android/data/SendMessageContractCodecTest.kt`（真实环回返回 `SendMessageResult` 信封），同步更新 `AuthResidualStateTest.kt`、`MediaSendJobCancellationTest.kt`、`MessageSendStaleResponseTest.kt` 替身返回类型。
+  - 验证结果：先红 `da531-target-red.log`（`2 tests completed, 2 failed`, `RED_EXIT=1`）→ 定向全绿 `da531-target-green.log` → Android 三模块 + `assembleDebug`（`da531-full.log`）：`client/android` **433 / 0 / 0**、`server/android` **134 / 0 / 0**、`app/android` **2 / 0 / 0**（合计 **569 / 0 / 0**）→ 修复后生产字节码直连真实 `openchat-server.jar` 55 项跨端全接口（含手机内嵌 `KtorAndroidServerRuntime` 回环验证）复验 **55 PASS / 0 FAIL**。
+- **门禁**：`da531-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1051** 文件零命中、CK-14 OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
