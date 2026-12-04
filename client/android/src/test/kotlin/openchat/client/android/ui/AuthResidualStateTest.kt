@@ -58,8 +58,7 @@ import openchat.contracts.model.MediaFormat
 import openchat.contracts.model.MediaStatus
 import openchat.contracts.model.MediaType
 import openchat.contracts.model.MediaUploadRequest
-import openchat.contracts.model.MessageStatus
-import openchat.contracts.model.MessageView
+import openchat.contracts.model.SendMessageResult
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
@@ -799,7 +798,7 @@ class AuthResidualStateTest {
             conversationId: String,
             request: ConversationSendMessageRequest,
             idempotencyKey: String,
-        ): ApiResult<MessageView> {
+        ): ApiResult<SendMessageResult> {
             calls.incrementAndGet()
             entered.countDown()
             return suspendCoroutine { continuation ->
@@ -807,14 +806,10 @@ class AuthResidualStateTest {
                     release.await(20, TimeUnit.SECONDS)
                     continuation.resume(
                         ApiResult.Success(
-                            MessageView(
+                            SendMessageResult(
                                 messageId = "0190a000-0000-7000-8000-0000000000e1",
                                 conversationId = conversationId,
-                                senderAccountId = "0190a000-0000-7000-8000-0000000000a1",
-                                type = "image",
-                                content = "",
                                 serverSeq = 1,
-                                status = MessageStatus.SENT,
                                 createdAt = "2026-01-01T00:00:00Z",
                             ),
                         ),

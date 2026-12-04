@@ -35,8 +35,7 @@ import openchat.client.android.data.StoredDeviceSession
 import openchat.contracts.model.ConversationSendMessageRequest
 import openchat.contracts.model.ConversationSummary
 import openchat.contracts.model.MessageHistoryPage
-import openchat.contracts.model.MessageStatus
-import openchat.contracts.model.MessageView
+import openchat.contracts.model.SendMessageResult
 import openchat.contracts.model.ReadPosition
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -181,14 +180,10 @@ class MessageSendStaleResponseTest {
         vm.state.value.chatAction.shouldBeInstanceOf<UiState.Offline>()
     }
 
-    private fun message(id: String, conversationId: String) = MessageView(
+    private fun message(id: String, conversationId: String) = SendMessageResult(
         messageId = id,
         conversationId = conversationId,
-        senderAccountId = "acc-1",
-        type = "text",
-        content = "hello",
         serverSeq = 1,
-        status = MessageStatus.SENT,
         createdAt = "2026-11-20T00:00:00.000Z",
     )
 
@@ -253,7 +248,7 @@ class MessageSendStaleResponseTest {
     private class ControllableSendGateway : MessageSendGateway {
         private val next = ConcurrentHashMap<String, AtomicInteger>()
         private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
-        private val replies = ConcurrentHashMap<String, ApiResult<MessageView>>()
+        private val replies = ConcurrentHashMap<String, ApiResult<SendMessageResult>>()
         private val returns = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
         private val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
@@ -261,7 +256,7 @@ class MessageSendStaleResponseTest {
             gates[key(conversationId, index)] = CompletableDeferred()
         }
 
-        fun respond(conversationId: String, index: Int, result: ApiResult<MessageView>) {
+        fun respond(conversationId: String, index: Int, result: ApiResult<SendMessageResult>) {
             replies[key(conversationId, index)] = result
         }
 
@@ -280,7 +275,7 @@ class MessageSendStaleResponseTest {
             conversationId: String,
             request: ConversationSendMessageRequest,
             idempotencyKey: String,
-        ): ApiResult<MessageView> {
+        ): ApiResult<SendMessageResult> {
             calls += conversationId
             val index = next.computeIfAbsent(conversationId) { AtomicInteger() }.getAndIncrement()
             val key = key(conversationId, index)
@@ -294,14 +289,10 @@ class MessageSendStaleResponseTest {
 
         private fun key(conversationId: String, index: Int) = "$conversationId#$index"
 
-        private fun message(conversationId: String, index: Int) = MessageView(
+        private fun message(conversationId: String, index: Int) = SendMessageResult(
             messageId = "srv-$conversationId-$index",
             conversationId = conversationId,
-            senderAccountId = "acc-1",
-            type = "text",
-            content = "hello",
             serverSeq = index.toLong(),
-            status = MessageStatus.SENT,
             createdAt = "2026-11-20T00:00:00.000Z",
         )
     }

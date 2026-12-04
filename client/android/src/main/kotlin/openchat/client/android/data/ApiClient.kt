@@ -50,7 +50,6 @@ import openchat.contracts.model.HumanRegistrationRequest
 import openchat.contracts.model.MediaAssetView
 import openchat.contracts.model.MediaUploadRequest
 import openchat.contracts.model.MessageHistoryPage
-import openchat.contracts.model.MessageView
 import openchat.contracts.model.MomentAudienceSpec
 import openchat.contracts.model.MomentDraftSaveRequest
 import openchat.contracts.model.MomentDraftView
@@ -62,6 +61,7 @@ import openchat.contracts.model.ReadPositionRequest
 import openchat.contracts.model.RelationList
 import openchat.contracts.model.RelationRequestCreateRequest
 import openchat.contracts.model.RelationRequestView
+import openchat.contracts.model.SendMessageResult
 import openchat.contracts.model.ServerMetadata
 import openchat.contracts.model.UpdateAccountProfileRequest
 import openchat.contracts.model.UpdateAccountStatusRequest
@@ -205,7 +205,7 @@ class OpenchatApiClient(
         conversationId: String,
         request: ConversationSendMessageRequest,
         idempotencyKey: String,
-    ): ApiResult<MessageView> =
+    ): ApiResult<SendMessageResult> =
         call(
             baseUrl = baseUrl,
             method = HttpMethod.Post,
