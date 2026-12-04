@@ -47,7 +47,7 @@ import openchat.contracts.model.MediaFormat
 import openchat.contracts.model.MediaStatus
 import openchat.contracts.model.MediaType
 import openchat.contracts.model.MediaUploadRequest
-import openchat.contracts.model.MessageView
+import openchat.contracts.model.SendMessageResult
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
@@ -455,7 +455,7 @@ class MediaSendJobCancellationTest {
             conversationId: String,
             request: ConversationSendMessageRequest,
             idempotencyKey: String,
-        ): ApiResult<MessageView> {
+        ): ApiResult<SendMessageResult> {
             entered.complete(Unit)
             try {
                 awaitCancellation()
