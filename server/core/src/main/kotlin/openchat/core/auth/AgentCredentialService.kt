@@ -60,6 +60,7 @@ class AgentCredentialService(
             throw CredentialDeactivatedException(
                 "账号状态为 ${account.status.wire}，拒绝签发新凭证（FR-STS-004 注销期凭证全部吊销）: $accountId")
         }
+        requireAccountNotBanned(db, accountId)
         requirePermissions(permissionSet)
         val active = listForAccount(accountId).count { it.isActive }
         if (active >= maxPerAccount) throw CredentialLimitExceededException(accountId, maxPerAccount)
@@ -93,6 +94,7 @@ class AgentCredentialService(
         val current = byId(credentialId)
         if (current.isRevoked) throw CredentialRevokedException(credentialId)
         if (current.isDisabled) throw CredentialDeactivatedException("凭证已停用，无法轮换: $credentialId")
+        requireAccountNotBanned(db, current.accountId)
         val token = newToken()
         db.connection.prepareStatement(
             "UPDATE agent_credential SET token_hash = ?, previous_token_hash = token_hash, " +
@@ -125,6 +127,7 @@ class AgentCredentialService(
             // 签发入口的手改 / 导入数据，按已过期拒绝（fail closed，不放过永不过期凭证）。
             val expiresAt = row.expiresAt ?: throw CredentialExpiredException(row.credentialId)
             if (now > expiresAt) throw CredentialExpiredException(row.credentialId)
+            requireAccountNotBanned(db, row.accountId)
             touchLastUsed(row.credentialId, now)
             return byId(row.credentialId)
         }
@@ -231,14 +234,16 @@ class AgentCredentialService(
     }
 
     private fun touchLastUsed(credentialId: String, now: String) {
-        db.connection.prepareStatement(
-            "UPDATE agent_credential SET last_used_at = ?, updated_at = ?, " +
-                "row_version = row_version + 1 WHERE credential_id = ?",
-        ).use { statement ->
-            statement.setString(1, now)
-            statement.setString(2, now)
-            statement.setString(3, credentialId)
-            statement.executeUpdate()
+        db.withConnectionLock { conn ->
+            conn.prepareStatement(
+                "UPDATE agent_credential SET last_used_at = ?, updated_at = ?, " +
+                    "row_version = row_version + 1 WHERE credential_id = ?",
+            ).use { statement ->
+                statement.setString(1, now)
+                statement.setString(2, now)
+                statement.setString(3, credentialId)
+                statement.executeUpdate()
+            }
         }
     }
 

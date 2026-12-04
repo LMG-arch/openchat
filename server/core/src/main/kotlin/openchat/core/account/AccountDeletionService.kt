@@ -33,6 +33,9 @@ class AccountDeletionService(
     private val db: SqliteDatabase,
     /** CFG-29 取值（秒）；申请时快照进注销记录，改动只影响新申请（D-A-115）。 */
     private val cooldownSeconds: Long,
+    /** D-A-532：与 WebSocket 连接表共享同一失效总线，注销完成时即刻踢断活跃 WS 连接。 */
+    private val agentCredentials: openchat.core.auth.AgentCredentialService =
+        openchat.core.auth.AgentCredentialService(db),
 ) {
 
     private val accounts = AccountService(db)
@@ -288,7 +291,7 @@ class AccountDeletionService(
             statement.executeUpdate()
         }
         // 3) 凭证与会话全吊销（FR-STS-004 / 13.7「注销必须吊销全部凭证与设备会话」）
-        openchat.core.auth.AgentCredentialService(db).revokeAllForAccount(accountId, now)
+        agentCredentials.revokeAllForAccount(accountId, now)
         openchat.core.auth.DeviceSessionService(db).revokeAllForAccount(accountId, now)
         // 推送令牌同口径撤销（D-A-208）：令牌是「设备侧持有凭证」，注销后通知通道不得继续活跃；
         // 撤销保留行不删除（M034 撤销语义），与恢复备份时的撤销口径一致（D-A-207）。

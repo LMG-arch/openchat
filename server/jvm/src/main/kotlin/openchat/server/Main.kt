@@ -141,11 +141,17 @@ fun buildOpenchatServer(
     // FR-STS-002 推送派生（T-P6-06）：离线 / 隐身账号不收系统通知；只影响通知渠道，
     // 不影响消息入库、事件投递与任何授权判定（D-A-110）。
     val presenceService = AccountPresenceService(db)
+    // 凭证失效总线（H07）：凭证域发布、WebSocket 连接层订阅（T-P2-07）；Webhook 投递
+    // 以选取时凭证状态校验承担同一判据（D-A-050），不重复订阅。
+    // D-A-532：提前构造并复用至账号注销与治理封禁服务，保证吊销后即刻断链。
+    val invalidationBus = CredentialInvalidationBus()
+    val agentCredentials = AgentCredentialService(db, invalidationBus)
     // 账号自助注销（T-P6-07 / FR-STS-003 / FR-STS-004 / CFG-29 / H15）：冷却秒数申请时快照进
     // 注销记录，此后改配置只影响新申请（D-A-115）。
     val accountDeletions = openchat.core.account.AccountDeletionService(
         db = db,
         cooldownSeconds = config.accountDeletionCooldownSeconds,
+        agentCredentials = agentCredentials,
     )
     // 设备推送令牌登记面（KI-011 / 规格 C26、637、1117、1937 行）：令牌是通知渠道的目标，
     // 不是业务主数据——登记 / 撤销不写业务事件、不改任何业务事实。
@@ -184,10 +190,6 @@ fun buildOpenchatServer(
     // P2 起的写路由经 WriteRoutes.executeStandardWrite 接入本管线；
     // 此处装配即完成 CFG-31 / 34 / 41 的启动期校验（缺失或非法直接启动失败）。
     val rateLimiter = RateLimiter(config.rateLimitRequestsPerMinute)
-    // 凭证失效总线（H07）：凭证域发布、WebSocket 连接层订阅（T-P2-07）；Webhook 投递
-    // 以选取时凭证状态校验承担同一判据（D-A-050），不重复订阅。
-    val invalidationBus = CredentialInvalidationBus()
-    val agentCredentials = AgentCredentialService(db, invalidationBus)
     val authResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db))
     // 资源保护事实总线（手册 2.10 / T-P5-03）：双管线与 WS 面共用一条总线，事件写入器
     // 订阅后把触发事实落为 error.resource_protection_triggered 不可变事件行（五类触发源
@@ -308,7 +310,7 @@ fun buildOpenchatServer(
     val reportService = openchat.governance.ReportService(db, moments, governanceAccess)
     val moderationService = openchat.governance.ModerationService(
         db = db,
-        agents = AgentCredentialService(db),
+        agents = agentCredentials,
         sessions = DeviceSessionService(db),
     )
     val blockService = openchat.governance.BlockService(db)

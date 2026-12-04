@@ -219,14 +219,16 @@ class PushTokenService(private val db: SqliteDatabase) {
 
     /** 令牌失效自愈：适配器报不可重试失败后把该令牌标记撤销（保留行可追溯）。 */
     fun markRejected(tokenId: String, now: String = UtcClock.now()): Boolean =
-        db.connection.prepareStatement(
-            "UPDATE push_token SET revoked_at = ?, updated_at = ?, row_version = row_version + 1 " +
-                "WHERE token_id = ? AND revoked_at IS NULL",
-        ).use { statement ->
-            statement.setString(1, now)
-            statement.setString(2, now)
-            statement.setString(3, tokenId)
-            statement.executeUpdate() > 0
+        db.withConnectionLock { conn ->
+            conn.prepareStatement(
+                "UPDATE push_token SET revoked_at = ?, updated_at = ?, row_version = row_version + 1 " +
+                    "WHERE token_id = ? AND revoked_at IS NULL",
+            ).use { statement ->
+                statement.setString(1, now)
+                statement.setString(2, now)
+                statement.setString(3, tokenId)
+                statement.executeUpdate() > 0
+            }
         }
 
     // ---- 内部 ----
