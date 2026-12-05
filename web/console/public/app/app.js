@@ -875,6 +875,10 @@ function bindAuthEvents() {
     const password = document.getElementById('f-pass').value
     const displayName = state.authTab === 'register' ? document.getElementById('f-display').value.trim() : ''
     if (!username || !password) return
+    if (state.authTab === 'register' && password.length < 8) {
+      showToast('注册口令至少需要 8 位字符', 'error')
+      return
+    }
     submitBtn.disabled = true
     try {
       if (state.authTab === 'register') {
@@ -1339,12 +1343,14 @@ function bindWorkspaceEvents() {
     document.getElementById('btn-add-another-acc').onclick = () => {
       stopPolling()
       resetSessionWorkspaceState()
+      state.authTab = 'login'
       state.activeAccountId = ''
       render()
     }
     document.getElementById('btn-logout-acc').onclick = () => {
       stopPolling()
       resetSessionWorkspaceState()
+      state.authTab = 'login'
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       saveAccounts()

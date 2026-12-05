@@ -6528,3 +6528,11 @@
   4. 新增 `create-openchat-shortcut.bat` 与 `deploy/windows/create-desktop-shortcut.ps1`（UTF-8 with BOM）：运行时在仓外运行目录动态渲染 64x64 标准 `openchat.ico`（零二进制文件入仓，满足 `test_privacy_scan_surface_guard` 守卫）并在桌面生成「openchat 桌面端.lnk」与「openchat 停止服务.lnk」快捷方式。
 - **依据**：规格 v1.1.3 电脑端客户端等价入口原则、`routes.allowlist.yaml` 白名单硬约束、`AGENTS.md` UUID v7 及仓库二进制扫描面守卫；冻结基线零改动。
 - **验证**：`npm run build`（Vite 2.59s）+ `gradle :server:jvm:jar`（34,872,642 bytes）通过；隔离端口 `18092` 实证新版 JAR 自动热重启生效（`OLD_PID=14600` -> `NEW_PID=40052`, `CHANGED=True`）；使用本机 Edge 无头 CDP 完成桌面端 9 步真浏览器端到端实测全部通过（`DESKTOP_CDP_E2E_ALL_9_PASSED=TRUE`，`CONSOLE_ERRORS=0`、`PAGE_ERRORS=0`、`HTTP_ERRORS=0`）并目视核验深色主题最终截图无错位遮挡；快捷方式生成器在隔离目录实测通过（`EXIT=0`，动态生成 `1402` bytes `openchat.ico` 与双 `.lnk` 校验准确）；回归与守卫套件（全部 `test_console_*.py` + `test_privacy_scan_surface_guard.py` + `test_acceptance_report.py` + `test_final_release_docs.py`）**139 / 139** 全绿；`CK-13` 扫描 **1066** 文件零命中、`CK-08` **728** 文件零命中。代码提交 `6b3c47f`，文档提交 `25bf1f8`，经 `--no-ff` 合回 `develop` 提交 **`faa3e6e`**。
+
+## D-A-535 电脑端全方面控制与无死角 E2E 实测及 3 项前端细节加固（2026-12-05）
+- **背景**：按用户「使用电脑控制进行全面桌面端验证」要求，在隔离实例 `18093` 上对 Windows 独立窗口启停控制面（默认 `--app=/console/app/`、`-ConsoleOnly` `--app=/console/`、防重、双 `.lnk` 快捷方式）以及桌面聊天端 7 大模块全部按钮与分支（A 认证与 3 账号隔离、B 双人好友与屏蔽/解封、C 私聊图片两步上传/放大预览/撤回与单删隔离 H19/3.5s 自动轮询、D 群创建/成员角色查看/邀请/图文消息/退群、E 朋友圈图文/范围隔离/赞与取消/评与删评/删动态、F 资料全字段与状态/主题往返/Page.reload 持久化、G Web 管理台 6 页全遍历与管理员登录）执行无死角实测。
+- **决定**（零改动 `web/console/src/`、零契约/白名单/后端路由改动）：
+  1. `web/console/public/app/app.js`：补充注册短口令（少于 8 位）提交前 Toast 拦截提示（与 UI 标签文案严格对齐），并在点「+ 添加/切换新账号」及「退出当前账号」返回认证页时统一将 `state.authTab` 复位至 `login`；
+  2. `web/console/public/app/app.css`：给 `.btn` 增加 `white-space: nowrap; flex-shrink: 0`，消除聊天输入框旁「发送」按钮被 `flex` 挤压折行成两行的视觉瑕疵。
+- **依据**：前端界面文案与行为一致性原则、D-A-534 桌面客户端视觉规范；冻结基线零改动。
+- **验证**：`npm run build`（940ms）+ `gradle :server:jvm:jar`（34,872,701 bytes）重打包成功；`start-local.ps1` 自动热重启替换 `18093` 进程（`OLD=47904` → `NEW=33492`, `CHANGED=True`）；7 大模块 Edge CDP 深度复测一次性全通（`SHORT_PASSWORD_BLOCKED_IN_UI=true`，`DESKTOP_FULL_VERIFICATION_ALL_PASSED=TRUE`，`CONSOLE_ERRORS=0`、`PAGE_ERRORS=0`、`UNEXPECTED_HTTP_ERRORS=0`）并目视复验 6 张全流程截图无折行错位；回归与守卫套件 **139 / 139** 全绿、`CK-13` 扫描 **1066** 文件零命中、`CK-08` **728** 文件零命中；测试后停机并清理全部临时目录与截图。代码提交 `a034a66`。

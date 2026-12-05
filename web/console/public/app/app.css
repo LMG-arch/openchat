@@ -198,6 +198,8 @@ input:focus, textarea:focus, select:focus {
   background: var(--bg-panel);
   color: var(--text-primary);
   border-color: var(--border);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease;
 }
 
