@@ -6558,3 +6558,15 @@
   2. **服务端脱密访问日志与待处理申请路由**：在 `RelationModels.kt` 为 `RelationRequestNotFoundException` 绑定 `OCH_3001`、为 `RelationRequestStateException` 绑定 `OCH_4002`；在 `AuthRoutes.kt` 与 `WriteRoutes.kt` 引入 `LoggerFactory.getLogger("openchat.server.access")` 输出脱密单行 `[auth]` / `[write]` 日志（仅记录动作、状态、`account_id`/`session_id`/`endpoint`/`seq`/`request_id`，禁止记录用户名、口令或令牌明文）；在 `RelationRoutes.kt` 实现 `GET /relations/requests`（合并收发 `pending` 申请按 `createdAt` 降序并补全 `requesterDisplayName`/`recipientDisplayName`）并在创建/接受响应中同步回填显示名。
   3. **桌面 Web 轮询红点与实时日志窗口**：在 `web/console/public/app/api.js` 新增 `listRelationRequests`；在 `web/console/public/app/app.js` 接入 `state.relationRequests` 载入与 3.5 秒全局后台轮询，左栏「通讯录」按钮显示待处理数 `.rail-badge` 红点角标，`renderContactsView()` 顶部展示「收到的好友申请（N）」一键「同意」按钮（`.btn-quick-accept-req`）及「我发出的申请（待对方确认：M）」明细；新增纯 ASCII 入口 `view-openchat-logs.bat` 与 UTF-8 BOM 脚本 `deploy/windows/view-logs.ps1`（支持实时追踪最新日志并突出 `[auth]`/`[write]` 访问行），并在 `deploy/windows/start-local.ps1` 就绪面板追加日志查看入口。
 - **验证**：`RelationRequestsAndAccessLogTest` + `P6TestSuiteTest`（**6 / 6**）通过；重编 `web/console/public/app` 与 `:server:jvm:jar` 后，于隔离实例 `18095` 运行真实 Edge CDP 端到端实测（双账号注册、Alice 发申请、Bob 左栏自动亮起红点并一键「同意」完成加好友，核查 `server.out.log` 精确包含注册与写操作脱密日志且无明文口令，`view-openchat-logs.bat -NoFollow -NoPause` 正常输出，测试后已停机清理）；12 个定向 Python 模块 **113 / 113** 通过；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` JVM 全模块测试及 Python **997 / 0**、`[9/13]` CT **23 / 0**、`CK-08` **729** 文件零命中、`CK-13` **1076** 文件零命中）。代码提交 `218fe44`，文档提交 `e5e9c1c`，经 `--no-ff` 合回 `develop` 提交 **`08856a4`**。
+
+## D-A-538：参考 HuLa 桌面 IM 交互优势升级桌面端并释放星语既有全契约能力（2026-12-05）
+
+- **架构取舍边界**：
+  1. **保留星语核心优势**：单 JAR + SQLite + `OCH_DATA_DIR` 零重依赖一键启停、原生公网隧道、App/Agent 双面协议对等、契约白名单与 13 阶段门禁、媒体按引用派生受控鉴权（无永久直链 + SHA-256 校验）。
+  2. **汲取 HuLa 桌面 IM 交互优点**：将表情面板、剪贴板粘贴/拖拽发图、图片缩放旋转下载灯箱、消息右键菜单、引用回复、一键转发、全局历史消息搜索、语音录制/WAV 发送与播放、会话搜索/置顶/免打扰/本地草稿、群内 `@成员` 提及、勾选好友建群与完整群管理、动态服务端草稿与受众切换、自定义头像、左栏状态秒切、PIN 应用锁屏、违规举报与撤回全部落入 `web/console/public/app/`。
+  3. **严守范围红线**：零契约新增（全部基于 61 条既有 App 面登记路由）、零改动 `contracts/` / `web/console/src/` / 后端 Kotlin、不引入首版外能力及静态扫描禁止词汇。
+- **实现清单**：
+  1. `web/console/public/app/api.js`：补充 `avatar_media_id` 资料更新、消息搜索、单聊/群聊转发、WAV 语音两步上传与元数据转写查询、群改名/解散/角色切换/移出成员、朋友圈服务端草稿读写清与受众切换、举报提交/列表/撤回共 17 项客户端能力。
+  2. `web/console/public/app/ux.js`：纯原生 ES Module 辅助库（4 组 64 个 Unicode 表情库、按账号隔离的本地偏好/置顶/免打扰/草稿/发送键偏好、PIN 摘要哈希、16-bit PCM WAV 编码与解析器、麦克风录音封装、防越界右键上下文菜单、全屏缩放旋转下载灯箱、受控桌面通知）。
+  3. `web/console/public/app/app.js` & `app.css`：全面接入左栏自定义头像+状态圆点+快捷菜单+PIN 锁屏、会话置顶/免打扰/筛选/草稿/全局搜索跳转、引用卡片点击跳转与转发标记、图片灯箱与粘贴拖拽发送、语音播放器与转写查询、群内 `@` 提及、好友勾选建群与完整群管理、动态服务端草稿恢复与受众切换、举报弹窗与撤回；并在首次浏览器实测中定位修复了 `POST /auth/registrations` 返回 `device_session.access_token` 的嵌套解包路径。
+- **验证**：前端 `vite build` 与 `gradle :server:jvm:jar`（34,906,562 字节）重新打包后，在 `18096` 隔离实例通过 Edge CDP 运行全量 12 项端到端实测一次性全部通过（`DA538_ALL_12_UX_E2E_PASSED=TRUE`，全程 `console=0 page=0 http=0`），并目视核验聊天图片灯箱与 PIN 锁屏两张截图排版清晰正常；临时资源已全面清理。`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` JVM 全模块测试及 Python **997 / 0**、`[9/13]` CT **23 / 0**、`CK-08` **733** 文件零命中、`CK-13` **1077** 文件零命中）。代码提交 **`a581abb`**。

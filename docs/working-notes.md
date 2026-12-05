@@ -14350,4 +14350,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   2. **好友申请发送后对方收不到**：按 `CHG-028` 新增 `GET /api/app/v1/relations/requests` 与 `GET /api/agent/v1/relations/requests`（含 `RelationRequestList` 与双向显示名字段及 `relation requests` CLI，145 份契约生成物字节一致）；服务端补全待处理收发列表与显示名；桌面/手机 Web（`web/console/public/app/`）新增 3.5 秒后台轮询、左栏「通讯录」红点角标与「收到的好友申请（N）」一键「同意」操作。
 - **实测与合规**：`RelationRequestsAndAccessLogTest` + `P6TestSuiteTest`（6/6）通过；重打 `:server:jvm:jar` 后在 `18095` 隔离实例经真实 Edge CDP 实测 Alice/Bob 注册、发起申请、Bob 自动亮起红点并一键同意成好友，日志核验精确命中注册/写流水且零明文口令泄露，`view-openchat-logs.bat -NoFollow -NoPause` 正常输出（测试后已停服删净临时目录）；同步 `docs/privacy-exemptions.json`（行 117）、`test_openapi_operation_id_unique_guard.py`（137）与 `test_biz_cli_families.py` 后，12 个定向模块 113/113 通过，`openchatctl dev check` **13 阶段全绿**（997/0、CT 23/0、`CK-08` 729 文件零命中、`CK-13` 1076 文件零命中）。
 - **D-A-537 合并哈希补记**：`feature/T-P8-08-d-a537-logs-and-friend-requests` 经 `--no-ff` 合回 `develop`，合并提交 **`08856a4`**（功能实现 `218fe44`、文档与验证记录 `e5e9c1c`）。工作树零未提交。
+
+### D-A-538 实测交接：HuLa 桌面 IM 体验迁入与全契约桌面端完善（2026-12-05）
+
+- **保留优势与迁入范围**：守住星语单 JAR 零重依赖一键部署、双面协议对等、受控媒体鉴权与契约门禁优势，不引入任何首版范围外特性；将 `HuLa` 最受用户欢迎的桌面 IM 体验全部落入 `web/console/public/app/`（`api.js`、`ux.js`、`app.js`、`app.css`），零改动后端或契约：
+  - 左栏自定义头像+在线状态圆点+快捷菜单+PIN 毛玻璃锁屏；
+  - 会话筛选、置顶/免打扰、未发本地草稿标注与保存、全局历史消息搜索跳转；
+  - 64 表情面板、引用卡片跳转、一键转发、粘贴/拖拽发图、缩放旋转图片灯箱、PCM WAV 语音录制/上传与转写查看、右键菜单、桌面通知；
+  - 勾选好友建群、群内 `@` 提及、改群名/设撤管理员/移出成员/解散群、朋友圈服务端草稿保存恢复与受众切换、设置页自定义头像及举报提交与撤回；并修复注册响应 `device_session.access_token` 解包。
+- **实测与合规**：重打包 `:server:jvm:jar`（34,906,562 字节）后，在 `18096` 隔离实例经真实 Edge CDP 跑通全部 12 项交互端到端测试（`DA538_ALL_12_UX_E2E_PASSED=TRUE`，`console=0 page=0 http=0`）并目视检查灯箱/锁屏截图，测试后停机并清净全部临时文件；`openchatctl dev check` **13 阶段全绿**（997/0、CT 23/0、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。代码提交 **`a581abb`**。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

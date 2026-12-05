@@ -4,6 +4,7 @@
 
 ## 断点续接卡
 
+- **D-A-538 阶段进展（2026-12-05）**：已完成 `D-A-538`（汲取 `HuLa` 桌面 IM 交互优点并全面释放星语 61 条既有 App 契约能力，零契约与零后端变更）：在 `web/console/public/app/`（`api.js`、`ux.js`、`app.js`、`app.css`）交付左栏头像/状态/PIN 锁屏、会话搜索/置顶/免打扰/草稿、全局消息搜索、表情/引用/转发/粘贴拖拽发图/灯箱、WAV 语音与转写、群 `@` 提及与完整群管理、动态服务端草稿与受众切换及举报撤回，同时修复注册响应 `device_session.access_token` 解包。`18096` 隔离实例 Edge CDP 全量 12 项实测（`console=0 page=0 http=0`）与双截图核验通过，`openchatctl dev check` 13 阶段全绿（997/0、CK-08 733 文件零命中、CK-13 1077 文件零命中）。功能代码已提交 **`a581abb`**，即将与本记录合回 `develop`。
 - **D-A-537 合并哈希补记（2026-12-05）**：分支 `feature/T-P8-08-d-a537-logs-and-friend-requests` 已完成 `D-A-537`（`CHG-028` 新增 `GET /api/{app,agent}/v1/relations/requests` 及显示名扩展、`openchat.server.access` 脱密访问日志、`RelationRequest{NotFound,State}Exception` 映射修复、`view-openchat-logs.bat` / `deploy/windows/view-logs.ps1` 一键日志查看、`web/console/public/app/` 3.5 秒轮询红点与一键「同意」收件交互；`RelationRequestsAndAccessLogTest` 6/6、隔离 `18095` Edge CDP 实测及 `openchatctl dev check` 13 阶段全绿），以 `218fe44`（功能实现与门禁同步）/ `e5e9c1c`（实测验证记录）`--no-ff` 合回 `develop`，合并提交 **`08856a4`**。工作树零未提交改动（本补记除外）。
 - **D-A-536 合并哈希补记（2026-12-05）**：分支 `feature/T-P8-08-d-a536-tunnel-penetration` 以 `08448ef`（公网 HTTPS 隧道穿透、中继可执行打包与手机端适配）/ `a8cee07`（实测验证记录）`--no-ff` 合回 `develop`，合并提交 **`cb46c00`**。工作树零未提交改动（本补记除外）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
 
