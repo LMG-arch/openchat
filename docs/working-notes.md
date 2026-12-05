@@ -14328,3 +14328,8 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证与合规**：`npm run build` + `gradle :server:jvm:jar` 构建成功；18092 隔离实例自动热重启实证通过（`OLD_PID=14600` -> `NEW_PID=40052`）；Edge 无头 CDP 9 步真浏览器 E2E 全部通过且 `CONSOLE_ERRORS=0`/`PAGE_ERRORS=0`/`HTTP_ERRORS=0`（深色主题截图核验正常）；快捷方式生成核验通过；回归与守卫套件 **139 / 139** 全绿、`CK-13` 1066 文件零命中、`CK-08` 728 文件零命中。已安全停止 18080 滞留旧进程并保留用户数据。
 - **D-A-534 合并哈希补记**：`feature/T-P8-08-d-a534-desktop-app-window` 经 `--no-ff` 合回 `develop`，合并提交 **`faa3e6e`**（实现与脚本 `6b3c47f`、文档与验证证据 `25bf1f8`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-05 D-A-535 电脑端全方面控制验证与 3 项前端交互加固收口
+- **验证覆盖**：`18093` 隔离实例验证 Windows 独立桌面窗口双模式（`/console/app/` 与 `-ConsoleOnly`）拉起/防重/双 `.lnk` 快捷方式，并以 Edge CDP 完成 7 大模块无死角实测与 6 张全流程截图目视核验（认证与 3 账号隔离、好友与屏蔽解封、私聊图片两步上传/预览/撤回与单删分离 H19/3.5s 轮询、群聊成员/邀请/图文/退群、朋友圈图文/范围隔离/赞评删、资料全字段与主题刷新持久化、Web 管理控制台 6 页与审核台登录）。
+- **修复与复验（提交 `a034a66`）**：`app.js` 补充注册口令 ≥8 位校验及返回认证页复位 `authTab = 'login'`；`app.css` `.btn` 增 `white-space: nowrap; flex-shrink: 0` 消除按钮折行。重打包并自动热重启（`OLD=47904` → `NEW=33492`）后复测全 7 大模块通过（`SHORT_PASSWORD_BLOCKED_IN_UI=true`，`DESKTOP_FULL_VERIFICATION_ALL_PASSED=TRUE`，0 个意外错误）；回归守卫 **139 / 139** 全绿、`CK-13` 1066 文件零命中、`CK-08` 728 文件零命中；测试后已清理全部临时目录与截图。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
