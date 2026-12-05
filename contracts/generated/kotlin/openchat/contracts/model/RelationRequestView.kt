@@ -27,6 +27,12 @@ data class RelationRequestView(
     /** 附言（原文回显） */
     @SerialName("message")
     val message: String? = null,
+    /** 发起方显示名（可选补充视图字段，便于接收方展示通知） */
+    @SerialName("requester_display_name")
+    val requesterDisplayName: String? = null,
+    /** 接收方显示名（可选补充视图字段） */
+    @SerialName("recipient_display_name")
+    val recipientDisplayName: String? = null,
     /** 创建时刻（服务端时间） */
     @SerialName("created_at")
     val createdAt: String,

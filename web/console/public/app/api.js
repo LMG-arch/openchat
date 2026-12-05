@@ -162,6 +162,9 @@ export const desktopApi = {
   listRelations(token) {
     return rawRequest('/api/app/v1/relations', { token })
   },
+  listRelationRequests(token) {
+    return rawRequest('/api/app/v1/relations/requests', { token })
+  },
   listConversations(token, limit = 50) {
     return rawRequest(`/api/app/v1/conversations?limit=${limit}`, { token })
   },

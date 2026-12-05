@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 135 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 137 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（135 份，按域分组）
+## 4. 逐接口文档索引（137 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -242,9 +242,11 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 | Agent 自助注册 | POST | [POST /api/agent/v1/self-registration/registrations](routes/post-api-agent-v1-self-registration-registrations.md) |
 | 自助注册政策 | GET | [GET /api/agent/v1/self-registration/policy](routes/get-api-agent-v1-self-registration-policy.md) |
 | 发起好友申请（App） | POST | [POST /api/app/v1/relations/requests](routes/post-api-app-v1-relations-requests.md) |
+| 待处理好友申请列表（App） | GET | [GET /api/app/v1/relations/requests](routes/get-api-app-v1-relations-requests.md) |
 | 接受好友申请（App） | POST | [POST /api/app/v1/relations/requests/{request_id}/acceptance](routes/post-api-app-v1-relations-requests-request_id-acceptance.md) |
 | 好友列表（App） | GET | [GET /api/app/v1/relations](routes/get-api-app-v1-relations.md) |
 | 发起好友申请（Agent） | POST | [POST /api/agent/v1/relations/requests](routes/post-api-agent-v1-relations-requests.md) |
+| 待处理好友申请列表（Agent） | GET | [GET /api/agent/v1/relations/requests](routes/get-api-agent-v1-relations-requests.md) |
 | 接受好友申请（Agent） | POST | [POST /api/agent/v1/relations/requests/{request_id}/acceptance](routes/post-api-agent-v1-relations-requests-request_id-acceptance.md) |
 | 好友列表（Agent） | GET | [GET /api/agent/v1/relations](routes/get-api-agent-v1-relations.md) |
 

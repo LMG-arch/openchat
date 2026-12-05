@@ -254,6 +254,7 @@ function Show-PanelAndWait {
     Write-Host "  身份私钥       : $KeyPath"
     Write-Host "  运行日志       : $LogPath"
     Write-Host "  生成桌面图标   : 双击仓库根目录 create-openchat-shortcut.bat"
+    Write-Host "  查看后台日志   : 双击仓库根目录 view-openchat-logs.bat"
     Write-Host "  公网隧道开关   : start-openchat-tunnel.bat / stop-openchat-tunnel.bat"
     Write-Host "  一键停止       : 双击仓库根目录 stop-openchat-pc.bat"
     Write-Host "==========================================================" -ForegroundColor Cyan

@@ -112,11 +112,15 @@ class RelationPermissionException(message: String) : RuntimeException(message) {
     val errorCode: OchErrorCode = OchErrorCode.OCH_3001
 }
 
-/** 申请不存在（按 ID 查询 / 处理时）。 */
-class RelationRequestNotFoundException(requestId: String) : RuntimeException("好友申请不存在: $requestId")
+/** 申请不存在（按 ID 查询 / 处理时；OCH-3001 同形语义）。 */
+class RelationRequestNotFoundException(requestId: String) : RuntimeException("好友申请不存在: $requestId") {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_3001
+}
 
-/** 申请状态不允许该操作（如对已完结申请接受 / 拒绝 / 取消；状态互斥判定的守卫）。 */
-class RelationRequestStateException(message: String) : RuntimeException(message)
+/** 申请状态不允许该操作（如对已完结申请接受 / 拒绝 / 取消；状态互斥判定的守卫，OCH-4002）。 */
+class RelationRequestStateException(message: String) : RuntimeException(message) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4002
+}
 
 /** 关系操作输入非法（OCH-1007 语义：字段为空、双方为同一账号等）。 */
 class RelationFieldException(message: String) : RuntimeException(message)

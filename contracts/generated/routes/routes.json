@@ -9,8 +9,8 @@
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 135,
-    "schema_defs": 150
+    "routes": 137,
+    "schema_defs": 151
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1345,6 +1345,17 @@
     },
     {
       "auth": "session",
+      "cli": "relation requests",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的待处理好友申请列表（收到与发出的 pending 申请，只返回调用者自身参与条目，SEC-012）",
+      "path": "/api/app/v1/relations/requests",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
       "cli": "relation accept",
       "ct": "CT-07",
       "fg": "FG-07",
@@ -1373,6 +1384,17 @@
       "idempotent": true,
       "method": "POST",
       "notes": "发起好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）；AC-34 链路",
+      "path": "/api/agent/v1/relations/requests",
+      "surface": "agent"
+    },
+    {
+      "auth": "agent_credential",
+      "cli": "relation requests",
+      "ct": "CT-07",
+      "fg": "FG-07",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "我的待处理好友申请列表（Agent 面，与 App 面同一实现 R06 / CT-21）",
       "path": "/api/agent/v1/relations/requests",
       "surface": "agent"
     },

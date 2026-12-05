@@ -31,6 +31,9 @@ import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
 import openchat.registration.RegistrationPolicy
 import openchat.registration.RegistrationService
+import org.slf4j.LoggerFactory
+
+private val AUTH_ACCESS_LOG = LoggerFactory.getLogger("openchat.server.access")
 
 /**
  * 注册与登录 HTTP 层（FG-02 / FG-03 / CT-02 / CT-03 / AC-19 / AC-34 / D-A-124）。
@@ -170,6 +173,10 @@ private fun Route.authV1(
                             client, listOf("display_name", "username", "device_id"), now,
                         ),
                     )
+                    AUTH_ACCESS_LOG.info(
+                        "[auth] action=register surface=app status=ok account_id={} channel={} request_id={}",
+                        view.accountId, view.registerChannel.name.lowercase(), requestId,
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
@@ -177,6 +184,10 @@ private fun Route.authV1(
                         AccountRegistrationView.serializer(),
                     )
                 } catch (exc: Throwable) {
+                    AUTH_ACCESS_LOG.warn(
+                        "[auth] action=register surface=app status=failed code={}",
+                        carriedCode(exc),
+                    )
                     call.respondMappedError(exc)
                 }
             }
@@ -222,6 +233,10 @@ private fun Route.authV1(
                             client, listOf("username", "device_id"), now,
                         ),
                     )
+                    AUTH_ACCESS_LOG.info(
+                        "[auth] action=login surface=app status=ok account_id={} session_id={} request_id={}",
+                        view.accountId, view.sessionId, requestId,
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
@@ -229,6 +244,10 @@ private fun Route.authV1(
                         HumanLoginView.serializer(),
                     )
                 } catch (exc: Throwable) {
+                    AUTH_ACCESS_LOG.warn(
+                        "[auth] action=login surface=app status=failed code={}",
+                        carriedCode(exc),
+                    )
                     call.respondMappedError(exc)
                 }
             }
@@ -290,6 +309,10 @@ private fun Route.authV1(
                             listOf("source_identifier", "invite_code", "display_name"), now,
                         ),
                     )
+                    AUTH_ACCESS_LOG.info(
+                        "[auth] action=self_register surface=agent status=ok account_id={} request_id={}",
+                        view.accountId, requestId,
+                    )
                     call.respondEnvelope(
                         HttpStatusCode.OK,
                         Meta(requestId = requestId, apiVersion = AUTH_API_VERSION),
@@ -297,6 +320,10 @@ private fun Route.authV1(
                         AccountRegistrationView.serializer(),
                     )
                 } catch (exc: Throwable) {
+                    AUTH_ACCESS_LOG.warn(
+                        "[auth] action=self_register surface=agent status=failed code={}",
+                        carriedCode(exc),
+                    )
                     call.respondMappedError(exc)
                 }
             }

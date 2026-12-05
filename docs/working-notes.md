@@ -14342,4 +14342,11 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `web/console/public/app/app.css`：追加 `<=768px` 手机竖屏底部横向导航与单栏响应式适配并重打包入 `openchat-server.jar`。
 - **实测与合规**：`18094` 隔离实例经 `localhost.run` 公网 HTTPS 实测元数据（`server_id` 一致）、`/console/app/`、公网注册/Bearer 鉴权读资料与 `390×844` 手机竖屏浏览器截图核验全部通过（0 个 console/page/HTTP 错）；`:relay:server:test` + `:relay:client:test` **29 / 0**（含 `OfficialRelayOptionalTest`）、回归守卫 **139 / 139** 全绿、`CK-13` 1070 文件零命中、`CK-08` 728 文件零命中；测试后停机并清理全部临时资源。
 - **D-A-536 合并哈希补记**：`feature/T-P8-08-d-a536-tunnel-penetration` 经 `--no-ff` 合回 `develop`，合并提交 **`cb46c00`**（功能与脚本 `08448ef`、文档与验证证据 `a8cee07`）。工作树零未提交。
+
+### D-A-537 实测交接：后台脱密访问日志、一键查看器与好友申请轮询闭环（2026-12-05）
+
+- **解决两项用户实操反馈**：
+  1. **后台看不到注册与操作日志**：在 `AuthRoutes.kt` / `WriteRoutes.kt` 接入 `openchat.server.access` 输出单行脱密 `[auth]` / `[write]` 日志（只含动作、状态、`account_id`/`session_id`/`endpoint`/`seq`/`request_id`，绝不记录用户名/口令/令牌明文）；同步将 `RelationRequestNotFoundException`/`RelationRequestStateException` 修正为 `OCH-3001`/`OCH-4002`；新增根目录 `view-openchat-logs.bat` 与 `deploy/windows/view-logs.ps1` 实时追踪日志，并在 `start-local.ps1` 就绪面板展示入口。
+  2. **好友申请发送后对方收不到**：按 `CHG-028` 新增 `GET /api/app/v1/relations/requests` 与 `GET /api/agent/v1/relations/requests`（含 `RelationRequestList` 与双向显示名字段及 `relation requests` CLI，145 份契约生成物字节一致）；服务端补全待处理收发列表与显示名；桌面/手机 Web（`web/console/public/app/`）新增 3.5 秒后台轮询、左栏「通讯录」红点角标与「收到的好友申请（N）」一键「同意」操作。
+- **实测与合规**：`RelationRequestsAndAccessLogTest` + `P6TestSuiteTest`（6/6）通过；重打 `:server:jvm:jar` 后在 `18095` 隔离实例经真实 Edge CDP 实测 Alice/Bob 注册、发起申请、Bob 自动亮起红点并一键同意成好友，日志核验精确命中注册/写流水且零明文口令泄露，`view-openchat-logs.bat -NoFollow -NoPause` 正常输出（测试后已停服删净临时目录）；同步 `docs/privacy-exemptions.json`（行 117）、`test_openapi_operation_id_unique_guard.py`（137）与 `test_biz_cli_families.py` 后，12 个定向模块 113/113 通过，`openchatctl dev check` **13 阶段全绿**（997/0、CT 23/0、`CK-08` 729 文件零命中、`CK-13` 1076 文件零命中）。代码提交 **`218fe44`**。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
