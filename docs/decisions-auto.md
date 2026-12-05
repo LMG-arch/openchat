@@ -6509,3 +6509,12 @@
   3. `SqliteDatabase` 增加 `withConnectionLock` 与基于 `writeLock + transactionDepth` 的 SQLite `SAVEPOINT` 嵌套事务，并用 `withConnectionLock` 保护 `createConsistentSnapshot`（`VACUUM INTO` 与版本核对）、`AgentCredentialService.touchLastUsed`、`PushTokenService.markRejected` 与 `AuthRoutes` 匿名认证写段。
 - **依据**：AC-13 / FR-GOV-005 封禁即时生效、H07 吊销断链、计划书 4.2 事务原子性与规格 10.11 在线快照一致性；冻结基线零改动。
 - **验证**：先红 `da532-target-red.log`（`SqliteNestedTransactionAndSnapshotLockTest` 2/2 失败 + `BanLoginAndWsInvalidationHardeningTest` 3/3 失败，`RED_EXIT=1`）；修复后定向与回归 `da532-target-green.log` **36 / 0** 全绿（`TARGET_GREEN_EXIT=0`）；13 阶段门禁 `da532-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**（skipped=1）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **720** 文件、CK-13 扫描 **1054** 文件零命中、CK-14 OK）。
+
+## D-A-533 Windows 电脑端一键启动与停止程序交付（2026-12-05）
+- **背景**：仓库仅提供管理员权重的 Windows 服务安装脚本 `deploy/windows/install-service.ps1`，用户需要在桌面/命令行环境零前置手工配置一键拉起本地完整电脑端服务与 Web 控制台。
+- **决定**（零契约 / 零路由 / 零字段 / 零错误码改动，严守 `CK-13` 与 `CFG-04` 密钥隔离）：
+  1. 新增 `start-openchat-pc.bat` 与 `stop-openchat-pc.bat`（纯 ASCII 包装层，委托 PowerShell 脚本执行）；
+  2. 新增 `deploy/windows/start-local.ps1` 与 `deploy/windows/stop-local.ps1`（UTF-8 with BOM）：自动定位 JDK 21 与 `server/jvm/build/libs/openchat-server.jar`，默认在仓外同级目录 `../openchat-local-run`（数据区 `data/`、密钥区 `secrets/identity-key.pem`、配置 `openchat.env`、PID `openchat.pid`）初始化全部 31 项必填 `OCH_*` 变量并临时通过 JDK 生成 EC P-256 身份私钥；
+  3. 后台启动服务端后轮询 `/api/server/v1/metadata` 探活，支持首次交互/传参初始化管理员账号（`/api/app/v1/auth/registrations` + `.admin-initialized`），防重复启动并自动打开 `/console/` Web 控制台；`stop-local.ps1` 验证命令行包含 `openchat-server.jar` 后优雅停止并清理 PID（完整保留 `data/`）。
+- **依据**：规格 10.16（密钥与数据根目录隔离）、CFG-04、H08 管理员口令通道；冻结基线零改动。
+- **验证**：以最新 D-A-532 重打包 `openchat-server.jar` 在隔离目录与端口 `18091` 实测全链路：首次启动 `FIRST_START_EXIT=0`、`secrets/identity-key.pem` 隔离在 `data/` 之外、`GET /api/server/v1/metadata` 200 OK、`GET /console/` 200 OK（含前端 HTML）、`POST /api/admin/v1/sessions` 登录签发 `admin_token` 200 OK；二次启动防重复命中 `PID_UNCHANGED=True`（`EXIT=0`）；一键停止 `STOP_EXIT=0`、`PID_REMOVED=True`、`PROC_DEAD=True`、`PORT_CLOSED=True`；`CK-13` 扫描 **1058** 文件零命中、`CK-08` 720 文件通过、隐私/发布守卫 **30 / 0** 通过。

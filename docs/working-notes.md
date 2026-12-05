@@ -14310,5 +14310,11 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `server/persistence-sqlite/.../SqliteDatabase.kt`、`PushTokenService.kt`、`AuthRoutes.kt`：增加 `withConnectionLock` 与基于 `writeLock + transactionDepth` 的 `SAVEPOINT` 嵌套事务，消除内层提前 `commit()` 与 `VACUUM INTO` / 异步写并发冲突。
   - 验证结果：先红 `da532-target-red.log`（5/5 失败，`RED_EXIT=1`）→ 修复后定向与相关回归 `da532-target-green.log` **36 / 0** 全绿。
 - **门禁**：`da532-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**（skipped=1）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **720** 文件、CK-13 扫描 **1054** 文件零命中、CK-14 OK）。
-- **D-A-532 合并哈希补记**：`feature/T-P8-08-d-a532-server-ban-bus-sqlite` 经 `--no-ff` 合回 `develop`，合并提交 **`1e4f283`**（实现与判据 `aca450c`、决策与门禁证据 `93e321a`）。工作树零未提交。
+- **D-A-532 合并哈希补记**：`feature/T-P8-08-d-a532-server-ban-bus-sqlite` 经 `--no-ff` 合回 `develop`，合并提交 **`1e4f283`**（实现与判据 `aca450c`、决策与门禁证据 `93e321a`；另有补记合并提交 `d816d68`）。工作树零未提交。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-05 D-A-533 Windows 电脑端一键启动与停止程序收口
+- **新增产物**：`start-openchat-pc.bat`、`stop-openchat-pc.bat`、`deploy/windows/start-local.ps1`、`deploy/windows/stop-local.ps1`（PS1 含 UTF-8 BOM）。
+- **核心能力**：仓外目录 `../openchat-local-run` 自动初始化 `data/`、`secrets/identity-key.pem`（EC P-256）、31 项必备 `OCH_*` 配置与管理员口令注册，自动探活并打开 `/console/` Web 控制台，内置防重复启动与进程命令行校验优雅停机。
+- **实测与合规**：重打包含 D-A-532 修复的 `openchat-server.jar` 后在隔离端口 `18091` 完成全链路实测（首次启动/文件隔离/元数据/`/console/`/管理员登录/二次防重/停机全部通过）；`CK-13` 扫描 **1058** 文件零命中、`CK-08` 720 文件通过、守卫与文档单测 **30 / 0** 通过。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
