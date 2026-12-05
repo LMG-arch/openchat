@@ -122,33 +122,35 @@ private fun Route.authV1(
                     val now = UtcClock.now()
                     val endpoint = "POST $apiPath/auth/registrations"
                     val view = try {
-                        val outcome = registration.registerHuman(
-                            displayName = body.displayName,
-                            username = body.username,
-                            password = body.password,
-                            hashParams = passwordHashParams,
-                            actorType = DomainActorType.HUMAN,
-                            now = now,
-                        )
-                        val session = body.deviceId?.let { deviceId ->
-                            sessions.issue(outcome.accountId, deviceId, limits.sessionTtlSeconds, now)
+                        db.withConnectionLock {
+                            val outcome = registration.registerHuman(
+                                displayName = body.displayName,
+                                username = body.username,
+                                password = body.password,
+                                hashParams = passwordHashParams,
+                                actorType = DomainActorType.HUMAN,
+                                now = now,
+                            )
+                            val session = body.deviceId?.let { deviceId ->
+                                sessions.issue(outcome.accountId, deviceId, limits.sessionTtlSeconds, now)
+                            }
+                            val account = accounts.byId(outcome.accountId)
+                            AccountRegistrationView(
+                                accountId = account.accountId,
+                                actorType = contractActorType(account.actorType),
+                                registerChannel = contractChannel(account.registerChannel),
+                                displayName = profiles.byId(account.accountId).displayName,
+                                createdAt = account.createdAt,
+                                deviceSession = session?.let { issued ->
+                                    IssuedDeviceSessionView(
+                                        sessionId = issued.session.sessionId,
+                                        accessToken = issued.accessToken,
+                                        refreshToken = issued.refreshToken,
+                                        expiresAt = issued.session.expiresAt,
+                                    )
+                                },
+                            )
                         }
-                        val account = accounts.byId(outcome.accountId)
-                        AccountRegistrationView(
-                            accountId = account.accountId,
-                            actorType = contractActorType(account.actorType),
-                            registerChannel = contractChannel(account.registerChannel),
-                            displayName = profiles.byId(account.accountId).displayName,
-                            createdAt = account.createdAt,
-                            deviceSession = session?.let { issued ->
-                                IssuedDeviceSessionView(
-                                    sessionId = issued.session.sessionId,
-                                    accessToken = issued.accessToken,
-                                    refreshToken = issued.refreshToken,
-                                    expiresAt = issued.session.expiresAt,
-                                )
-                            },
-                        )
                     } catch (exc: Throwable) {
                         recordFailureAuditQuietly(
                             db,
@@ -190,15 +192,17 @@ private fun Route.authV1(
                     val now = UtcClock.now()
                     val endpoint = "POST $apiPath/auth/sessions"
                     val view = try {
-                        val accountId = passwords.verify(body.username, body.password)
-                        val issued = sessions.issue(accountId, body.deviceId, limits.sessionTtlSeconds, now)
-                        HumanLoginView(
-                            accountId = accountId,
-                            sessionId = issued.session.sessionId,
-                            accessToken = issued.accessToken,
-                            refreshToken = issued.refreshToken,
-                            expiresAt = issued.session.expiresAt,
-                        )
+                        db.withConnectionLock {
+                            val accountId = passwords.verify(body.username, body.password)
+                            val issued = sessions.issue(accountId, body.deviceId, limits.sessionTtlSeconds, now)
+                            HumanLoginView(
+                                accountId = accountId,
+                                sessionId = issued.session.sessionId,
+                                accessToken = issued.accessToken,
+                                refreshToken = issued.refreshToken,
+                                expiresAt = issued.session.expiresAt,
+                            )
+                        }
                     } catch (exc: Throwable) {
                         recordFailureAuditQuietly(
                             db,
@@ -242,28 +246,30 @@ private fun Route.authV1(
                     val now = UtcClock.now()
                     val endpoint = "POST $apiPath/self-registration/registrations"
                     val view = try {
-                        val outcome = registration.registerAgentSelf(
-                            sourceIdentifier = body.sourceIdentifier,
-                            inviteCode = body.inviteCode,
-                            displayName = body.displayName,
-                            actorType = DomainActorType.AI,
-                            credentialTtlSeconds = limits.credentialTtlSeconds,
-                            credentialMaxPerAccount = limits.credentialMaxPerAccount,
-                            now = now,
-                        )
-                        val account = accounts.byId(outcome.accountId)
-                        AccountRegistrationView(
-                            accountId = account.accountId,
-                            actorType = contractActorType(account.actorType),
-                            registerChannel = contractChannel(account.registerChannel),
-                            displayName = profiles.byId(account.accountId).displayName,
-                            createdAt = account.createdAt,
-                            credential = IssuedAgentCredential(
-                                credentialId = outcome.credentialId,
-                                token = outcome.credentialToken,
-                                expiresAt = credentialsExpiryOf(credentialId = outcome.credentialId, db = db),
-                            ),
-                        )
+                        db.withConnectionLock {
+                            val outcome = registration.registerAgentSelf(
+                                sourceIdentifier = body.sourceIdentifier,
+                                inviteCode = body.inviteCode,
+                                displayName = body.displayName,
+                                actorType = DomainActorType.AI,
+                                credentialTtlSeconds = limits.credentialTtlSeconds,
+                                credentialMaxPerAccount = limits.credentialMaxPerAccount,
+                                now = now,
+                            )
+                            val account = accounts.byId(outcome.accountId)
+                            AccountRegistrationView(
+                                accountId = account.accountId,
+                                actorType = contractActorType(account.actorType),
+                                registerChannel = contractChannel(account.registerChannel),
+                                displayName = profiles.byId(account.accountId).displayName,
+                                createdAt = account.createdAt,
+                                credential = IssuedAgentCredential(
+                                    credentialId = outcome.credentialId,
+                                    token = outcome.credentialToken,
+                                    expiresAt = credentialsExpiryOf(credentialId = outcome.credentialId, db = db),
+                                ),
+                            )
+                        }
                     } catch (exc: Throwable) {
                         recordFailureAuditQuietly(
                             db,

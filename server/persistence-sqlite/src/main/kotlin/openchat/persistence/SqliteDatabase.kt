@@ -52,30 +52,68 @@ class SqliteDatabase private constructor(
     val writeLock: java.util.concurrent.locks.ReentrantLock =
         java.util.concurrent.locks.ReentrantLock(true)
 
+    private var transactionDepth: Int = 0
+
+    /**
+     * 在共享 JDBC 连接锁 [writeLock] 保护下执行同步读写，防止在并发写事务
+     * 开启（`autoCommit = false`）期间交错执行语句或触发 `VACUUM INTO` 冲突。
+     */
+    fun <T> withConnectionLock(block: (Connection) -> T): T {
+        writeLock.lock()
+        try {
+            return block(connection)
+        } finally {
+            writeLock.unlock()
+        }
+    }
+
     /**
      * 单连接事务作用域（计划书 4.2 第 6 步：业务表、source、序号与审计同事务写入）。
-     * 进入时关闭自动提交，正常返回提交、异常回滚并原样上抛，退出恢复原自动提交状态。
-     * 块内经 [connection] 写入的所有语句要么全部生效要么全部丢弃（部分失败不得产生
-     * 部分可见状态，手册 2.7）；整个作用域持有 [writeLock]，并发事务按序排队。
+     * 最外层关闭自动提交，正常返回提交、异常回滚并原样上抛，退出恢复原自动提交状态；
+     * 若在同一线程内发生嵌套调用，则基于 SQLite `SAVEPOINT` 隔离内层回滚而不提前提交外层事务。
      */
     fun <T> transaction(block: (Connection) -> T): T {
         writeLock.lock()
         try {
-            val previousAutoCommit = connection.autoCommit
-            connection.autoCommit = false
+            if (transactionDepth == 0) {
+                val previousAutoCommit = connection.autoCommit
+                connection.autoCommit = false
+                transactionDepth = 1
+                try {
+                    val result = block(connection)
+                    connection.commit()
+                    return result
+                } catch (exc: Throwable) {
+                    try {
+                        connection.rollback()
+                    } catch (rollbackExc: SQLException) {
+                        exc.addSuppressed(rollbackExc)
+                    }
+                    throw exc
+                } finally {
+                    transactionDepth = 0
+                    connection.autoCommit = previousAutoCommit
+                }
+            }
+            val savepointName = "och_sp_$transactionDepth"
+            connection.createStatement().use { st -> st.execute("SAVEPOINT $savepointName") }
+            transactionDepth += 1
             try {
                 val result = block(connection)
-                connection.commit()
+                connection.createStatement().use { st -> st.execute("RELEASE SAVEPOINT $savepointName") }
                 return result
             } catch (exc: Throwable) {
                 try {
-                    connection.rollback()
+                    connection.createStatement().use { st ->
+                        st.execute("ROLLBACK TO SAVEPOINT $savepointName")
+                        st.execute("RELEASE SAVEPOINT $savepointName")
+                    }
                 } catch (rollbackExc: SQLException) {
                     exc.addSuppressed(rollbackExc)
                 }
                 throw exc
             } finally {
-                connection.autoCommit = previousAutoCommit
+                transactionDepth -= 1
             }
         } finally {
             writeLock.unlock()
@@ -142,8 +180,10 @@ class SqliteDatabase private constructor(
         }
         val escaped = snapshotFile.toString().replace("'", "''")
         try {
-            connection.createStatement().use { statement ->
-                statement.execute("VACUUM INTO '$escaped'")
+            withConnectionLock { conn ->
+                conn.createStatement().use { statement ->
+                    statement.execute("VACUUM INTO '$escaped'")
+                }
             }
         } catch (exc: SQLException) {
             throw PersistenceException(
@@ -157,7 +197,7 @@ class SqliteDatabase private constructor(
 
     /** 快照校验：integrity_check 通过、迁移版本与源库一致、大小与 sha256 可复现。 */
     private fun verifySnapshot(snapshotFile: java.nio.file.Path): SnapshotResult {
-        val version = schemaVersion()
+        val version = withConnectionLock { schemaVersion() }
         try {
             DriverManager.getConnection("jdbc:sqlite:${snapshotFile.toAbsolutePath()}").use { snapshot ->
                 snapshot.createStatement().use { statement ->

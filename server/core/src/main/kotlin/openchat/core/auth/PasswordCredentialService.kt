@@ -68,6 +68,7 @@ class PasswordCredentialService(private val db: SqliteDatabase) {
         if (account.status == AccountStatus.DEACTIVATED) {
             throw CredentialDeactivatedException("账号已注销，登录拒绝: $accountId")
         }
+        requireAccountNotBanned(db, accountId)
         return accountId
     }
 

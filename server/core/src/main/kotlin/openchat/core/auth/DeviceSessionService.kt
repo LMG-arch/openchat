@@ -29,6 +29,7 @@ class DeviceSessionService(private val db: SqliteDatabase) {
     ): IssuedDeviceSession {
         require(deviceId.isNotBlank()) { "device_id 不能为空（OCH-1007）" }
         require(sessionTtlSeconds > 0) { "session TTL 必须为正整数（CFG-07：禁止永不过期兜底）" }
+        requireAccountNotBanned(db, accountId)
         val sessionId = UuidV7.generate()
         val accessToken = newToken()
         val refreshToken = newToken()
@@ -59,6 +60,7 @@ class DeviceSessionService(private val db: SqliteDatabase) {
             ?: throw InvalidCredentialsException("刷新令牌无效")
         if (current.revokedAt != null) throw SessionRevokedException(current.sessionId)
         if (now > current.expiresAt) throw SessionExpiredException(current.sessionId)
+        requireAccountNotBanned(db, current.accountId)
         val accessToken = newToken()
         val newRefreshToken = newToken()
         db.connection.prepareStatement(
@@ -84,6 +86,7 @@ class DeviceSessionService(private val db: SqliteDatabase) {
             ?: throw InvalidCredentialsException("访问令牌无效")
         if (session.revokedAt != null) throw SessionRevokedException(session.sessionId)
         if (now > session.expiresAt) throw SessionExpiredException(session.sessionId)
+        requireAccountNotBanned(db, session.accountId)
         return session
     }
 
