@@ -1,0 +1,372 @@
+﻿<#
+.SYNOPSIS
+openchat 电脑端一键启动脚本（本地后台运行 openchat-server.jar 并自动拉起 Web 控制台）。
+
+.DESCRIPTION
+自动定位 JDK 21 与 server/jvm/build/libs/openchat-server.jar，在仓外隔离目录初始化
+data / secrets / openchat.env 与 EC P-256 身份私钥，后台启动服务并完成健康探活、
+可选的首次管理员账号初始化，最后在默认浏览器打开统一 Web 控制台。
+#>
+[CmdletBinding()]
+param(
+    [int]$Port = 18080,
+    [string]$RunDir = "",
+    [string]$AdminAccount = "admin",
+    [string]$AdminPassword = "",
+    [switch]$NoBrowser,
+    [switch]$SkipAdminInit,
+    [switch]$NoPause
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Resolve-Java21 {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($env:JAVA_HOME) {
+        $candidates.Add((Join-Path $env:JAVA_HOME "bin\java.exe"))
+    }
+    if ($env:OPENCHATCTL_JAVA_HOME) {
+        $candidates.Add((Join-Path $env:OPENCHATCTL_JAVA_HOME "bin\java.exe"))
+    }
+    if (Test-Path "D:\tools\jdk21") {
+        Get-ChildItem "D:\tools\jdk21" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $candidates.Add((Join-Path $_.FullName "bin\java.exe"))
+        }
+    }
+    if ($env:ProgramFiles) {
+        $adoptium = Join-Path $env:ProgramFiles "Eclipse Adoptium"
+        if (Test-Path $adoptium) {
+            Get-ChildItem $adoptium -Directory -Filter "jdk-21*" -ErrorAction SilentlyContinue | ForEach-Object {
+                $candidates.Add((Join-Path $_.FullName "bin\java.exe"))
+            }
+        }
+    }
+    $cmdJava = Get-Command "java.exe" -ErrorAction SilentlyContinue
+    if ($cmdJava) {
+        $candidates.Add($cmdJava.Source)
+    }
+
+    foreach ($exe in ($candidates | Select-Object -Unique)) {
+        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { continue }
+        $verOut = (& cmd /c "`"$exe`" -version 2>&1") -join "`n"
+        if ($verOut -match 'version\s+"(\d+)') {
+            $major = [int]$Matches[1]
+            if ($major -ge 21) {
+                return $exe
+            }
+        }
+    }
+    throw "未找到 JDK 21+（请安装 Temurin JDK 21 或设置 JAVA_HOME 后重试）。"
+}
+
+function Test-ServerAlive {
+    param([int]$CheckPort)
+    try {
+        $req = Invoke-WebRequest -Uri "http://127.0.0.1:$CheckPort/api/server/v1/metadata" `
+            -Method Get -Headers @{ "X-Openchat-Api-Version" = "v1" } -TimeoutSec 2 -UseBasicParsing
+        return ($req.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
+function Ensure-EcPrivateKey {
+    param([string]$JavaExe, [string]$KeyPath, [string]$TmpDir)
+    if (Test-Path -LiteralPath $KeyPath) { return }
+    $javaFile = Join-Path $TmpDir "GenEcKeyLocal.java"
+    $beginTag = ("-" * 5) + "BEGIN PRIVATE KEY" + ("-" * 5)
+    $endTag = ("-" * 5) + "END PRIVATE KEY" + ("-" * 5)
+    $src = @"
+import java.nio.file.*;
+import java.security.*;
+import java.security.spec.*;
+import java.util.*;
+public class GenEcKeyLocal {
+  public static void main(String[] args) throws Exception {
+    KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+    kpg.initialize(new ECGenParameterSpec("secp256r1"));
+    KeyPair kp = kpg.generateKeyPair();
+    String b64 = Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(kp.getPrivate().getEncoded());
+    String pem = "$beginTag\n" + b64 + "\n$endTag\n";
+    Files.writeString(Path.of(args[0]), pem);
+  }
+}
+"@
+    try {
+        Set-Content -LiteralPath $javaFile -Value $src -Encoding ASCII
+        & $JavaExe $javaFile $KeyPath
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $KeyPath)) {
+            throw "EC P-256 身份私钥生成失败，退出码：$LASTEXITCODE"
+        }
+    } finally {
+        Remove-Item -LiteralPath $javaFile -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-LanIpv4Addresses {
+    try {
+        Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.IPAddress -ne "127.0.0.1" -and
+                -not $_.IPAddress.StartsWith("169.254.") -and
+                $_.AddressState -eq "Preferred"
+            } |
+            Select-Object -ExpandProperty IPAddress -Unique
+    } catch {
+        @()
+    }
+}
+
+function Show-PanelAndWait {
+    param(
+        [int]$ActivePort,
+        [string]$RunPath,
+        [string]$DataPath,
+        [string]$KeyPath,
+        [string]$LogPath,
+        [string]$AdminName,
+        [bool]$OpenBrowser,
+        [bool]$PauseAtEnd
+    )
+    $consoleUrl = "http://127.0.0.1:$ActivePort/console/"
+    $metaUrl = "http://127.0.0.1:$ActivePort/api/server/v1/metadata"
+    $lanIps = @(Get-LanIpv4Addresses)
+
+    Write-Host ""
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    Write-Host "  openchat 电脑端服务已就绪" -ForegroundColor Green
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    Write-Host "  Web 控制台地址 : $consoleUrl"
+    Write-Host "  服务端元数据   : $metaUrl"
+    foreach ($ip in $lanIps) {
+        Write-Host "  局域网/手机接入: http://${ip}:$ActivePort"
+    }
+    Write-Host "  管理员账号名   : $AdminName"
+    Write-Host "  运行目录       : $RunPath"
+    Write-Host "  数据目录       : $DataPath"
+    Write-Host "  身份私钥       : $KeyPath"
+    Write-Host "  运行日志       : $LogPath"
+    Write-Host "  一键停止       : 双击仓库根目录 stop-openchat-pc.bat"
+    Write-Host "==========================================================" -ForegroundColor Cyan
+
+    if ($OpenBrowser) {
+        try { Start-Process $consoleUrl } catch { }
+    }
+    if ($PauseAtEnd -and [Environment]::UserInteractive) {
+        Write-Host ""
+        Read-Host "按 Enter 键关闭此引导窗口（服务将继续在后台运行）" | Out-Null
+    }
+}
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+if ([string]::IsNullOrWhiteSpace($RunDir)) {
+    $RunDir = Join-Path (Split-Path $RepoRoot -Parent) "openchat-local-run"
+}
+$JarPath = Join-Path $RepoRoot "server\jvm\build\libs\openchat-server.jar"
+if (-not (Test-Path -LiteralPath $JarPath)) {
+    throw "未找到服务端构建产物：$JarPath（请先在仓库目录执行 gradle :server:jvm:jar）"
+}
+
+$JavaExe = Resolve-Java21
+$DataDir = Join-Path $RunDir "data"
+$SecretsDir = Join-Path $RunDir "secrets"
+$LogsDir = Join-Path $RunDir "logs"
+$TmpDir = Join-Path $RunDir "tmp"
+$KeyPath = Join-Path $SecretsDir "identity-key.pem"
+$EnvFile = Join-Path $RunDir "openchat.env"
+$PidFile = Join-Path $RunDir "openchat.pid"
+$AdminFlagFile = Join-Path $RunDir ".admin-initialized"
+$OutLog = Join-Path $LogsDir "server.out.log"
+$ErrLog = Join-Path $LogsDir "server.err.log"
+
+New-Item -ItemType Directory -Force -Path $RunDir, $DataDir, $SecretsDir, $LogsDir, $TmpDir | Out-Null
+
+# 若 openchat.env 已存在，以其中的配置为准，否则按当前参数初始化
+if (-not (Test-Path -LiteralPath $EnvFile)) {
+    Ensure-EcPrivateKey -JavaExe $JavaExe -KeyPath $KeyPath -TmpDir $TmpDir
+    $envLines = @(
+        "# openchat local desktop quickstart configuration (auto-generated)"
+        "OCH_DATA_DIR=$DataDir"
+        "OCH_SERVER_BASE_URL=http://127.0.0.1:$Port"
+        "OCH_SERVER_DISPLAY_NAME=openchat-local"
+        "OCH_SERVER_IDENTITY_KEY_PATH=$KeyPath"
+        "OCH_MEDIA_MAX_FILE_BYTES=20971520"
+        "OCH_MEDIA_MAX_VOICE_SECONDS=60"
+        "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT=1073741824"
+        "OCH_CONTENT_MAX_MOMENT_CHARS=2000"
+        "OCH_CONTENT_MAX_MOMENT_IMAGES=9"
+        "OCH_REG_SELF_ENABLED=false"
+        "OCH_REG_DAILY_QUOTA_PER_SOURCE=100"
+        "OCH_REG_RATE_LIMIT_PER_SOURCE=30/60"
+        "OCH_LIMIT_RETRY_AFTER_SECONDS=5"
+        "OCH_LIMIT_REQUESTS_PER_MINUTE=600"
+        "OCH_AUDIT_SOURCE_TAG_ENABLED=true"
+        "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS=86400"
+        "OCH_PAGINATION_DEFAULT_LIMIT=30"
+        "OCH_PAGINATION_MAX_LIMIT=200"
+        "OCH_MESSAGE_RECALL_WINDOW_SECONDS=120"
+        "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS=5000"
+        "OCH_WS_HEARTBEAT_SECONDS=30"
+        "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS=86400"
+        "OCH_EVENT_PULL_MAX_COUNT=200"
+        "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT=5"
+        "OCH_GROUP_MAX_MEMBERS=100"
+        "OCH_GROUP_MAX_PER_ACCOUNT=50"
+        "OCH_LOG_LEVEL=info"
+        "OCH_FEDERATION_DISABLED_NOTICE_ENABLED=true"
+        "OCH_PASSWORD_HASH_PARAMS=210000/16/256"
+        "OCH_SESSION_EXPIRES_SECONDS=2592000"
+        "OCH_CREDENTIAL_MAX_PER_ACCOUNT=10"
+        "OCH_ADMIN_INITIAL_ACCOUNT=$AdminAccount"
+    )
+    Set-Content -LiteralPath $EnvFile -Value $envLines -Encoding UTF8
+} else {
+    Ensure-EcPrivateKey -JavaExe $JavaExe -KeyPath $KeyPath -TmpDir $TmpDir
+}
+
+$envMap = [ordered]@{}
+foreach ($raw in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
+    $line = $raw.Trim()
+    if ($line.Length -eq 0 -or $line.StartsWith("#")) { continue }
+    $idx = $line.IndexOf("=")
+    if ($idx -le 0) { continue }
+    $k = $line.Substring(0, $idx).Trim()
+    $v = $line.Substring($idx + 1).Trim()
+    $envMap[$k] = $v
+}
+
+$EffectivePort = $Port
+if ($envMap.Contains("OCH_SERVER_BASE_URL")) {
+    try {
+        $uri = [System.Uri]$envMap["OCH_SERVER_BASE_URL"]
+        if ($uri.Port -gt 0) { $EffectivePort = $uri.Port }
+    } catch { }
+}
+$EffectiveAdmin = if ($envMap.Contains("OCH_ADMIN_INITIAL_ACCOUNT") -and $envMap["OCH_ADMIN_INITIAL_ACCOUNT"]) {
+    $envMap["OCH_ADMIN_INITIAL_ACCOUNT"]
+} else {
+    $AdminAccount
+}
+$EffectiveData = if ($envMap.Contains("OCH_DATA_DIR")) { $envMap["OCH_DATA_DIR"] } else { $DataDir }
+$EffectiveKey = if ($envMap.Contains("OCH_SERVER_IDENTITY_KEY_PATH")) { $envMap["OCH_SERVER_IDENTITY_KEY_PATH"] } else { $KeyPath }
+
+# 防重复启动：PID 存活或端口已探活即直接提示并返回 0
+if (Test-Path -LiteralPath $PidFile) {
+    $pidText = (Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $existingPid = 0
+    if ($pidText -and [int]::TryParse($pidText.Trim(), [ref]$existingPid)) {
+        $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $existingPid" -ErrorAction SilentlyContinue
+        if ($procInfo -and $procInfo.CommandLine -match "openchat-server\.jar") {
+            Write-Host "[openchat] 检测到服务已在运行 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
+            Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
+                -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
+                -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
+            exit 0
+        }
+    }
+    Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
+}
+
+if (Test-ServerAlive -CheckPort $EffectivePort) {
+    Write-Host "[openchat] 检测到端口 $EffectivePort 已存在存活的 openchat 服务，跳过重复启动。" -ForegroundColor Yellow
+    Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
+        -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
+        -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
+    exit 0
+}
+
+# 将配置加载至当前进程环境，子进程 java.exe 自动继承，不污染系统环境变量
+foreach ($k in $envMap.Keys) {
+    [Environment]::SetEnvironmentVariable($k, $envMap[$k], "Process")
+}
+[Environment]::SetEnvironmentVariable("TEMP", $TmpDir, "Process")
+[Environment]::SetEnvironmentVariable("TMP", $TmpDir, "Process")
+
+Write-Host "[openchat] 正在启动本地服务端 ($JavaExe)..." -ForegroundColor Cyan
+$proc = Start-Process -FilePath $JavaExe -ArgumentList @("-jar", $JarPath) `
+    -WorkingDirectory $RunDir `
+    -RedirectStandardOutput $OutLog `
+    -RedirectStandardError $ErrLog `
+    -WindowStyle Hidden -PassThru
+Set-Content -LiteralPath $PidFile -Value $proc.Id -Encoding ASCII
+
+$alive = $false
+for ($i = 1; $i -le 25; $i++) {
+    if ($proc.HasExited) {
+        Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
+        Write-Host "[openchat] 服务端进程意外退出（ExitCode=$($proc.ExitCode)）。错误日志如下：" -ForegroundColor Red
+        if (Test-Path -LiteralPath $ErrLog) { Get-Content -LiteralPath $ErrLog -Tail 40 }
+        if (Test-Path -LiteralPath $OutLog) { Get-Content -LiteralPath $OutLog -Tail 20 }
+        exit 1
+    }
+    if (Test-ServerAlive -CheckPort $EffectivePort) {
+        $alive = $true
+        break
+    }
+    Start-Sleep -Seconds 1
+}
+
+if (-not $alive) {
+    Write-Host "[openchat] 25 秒内未能探活 http://127.0.0.1:$EffectivePort/api/server/v1/metadata，请检查日志：$OutLog" -ForegroundColor Red
+    if (Test-Path -LiteralPath $ErrLog) { Get-Content -LiteralPath $ErrLog -Tail 30 }
+    if (Test-Path -LiteralPath $OutLog) { Get-Content -LiteralPath $OutLog -Tail 30 }
+    exit 1
+}
+
+# 首次初始化管理员账号口令（经 /api/app/v1/auth/registrations 标准注册，H08 只用既有账号口令通道）
+if (-not $SkipAdminInit -and -not (Test-Path -LiteralPath $AdminFlagFile)) {
+    $plainPass = $AdminPassword
+    if ([string]::IsNullOrEmpty($plainPass) -and (-not $NoPause) -and [Environment]::UserInteractive) {
+        Write-Host ""
+        Write-Host "[首次初始化] 请为管理员账号 '$EffectiveAdmin' 设置登录口令（至少 8 位；直接回车跳过，稍后自行注册）：" -ForegroundColor Yellow
+        $sec = Read-Host -Prompt "管理员口令" -AsSecureString
+        if ($sec -and $sec.Length -gt 0) {
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+            try { $plainPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) } finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($plainPass)) {
+        $bodyObj = [ordered]@{
+            display_name = "Local Admin"
+            username = $EffectiveAdmin
+            password = $plainPass
+            device_id = "pc-quickstart"
+        }
+        $bodyJson = $bodyObj | ConvertTo-Json -Compress
+        $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
+        $headers = @{
+            "X-Openchat-Api-Version" = "v1"
+            "X-Openchat-Idempotency-Key" = "quickstart-admin-" + ([guid]::NewGuid().ToString("N"))
+        }
+        try {
+            $null = Invoke-RestMethod -Uri "http://127.0.0.1:$EffectivePort/api/app/v1/auth/registrations" `
+                -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bodyBytes -TimeoutSec 10
+            Set-Content -LiteralPath $AdminFlagFile -Value "initialized:$EffectiveAdmin" -Encoding ASCII
+            Write-Host "[openchat] 管理员账号 '$EffectiveAdmin' 初始化完成，可用于登录 Web 控制台。" -ForegroundColor Green
+        } catch [System.Net.WebException] {
+            $status = 0
+            if ($_.Exception.Response) {
+                $status = [int]$_.Exception.Response.StatusCode
+            }
+            if ($status -eq 409) {
+                Set-Content -LiteralPath $AdminFlagFile -Value "already-exists:$EffectiveAdmin" -Encoding ASCII
+                Write-Host "[openchat] 管理员账号 '$EffectiveAdmin' 已存在于库中，保留既有口令。" -ForegroundColor Yellow
+            } else {
+                $errDetail = ""
+                if ($_.Exception.Response) {
+                    $sr = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                    $errDetail = $sr.ReadToEnd()
+                }
+                Write-Host "[openchat] 警告：初始化管理员账号未完成 (HTTP $status)：$errDetail" -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
+Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
+    -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
+    -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
+exit 0
