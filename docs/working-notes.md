@@ -14319,3 +14319,11 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **实测与合规**：重打包含 D-A-532 修复的 `openchat-server.jar` 后在隔离端口 `18091` 完成全链路实测（首次启动/文件隔离/元数据/`/console/`/管理员登录/二次防重/停机全部通过）；`CK-13` 扫描 **1058** 文件零命中、`CK-08` 720 文件通过、守卫与文档单测 **30 / 0** 通过。
 - **D-A-533 合并哈希补记**：`feature/T-P8-08-d-a533-pc-quickstart` 经 `--no-ff` 合回 `develop`，合并提交 **`b9037a8`**（启动脚本 `9b2e866`、决策与证据 `8453ebd`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-05 D-A-534 电脑端独立窗口聊天客户端、自动热重启与快捷方式收口
+- **交付与修复（提交 `6b3c47f`）**：
+  - `web/console/public/app/`（`index.html`、`app.css`、`app.js`、`api.js`、`icon.svg`、`manifest.json`）：零改动 `web/console/src/` 与后端契约/白名单，打通 `/console/app/` 桌面聊天客户端全功能（含 RFC 9562 标准 `newUuidV7()`、`GET /api/app/v1/groups` 去参数合规、切号清理 `resetSessionWorkspaceState()`）。
+  - `deploy/windows/start-local.ps1`：优先 `--app` 独立应用窗口启动（附 `-ConsoleOnly` 切换）；新增旧 JAR 进程时间戳/页面可达校验自动热重启机制，彻底根治滞留旧进程导致的 `/console/app/` 404 问题。
+  - `create-openchat-shortcut.bat` 与 `deploy/windows/create-desktop-shortcut.ps1`：运行时于仓外目录动态绘制 64x64 `openchat.ico` 并生成桌面「openchat 桌面端.lnk」与「openchat 停止服务.lnk」，仓库保持零二进制资产。
+- **验证与合规**：`npm run build` + `gradle :server:jvm:jar` 构建成功；18092 隔离实例自动热重启实证通过（`OLD_PID=14600` -> `NEW_PID=40052`）；Edge 无头 CDP 9 步真浏览器 E2E 全部通过且 `CONSOLE_ERRORS=0`/`PAGE_ERRORS=0`/`HTTP_ERRORS=0`（深色主题截图核验正常）；快捷方式生成核验通过；回归与守卫套件 **139 / 139** 全绿、`CK-13` 1066 文件零命中、`CK-08` 728 文件零命中。已安全停止 18080 滞留旧进程并保留用户数据。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
