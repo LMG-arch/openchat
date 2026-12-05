@@ -14334,3 +14334,11 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **修复与复验（提交 `a034a66`）**：`app.js` 补充注册口令 ≥8 位校验及返回认证页复位 `authTab = 'login'`；`app.css` `.btn` 增 `white-space: nowrap; flex-shrink: 0` 消除按钮折行。重打包并自动热重启（`OLD=47904` → `NEW=33492`）后复测全 7 大模块通过（`SHORT_PASSWORD_BLOCKED_IN_UI=true`，`DESKTOP_FULL_VERIFICATION_ALL_PASSED=TRUE`，0 个意外错误）；回归守卫 **139 / 139** 全绿、`CK-13` 1066 文件零命中、`CK-08` 728 文件零命中；测试后已清理全部临时目录与截图。
 - **D-A-535 合并哈希补记**：`feature/T-P8-08-d-a535-desktop-verify-fixes` 经 `--no-ff` 合回 `develop`，合并提交 **`7da7023`**（前端加固 `a034a66`、全量实测证据 `b610edc`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-05 D-A-536 电脑端一键公网 HTTPS 隧道穿透、中继打包与手机端适配收口
+- **交付与接线（提交 `08448ef`）**：
+  - `relay/server/build.gradle.kts` / `relay/client/build.gradle.kts`：补齐 `openchat-relay-server.jar` / `openchat-relay-client.jar` Fat JAR 打包（无新增跨模块依赖）。
+  - `deploy/windows/start-tunnel.ps1` / `stop-tunnel.ps1` 与 `start-openchat-tunnel.bat` / `stop-openchat-tunnel.bat`：提供 `auto`（`cloudflared` → `localhost.run` → `serveo`）与原生 `relay` 等五模穿透守护与断线退避重连，`tunnel.pid` / `tunnel.json` 隔离在仓外运行目录；集成入 `start-local.ps1` / `stop-local.ps1` 默认一键联动启停（离线降级不阻断本地服务，停服优先断隧道）。
+  - `web/console/public/app/app.css`：追加 `<=768px` 手机竖屏底部横向导航与单栏响应式适配并重打包入 `openchat-server.jar`。
+- **实测与合规**：`18094` 隔离实例经 `localhost.run` 公网 HTTPS 实测元数据（`server_id` 一致）、`/console/app/`、公网注册/Bearer 鉴权读资料与 `390×844` 手机竖屏浏览器截图核验全部通过（0 个 console/page/HTTP 错）；`:relay:server:test` + `:relay:client:test` **29 / 0**（含 `OfficialRelayOptionalTest`）、回归守卫 **139 / 139** 全绿、`CK-13` 1070 文件零命中、`CK-08` 728 文件零命中；测试后停机并清理全部临时资源。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

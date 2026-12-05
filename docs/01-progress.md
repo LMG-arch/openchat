@@ -4,6 +4,8 @@
 
 ## 断点续接卡
 
+- **2026-12-05 D-A-536 电脑端一键公网 HTTPS 隧道穿透、中继打包与手机端适配（代码提交 `08448ef`）**：新增 `start-openchat-tunnel.bat` / `stop-openchat-tunnel.bat` 与 `deploy/windows/start-tunnel.ps1` / `stop-tunnel.ps1`（支持 `auto`/`cloudflared`/`localhost.run`/`serveo`/`relay` 五模，默认零下载利用 Windows 原生 `ssh.exe` 自动切换 `localhost.run` / `serveo` 并断线退避重连，状态存仓外 `tunnel.pid`/`tunnel.json`）；集成进 `start-local.ps1` / `stop-local.ps1`（默认联动启停、离线优雅降级不阻断本地服务，支持 `-NoTunnel`/`-TunnelMode`）；补齐 `relay/server` 与 `relay/client` Fat JAR 打包且严格满足 `OfficialRelayOptionalTest`；`web/console/public/app/app.css` 增加 `<=768px` 手机竖屏底部导航自适应。`18094` 隔离实例经真实公网 HTTPS 完成元数据比对、页面加载、注册、Bearer 鉴权读资料与 `390×844` 手机浏览器实测截图核验全部通过；`:relay:server:test` + `:relay:client:test` **29 / 0**（含 `OfficialRelayOptionalTest`）、回归守卫 **139 / 139** 全绿、`CK-13` 1070 文件零命中、`CK-08` 728 文件零命中。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
 - **D-A-535 合并哈希补记（2026-12-05）**：分支 `feature/T-P8-08-d-a535-desktop-verify-fixes` 以 `a034a66`（3 项桌面端 UX/校验加固）/ `b610edc`（全量实测记录）`--no-ff` 合回 `develop`，合并提交 **`7da7023`**。工作树零未提交改动（本补记除外）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
 
 - **2026-12-05 D-A-535 电脑端全方面验证与 3 项前端体验加固（代码提交 `a034a66`）**：在 `18093` 隔离实例实测 Windows 独立窗口启动双模式（`/console/app/` 与 `-ConsoleOnly` `/console/`）、防重复启动与双 `.lnk` 快捷方式生成，并以 Edge CDP + 6 张全流程截图完成桌面聊天端与控制台 7 大模块无死角验证（3 账号隔离、好友申请与屏蔽/解封、私聊图片上传/全屏预览/撤回 vs 单删分离/3.5s 自动轮询、群成员/邀请/图文/退群、朋友圈图文与范围隔离/赞与取消/评与删/删动态、资料状态持久化、`/console/` 全 6 页与管理员审核台登录）。顺带修复注册短口令（<8 位）前端校验拦截、切回认证页自动复位登录标签及聊天「发送」按钮防折行 3 项细节；重打包 + 自动热重启（`OLD=47904` → `NEW=33492`）+ 复测 100% 通过（`CONSOLE_ERRORS=0`/`PAGE_ERRORS=0`/`UNEXPECTED_HTTP_ERRORS=0`）；回归与守卫 **139 / 139** 全绿、`CK-13` 1066 文件零命中、`CK-08` 728 文件通过；临时资源已全面清理。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

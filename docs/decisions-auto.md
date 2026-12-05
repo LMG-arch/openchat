@@ -6536,3 +6536,13 @@
   2. `web/console/public/app/app.css`：给 `.btn` 增加 `white-space: nowrap; flex-shrink: 0`，消除聊天输入框旁「发送」按钮被 `flex` 挤压折行成两行的视觉瑕疵。
 - **依据**：前端界面文案与行为一致性原则、D-A-534 桌面客户端视觉规范；冻结基线零改动。
 - **验证**：`npm run build`（940ms）+ `gradle :server:jvm:jar`（34,872,701 bytes）重打包成功；`start-local.ps1` 自动热重启替换 `18093` 进程（`OLD=47904` → `NEW=33492`, `CHANGED=True`）；7 大模块 Edge CDP 深度复测一次性全通（`SHORT_PASSWORD_BLOCKED_IN_UI=true`，`DESKTOP_FULL_VERIFICATION_ALL_PASSED=TRUE`，`CONSOLE_ERRORS=0`、`PAGE_ERRORS=0`、`UNEXPECTED_HTTP_ERRORS=0`）并目视复验 6 张全流程截图无折行错位；回归与守卫套件 **139 / 139** 全绿、`CK-13` 扫描 **1066** 文件零命中、`CK-08` **728** 文件零命中；测试后停机并清理全部临时目录与截图。代码提交 `a034a66`，文档提交 `b610edc`，经 `--no-ff` 合回 `develop` 提交 **`7da7023`**。
+
+## D-A-536 Windows 一键公网 HTTPS 隧道穿透、中继可执行打包与手机端自适应（2026-12-05）
+- **背景**：本地服务端默认监听本机端口，无公网 IP 或未做路由端口映射时外网手机 App 与手机浏览器无法直连电脑服务端；同时 `relay/server` 与 `relay/client` 原构建脚本缺少 Fat JAR 打包配置。
+- **决定**（严守 `OfficialRelayOptionalTest` / AC-32 结构性独立性，零契约/白名单/路由/`web/console/src/` 改动）：
+  1. `relay/server/build.gradle.kts` 与 `relay/client/build.gradle.kts` 新增 `tasks.jar` Fat JAR 打包（产出 `openchat-relay-server.jar` 与 `openchat-relay-client.jar`，不新增任何模块依赖）；
+  2. 新增 `deploy/windows/start-tunnel.ps1`、`stop-tunnel.ps1`（UTF-8 with BOM）与根目录 `start-openchat-tunnel.bat`、`stop-openchat-tunnel.bat`（纯 ASCII）：支持 `auto`（探测本机 `cloudflared`，否则零下载调用 Windows 原生 `ssh.exe` 自动切换 `localhost.run` / `serveo`）、`cloudflared`、`localhost.run`、`serveo` 与原生 `relay` 五种穿透后端模式，后台守护断线自动指数退避重连，并在仓外运行目录写入 `tunnel.pid` 与 `tunnel.json`（不进 `data/`）；
+  3. 升级 `deploy/windows/start-local.ps1` 与 `stop-local.ps1`：启动后默认联动拉起公网隧道并打印手机 App 与手机浏览器接入 URL（支持 `-NoTunnel` / `-TunnelMode` 控制，离线时优雅降级提示、绝不阻断本地服务与桌面窗口启动）；停服时优先断开公网隧道再停机；
+  4. `web/console/public/app/app.css` 追加 `@media (max-width: 768px)` 移动端响应式样式（底部横向导航、单栏排布适配），重打包入 `openchat-server.jar`。
+- **依据**：AC-26 / AC-27 / AC-32（中继可选与结构性隔离）、规格 10.16 数据根与运行目录隔离；冻结基线零改动。
+- **验证**：`gradle :relay:server:jar :relay:client:jar`（15.7 MB / 7.8 MB）与 `:relay:server:test :relay:client:test --rerun-tasks`（**29 / 0**，含 `OfficialRelayOptionalTest`）全部通过；隔离端口 `18094` 实测 `start-openchat-pc.bat` 一键拉起服务并自动建立公网 HTTPS 隧道（`localhost.run`），直接经公网 URL 完成 `/api/server/v1/metadata`（`server_id` 与本地精确一致）、`/console/app/`（200 OK）、`/api/app/v1/auth/registrations` 注册、`/api/app/v1/accounts/me/profile` Bearer 鉴权读取及 `390×844` 手机竖屏浏览器实连截图核验（`console_err=0`、`page_err=0`、`http_err=0`）；隧道防重与一键联动停服（`data/` 保留）均通过；控制台/守卫 **139 / 139** 全绿、`CK-13` 扫描 **1070** 文件零命中、`CK-08` **728** 文件零命中。代码提交 `08448ef`。
