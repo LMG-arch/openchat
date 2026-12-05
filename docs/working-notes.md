@@ -14317,4 +14317,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **新增产物**：`start-openchat-pc.bat`、`stop-openchat-pc.bat`、`deploy/windows/start-local.ps1`、`deploy/windows/stop-local.ps1`（PS1 含 UTF-8 BOM）。
 - **核心能力**：仓外目录 `../openchat-local-run` 自动初始化 `data/`、`secrets/identity-key.pem`（EC P-256）、31 项必备 `OCH_*` 配置与管理员口令注册，自动探活并打开 `/console/` Web 控制台，内置防重复启动与进程命令行校验优雅停机。
 - **实测与合规**：重打包含 D-A-532 修复的 `openchat-server.jar` 后在隔离端口 `18091` 完成全链路实测（首次启动/文件隔离/元数据/`/console/`/管理员登录/二次防重/停机全部通过）；`CK-13` 扫描 **1058** 文件零命中、`CK-08` 720 文件通过、守卫与文档单测 **30 / 0** 通过。
+- **D-A-533 合并哈希补记**：`feature/T-P8-08-d-a533-pc-quickstart` 经 `--no-ff` 合回 `develop`，合并提交 **`b9037a8`**（启动脚本 `9b2e866`、决策与证据 `8453ebd`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
