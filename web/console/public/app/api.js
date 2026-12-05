@@ -38,7 +38,7 @@ export class ApiError extends Error {
   }
 }
 
-async function rawRequest(path, { method = 'GET', token = null, body = undefined, rawBody = undefined, contentType = 'application/json; charset=utf-8', idempotencyKey = null } = {}) {
+async function rawRequest(path, { method = 'GET', token = null, body = undefined, rawBody = undefined, contentType = 'application/json; charset=utf-8', idempotencyKey = null, includeMeta = false } = {}) {
   const headers = {
     'X-Openchat-Api-Version': API_VERSION,
     'X-Openchat-Request-Id': newUuidV7(),
@@ -87,6 +87,12 @@ async function rawRequest(path, { method = 'GET', token = null, body = undefined
   }
   if (parsed && parsed.error) {
     throw new ApiError(res.status, parsed.error.code, parsed.error.message, parsed.error.retry_after_seconds ?? null)
+  }
+  if (includeMeta) {
+    return {
+      data: parsed ? (parsed.data ?? null) : null,
+      meta: parsed ? (parsed.meta ?? null) : null,
+    }
   }
   return parsed ? parsed.data : null
 }
@@ -169,8 +175,15 @@ export const desktopApi = {
   listConversations(token, limit = 50) {
     return rawRequest(`/api/app/v1/conversations?limit=${limit}`, { token })
   },
-  getConversationMessages(token, conversationId, limit = 50) {
-    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`, { token })
+  getConversationMessages(token, conversationId, limit = 50, cursor = null) {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (cursor) qs.set('cursor', cursor)
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages?${qs.toString()}`, { token })
+  },
+  getConversationMessagesPage(token, conversationId, { limit = 30, cursor = null } = {}) {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (cursor) qs.set('cursor', cursor)
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages?${qs.toString()}`, { token, includeMeta: true })
   },
   searchMessages(token, { q, cursor = null, limit = 30 }) {
     const qs = new URLSearchParams({ q: String(q || ''), limit: String(limit) })
@@ -366,14 +379,25 @@ export const desktopApi = {
   listMoments(token, limit = 30) {
     return rawRequest(`/api/app/v1/moments?limit=${limit}`, { token })
   },
-  publishMoment(token, { content, mediaIds = [], scope = 'all_contacts' }) {
+  listMomentsPage(token, { limit = 20, cursor = null } = {}) {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (cursor) qs.set('cursor', cursor)
+    return rawRequest(`/api/app/v1/moments?${qs.toString()}`, { token, includeMeta: true })
+  },
+  listAccountMoments(token, accountId, { limit = 20, cursor = null } = {}) {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (cursor) qs.set('cursor', cursor)
+    return rawRequest(`/api/app/v1/accounts/${encodeURIComponent(accountId)}/moments?${qs.toString()}`, { token, includeMeta: true })
+  },
+  publishMoment(token, { content, mediaIds = [], scope = 'all_contacts', targetAccountIds = [] }) {
+    const audience = { scope }
+    if (scope === 'specified') {
+      audience.target_account_ids = targetAccountIds
+    }
     const body = {
       content,
       media_ids: mediaIds,
-      audience: {
-        scope,
-        target_account_ids: [],
-      },
+      audience,
     }
     return rawRequest('/api/app/v1/moments', {
       method: 'POST',
@@ -478,6 +502,29 @@ export const desktopApi = {
   },
   withdrawReport(token, reportId) {
     return rawRequest(`/api/app/v1/reports/${encodeURIComponent(reportId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  getAccountDeletion(token) {
+    return rawRequest('/api/app/v1/accounts/deletion', { token })
+  },
+  issueDeletionConfirmation(token) {
+    return rawRequest('/api/app/v1/accounts/deletion/confirmation', {
+      method: 'POST',
+      token,
+      body: {},
+    })
+  },
+  requestAccountDeletion(token, confirmationToken) {
+    return rawRequest('/api/app/v1/accounts/deletion', {
+      method: 'POST',
+      token,
+      body: { confirmation_token: confirmationToken },
+    })
+  },
+  cancelAccountDeletion(token) {
+    return rawRequest('/api/app/v1/accounts/deletion', {
       method: 'DELETE',
       token,
     })

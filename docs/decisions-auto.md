@@ -6570,3 +6570,16 @@
   2. `web/console/public/app/ux.js`：纯原生 ES Module 辅助库（4 组 64 个 Unicode 表情库、按账号隔离的本地偏好/置顶/免打扰/草稿/发送键偏好、PIN 摘要哈希、16-bit PCM WAV 编码与解析器、麦克风录音封装、防越界右键上下文菜单、全屏缩放旋转下载灯箱、受控桌面通知）。
   3. `web/console/public/app/app.js` & `app.css`：全面接入左栏自定义头像+状态圆点+快捷菜单+PIN 锁屏、会话置顶/免打扰/筛选/草稿/全局搜索跳转、引用卡片点击跳转与转发标记、图片灯箱与粘贴拖拽发送、语音播放器与转写查询、群内 `@` 提及、好友勾选建群与完整群管理、动态服务端草稿恢复与受众切换、举报弹窗与撤回；并在首次浏览器实测中定位修复了 `POST /auth/registrations` 返回 `device_session.access_token` 的嵌套解包路径。
 - **验证**：前端 `vite build` 与 `gradle :server:jvm:jar`（34,906,562 字节）重新打包后，在 `18096` 隔离实例通过 Edge CDP 运行全量 12 项端到端实测一次性全部通过（`DA538_ALL_12_UX_E2E_PASSED=TRUE`，全程 `console=0 page=0 http=0`），并目视核验聊天图片灯箱与 PIN 锁屏两张截图排版清晰正常；临时资源已全面清理。`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` JVM 全模块测试及 Python **997 / 0**、`[9/13]` CT **23 / 0**、`CK-08` **733** 文件零命中、`CK-13` **1077** 文件零命中）。代码提交 `a581abb`，文档提交 `d0362ec`，经 `--no-ff` 合回 `develop` 提交 **`153c15f`**。
+
+## D-A-539：桌面端深度审查纠偏与 HuLa 高级 IM 交互深化（2026-12-05）
+
+- **审查发现的 4 项真实缺陷与根因**：
+  1. **私聊会话标题恒显示「私聊」**：服务端 `ConversationSummary` 使用 `counterpart_account_id` 字段，而桌面端 `conversationTitle()` 误读不存在的 `peer_account_id`，导致所有一对一会话在列表与头部失去好友昵称。
+  2. **已读位置未准确推进、未同步标签页未读数**：服务端 `ConversationSummary.read_position` 为包含 `last_read_seq` 的对象而非整数，`conv.last_seq > conv.read_position` 数值比较永假，且页面未更新 `document.title` 未读提示。
+  3. **缺少历史消息与动态游标翻页**：此前仅拉取首页固定条数且 `rawRequest` 丢弃 `meta` 分页信息，历史较长或动态较多时无法继续上拉/加载更多。
+  4. **后台轮询易打断语音播放与编辑输入、缺少离线重连反馈、动态非指定受众传空列表与气泡缩进多余空行**：语音 `<audio>` 播放期间轮询重绘会中断回放；连续轮询异常无断网横幅；朋友圈配图上传/切换受众会清空未发草稿正文；`.msg-bubble` 上的 `white-space: pre-wrap` 将模板换行误渲染成气泡内多余空行。
+- **决策与完善实现**：
+  1. **接口客户端扩展（`web/console/public/app/api.js`）**：为 `rawRequest` 新增 `includeMeta` 选项支持游标翻页（`getConversationMessagesPage`、`listMomentsPage`、`listAccountMoments`）；修正 `publishMoment` 仅在 `scope === 'specified'` 时传 `target_account_ids`；补全账号自助注销 4 条既有路由（`GET/POST/DELETE /api/app/v1/accounts/deletion` 与 `/deletion/confirmation`）。
+  2. **体验工具与样式深化（`ux.js`、`app.css`）**：新增 `formatDateDivider`（今天 / 昨天 / 日期分割线）、`linkifyEscapedText`（安全外链点击）、`formatFileSize` 与三档字体偏好；补充离线横幅、日期分割线、悬浮回底按钮、多选操作栏、右侧 280px 会话详情抽屉、配图缩略图移除按钮及图片发送确认预览样式，并将 `white-space: pre-wrap` 收敛至 `.msg-text`。
+  3. **4 项纠偏 + 9 项高级 IM 完善（`app.js`）**：修复私聊昵称解析、对象型 `read_position.last_read_seq` 判定及 `document.title` 未读角标、消息与动态游标向上加载、音频播放期间原地更新角标防打断及连续失败展示重连横幅；落地日期分割线与 URL 外链、距底 >160px 悬浮回到底部按钮、选图/粘贴/拖拽图片发送确认预览弹窗、消息多选批量转发与批量删记录、右侧详情侧边栏与好友个人动态空间浏览、`Ctrl+K` / `Ctrl+L` / `Esc` 全局快捷键、朋友圈缩略图移除与 `specified` 指定好友勾选发布、三档字号调节、以及设置页「账号安全与自助注销」冷却期签发—申请—撤销完整闭环。
+- **验证**：`npm run build`（1.01s）与 `gradle :server:jvm:jar`（34,913,467 字节）重打包后，在 `18097` 隔离实例经 Edge CDP 完成全量 10 项验证（私聊标题 `Bob`、未读归零与 `document.title` 复位、日期分割线与 `a.msg-link`、33 条消息上拉游标拼入第 1 条、发图确认预览、详情侧边栏与好友动态弹窗、多选批量转发/删除、`Ctrl+K` 快捷键、动态缩略图移除与 `specified` 发布、大号字号与账号注销签发→冷却→撤销闭环），`ERRORS: console=0 page=0 http=0`、`DA539_ALL_FIXES_AND_UX_PASSED=TRUE`；目视检查 `da539-chat-drawer.png` 与 `da539-settings-safety.png` 排版紧致清晰；临时文件已全部清理；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` **997 / 0**、`[9/13]` **23 / 0**、`CK-08` **733** 文件零命中、`CK-13` **1077** 文件零命中）。代码提交 **`26f8407`**。
