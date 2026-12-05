@@ -14301,3 +14301,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **门禁**：`da531-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **717** 文件、CK-13 扫描 **1051** 文件零命中、CK-14 OK）。
 - **D-A-531 合并哈希补记**：`feature/T-P8-08-d-a531-android-send-codec` 经 `--no-ff` 合回 `develop`，合并提交 **`35db2d7`**（实现与判据 `6fa6b6c`、决策与门禁证据 `97683a6`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### 2026-12-05 D-A-532 服务端核心安全与 SQLite 并发/嵌套事务加固及虚拟机可行性实测收口
+- **Android 虚拟机实测客观结论**：在隔离工具目录部署 Android Emulator 37.3.10.0 验证本机虚拟机可用性，确认宿主机 KVM 未开启嵌套虚拟化（`VirtFW=False` / `SLAT=False`）：ARM64 系统镜像因宿主机为 `x86_64` 被拒绝加载，`x86_64` 镜像开启 `ANDROID_I_WANT_MY_TCG=yes -accel off` 软仿真（4 核与单核 `-show-kernel`）10 分钟内仅消耗 0.48s~0.56s CPU 且始终卡在 `emulator-5554 offline`。仍维持 `B-004` / `T-P8-02` 缺席不伪造（无测试报告篡改）。
+- **实现与判据（提交 `aca450c`）**：
+  - `server/core/.../auth/AccountBanCheck.kt`、`PasswordCredentialService.kt`、`DeviceSessionService.kt`、`AgentCredentialService.kt`：统一拦截生效中封禁账号的密码重登、会话签发/刷新/校验及 Agent 凭证签发/轮换/校验（`OCH-2004`，解封即恢复）。
+  - `server/core/.../account/AccountDeletionService.kt`、`server/jvm/.../Main.kt`：将共享 `invalidationBus` 与 `agentCredentials` 注入 `ModerationService` 与 `AccountDeletionService`，打通封禁与注销完成即时 4403 断 WS。
+  - `server/persistence-sqlite/.../SqliteDatabase.kt`、`PushTokenService.kt`、`AuthRoutes.kt`：增加 `withConnectionLock` 与基于 `writeLock + transactionDepth` 的 `SAVEPOINT` 嵌套事务，消除内层提前 `commit()` 与 `VACUUM INTO` / 异步写并发冲突。
+  - 验证结果：先红 `da532-target-red.log`（5/5 失败，`RED_EXIT=1`）→ 修复后定向与相关回归 `da532-target-green.log` **36 / 0** 全绿。
+- **门禁**：`da532-dc.log` **ALL 13 STAGES GREEN / `EXIT=0`**（13 段逐段 `[PASS]`；JVM 全模块 OK + Python unit **997 / 0**（skipped=1）、contract **23 / 0**、CK-10 135 路由 / 63 CLI / 0 pending、CK-08 **720** 文件、CK-13 扫描 **1054** 文件零命中、CK-14 OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
