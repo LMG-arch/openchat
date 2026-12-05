@@ -10,6 +10,9 @@ import {
   hideContextMenu,
   openImageLightbox,
   notifyDesktop,
+  formatDateDivider,
+  linkifyEscapedText,
+  formatFileSize,
 } from '/console/app/ux.js'
 
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
@@ -28,6 +31,13 @@ const state = {
   convFilter: '',
   selectedConvId: '',
   messages: [],
+  msgNextCursor: null,
+  msgHasMore: false,
+  preserveChatScroll: false,
+  multiSelectMode: false,
+  selectedMsgIds: new Set(),
+  showChatDrawer: false,
+  showScrollBottom: false,
   quotingMessage: null,
   showEmojiPicker: false,
   emojiTab: 0,
@@ -46,21 +56,31 @@ const state = {
   selectedGroupId: '',
   groupMembers: [],
   moments: [],
+  momentNextCursor: null,
+  momentHasMore: false,
+  momentComposeText: '',
+  momentScope: 'all_contacts',
+  momentSpecIds: [],
   momentDraft: null,
   likedMoments: {},
   momentComments: {},
   blocks: [],
   reports: [],
+  accountDeletion: null,
+  deletionConfirmation: null,
   profile: null,
   accountStatus: null,
   lastSentRequest: null,
   momentUploadIds: [],
   mediaUrls: {},
   pollTimer: null,
+  pollFailCount: 0,
+  offline: false,
   busy: false,
 }
 
 applyTheme(state.theme)
+applyFontSize(state.prefs.fontSize)
 
 function loadAccounts() {
   try {
@@ -94,6 +114,7 @@ function upsertAccount(entry) {
   }
   state.activeAccountId = entry.account_id
   state.prefs = loadUserPrefs(entry.account_id)
+  applyFontSize(state.prefs.fontSize)
   saveAccounts()
 }
 
@@ -110,6 +131,26 @@ function applyTheme(theme) {
   } else {
     delete document.documentElement.dataset.theme
   }
+}
+
+function applyFontSize(size) {
+  const v = size === 'small' || size === 'large' ? size : 'normal'
+  if (state.prefs) state.prefs.fontSize = v
+  if (v === 'normal') {
+    delete document.documentElement.dataset.font
+  } else {
+    document.documentElement.dataset.font = v
+  }
+}
+
+function syncWindowTitle() {
+  const acc = currentAccount()
+  if (!acc) {
+    document.title = '星语 openchat 桌面端'
+    return
+  }
+  const unreadTotal = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
+  document.title = unreadTotal > 0 ? `(${unreadTotal}) 星语 openchat 桌面端` : '星语 openchat 桌面端'
 }
 
 function escapeHtml(value) {
@@ -172,6 +213,13 @@ function resetSessionWorkspaceState() {
   state.convFilter = ''
   state.selectedConvId = ''
   state.messages = []
+  state.msgNextCursor = null
+  state.msgHasMore = false
+  state.preserveChatScroll = false
+  state.multiSelectMode = false
+  state.selectedMsgIds = new Set()
+  state.showChatDrawer = false
+  state.showScrollBottom = false
   state.quotingMessage = null
   state.showEmojiPicker = false
   state.showAvatarMenu = false
@@ -186,15 +234,25 @@ function resetSessionWorkspaceState() {
   state.selectedGroupId = ''
   state.groupMembers = []
   state.moments = []
+  state.momentNextCursor = null
+  state.momentHasMore = false
+  state.momentComposeText = ''
+  state.momentScope = 'all_contacts'
+  state.momentSpecIds = []
   state.momentDraft = null
   state.likedMoments = {}
   state.momentComments = {}
   state.blocks = []
   state.reports = []
+  state.accountDeletion = null
+  state.deletionConfirmation = null
   state.profile = null
   state.accountStatus = null
   state.lastSentRequest = null
   state.momentUploadIds = []
+  state.pollFailCount = 0
+  state.offline = false
+  syncWindowTitle()
 }
 
 function handleError(err, fallback = '操作失败') {
@@ -206,6 +264,7 @@ function handleError(err, fallback = '操作失败') {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
+      applyFontSize(state.prefs.fontSize)
       saveAccounts()
       stopPolling()
       resetSessionWorkspaceState()
@@ -248,7 +307,17 @@ function conversationTitle(conv) {
     const g = state.groups.find((x) => x.conversation_id === conv.conversation_id)
     return g ? `群聊：${g.name}` : `群聊 (${conv.conversation_id.slice(0, 6)})`
   }
-  return conv.peer_display_name || (conv.peer_account_id ? displayNameForAccount(conv.peer_account_id) : '私聊')
+  const peerId = conv.counterpart_account_id || conv.peer_account_id || ''
+  return conv.peer_display_name || (peerId ? displayNameForAccount(peerId) : '私聊')
+}
+
+function getReadSeq(conv) {
+  if (!conv) return 0
+  if (typeof conv.read_position === 'number') return conv.read_position
+  if (conv.read_position && typeof conv.read_position === 'object') {
+    return Number(conv.read_position.last_read_seq ?? conv.read_position.server_seq ?? 0)
+  }
+  return 0
 }
 
 function messageBrief(m) {
@@ -307,6 +376,35 @@ function hydrateImages() {
   })
 }
 
+function isAudioPlaying() {
+  return Array.from(document.querySelectorAll('audio')).some((a) => !a.paused && !a.ended)
+}
+
+function updateRailBadgesInPlace() {
+  const acc = currentAccount()
+  if (!acc) return
+  const unreadTotal = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
+  const pendingCount = state.relationRequests.filter((r) => r.recipient_account_id === acc.account_id).length
+  const setBadge = (navName, count) => {
+    const btn = document.querySelector(`.rail-btn[data-nav="${navName}"]`)
+    if (!btn) return
+    let badge = btn.querySelector('.rail-badge')
+    if (count > 0) {
+      if (!badge) {
+        badge = document.createElement('span')
+        badge.className = 'rail-badge'
+        btn.appendChild(badge)
+      }
+      badge.textContent = String(count)
+    } else if (badge) {
+      badge.remove()
+    }
+  }
+  setBadge('chats', unreadTotal)
+  setBadge('contacts', pendingCount)
+  syncWindowTitle()
+}
+
 function stopPolling() {
   if (state.pollTimer) {
     clearInterval(state.pollTimer)
@@ -324,6 +422,10 @@ function startPolling() {
         desktopApi.listConversations(acc.access_token),
         desktopApi.listRelationRequests(acc.access_token),
       ])
+      const wasOffline = state.offline
+      state.pollFailCount = 0
+      state.offline = false
+
       const prevReqs = state.relationRequests
       const nextReqs = reqPage?.items || []
       const reqSig = (list) => list.map((r) => `${r.request_id}:${r.status}`).join('|')
@@ -342,22 +444,42 @@ function startPolling() {
       }
 
       if (state.nav === 'chats' && state.selectedConvId) {
-        const msgPage = await desktopApi.getConversationMessages(acc.access_token, state.selectedConvId)
-        const nextMsgs = [...(msgPage?.items || [])].sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
+        const page = await desktopApi.getConversationMessagesPage(acc.access_token, state.selectedConvId, { limit: 30 })
+        const latestItems = page?.data?.items || []
+        const latestMap = new Map(latestItems.map((x) => [x.message_id, x]))
+        // 合并保留已向前翻页的更早历史
+        const olderKept = state.messages.filter((m) => !latestMap.has(m.message_id) && (m.server_seq ?? 0) < (latestItems[latestItems.length - 1]?.server_seq ?? Infinity))
+        const nextMsgs = [...olderKept, ...latestItems].sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
         const sig = (list) => list.map((x) => `${x.message_id}:${x.status}`).join('|')
+        const activeConv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
+        if (activeConv && (activeConv.last_seq ?? 0) > getReadSeq(activeConv)) {
+          desktopApi.markRead(acc.access_token, activeConv.conversation_id, activeConv.last_seq).catch(() => {})
+          activeConv.unread_count = 0
+          activeConv.read_position = { ...(activeConv.read_position || {}), last_read_seq: activeConv.last_seq }
+        }
+        syncWindowTitle()
         if (sig(nextMsgs) !== sig(state.messages)) {
           state.messages = nextMsgs
-          const activeConv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
-          if (activeConv && activeConv.last_seq > activeConv.read_position) {
-            desktopApi.markRead(acc.access_token, activeConv.conversation_id, activeConv.last_seq).catch(() => {})
+          if (state.msgNextCursor === null && page?.meta?.has_more) {
+            state.msgHasMore = true
+            state.msgNextCursor = page.meta.next_cursor || null
+          }
+          if (isAudioPlaying()) {
+            updateRailBadgesInPlace()
+            return
           }
           renderPreservingFocus()
           return
         }
       }
 
-      if (reqChanged) {
-        if (state.nav === 'contacts') {
+      syncWindowTitle()
+      if (isAudioPlaying() && !wasOffline) {
+        updateRailBadgesInPlace()
+        return
+      }
+      if (wasOffline || reqChanged) {
+        if (reqChanged && state.nav === 'contacts') {
           const relList = await desktopApi.listRelations(acc.access_token)
           state.relations = relList?.items || []
         }
@@ -366,7 +488,11 @@ function startPolling() {
         renderPreservingFocus()
       }
     } catch {
-      // 忽略后台瞬时轮询错误
+      state.pollFailCount += 1
+      if (state.pollFailCount >= 2 && !state.offline) {
+        state.offline = true
+        renderPreservingFocus()
+      }
     }
   }, 3500)
 }
@@ -392,6 +518,7 @@ async function loadInitialWorkspace() {
   const acc = currentAccount()
   if (!acc) return
   state.prefs = loadUserPrefs(acc.account_id)
+  applyFontSize(state.prefs.fontSize)
   try {
     const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
       desktopApi.getProfile(acc.access_token),
@@ -414,39 +541,70 @@ async function loadInitialWorkspace() {
     if (!state.selectedConvId && state.conversations.length > 0) {
       await selectConversation(state.conversations[0].conversation_id, false)
     }
+    syncWindowTitle()
     startPolling()
   } catch (err) {
     handleError(err, '加载账号数据失败')
   }
 }
 
-async function selectConversation(conversationId, doRender = true) {
+async function selectConversation(conversationId, doRender = true, limit = 30) {
   const acc = currentAccount()
   if (!acc) return
   if (state.selectedConvId && state.selectedConvId !== conversationId) {
     state.quotingMessage = null
     state.showEmojiPicker = false
     state.mentionQuery = null
+    state.multiSelectMode = false
+    state.selectedMsgIds = new Set()
+    state.showScrollBottom = false
   }
   state.selectedConvId = conversationId
   try {
-    const page = await desktopApi.getConversationMessages(acc.access_token, conversationId)
-    state.messages = [...(page?.items || [])].sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
+    const page = await desktopApi.getConversationMessagesPage(acc.access_token, conversationId, { limit })
+    const items = page?.data?.items || []
+    state.messages = [...items].sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
+    state.msgHasMore = !!page?.meta?.has_more
+    state.msgNextCursor = page?.meta?.next_cursor || null
+
     const conv = state.conversations.find((c) => c.conversation_id === conversationId)
-    if (conv && conv.last_seq > conv.read_position) {
+    if (conv && (conv.last_seq ?? 0) > getReadSeq(conv)) {
       await desktopApi.markRead(acc.access_token, conversationId, conv.last_seq).catch(() => {})
       conv.unread_count = 0
-      conv.read_position = conv.last_seq
+      conv.read_position = { ...(conv.read_position || {}), last_read_seq: conv.last_seq }
     }
     if (conv && conv.type === 'group' && !state.groupMembersByConv[conversationId]) {
       desktopApi.getGroupMembers(acc.access_token, conversationId)
         .then((res) => { state.groupMembersByConv[conversationId] = res?.items || [] })
         .catch(() => {})
     }
+    syncWindowTitle()
   } catch (err) {
     handleError(err, '读取消息历史失败')
   }
   if (doRender) render()
+}
+
+async function loadOlderMessages() {
+  const acc = currentAccount()
+  if (!acc || !state.selectedConvId || !state.msgNextCursor) return
+  try {
+    const page = await desktopApi.getConversationMessagesPage(acc.access_token, state.selectedConvId, {
+      limit: 30,
+      cursor: state.msgNextCursor,
+    })
+    const older = page?.data?.items || []
+    const existingIds = new Set(state.messages.map((m) => m.message_id))
+    const merged = [...older.filter((m) => !existingIds.has(m.message_id)), ...state.messages]
+      .sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
+    state.messages = merged
+    state.msgHasMore = !!page?.meta?.has_more
+    state.msgNextCursor = page?.meta?.next_cursor || null
+    state.preserveChatScroll = true
+    render()
+  } catch (err) {
+    handleError(err, '加载更早消息失败')
+  }
 }
 
 async function refreshNavData(nav) {
@@ -465,6 +623,7 @@ async function refreshNavData(nav) {
       if (state.selectedConvId) {
         await selectConversation(state.selectedConvId, false)
       }
+      syncWindowTitle()
     } else if (nav === 'contacts') {
       const [relList, reqPage] = await Promise.all([
         desktopApi.listRelations(acc.access_token),
@@ -485,22 +644,26 @@ async function refreshNavData(nav) {
       }
     } else if (nav === 'moments') {
       const [momPage, draft] = await Promise.all([
-        desktopApi.listMoments(acc.access_token),
+        desktopApi.listMomentsPage(acc.access_token, { limit: 20 }),
         desktopApi.getMomentDraft(acc.access_token).catch(() => null),
       ])
-      state.moments = momPage?.items || []
+      state.moments = momPage?.data?.items || []
+      state.momentHasMore = !!momPage?.meta?.has_more
+      state.momentNextCursor = momPage?.meta?.next_cursor || null
       state.momentDraft = draft || null
     } else if (nav === 'settings') {
-      const [profile, status, blkPage, rptPage] = await Promise.all([
+      const [profile, status, blkPage, rptPage, delView] = await Promise.all([
         desktopApi.getProfile(acc.access_token),
         desktopApi.getAccountStatus(acc.access_token),
         desktopApi.listBlocks(acc.access_token),
         desktopApi.listReports(acc.access_token).catch(() => ({ items: [] })),
+        desktopApi.getAccountDeletion(acc.access_token).catch(() => null),
       ])
       state.profile = profile
       state.accountStatus = status
       state.blocks = blkPage?.items || []
       state.reports = rptPage?.items || []
+      state.accountDeletion = delView || null
     }
   } catch (err) {
     handleError(err, '刷新数据失败')
@@ -600,7 +763,7 @@ function renderChatListPane() {
       </div>
       <div class="list-search-box">
         <input id="conv-search-input" type="text" value="${escapeHtml(state.convFilter)}" placeholder="筛选会话…" />
-        <button class="btn btn-sm" id="btn-global-search" title="全局搜索历史消息">🔍</button>
+        <button class="btn btn-sm" id="btn-global-search" title="全局搜索历史消息 (Ctrl+K)">🔍</button>
       </div>
       <div class="scroll-list">
         ${items.length === 0 ? `<div class="empty-state" style="padding:24px;">暂无匹配会话<br/><span style="font-size:12px;">点击上方「+ 私聊」或在通讯录中选择好友开始聊天</span></div>` : items.map((c) => {
@@ -650,6 +813,59 @@ function renderMessageMediaHtml(m) {
   return `<div style="font-size:12px;opacity:0.85;">[媒体消息 ${escapeHtml(m.media.media_type)}]</div>`
 }
 
+function renderChatDrawer(conv) {
+  if (!state.showChatDrawer || !conv) return ''
+  const isPinned = (state.prefs.pinnedConvs || []).includes(conv.conversation_id)
+  const isMuted = (state.prefs.mutedConvs || []).includes(conv.conversation_id)
+  const peerId = conv.counterpart_account_id || conv.peer_account_id || ''
+  const grp = conv.type === 'group' ? state.groups.find((g) => g.conversation_id === conv.conversation_id) : null
+  const grpMembers = conv.type === 'group' ? (state.groupMembersByConv[conv.conversation_id] || []) : []
+  return `
+    <aside class="chat-drawer" id="chat-drawer">
+      <div class="row-between" style="padding:0 0 8px;">
+        <strong>${conv.type === 'group' ? '群聊详情' : '会话详情'}</strong>
+        <button class="btn btn-sm" id="btn-drawer-close">✕</button>
+      </div>
+      <div class="drawer-section">
+        <div class="drawer-label">名称</div>
+        <div><strong>${escapeHtml(conversationTitle(conv))}</strong></div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">会话 ID：<code class="mono">${escapeHtml(conv.conversation_id)}</code></div>
+        ${peerId ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px;">对方 ID：<code class="mono">${escapeHtml(peerId)}</code></div>` : ''}
+      </div>
+      <div class="drawer-section">
+        <div class="drawer-label">快捷设置</div>
+        <div class="row-flex">
+          <button class="btn btn-sm" id="btn-drawer-pin">${isPinned ? '取消置顶' : '📌 置顶会话'}</button>
+          <button class="btn btn-sm" id="btn-drawer-mute">${isMuted ? '取消免打扰' : '🔕 免打扰'}</button>
+        </div>
+      </div>
+      ${conv.type === 'direct' && peerId ? `
+        <div class="drawer-section">
+          <div class="drawer-label">对方空间与关系</div>
+          <div class="row-flex">
+            <button class="btn btn-primary btn-sm" id="btn-drawer-user-moments" data-acc-id="${escapeHtml(peerId)}">查看动态空间</button>
+            <button class="btn btn-sm" id="btn-drawer-copy-peer" data-acc-id="${escapeHtml(peerId)}">复制账号 ID</button>
+          </div>
+        </div>
+      ` : ''}
+      ${conv.type === 'group' ? `
+        <div class="drawer-section">
+          <div class="drawer-label">群成员 (${grp?.active_member_count ?? grpMembers.length})</div>
+          <div style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;">
+            ${grpMembers.slice(0, 20).map((gm) => `
+              <div style="font-size:12px;display:flex;justify-content:space-between;">
+                <span>${escapeHtml(displayNameForAccount(gm.account_id))}</span>
+                <span style="color:var(--text-muted);">${escapeHtml(gm.role)}</span>
+              </div>
+            `).join('') || '<div style="font-size:12px;color:var(--text-muted);">载入中…</div>'}
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-drawer-open-grp-mgr" style="margin-top:8px;">进入完整群管理</button>
+        </div>
+      ` : ''}
+    </aside>
+  `
+}
+
 function renderChatMainPane() {
   const acc = currentAccount()
   const conv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
@@ -667,6 +883,45 @@ function renderChatMainPane() {
       }).slice(0, 8)
     : []
 
+  let lastDay = ''
+  const messageRowsHtml = state.messages.map((m) => {
+    const day = formatDateDivider(m.created_at)
+    const dividerHtml = day && day !== lastDay ? `<div class="date-divider">${escapeHtml(day)}</div>` : ''
+    if (day) lastDay = day
+
+    const mine = m.sender_account_id === acc?.account_id
+    const recalled = m.status === 'recalled'
+    const flashed = state.flashMessageId === m.message_id ? 'highlight' : ''
+    const checked = state.selectedMsgIds.has(m.message_id) ? 'checked' : ''
+    const mediaHtml = renderMessageMediaHtml(m)
+    const quoteHtml = !recalled && m.quote_summary
+      ? `<div class="msg-quote" data-jump-msg="${escapeHtml(m.quoted_message_id || '')}">引用：${escapeHtml(m.quote_summary)}</div>`
+      : ''
+    const fwdHtml = !recalled && m.forward_from_message_id
+      ? `<div class="msg-forward-tag">↪ 已转发消息</div>`
+      : ''
+    const contentHtml = m.content ? `<div class="msg-text">${linkifyEscapedText(escapeHtml(m.content))}</div>` : (recalled ? '<div class="msg-text">已撤回</div>' : '')
+    return `
+      ${dividerHtml}
+      <div class="msg-row ${mine ? 'mine' : 'theirs'} ${flashed}" data-msg-id="${escapeHtml(m.message_id)}">
+        <div class="msg-meta">${escapeHtml(displayNameForAccount(m.sender_account_id))} · ${formatTime(m.created_at)}</div>
+        <div class="msg-select-wrap">
+          ${state.multiSelectMode ? `<input type="checkbox" class="msg-select-chk" data-msg-id="${escapeHtml(m.message_id)}" ${checked} />` : ''}
+          <div class="msg-bubble ${recalled ? 'recalled' : ''}">${fwdHtml}${quoteHtml}${contentHtml}${mediaHtml}</div>
+        </div>
+        ${!state.multiSelectMode ? `
+          <div class="msg-actions">
+            ${!recalled ? `<button class="link-btn btn-quote-msg" data-msg-id="${escapeHtml(m.message_id)}">引用</button>` : ''}
+            ${!recalled ? `<button class="link-btn btn-fwd-msg" data-msg-id="${escapeHtml(m.message_id)}">转发</button>` : ''}
+            ${mine && !recalled ? `<button class="link-btn btn-recall" data-msg-id="${escapeHtml(m.message_id)}">撤回</button>` : ''}
+            <button class="link-btn btn-del-self" data-msg-id="${escapeHtml(m.message_id)}">删记录</button>
+            ${!mine && !recalled ? `<button class="link-btn btn-report-msg" data-msg-id="${escapeHtml(m.message_id)}">举报</button>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `
+  }).join('')
+
   return `
     <div class="main-pane" id="chat-main-pane">
       <div class="pane-header">
@@ -675,89 +930,80 @@ function renderChatMainPane() {
           <div style="font-size:11px;color:var(--text-muted);">会话 ID: ${escapeHtml(conv.conversation_id)}</div>
         </div>
         <div class="row-flex">
+          <button class="btn btn-sm ${state.multiSelectMode ? 'btn-primary' : ''}" id="btn-toggle-multiselect">${state.multiSelectMode ? '退出多选' : '多选'}</button>
           <button class="btn btn-sm" id="btn-conv-pin">${isPinned ? '取消置顶' : '置顶'}</button>
           <button class="btn btn-sm" id="btn-conv-mute">${isMuted ? '取消免打扰' : '免打扰'}</button>
           ${conv.type === 'group' ? `<button class="btn btn-sm" id="btn-chat-group-manage">群管理</button>` : ''}
+          <button class="btn btn-sm ${state.showChatDrawer ? 'btn-primary' : ''}" id="btn-toggle-drawer">详情</button>
           <button class="btn btn-sm" id="btn-refresh-chat">刷新</button>
         </div>
       </div>
       <div class="chat-messages" id="chat-scroll">
-        ${state.messages.map((m) => {
-          const mine = m.sender_account_id === acc?.account_id
-          const recalled = m.status === 'recalled'
-          const flashed = state.flashMessageId === m.message_id ? 'highlight' : ''
-          const mediaHtml = renderMessageMediaHtml(m)
-          const quoteHtml = !recalled && m.quote_summary
-            ? `<div class="msg-quote" data-jump-msg="${escapeHtml(m.quoted_message_id || '')}">引用：${escapeHtml(m.quote_summary)}</div>`
-            : ''
-          const fwdHtml = !recalled && m.forward_from_message_id
-            ? `<div class="msg-forward-tag">↪ 已转发消息</div>`
-            : ''
-          return `
-            <div class="msg-row ${mine ? 'mine' : 'theirs'} ${flashed}" data-msg-id="${escapeHtml(m.message_id)}">
-              <div class="msg-meta">${escapeHtml(displayNameForAccount(m.sender_account_id))} · ${formatTime(m.created_at)}</div>
-              <div class="msg-bubble ${recalled ? 'recalled' : ''}">
-                ${fwdHtml}
-                ${quoteHtml}
-                ${m.content ? `<div>${escapeHtml(m.content)}</div>` : (recalled ? '已撤回' : '')}
-                ${mediaHtml}
-              </div>
-              <div class="msg-actions">
-                ${!recalled ? `<button class="link-btn btn-quote-msg" data-msg-id="${escapeHtml(m.message_id)}">引用</button>` : ''}
-                ${!recalled ? `<button class="link-btn btn-fwd-msg" data-msg-id="${escapeHtml(m.message_id)}">转发</button>` : ''}
-                ${mine && !recalled ? `<button class="link-btn btn-recall" data-msg-id="${escapeHtml(m.message_id)}">撤回</button>` : ''}
-                <button class="link-btn btn-del-self" data-msg-id="${escapeHtml(m.message_id)}">删记录</button>
-                ${!mine && !recalled ? `<button class="link-btn btn-report-msg" data-msg-id="${escapeHtml(m.message_id)}">举报</button>` : ''}
-              </div>
-            </div>
-          `
-        }).join('')}
+        ${state.msgHasMore ? `
+          <div class="load-more-bar">
+            <button type="button" class="btn btn-sm" id="btn-load-more-msgs">加载更早消息</button>
+          </div>
+        ` : ''}
+        ${messageRowsHtml}
       </div>
-      <div class="composer-box" id="composer-drop-zone">
-        ${state.quotingMessage ? `
-          <div class="reply-banner">
-            <span>引用 <strong>${escapeHtml(displayNameForAccount(state.quotingMessage.sender_account_id))}</strong>：${escapeHtml(messageBrief(state.quotingMessage))}</span>
-            <button type="button" class="link-btn" id="btn-cancel-quote">✕ 取消</button>
+      <button type="button" class="scroll-bottom-btn ${state.showScrollBottom ? '' : 'hidden'}" id="btn-scroll-bottom">↓ 回到底部</button>
+      ${state.multiSelectMode ? `
+        <div class="multi-select-bar">
+          <span>已选择 <strong>${state.selectedMsgIds.size}</strong> 条消息</span>
+          <div class="row-flex">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-multi-forward">批量转发</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-multi-delete">批量删除</button>
+            <button type="button" class="btn btn-sm" id="btn-multi-exit">取消</button>
           </div>
-        ` : ''}
-        ${state.showEmojiPicker ? `
-          <div class="emoji-popover" id="emoji-popover">
-            <div class="emoji-tabs">
-              ${EMOJI_GROUPS.map((g, idx) => `<button type="button" class="emoji-tab ${idx === state.emojiTab ? 'active' : ''}" data-emoji-tab="${idx}">${escapeHtml(g.name)}</button>`).join('')}
-            </div>
-            <div class="emoji-grid">
-              ${EMOJI_GROUPS[state.emojiTab].items.map((em) => `<button type="button" class="emoji-cell" data-emoji="${escapeHtml(em)}">${escapeHtml(em)}</button>`).join('')}
-            </div>
-          </div>
-        ` : ''}
-        ${mentionHits.length > 0 ? `
-          <div class="mention-popover" id="mention-popover">
-            ${mentionHits.map((gm) => {
-              const label = displayNameForAccount(gm.account_id)
-              return `<button type="button" class="mention-item" data-mention-name="${escapeHtml(label)}">@${escapeHtml(label)}</button>`
-            }).join('')}
-          </div>
-        ` : ''}
-        <div class="composer-toolbar">
-          <button type="button" class="btn btn-sm" id="btn-emoji">😀 表情</button>
-          <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
-          <button type="button" class="btn btn-sm" id="btn-send-image">🖼️ 图片</button>
-          <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
-            ${state.voiceRecorder ? `⏹️ 停止并发送 (${state.voiceRecSeconds}s)` : '🎙️ 录语音'}
-          </button>
-          <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
-          <button type="button" class="btn btn-sm" id="btn-voice-file">📂 传WAV</button>
-          <span style="flex:1;"></span>
-          <button type="button" class="link-btn" id="btn-toggle-send-mode" title="点击切换发送快捷键">
-            ${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}
-          </button>
         </div>
-        <div class="composer-input-row">
-          <textarea id="chat-input" placeholder="输入消息内容… 支持粘贴/拖拽图片${conv.type === 'group' ? '，输入 @ 可提及群成员' : ''}">${escapeHtml(draftVal)}</textarea>
-          <button class="btn btn-primary" id="btn-send-msg">发送</button>
+      ` : `
+        <div class="composer-box" id="composer-drop-zone">
+          ${state.quotingMessage ? `
+            <div class="reply-banner">
+              <span>引用 <strong>${escapeHtml(displayNameForAccount(state.quotingMessage.sender_account_id))}</strong>：${escapeHtml(messageBrief(state.quotingMessage))}</span>
+              <button type="button" class="link-btn" id="btn-cancel-quote">✕ 取消</button>
+            </div>
+          ` : ''}
+          ${state.showEmojiPicker ? `
+            <div class="emoji-popover" id="emoji-popover">
+              <div class="emoji-tabs">
+                ${EMOJI_GROUPS.map((g, idx) => `<button type="button" class="emoji-tab ${idx === state.emojiTab ? 'active' : ''}" data-emoji-tab="${idx}">${escapeHtml(g.name)}</button>`).join('')}
+              </div>
+              <div class="emoji-grid">
+                ${EMOJI_GROUPS[state.emojiTab].items.map((em) => `<button type="button" class="emoji-cell" data-emoji="${escapeHtml(em)}">${escapeHtml(em)}</button>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          ${mentionHits.length > 0 ? `
+            <div class="mention-popover" id="mention-popover">
+              ${mentionHits.map((gm) => {
+                const label = displayNameForAccount(gm.account_id)
+                return `<button type="button" class="mention-item" data-mention-name="${escapeHtml(label)}">@${escapeHtml(label)}</button>`
+              }).join('')}
+            </div>
+          ` : ''}
+          <div class="composer-toolbar">
+            <button type="button" class="btn btn-sm" id="btn-emoji">😀 表情</button>
+            <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+            <button type="button" class="btn btn-sm" id="btn-send-image">🖼️ 图片</button>
+            <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
+              ${state.voiceRecorder ? `⏹️ 停止并发送 (${state.voiceRecSeconds}s)` : '🎙️ 录语音'}
+            </button>
+            <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
+            <button type="button" class="btn btn-sm" id="btn-voice-file">📂 传WAV</button>
+            <span style="flex:1;"></span>
+            <button type="button" class="link-btn" id="btn-toggle-send-mode" title="点击切换发送快捷键">
+              ${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}
+            </button>
+          </div>
+          <div class="composer-input-row">
+            <textarea id="chat-input" placeholder="输入消息内容… 支持粘贴/拖拽图片${conv.type === 'group' ? '，输入 @ 可提及群成员' : ''}">${escapeHtml(draftVal)}</textarea>
+            <button class="btn btn-primary" id="btn-send-msg">发送</button>
+          </div>
         </div>
-      </div>
+      `}
     </div>
+    ${renderChatDrawer(conv)}
   `
 }
 
@@ -846,6 +1092,7 @@ function renderContactsView() {
               </div>
               <div class="row-flex">
                 <button class="btn btn-primary btn-sm btn-dm-friend" data-peer-id="${escapeHtml(r.other_account_id)}">发消息</button>
+                <button class="btn btn-sm btn-view-user-moments" data-peer-id="${escapeHtml(r.other_account_id)}">看动态</button>
                 <button class="btn btn-sm btn-report-account" data-peer-id="${escapeHtml(r.other_account_id)}">举报</button>
                 <button class="btn btn-danger btn-sm btn-block-peer" data-peer-id="${escapeHtml(r.other_account_id)}">屏蔽</button>
               </div>
@@ -1011,15 +1258,39 @@ function renderMomentsView() {
             </div>
           ` : ''}
           <div class="form-group">
-            <textarea id="mom-content" rows="3" placeholder="分享新鲜事…"></textarea>
+            <textarea id="mom-content" rows="3" placeholder="分享新鲜事…">${escapeHtml(state.momentComposeText)}</textarea>
           </div>
+          ${state.momentUploadIds.length > 0 ? `
+            <div class="moment-upload-preview">
+              ${state.momentUploadIds.map((mid, idx) => `
+                <div class="thumb-chip">
+                  <img data-media-id="${escapeHtml(mid)}" alt="已传配图" />
+                  <button type="button" class="thumb-remove btn-remove-mom-img" data-idx="${idx}" title="移除配图">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          ${state.momentScope === 'specified' ? `
+            <div style="margin-bottom:10px;">
+              <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">勾选可查看该动态的好友：</div>
+              <div class="member-check-grid">
+                ${state.relations.length === 0 ? '<span style="font-size:12px;color:var(--text-muted);">暂无好友可选</span>' : state.relations.map((r) => `
+                  <label class="member-check-chip">
+                    <input type="checkbox" class="mom-spec-friend" value="${escapeHtml(r.other_account_id)}" ${state.momentSpecIds.includes(r.other_account_id) ? 'checked' : ''} />
+                    <span>${escapeHtml(r.remark || r.other_display_name || r.other_account_id.slice(0, 8))}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
           <div class="row-flex" style="justify-content:space-between;">
             <div class="row-flex">
               <input type="file" id="mom-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
               <button class="btn btn-sm" id="btn-mom-add-img">添加配图（已选 ${state.momentUploadIds.length} 张）</button>
               <select id="mom-scope" style="width:auto;">
-                <option value="all_contacts">全部好友可见</option>
-                <option value="self_only">仅自己可见</option>
+                <option value="all_contacts" ${state.momentScope === 'all_contacts' ? 'selected' : ''}>全部好友可见</option>
+                <option value="self_only" ${state.momentScope === 'self_only' ? 'selected' : ''}>仅自己可见</option>
+                <option value="specified" ${state.momentScope === 'specified' ? 'selected' : ''}>指定好友可见</option>
               </select>
             </div>
             <button class="btn btn-primary" id="btn-publish-moment">发布动态</button>
@@ -1035,12 +1306,13 @@ function renderMomentsView() {
             const isAuthor = m.author_account_id === acc?.account_id
             const liked = !!state.likedMoments[m.moment_id]
             const comments = state.momentComments[m.moment_id] || []
+            const scopeLabel = m.audience_scope === 'self_only' ? '仅自己' : (m.audience_scope === 'specified' ? '指定联系人' : '联系人')
             return `
               <div class="card" style="margin-bottom:12px;background:var(--bg-panel);">
                 <div class="item-top" style="margin-bottom:8px;">
                   <div>
                     <strong>${escapeHtml(displayNameForAccount(m.author_account_id))}</strong>
-                    <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(m.created_at)} · ${m.audience_scope === 'self_only' ? '仅自己' : '联系人'}</span>
+                    <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(m.created_at)} · ${scopeLabel}</span>
                   </div>
                   <div class="row-flex">
                     ${isAuthor ? `
@@ -1052,7 +1324,7 @@ function renderMomentsView() {
                     ` : `<button class="btn btn-sm btn-report-moment" data-mom-id="${escapeHtml(m.moment_id)}">举报</button>`}
                   </div>
                 </div>
-                <div style="white-space:pre-wrap;line-height:1.55;">${escapeHtml(m.content)}</div>
+                <div style="white-space:pre-wrap;line-height:1.55;">${linkifyEscapedText(escapeHtml(m.content))}</div>
                 ${Array.isArray(m.media) && m.media.length > 0 ? `
                   <div class="moment-media-grid">
                     ${m.media.map((mm) => `<img class="mom-img-preview" data-media-id="${escapeHtml(mm.media_id)}" alt="动态配图" title="点击查看大图" />`).join('')}
@@ -1080,6 +1352,11 @@ function renderMomentsView() {
               </div>
             `
           }).join('')}
+          ${state.momentHasMore ? `
+            <div style="text-align:center;margin-top:8px;">
+              <button class="btn btn-sm" id="btn-load-more-moments">加载更多动态</button>
+            </div>
+          ` : ''}
         </div>
       </div>
     </div>
@@ -1092,6 +1369,8 @@ function renderSettingsView() {
   const st = state.accountStatus?.status || 'online'
   const initial = (p.display_name || acc?.display_name || acc?.username || 'O').slice(0, 1).toUpperCase()
   const hasPin = !!state.prefs.lockPinHash
+  const fontSize = state.prefs.fontSize || 'normal'
+  const del = state.accountDeletion
   return `
     <div class="page-scroll">
       <div class="page-container">
@@ -1134,8 +1413,14 @@ function renderSettingsView() {
             <button class="btn btn-sm" id="btn-update-status">应用状态</button>
           </div>
           <div class="row-flex" style="margin-bottom:12px;">
-            <span>界面主题：</span>
+            <span>界面主题与字体：</span>
             <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}</button>
+            <button class="btn btn-sm btn-font-size ${fontSize === 'small' ? 'btn-primary' : ''}" data-font="small">紧凑字号</button>
+            <button class="btn btn-sm btn-font-size ${fontSize === 'normal' ? 'btn-primary' : ''}" data-font="normal">标准字号</button>
+            <button class="btn btn-sm btn-font-size ${fontSize === 'large' ? 'btn-primary' : ''}" data-font="large">大号字号</button>
+          </div>
+          <div class="row-flex" style="margin-bottom:12px;">
+            <span>快捷操作：</span>
             <button class="btn btn-sm" id="btn-pref-send-mode">发送键：${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}</button>
             <button class="btn btn-sm" id="btn-pref-notify">桌面通知：${state.prefs.desktopNotify ? '已开启' : '未开启'}</button>
             <a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>
@@ -1182,6 +1467,31 @@ function renderSettingsView() {
             </div>
           `).join('')}
         </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>账号安全与自助注销</span>
+            <span class="mono">${escapeHtml(del?.status || 'none')}</span>
+          </div>
+          ${del?.irreversible_notice ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">${escapeHtml(del.irreversible_notice)}</div>` : ''}
+          ${del?.status === 'cooling' ? `
+            <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
+              <div><strong>账号正处于注销冷却期</strong> · 冷却截止：${escapeHtml(del.cooldown_ends_at || '')}（剩余约 ${escapeHtml(String(del.remaining_seconds ?? 0))} 秒）</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btn-cancel-account-deletion">撤销注销申请</button>
+          ` : (state.deletionConfirmation ? `
+            <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
+              <div><strong>已签发注销确认凭证</strong>（有效至 ${escapeHtml(state.deletionConfirmation.expires_at)}）</div>
+              <div style="font-size:12px;margin-top:6px;">影响范围：${(state.deletionConfirmation.affected_scope || []).map((s) => `<code class="mono">${escapeHtml(s)}</code>`).join(' ')}</div>
+            </div>
+            <div class="row-flex">
+              <button class="btn btn-danger btn-sm" id="btn-confirm-account-deletion">确认进入注销冷却期</button>
+              <button class="btn btn-sm" id="btn-abort-del-confirm">取消</button>
+            </div>
+          ` : `
+            <button class="btn btn-danger btn-sm" id="btn-start-del-confirm">申请自助注销账号</button>
+          `)}
+        </div>
       </div>
     </div>
   `
@@ -1198,17 +1508,20 @@ function renderMainWorkspace() {
     render()
     return
   }
+  const offlineHtml = state.offline ? `<div class="offline-banner">与服务器连接中断，正在自动重连…</div>` : ''
+  let innerHtml = ''
   if (state.nav === 'chats') {
-    area.innerHTML = renderChatListPane() + renderChatMainPane()
+    innerHtml = renderChatListPane() + renderChatMainPane()
   } else if (state.nav === 'contacts') {
-    area.innerHTML = renderContactsView()
+    innerHtml = renderContactsView()
   } else if (state.nav === 'groups') {
-    area.innerHTML = renderGroupsView()
+    innerHtml = renderGroupsView()
   } else if (state.nav === 'moments') {
-    area.innerHTML = renderMomentsView()
+    innerHtml = renderMomentsView()
   } else if (state.nav === 'settings') {
-    area.innerHTML = renderSettingsView()
+    innerHtml = renderSettingsView()
   }
+  area.innerHTML = offlineHtml ? `<div style="display:flex;flex-direction:column;width:100%;height:100%;"><div style="flex-shrink:0;">${offlineHtml}</div><div style="display:flex;flex:1;min-height:0;">${innerHtml}</div></div>` : innerHtml
   bindWorkspaceEvents()
   hydrateImages()
   const scrollBox = document.getElementById('chat-scroll')
@@ -1221,6 +1534,9 @@ function renderMainWorkspace() {
         scrollBox.scrollTop = scrollBox.scrollHeight
       }
       setTimeout(() => { state.flashMessageId = '' }, 2500)
+    } else if (state.preserveChatScroll) {
+      state.preserveChatScroll = false
+      scrollBox.scrollTop = 48
     } else {
       scrollBox.scrollTop = scrollBox.scrollHeight
     }
@@ -1265,6 +1581,7 @@ function render() {
   const root = document.getElementById('app')
   const acc = currentAccount()
   if (!acc) {
+    syncWindowTitle()
     root.innerHTML = renderAuthScreen()
     bindAuthEvents()
     return
@@ -1274,6 +1591,7 @@ function render() {
   const initial = (state.profile?.display_name || acc.display_name || acc.username || 'O').slice(0, 1).toUpperCase()
   const st = state.accountStatus?.status || 'online'
   const avatarId = state.profile?.avatar_media_id || ''
+  syncWindowTitle()
 
   root.innerHTML = `
     <div class="desktop-shell">
@@ -1299,7 +1617,7 @@ function render() {
           <span>✨</span><span>朋友圈</span>
         </button>
         <div class="rail-spacer"></div>
-        <button class="rail-btn" id="btn-rail-lock" title="安全锁屏">
+        <button class="rail-btn" id="btn-rail-lock" title="安全锁屏 (Ctrl+L)">
           <span>🔒</span><span>锁屏</span>
         </button>
         <button class="rail-btn ${state.nav === 'settings' ? 'active' : ''}" data-nav="settings">
@@ -1428,6 +1746,7 @@ function bindAuthEvents() {
       const aid = btn.getAttribute('data-acc-id')
       state.activeAccountId = aid
       state.prefs = loadUserPrefs(aid)
+      applyFontSize(state.prefs.fontSize)
       saveAccounts()
       resetSessionWorkspaceState()
       state.nav = 'chats'
@@ -1600,9 +1919,10 @@ function openSearchModal() {
   })
 }
 
-function openForwardModal(messageId) {
+function openForwardModal(messageIds) {
   const acc = currentAccount()
-  if (!acc || !messageId) return
+  const ids = Array.isArray(messageIds) ? messageIds : [messageIds]
+  if (!acc || ids.length === 0) return
   const targetOptions = [
     ...state.conversations.map((c) => ({
       kind: 'conv',
@@ -1619,7 +1939,7 @@ function openForwardModal(messageId) {
     return showToast('暂无可转发的好友或会话', 'info')
   }
   openModal(`
-    <h3 style="margin:0 0 12px;">转发消息</h3>
+    <h3 style="margin:0 0 12px;">转发消息（${ids.length} 条）</h3>
     <div class="form-group">
       <label for="fwd-target-select">选择目标好友或群聊</label>
       <select id="fwd-target-select">
@@ -1638,24 +1958,62 @@ function openForwardModal(messageId) {
       if (!picked) return
       try {
         let targetConvId = state.selectedConvId
-        if (picked.kind === 'conv') {
-          await desktopApi.forwardConversationMessage(acc.access_token, picked.id, messageId)
-          targetConvId = picked.id
-        } else {
-          const res = await desktopApi.forwardDirectMessage(acc.access_token, {
-            toAccountId: picked.id,
-            forwardFromMessageId: messageId,
-          })
-          targetConvId = res.conversation_id
+        for (const mid of ids) {
+          if (picked.kind === 'conv') {
+            await desktopApi.forwardConversationMessage(acc.access_token, picked.id, mid)
+            targetConvId = picked.id
+          } else {
+            const res = await desktopApi.forwardDirectMessage(acc.access_token, {
+              toAccountId: picked.id,
+              forwardFromMessageId: mid,
+            })
+            targetConvId = res.conversation_id
+          }
         }
         closeModal()
+        state.multiSelectMode = false
+        state.selectedMsgIds = new Set()
         const convPage = await desktopApi.listConversations(acc.access_token)
         state.conversations = convPage?.items || []
         await selectConversation(targetConvId)
-        showToast('消息已转发', 'success')
+        showToast(`已转发 ${ids.length} 条消息`, 'success')
       } catch (err) {
         handleError(err, '转发失败')
       }
+    }
+  })
+}
+
+async function openUserMomentsModal(accountId) {
+  const acc = currentAccount()
+  if (!acc || !accountId) return
+  const titleName = displayNameForAccount(accountId)
+  openModal(`
+    <h3 style="margin:0 0 12px;">${escapeHtml(titleName)} 的动态空间</h3>
+    <div id="user-mom-box" style="max-height:56vh;overflow-y:auto;">
+      <div style="color:var(--text-muted);font-size:13px;">正在加载动态…</div>
+    </div>
+    <div class="row-flex" style="justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-sm" id="btn-user-mom-close">关闭</button>
+    </div>
+  `, async (root) => {
+    root.querySelector('#btn-user-mom-close').onclick = closeModal
+    const box = root.querySelector('#user-mom-box')
+    try {
+      const page = await desktopApi.listAccountMoments(acc.access_token, accountId, { limit: 20 })
+      const items = page?.data?.items || []
+      if (items.length === 0) {
+        box.innerHTML = `<div style="color:var(--text-muted);font-size:13px;">暂无可见动态。</div>`
+        return
+      }
+      box.innerHTML = items.map((m) => `
+        <div class="card" style="margin-bottom:10px;background:var(--bg-panel);">
+          <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">${formatTime(m.created_at)}</div>
+          <div style="white-space:pre-wrap;line-height:1.5;">${linkifyEscapedText(escapeHtml(m.content))}</div>
+        </div>
+      `).join('')
+    } catch (err) {
+      box.innerHTML = `<div style="color:var(--danger);font-size:13px;">加载失败：${escapeHtml(err?.message || '无权限')}</div>`
     }
   })
 }
@@ -1719,6 +2077,32 @@ async function sendChatImageFile(file) {
   }
 }
 
+function confirmAndSendImage(file) {
+  if (!file || !state.selectedConvId) return
+  const previewUrl = URL.createObjectURL(file)
+  openModal(`
+    <h3 style="margin:0 0 12px;">确认发送图片</h3>
+    <img class="img-confirm-preview" src="${escapeHtml(previewUrl)}" alt="待发送图片" />
+    <div style="font-size:12px;color:var(--text-muted);text-align:center;margin-bottom:14px;">
+      ${escapeHtml(file.name || '剪贴板图片')} · ${escapeHtml(formatFileSize(file.size))}
+    </div>
+    <div class="row-flex" style="justify-content:flex-end;">
+      <button class="btn" id="btn-cancel-img-send">取消</button>
+      <button class="btn btn-primary" id="btn-confirm-img-send">确认发送</button>
+    </div>
+  `, (root) => {
+    const cleanupAndClose = () => {
+      URL.revokeObjectURL(previewUrl)
+      closeModal()
+    }
+    root.querySelector('#btn-cancel-img-send').onclick = cleanupAndClose
+    root.querySelector('#btn-confirm-img-send').onclick = async () => {
+      cleanupAndClose()
+      await sendChatImageFile(file)
+    }
+  })
+}
+
 async function sendVoiceBytes(wavBytes, durationMs) {
   const acc = currentAccount()
   if (!acc || !state.selectedConvId) return
@@ -1777,6 +2161,49 @@ function bindWorkspaceEvents() {
       }
     })
 
+    const multiBtn = document.getElementById('btn-toggle-multiselect')
+    if (multiBtn) {
+      multiBtn.onclick = () => {
+        state.multiSelectMode = !state.multiSelectMode
+        state.selectedMsgIds = new Set()
+        render()
+      }
+    }
+    const drawerBtn = document.getElementById('btn-toggle-drawer')
+    if (drawerBtn) {
+      drawerBtn.onclick = () => {
+        state.showChatDrawer = !state.showChatDrawer
+        render()
+      }
+    }
+    const drawerClose = document.getElementById('btn-drawer-close')
+    if (drawerClose) {
+      drawerClose.onclick = () => {
+        state.showChatDrawer = false
+        render()
+      }
+    }
+    const drawerPin = document.getElementById('btn-drawer-pin')
+    if (drawerPin) drawerPin.onclick = () => toggleConvPref('pinnedConvs', state.selectedConvId)
+    const drawerMute = document.getElementById('btn-drawer-mute')
+    if (drawerMute) drawerMute.onclick = () => toggleConvPref('mutedConvs', state.selectedConvId)
+    const drawerUserMoments = document.getElementById('btn-drawer-user-moments')
+    if (drawerUserMoments) {
+      drawerUserMoments.onclick = () => openUserMomentsModal(drawerUserMoments.getAttribute('data-acc-id'))
+    }
+    const drawerCopyPeer = document.getElementById('btn-drawer-copy-peer')
+    if (drawerCopyPeer) {
+      drawerCopyPeer.onclick = () => copyText(drawerCopyPeer.getAttribute('data-acc-id'), '对方账号 ID')
+    }
+    const drawerGrpMgr = document.getElementById('btn-drawer-open-grp-mgr')
+    if (drawerGrpMgr) {
+      drawerGrpMgr.onclick = () => {
+        state.selectedGroupId = state.selectedConvId
+        state.nav = 'groups'
+        refreshNavData('groups')
+      }
+    }
+
     const pinBtn = document.getElementById('btn-conv-pin')
     if (pinBtn) pinBtn.onclick = () => toggleConvPref('pinnedConvs', state.selectedConvId)
     const muteBtn = document.getElementById('btn-conv-mute')
@@ -1791,6 +2218,71 @@ function bindWorkspaceEvents() {
     }
     const refreshBtn = document.getElementById('btn-refresh-chat')
     if (refreshBtn) refreshBtn.onclick = () => refreshNavData('chats')
+
+    const loadMoreBtn = document.getElementById('btn-load-more-msgs')
+    if (loadMoreBtn) loadMoreBtn.onclick = loadOlderMessages
+
+    const scrollBox = document.getElementById('chat-scroll')
+    const scrollBottomBtn = document.getElementById('btn-scroll-bottom')
+    if (scrollBox && scrollBottomBtn) {
+      scrollBox.onscroll = () => {
+        const dist = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight
+        const shouldShow = dist > 160
+        state.showScrollBottom = shouldShow
+        scrollBottomBtn.classList.toggle('hidden', !shouldShow)
+      }
+      scrollBottomBtn.onclick = () => {
+        scrollBox.scrollTo({ top: scrollBox.scrollHeight, behavior: 'smooth' })
+        state.showScrollBottom = false
+        scrollBottomBtn.classList.add('hidden')
+      }
+    }
+
+    if (state.multiSelectMode) {
+      document.querySelectorAll('.msg-select-chk').forEach((chk) => {
+        chk.onchange = () => {
+          const mid = chk.getAttribute('data-msg-id')
+          if (chk.checked) state.selectedMsgIds.add(mid)
+          else state.selectedMsgIds.delete(mid)
+          const countEl = document.querySelector('.multi-select-bar strong')
+          if (countEl) countEl.textContent = String(state.selectedMsgIds.size)
+        }
+      })
+      const mfwd = document.getElementById('btn-multi-forward')
+      if (mfwd) {
+        mfwd.onclick = () => {
+          const list = Array.from(state.selectedMsgIds)
+          if (list.length === 0) return showToast('请先勾选至少一条消息', 'info')
+          openForwardModal(list)
+        }
+      }
+      const mdel = document.getElementById('btn-multi-delete')
+      if (mdel) {
+        mdel.onclick = async () => {
+          const list = Array.from(state.selectedMsgIds)
+          if (list.length === 0) return showToast('请先勾选至少一条消息', 'info')
+          try {
+            for (const mid of list) {
+              await desktopApi.deleteMessageForSelf(acc.access_token, mid)
+            }
+            state.multiSelectMode = false
+            state.selectedMsgIds = new Set()
+            await selectConversation(state.selectedConvId)
+            showToast(`已从我的视图删除 ${list.length} 条消息`, 'success')
+          } catch (err) {
+            handleError(err, '批量删除失败')
+          }
+        }
+      }
+      const mexit = document.getElementById('btn-multi-exit')
+      if (mexit) {
+        mexit.onclick = () => {
+          state.multiSelectMode = false
+          state.selectedMsgIds = new Set()
+          render()
+        }
+      }
+    }
 
     const cancelQuote = document.getElementById('btn-cancel-quote')
     if (cancelQuote) {
@@ -1860,12 +2352,12 @@ function bindWorkspaceEvents() {
           doSendText()
         }
       }
-      inputEl.onpaste = async (e) => {
+      inputEl.onpaste = (e) => {
         const files = Array.from(e.clipboardData?.files || [])
         const imgFile = files.find((f) => (f.type || '').startsWith('image/'))
         if (imgFile) {
           e.preventDefault()
-          await sendChatImageFile(imgFile)
+          confirmAndSendImage(imgFile)
         }
       }
     }
@@ -1877,11 +2369,11 @@ function bindWorkspaceEvents() {
         dropZone.classList.add('drop-active')
       }
       dropZone.ondragleave = () => dropZone.classList.remove('drop-active')
-      dropZone.ondrop = async (e) => {
+      dropZone.ondrop = (e) => {
         e.preventDefault()
         dropZone.classList.remove('drop-active')
         const file = Array.from(e.dataTransfer?.files || []).find((f) => (f.type || '').startsWith('image/'))
-        if (file) await sendChatImageFile(file)
+        if (file) confirmAndSendImage(file)
       }
     }
 
@@ -1954,10 +2446,10 @@ function bindWorkspaceEvents() {
     const imgInput = document.getElementById('chat-image-input')
     if (imgBtn && imgInput) {
       imgBtn.onclick = () => imgInput.click()
-      imgInput.onchange = async () => {
+      imgInput.onchange = () => {
         const file = imgInput.files?.[0]
         imgInput.value = ''
-        if (file) await sendChatImageFile(file)
+        if (file) confirmAndSendImage(file)
       }
     }
 
@@ -2107,6 +2599,14 @@ function bindWorkspaceEvents() {
           menuItems.push({ label: '引用回复', onClick: () => { state.quotingMessage = m; render(); document.getElementById('chat-input')?.focus() } })
           menuItems.push({ label: '转发消息', onClick: () => openForwardModal(m.message_id) })
         }
+        menuItems.push({
+          label: '多选消息',
+          onClick: () => {
+            state.multiSelectMode = true
+            state.selectedMsgIds = new Set([m.message_id])
+            render()
+          },
+        })
         if (mine && !recalled) {
           menuItems.push({ label: '撤回消息', onClick: () => row.querySelector('.btn-recall')?.click() })
         }
@@ -2177,6 +2677,9 @@ function bindWorkspaceEvents() {
 
     document.querySelectorAll('.btn-dm-friend').forEach((btn) => {
       btn.onclick = () => openStartDirectModal(btn.getAttribute('data-peer-id'))
+    })
+    document.querySelectorAll('.btn-view-user-moments').forEach((btn) => {
+      btn.onclick = () => openUserMomentsModal(btn.getAttribute('data-peer-id'))
     })
     document.querySelectorAll('.btn-report-account').forEach((btn) => {
       btn.onclick = () => openReportModal({ resourceType: 'account', resourceId: btn.getAttribute('data-peer-id') })
@@ -2335,10 +2838,36 @@ function bindWorkspaceEvents() {
 
   if (state.nav === 'moments') {
     document.getElementById('btn-refresh-moments').onclick = () => refreshNavData('moments')
+    const momInput = document.getElementById('mom-content')
+    if (momInput) {
+      momInput.oninput = () => {
+        state.momentComposeText = momInput.value
+      }
+    }
+    const momScope = document.getElementById('mom-scope')
+    if (momScope) {
+      momScope.onchange = () => {
+        state.momentScope = momScope.value
+        render()
+      }
+    }
+    document.querySelectorAll('.mom-spec-friend').forEach((chk) => {
+      chk.onchange = () => {
+        state.momentSpecIds = Array.from(document.querySelectorAll('.mom-spec-friend:checked')).map((c) => c.value)
+      }
+    })
+    document.querySelectorAll('.btn-remove-mom-img').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.getAttribute('data-idx'))
+        state.momentUploadIds.splice(idx, 1)
+        render()
+      }
+    })
+
     const saveDraftBtn = document.getElementById('btn-save-mom-draft')
     if (saveDraftBtn) {
       saveDraftBtn.onclick = async () => {
-        const content = document.getElementById('mom-content').value.trim()
+        const content = (state.momentComposeText || document.getElementById('mom-content').value).trim()
         if (!content && state.momentUploadIds.length === 0) {
           return showToast('请先输入草稿内容或添加配图', 'error')
         }
@@ -2357,11 +2886,11 @@ function bindWorkspaceEvents() {
     const loadDraftBtn = document.getElementById('btn-load-mom-draft')
     if (loadDraftBtn && state.momentDraft) {
       loadDraftBtn.onclick = () => {
-        const box = document.getElementById('mom-content')
-        if (box) box.value = state.momentDraft.content || ''
+        state.momentComposeText = state.momentDraft.content || ''
         if (Array.isArray(state.momentDraft.media_ids) && state.momentDraft.media_ids.length > 0) {
           state.momentUploadIds = [...state.momentDraft.media_ids]
         }
+        render()
         showToast('已恢复草稿内容', 'info')
       }
     }
@@ -2397,19 +2926,26 @@ function bindWorkspaceEvents() {
       }
     }
     document.getElementById('btn-publish-moment').onclick = async () => {
-      const content = document.getElementById('mom-content').value.trim()
+      const content = (document.getElementById('mom-content').value || state.momentComposeText).trim()
       const scope = document.getElementById('mom-scope').value
+      const targetIds = scope === 'specified' ? [...state.momentSpecIds] : []
       if (!content && state.momentUploadIds.length === 0) {
         return showToast('请输入动态文字或添加图片', 'error')
+      }
+      if (scope === 'specified' && targetIds.length === 0) {
+        return showToast('指定好友可见时请至少勾选 1 位好友', 'error')
       }
       try {
         await desktopApi.publishMoment(acc.access_token, {
           content: content || '[图片动态]',
           mediaIds: [...state.momentUploadIds],
           scope,
+          targetAccountIds: targetIds,
         })
         state.momentUploadIds = []
-        document.getElementById('mom-content').value = ''
+        state.momentComposeText = ''
+        state.momentSpecIds = []
+        state.momentScope = 'all_contacts'
         if (state.momentDraft) {
           await desktopApi.deleteMomentDraft(acc.access_token).catch(() => {})
           state.momentDraft = null
@@ -2420,6 +2956,27 @@ function bindWorkspaceEvents() {
         handleError(err, '发布动态失败')
       }
     }
+    const moreMomBtn = document.getElementById('btn-load-more-moments')
+    if (moreMomBtn) {
+      moreMomBtn.onclick = async () => {
+        if (!state.momentNextCursor) return
+        try {
+          const page = await desktopApi.listMomentsPage(acc.access_token, {
+            limit: 20,
+            cursor: state.momentNextCursor,
+          })
+          const extra = page?.data?.items || []
+          const seen = new Set(state.moments.map((m) => m.moment_id))
+          state.moments = [...state.moments, ...extra.filter((m) => !seen.has(m.moment_id))]
+          state.momentHasMore = !!page?.meta?.has_more
+          state.momentNextCursor = page?.meta?.next_cursor || null
+          render()
+        } catch (err) {
+          handleError(err, '加载更多动态失败')
+        }
+      }
+    }
+
     document.querySelectorAll('.mom-img-preview').forEach((img) => {
       img.onclick = async () => {
         const mid = img.getAttribute('data-media-id')
@@ -2578,6 +3135,13 @@ function bindWorkspaceEvents() {
       applyTheme(state.theme === 'dark' ? 'light' : 'dark')
       render()
     }
+    document.querySelectorAll('.btn-font-size').forEach((btn) => {
+      btn.onclick = () => {
+        applyFontSize(btn.getAttribute('data-font'))
+        persistPrefs()
+        render()
+      }
+    })
     document.getElementById('btn-pref-send-mode').onclick = () => {
       state.prefs.sendMode = state.prefs.sendMode === 'ctrl_enter' ? 'enter' : 'ctrl_enter'
       persistPrefs()
@@ -2603,6 +3167,54 @@ function bindWorkspaceEvents() {
       }
     }
 
+    const startDelBtn = document.getElementById('btn-start-del-confirm')
+    if (startDelBtn) {
+      startDelBtn.onclick = async () => {
+        try {
+          state.deletionConfirmation = await desktopApi.issueDeletionConfirmation(acc.access_token)
+          showToast('已签发一次性注销确认凭证', 'info')
+          render()
+        } catch (err) {
+          handleError(err, '签发注销确认失败')
+        }
+      }
+    }
+    const abortDelBtn = document.getElementById('btn-abort-del-confirm')
+    if (abortDelBtn) {
+      abortDelBtn.onclick = () => {
+        state.deletionConfirmation = null
+        render()
+      }
+    }
+    const confirmDelBtn = document.getElementById('btn-confirm-account-deletion')
+    if (confirmDelBtn && state.deletionConfirmation) {
+      confirmDelBtn.onclick = async () => {
+        try {
+          state.accountDeletion = await desktopApi.requestAccountDeletion(
+            acc.access_token,
+            state.deletionConfirmation.confirmation_token,
+          )
+          state.deletionConfirmation = null
+          showToast('已进入账号注销冷却期（冷却期内可随时撤销）', 'info')
+          render()
+        } catch (err) {
+          handleError(err, '申请注销失败')
+        }
+      }
+    }
+    const cancelDelBtn = document.getElementById('btn-cancel-account-deletion')
+    if (cancelDelBtn) {
+      cancelDelBtn.onclick = async () => {
+        try {
+          state.accountDeletion = await desktopApi.cancelAccountDeletion(acc.access_token)
+          showToast('已撤销账号注销申请', 'success')
+          render()
+        } catch (err) {
+          handleError(err, '撤销注销失败')
+        }
+      }
+    }
+
     document.querySelectorAll('.btn-withdraw-report').forEach((btn) => {
       btn.onclick = async () => {
         try {
@@ -2621,6 +3233,7 @@ function bindWorkspaceEvents() {
         if (nextId === state.activeAccountId) return
         state.activeAccountId = nextId
         state.prefs = loadUserPrefs(nextId)
+        applyFontSize(state.prefs.fontSize)
         saveAccounts()
         resetSessionWorkspaceState()
         state.nav = 'chats'
@@ -2642,6 +3255,7 @@ function bindWorkspaceEvents() {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
+      applyFontSize(state.prefs.fontSize)
       saveAccounts()
       render()
     }
@@ -2663,6 +3277,36 @@ document.addEventListener('click', (e) => {
   if (state.showAvatarMenu && !e.target?.closest?.('#rail-pop-menu') && !e.target?.closest?.('#rail-avatar')) {
     state.showAvatarMenu = false
     render()
+  }
+})
+
+document.addEventListener('keydown', (e) => {
+  if (!currentAccount() || state.locked) return
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    openSearchModal()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+    e.preventDefault()
+    triggerPinLockFlow()
+    return
+  }
+  if (e.key === 'Escape') {
+    const lb = document.getElementById('och-lightbox')
+    if (lb) return
+    const modal = document.getElementById('modal-root')
+    if (modal && !modal.classList.contains('hidden')) {
+      closeModal()
+      return
+    }
+    let changed = false
+    if (state.showEmojiPicker) { state.showEmojiPicker = false; changed = true }
+    if (state.mentionQuery !== null) { state.mentionQuery = null; changed = true }
+    if (state.quotingMessage) { state.quotingMessage = null; changed = true }
+    if (state.showAvatarMenu) { state.showAvatarMenu = false; changed = true }
+    if (state.showChatDrawer) { state.showChatDrawer = false; changed = true }
+    if (changed) renderPreservingFocus()
   }
 })
 

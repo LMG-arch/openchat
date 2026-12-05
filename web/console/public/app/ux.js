@@ -28,6 +28,7 @@ const DEFAULT_PREFS = {
   sendMode: 'enter',
   desktopNotify: false,
   lockPinHash: null,
+  fontSize: 'normal',
 }
 
 export function loadUserPrefs(accountId) {
@@ -43,6 +44,7 @@ export function loadUserPrefs(accountId) {
       sendMode: parsed.sendMode === 'ctrl_enter' ? 'ctrl_enter' : 'enter',
       desktopNotify: !!parsed.desktopNotify,
       lockPinHash: typeof parsed.lockPinHash === 'string' ? parsed.lockPinHash : null,
+      fontSize: parsed.fontSize === 'small' || parsed.fontSize === 'large' ? parsed.fontSize : 'normal',
     }
   } catch {
     return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
@@ -305,4 +307,34 @@ export function notifyDesktop(title, body) {
   } catch {
     // 忽略通知沙盒受限
   }
+}
+
+export function formatDateDivider(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    const now = new Date()
+    const key = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+    const k = key(d)
+    if (k === key(now)) return '今天'
+    const yesterday = new Date(now.getTime() - 86400000)
+    if (k === key(yesterday)) return '昨天'
+    return k
+  } catch {
+    return String(iso).slice(0, 10)
+  }
+}
+
+export function linkifyEscapedText(escapedHtml) {
+  return String(escapedHtml || '').replace(
+    /(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)/g,
+    (url) => `<a class="msg-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`,
+  )
+}
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes || 0)
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
 }
