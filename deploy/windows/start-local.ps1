@@ -13,6 +13,7 @@ param(
     [string]$RunDir = "",
     [string]$AdminAccount = "admin",
     [string]$AdminPassword = "",
+    [switch]$ConsoleOnly,
     [switch]$NoBrowser,
     [switch]$SkipAdminInit,
     [switch]$NoPause
@@ -71,6 +72,32 @@ function Test-ServerAlive {
     }
 }
 
+function Test-DesktopAppReady {
+    param([int]$CheckPort)
+    try {
+        $req = Invoke-WebRequest -Uri "http://127.0.0.1:$CheckPort/console/app/" `
+            -Method Get -TimeoutSec 2 -UseBasicParsing
+        return ($req.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
+function Stop-StaleServerProcess {
+    param(
+        [int]$TargetPid,
+        [int]$CheckPort
+    )
+    Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20; $i++) {
+        $still = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+        if (-not $still -and -not (Test-ServerAlive -CheckPort $CheckPort)) {
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 function Ensure-EcPrivateKey {
     param([string]$JavaExe, [string]$KeyPath, [string]$TmpDir)
     if (Test-Path -LiteralPath $KeyPath) { return }
@@ -118,6 +145,46 @@ function Get-LanIpv4Addresses {
     }
 }
 
+function Resolve-DesktopBrowser {
+    $candidates = @()
+    if (${env:ProgramFiles(x86)}) {
+        $candidates += (Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe")
+        $candidates += (Join-Path ${env:ProgramFiles(x86)} "Google\Chrome\Application\chrome.exe")
+    }
+    if ($env:ProgramFiles) {
+        $candidates += (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+        $candidates += (Join-Path $env:ProgramFiles "Google\Chrome\Application\chrome.exe")
+    }
+    foreach ($exe in $candidates) {
+        if ($exe -and (Test-Path -LiteralPath $exe)) {
+            return $exe
+        }
+    }
+    return $null
+}
+
+function Open-DesktopWindow {
+    param(
+        [string]$TargetUrl,
+        [string]$RunPath
+    )
+    $browser = Resolve-DesktopBrowser
+    if ($browser) {
+        $profileDir = Join-Path $RunPath "browser-profile"
+        New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+        $args = @(
+            "--app=$TargetUrl",
+            "--user-data-dir=$profileDir",
+            "--window-size=1200,800",
+            "--no-first-run",
+            "--no-default-browser-check"
+        )
+        Start-Process -FilePath $browser -ArgumentList $args | Out-Null
+        return
+    }
+    Start-Process $TargetUrl
+}
+
 function Show-PanelAndWait {
     param(
         [int]$ActivePort,
@@ -127,17 +194,21 @@ function Show-PanelAndWait {
         [string]$LogPath,
         [string]$AdminName,
         [bool]$OpenBrowser,
+        [bool]$LaunchConsoleOnly,
         [bool]$PauseAtEnd
     )
+    $desktopAppUrl = "http://127.0.0.1:$ActivePort/console/app/"
     $consoleUrl = "http://127.0.0.1:$ActivePort/console/"
     $metaUrl = "http://127.0.0.1:$ActivePort/api/server/v1/metadata"
+    $targetUrl = if ($LaunchConsoleOnly) { $consoleUrl } else { $desktopAppUrl }
     $lanIps = @(Get-LanIpv4Addresses)
 
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host "  openchat 电脑端服务已就绪" -ForegroundColor Green
+    Write-Host "  openchat 电脑端服务与桌面客户端已就绪" -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host "  Web 控制台地址 : $consoleUrl"
+    Write-Host "  桌面聊天窗口   : $desktopAppUrl"
+    Write-Host "  Web 管理控制台 : $consoleUrl"
     Write-Host "  服务端元数据   : $metaUrl"
     foreach ($ip in $lanIps) {
         Write-Host "  局域网/手机接入: http://${ip}:$ActivePort"
@@ -147,15 +218,16 @@ function Show-PanelAndWait {
     Write-Host "  数据目录       : $DataPath"
     Write-Host "  身份私钥       : $KeyPath"
     Write-Host "  运行日志       : $LogPath"
+    Write-Host "  生成桌面图标   : 双击仓库根目录 create-openchat-shortcut.bat"
     Write-Host "  一键停止       : 双击仓库根目录 stop-openchat-pc.bat"
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     if ($OpenBrowser) {
-        try { Start-Process $consoleUrl } catch { }
+        try { Open-DesktopWindow -TargetUrl $targetUrl -RunPath $RunPath } catch { }
     }
     if ($PauseAtEnd -and [Environment]::UserInteractive) {
         Write-Host ""
-        Read-Host "按 Enter 键关闭此引导窗口（服务将继续在后台运行）" | Out-Null
+        Read-Host "按 Enter 键关闭此引导窗口（服务与桌面窗口将继续运行）" | Out-Null
     }
 }
 
@@ -251,29 +323,52 @@ $EffectiveAdmin = if ($envMap.Contains("OCH_ADMIN_INITIAL_ACCOUNT") -and $envMap
 $EffectiveData = if ($envMap.Contains("OCH_DATA_DIR")) { $envMap["OCH_DATA_DIR"] } else { $DataDir }
 $EffectiveKey = if ($envMap.Contains("OCH_SERVER_IDENTITY_KEY_PATH")) { $envMap["OCH_SERVER_IDENTITY_KEY_PATH"] } else { $KeyPath }
 
-# 防重复启动：PID 存活或端口已探活即直接提示并返回 0
+# 防重复启动：PID 存活或端口已探活时核验版本与页面可用性；过期旧进程自动热重启
+$jarMtime = (Get-Item -LiteralPath $JarPath).LastWriteTime
 if (Test-Path -LiteralPath $PidFile) {
     $pidText = (Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
     $existingPid = 0
     if ($pidText -and [int]::TryParse($pidText.Trim(), [ref]$existingPid)) {
         $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $existingPid" -ErrorAction SilentlyContinue
         if ($procInfo -and $procInfo.CommandLine -match "openchat-server\.jar") {
-            Write-Host "[openchat] 检测到服务已在运行 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
-            Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
-                -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
-                -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
-            exit 0
+            $isOlderJar = $procInfo.CreationDate -and ($procInfo.CreationDate -lt $jarMtime)
+            $appMissing = (-not $ConsoleOnly) -and (-not (Test-DesktopAppReady -CheckPort $EffectivePort))
+            if ($isOlderJar -or $appMissing) {
+                Write-Host "[openchat] 检测到新版服务端构建产物或桌面界面未就绪，正在自动重启旧进程 (PID=$existingPid)..." -ForegroundColor Yellow
+                Stop-StaleServerProcess -TargetPid $existingPid -CheckPort $EffectivePort
+            } else {
+                Write-Host "[openchat] 检测到服务已在运行 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
+                Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
+                    -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
+                    -OpenBrowser (-not $NoBrowser) -LaunchConsoleOnly ([bool]$ConsoleOnly) -PauseAtEnd (-not $NoPause)
+                exit 0
+            }
         }
     }
     Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
 }
 
 if (Test-ServerAlive -CheckPort $EffectivePort) {
-    Write-Host "[openchat] 检测到端口 $EffectivePort 已存在存活的 openchat 服务，跳过重复启动。" -ForegroundColor Yellow
-    Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
-        -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
-        -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
-    exit 0
+    $appMissing = (-not $ConsoleOnly) -and (-not (Test-DesktopAppReady -CheckPort $EffectivePort))
+    if ($appMissing) {
+        $conn = Get-NetTCPConnection -LocalPort $EffectivePort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+        $ownerProc = if ($conn) {
+            Get-CimInstance Win32_Process -Filter "ProcessId = $($conn.OwningProcess)" -ErrorAction SilentlyContinue
+        } else { $null }
+        if ($ownerProc -and $ownerProc.CommandLine -match "openchat-server\.jar") {
+            Write-Host "[openchat] 检测到端口 $EffectivePort 上的旧版 openchat 服务缺少桌面界面，正在自动重启 (PID=$($ownerProc.ProcessId))..." -ForegroundColor Yellow
+            Stop-StaleServerProcess -TargetPid ([int]$ownerProc.ProcessId) -CheckPort $EffectivePort
+        } else {
+            Write-Host "[openchat] 错误：端口 $EffectivePort 已被其他进程占用且 /console/app/ 不可用，请释放端口或改用 -Port 参数。" -ForegroundColor Red
+            exit 1
+        }
+    } else {
+        Write-Host "[openchat] 检测到端口 $EffectivePort 已存在存活的 openchat 服务，跳过重复启动。" -ForegroundColor Yellow
+        Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
+            -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
+            -OpenBrowser (-not $NoBrowser) -LaunchConsoleOnly ([bool]$ConsoleOnly) -PauseAtEnd (-not $NoPause)
+        exit 0
+    }
 }
 
 # 将配置加载至当前进程环境，子进程 java.exe 自动继承，不污染系统环境变量
@@ -368,5 +463,5 @@ if (-not $SkipAdminInit -and -not (Test-Path -LiteralPath $AdminFlagFile)) {
 
 Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
     -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
-    -OpenBrowser (-not $NoBrowser) -PauseAtEnd (-not $NoPause)
+    -OpenBrowser (-not $NoBrowser) -LaunchConsoleOnly ([bool]$ConsoleOnly) -PauseAtEnd (-not $NoPause)
 exit 0

@@ -1,0 +1,422 @@
+// openchat desktop web client API helper (all routes strictly aligned to routes.allowlist.yaml)
+
+const API_VERSION = 'v1'
+
+export function newUuidV7() {
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  const ts = BigInt(Date.now())
+  bytes[0] = Number((ts >> 40n) & 0xffn)
+  bytes[1] = Number((ts >> 32n) & 0xffn)
+  bytes[2] = Number((ts >> 24n) & 0xffn)
+  bytes[3] = Number((ts >> 16n) & 0xffn)
+  bytes[4] = Number((ts >> 8n) & 0xffn)
+  bytes[5] = Number(ts & 0xffn)
+  bytes[6] = (bytes[6] & 0x0f) | 0x70
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+export function newId(prefix = 'och') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export class ApiError extends Error {
+  constructor(status, code, message, retryAfterSeconds = null) {
+    super(message || code || `HTTP ${status}`)
+    this.status = status
+    this.code = code || `HTTP-${status}`
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+async function rawRequest(path, { method = 'GET', token = null, body = undefined, rawBody = undefined, contentType = 'application/json; charset=utf-8', idempotencyKey = null } = {}) {
+  const headers = {
+    'X-Openchat-Api-Version': API_VERSION,
+    'X-Openchat-Request-Id': newUuidV7(),
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  const upper = method.toUpperCase()
+  if (upper === 'POST' || upper === 'PATCH' || upper === 'PUT' || upper === 'DELETE') {
+    headers['X-Openchat-Idempotency-Key'] = idempotencyKey || newId('idem')
+  }
+  const init = { method: upper, headers }
+  if (rawBody !== undefined) {
+    headers['Content-Type'] = contentType
+    init.body = rawBody
+  } else if (body !== undefined) {
+    headers['Content-Type'] = contentType
+    init.body = JSON.stringify(body)
+  }
+
+  let res
+  try {
+    res = await fetch(path, init)
+  } catch (err) {
+    throw new ApiError(0, 'NETWORK', `无法连接到本地服务器：${err?.message || '网络异常'}`)
+  }
+
+  const text = await res.text()
+  let parsed = null
+  if (text) {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = null
+    }
+  }
+
+  if (!res.ok) {
+    const errObj = parsed && parsed.error ? parsed.error : null
+    throw new ApiError(
+      res.status,
+      errObj?.code || `HTTP-${res.status}`,
+      errObj?.message || text || `请求失败 (${res.status})`,
+      errObj?.retry_after_seconds ?? null,
+    )
+  }
+  if (parsed && parsed.error) {
+    throw new ApiError(res.status, parsed.error.code, parsed.error.message, parsed.error.retry_after_seconds ?? null)
+  }
+  return parsed ? parsed.data : null
+}
+
+export const desktopApi = {
+  getMetadata() {
+    return rawRequest('/api/server/v1/metadata')
+  },
+  register({ displayName, username, password, deviceId = 'pc-desktop-app' }) {
+    return rawRequest('/api/app/v1/auth/registrations', {
+      method: 'POST',
+      body: {
+        display_name: displayName,
+        username,
+        password,
+        device_id: deviceId,
+      },
+    })
+  },
+  login({ username, password, deviceId = 'pc-desktop-app' }) {
+    return rawRequest('/api/app/v1/auth/sessions', {
+      method: 'POST',
+      body: {
+        username,
+        password,
+        device_id: deviceId,
+      },
+    })
+  },
+  getProfile(token) {
+    return rawRequest('/api/app/v1/accounts/me/profile', { token })
+  },
+  updateProfile(token, { displayName, signature, bio, expectedRowVersion }) {
+    const payload = {}
+    if (displayName !== undefined) payload.display_name = displayName
+    if (signature !== undefined) payload.signature = signature
+    if (bio !== undefined) payload.bio = bio
+    if (expectedRowVersion !== undefined && expectedRowVersion !== null) {
+      payload.expected_row_version = expectedRowVersion
+    }
+    return rawRequest('/api/app/v1/accounts/me/profile', {
+      method: 'PATCH',
+      token,
+      body: payload,
+    })
+  },
+  getAccountStatus(token) {
+    return rawRequest('/api/app/v1/accounts/status', { token })
+  },
+  updateAccountStatus(token, status) {
+    return rawRequest('/api/app/v1/accounts/status', {
+      method: 'PATCH',
+      token,
+      body: { status },
+    })
+  },
+  sendRelationRequest(token, { recipientAccountId, message = '' }) {
+    const body = { recipient_account_id: recipientAccountId }
+    if (message && message.trim()) body.message = message.trim()
+    return rawRequest('/api/app/v1/relations/requests', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  acceptRelationRequest(token, requestId) {
+    return rawRequest(`/api/app/v1/relations/requests/${encodeURIComponent(requestId)}/acceptance`, {
+      method: 'POST',
+      token,
+      body: {},
+    })
+  },
+  listRelations(token) {
+    return rawRequest('/api/app/v1/relations', { token })
+  },
+  listConversations(token, limit = 50) {
+    return rawRequest(`/api/app/v1/conversations?limit=${limit}`, { token })
+  },
+  getConversationMessages(token, conversationId, limit = 50) {
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`, { token })
+  },
+  sendDirectMessage(token, { toAccountId, content = null, mediaId = null }) {
+    const body = { to_account_id: toAccountId }
+    if (content) body.content = content
+    if (mediaId) body.media_id = mediaId
+    return rawRequest('/api/app/v1/messages', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  sendConversationMessage(token, conversationId, { content = null, mediaId = null, quotedMessageId = null }) {
+    const body = {}
+    if (content) body.content = content
+    if (mediaId) body.media_id = mediaId
+    if (quotedMessageId) body.quoted_message_id = quotedMessageId
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  markRead(token, conversationId, lastReadSeq) {
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/read_position`, {
+      method: 'PATCH',
+      token,
+      body: { last_read_seq: lastReadSeq },
+    })
+  },
+  recallMessage(token, messageId) {
+    return rawRequest(`/api/app/v1/messages/${encodeURIComponent(messageId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  deleteMessageForSelf(token, messageId) {
+    return rawRequest(`/api/app/v1/messages/${encodeURIComponent(messageId)}/self_view`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  listGroups(token) {
+    return rawRequest('/api/app/v1/groups', { token })
+  },
+  createGroup(token, { name, memberAccountIds = [] }) {
+    return rawRequest('/api/app/v1/groups', {
+      method: 'POST',
+      token,
+      body: {
+        name,
+        member_account_ids: memberAccountIds,
+      },
+    })
+  },
+  getGroupMembers(token, conversationId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/members`, { token })
+  },
+  inviteGroupMember(token, conversationId, accountId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/invites`, {
+      method: 'POST',
+      token,
+      body: { account_id: accountId },
+    })
+  },
+  acceptGroupInvite(token, conversationId, accountId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/invites/accept`, {
+      method: 'POST',
+      token,
+      body: { account_id: accountId },
+    })
+  },
+  leaveGroup(token, conversationId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/leave`, {
+      method: 'POST',
+      token,
+      body: {},
+    })
+  },
+  async uploadImage(token, file) {
+    const prepared = await prepareImageFile(file)
+    const baseKey = newId('media')
+    const created = await rawRequest('/api/app/v1/media/uploads', {
+      method: 'POST',
+      token,
+      idempotencyKey: baseKey,
+      body: {
+        media_type: 'image',
+        format: prepared.format,
+        byte_size: prepared.bytes.byteLength,
+        width: prepared.width,
+        height: prepared.height,
+      },
+    })
+    return rawRequest(`/api/app/v1/media/uploads/${encodeURIComponent(created.media_id)}/content`, {
+      method: 'POST',
+      token,
+      idempotencyKey: `${baseKey}:content`,
+      rawBody: prepared.bytes,
+      contentType: 'application/octet-stream',
+    })
+  },
+  async fetchMediaBlobUrl(token, mediaId) {
+    const res = await fetch(`/api/app/v1/media/${encodeURIComponent(mediaId)}/content`, {
+      method: 'GET',
+      headers: {
+        'X-Openchat-Api-Version': API_VERSION,
+        'X-Openchat-Request-Id': newUuidV7(),
+        'Authorization': `Bearer ${token}`,
+      },
+    })
+    if (!res.ok) {
+      throw new ApiError(res.status, `HTTP-${res.status}`, '媒体加载失败')
+    }
+    const blob = await res.blob()
+    return URL.createObjectURL(blob)
+  },
+  listMoments(token, limit = 30) {
+    return rawRequest(`/api/app/v1/moments?limit=${limit}`, { token })
+  },
+  publishMoment(token, { content, mediaIds = [], scope = 'all_contacts' }) {
+    const body = {
+      content,
+      media_ids: mediaIds,
+      audience: {
+        scope,
+        target_account_ids: [],
+      },
+    }
+    return rawRequest('/api/app/v1/moments', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  deleteMoment(token, momentId) {
+    return rawRequest(`/api/app/v1/moments/${encodeURIComponent(momentId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  likeMoment(token, momentId) {
+    return rawRequest('/api/app/v1/interactions/likes', {
+      method: 'POST',
+      token,
+      body: { moment_id: momentId },
+    })
+  },
+  unlikeMoment(token, momentId) {
+    return rawRequest(`/api/app/v1/interactions/likes/${encodeURIComponent(momentId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  commentMoment(token, { momentId, content }) {
+    return rawRequest('/api/app/v1/interactions/comments', {
+      method: 'POST',
+      token,
+      body: { moment_id: momentId, content },
+    })
+  },
+  deleteComment(token, commentId) {
+    return rawRequest(`/api/app/v1/interactions/comments/${encodeURIComponent(commentId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  listBlocks(token) {
+    return rawRequest('/api/app/v1/interactions/blocks', { token })
+  },
+  blockAccount(token, accountId) {
+    return rawRequest('/api/app/v1/interactions/blocks', {
+      method: 'POST',
+      token,
+      body: { account_id: accountId },
+    })
+  },
+  unblockAccount(token, accountId) {
+    return rawRequest(`/api/app/v1/interactions/blocks/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+}
+
+async function prepareImageFile(file) {
+  const mime = (file.type || '').toLowerCase()
+  const rawBuffer = await file.arrayBuffer()
+  const bytes = new Uint8Array(rawBuffer)
+  const format = detectFormatByMagic(bytes) || (
+    mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpeg'
+  )
+
+  const dims = await readImageDimensions(file)
+  if (dims.width > 0 && dims.height > 0 && ['jpeg', 'png', 'webp'].includes(format) && detectFormatByMagic(bytes)) {
+    return { format, bytes, width: dims.width, height: dims.height }
+  }
+
+  // Fallback re-encode as PNG through canvas so server magic check & dimensions always match
+  const imgUrl = URL.createObjectURL(file)
+  try {
+    const img = await loadHtmlImage(imgUrl)
+    const width = Math.max(1, img.naturalWidth || 128)
+    const height = Math.max(1, img.naturalHeight || 128)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0, width, height)
+    const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const pngBytes = new Uint8Array(await pngBlob.arrayBuffer())
+    return { format: 'png', bytes: pngBytes, width, height }
+  } finally {
+    URL.revokeObjectURL(imgUrl)
+  }
+}
+
+function detectFormatByMagic(bytes) {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'png'
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'jpeg'
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return 'webp'
+  }
+  return null
+}
+
+async function readImageDimensions(file) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await loadHtmlImage(url)
+    return { width: img.naturalWidth || 0, height: img.naturalHeight || 0 }
+  } catch {
+    return { width: 0, height: 0 }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function loadHtmlImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = src
+  })
+}
