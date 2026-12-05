@@ -119,9 +119,10 @@ export const desktopApi = {
   getProfile(token) {
     return rawRequest('/api/app/v1/accounts/me/profile', { token })
   },
-  updateProfile(token, { displayName, signature, bio, expectedRowVersion }) {
+  updateProfile(token, { displayName, avatarMediaId, signature, bio, expectedRowVersion }) {
     const payload = {}
     if (displayName !== undefined) payload.display_name = displayName
+    if (avatarMediaId !== undefined) payload.avatar_media_id = avatarMediaId
     if (signature !== undefined) payload.signature = signature
     if (bio !== undefined) payload.bio = bio
     if (expectedRowVersion !== undefined && expectedRowVersion !== null) {
@@ -171,14 +172,30 @@ export const desktopApi = {
   getConversationMessages(token, conversationId, limit = 50) {
     return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`, { token })
   },
-  sendDirectMessage(token, { toAccountId, content = null, mediaId = null }) {
+  searchMessages(token, { q, cursor = null, limit = 30 }) {
+    const qs = new URLSearchParams({ q: String(q || ''), limit: String(limit) })
+    if (cursor) qs.set('cursor', cursor)
+    return rawRequest(`/api/app/v1/messages/search?${qs.toString()}`, { token })
+  },
+  sendDirectMessage(token, { toAccountId, content = null, mediaId = null, quotedMessageId = null }) {
     const body = { to_account_id: toAccountId }
     if (content) body.content = content
     if (mediaId) body.media_id = mediaId
+    if (quotedMessageId) body.quoted_message_id = quotedMessageId
     return rawRequest('/api/app/v1/messages', {
       method: 'POST',
       token,
       body,
+    })
+  },
+  forwardDirectMessage(token, { toAccountId, forwardFromMessageId }) {
+    return rawRequest('/api/app/v1/messages', {
+      method: 'POST',
+      token,
+      body: {
+        to_account_id: toAccountId,
+        forward_from_message_id: forwardFromMessageId,
+      },
     })
   },
   sendConversationMessage(token, conversationId, { content = null, mediaId = null, quotedMessageId = null }) {
@@ -190,6 +207,15 @@ export const desktopApi = {
       method: 'POST',
       token,
       body,
+    })
+  },
+  forwardConversationMessage(token, conversationId, forwardFromMessageId) {
+    return rawRequest(`/api/app/v1/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      token,
+      body: {
+        forward_from_message_id: forwardFromMessageId,
+      },
     })
   },
   markRead(token, conversationId, lastReadSeq) {
@@ -247,6 +273,57 @@ export const desktopApi = {
       token,
       body: {},
     })
+  },
+  renameGroup(token, conversationId, name) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}`, {
+      method: 'PATCH',
+      token,
+      body: { name },
+    })
+  },
+  dissolveGroup(token, conversationId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  changeGroupMemberRole(token, conversationId, accountId, role) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(accountId)}/role`, {
+      method: 'PATCH',
+      token,
+      body: { role },
+    })
+  },
+  removeGroupMember(token, conversationId, accountId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  async uploadVoice(token, wavBytes, durationMs) {
+    const bytes = wavBytes instanceof Uint8Array ? wavBytes : new Uint8Array(wavBytes)
+    const baseKey = newId('voice')
+    const created = await rawRequest('/api/app/v1/media/uploads', {
+      method: 'POST',
+      token,
+      idempotencyKey: baseKey,
+      body: {
+        media_type: 'voice',
+        format: 'wav',
+        byte_size: bytes.byteLength,
+        duration_ms: Math.max(100, Math.round(durationMs || 1000)),
+      },
+    })
+    return rawRequest(`/api/app/v1/media/uploads/${encodeURIComponent(created.media_id)}/content`, {
+      method: 'POST',
+      token,
+      idempotencyKey: `${baseKey}:content`,
+      rawBody: bytes,
+      contentType: 'application/octet-stream',
+    })
+  },
+  getMediaMeta(token, mediaId) {
+    return rawRequest(`/api/app/v1/media/${encodeURIComponent(mediaId)}`, { token })
   },
   async uploadImage(token, file) {
     const prepared = await prepareImageFile(file)
@@ -348,6 +425,59 @@ export const desktopApi = {
   },
   unblockAccount(token, accountId) {
     return rawRequest(`/api/app/v1/interactions/blocks/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  getMomentDraft(token) {
+    return rawRequest('/api/app/v1/moment_drafts', { token })
+  },
+  saveMomentDraft(token, { content = '', mediaIds = [] }) {
+    return rawRequest('/api/app/v1/moment_drafts', {
+      method: 'POST',
+      token,
+      body: {
+        content,
+        media_ids: mediaIds,
+      },
+    })
+  },
+  deleteMomentDraft(token) {
+    return rawRequest('/api/app/v1/moment_drafts', {
+      method: 'DELETE',
+      token,
+    })
+  },
+  updateMomentAudience(token, momentId, scope, targetAccountIds = []) {
+    const body = { scope }
+    if (scope === 'specified') {
+      body.target_account_ids = targetAccountIds
+    }
+    return rawRequest(`/api/app/v1/moments/${encodeURIComponent(momentId)}/audience`, {
+      method: 'PATCH',
+      token,
+      body,
+    })
+  },
+  submitReport(token, { resourceType, resourceId, reasonCode, reasonDetail = '', conversationId = null }) {
+    const body = {
+      resource_type: resourceType,
+      resource_id: resourceId,
+      reason_code: reasonCode,
+    }
+    if (reasonDetail && reasonDetail.trim()) body.reason_detail = reasonDetail.trim()
+    if (conversationId) body.conversation_id = conversationId
+    return rawRequest('/api/app/v1/reports', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  listReports(token, limit = 30) {
+    return rawRequest(`/api/app/v1/reports?limit=${limit}`, { token })
+  },
+  withdrawReport(token, reportId) {
+    return rawRequest(`/api/app/v1/reports/${encodeURIComponent(reportId)}`, {
       method: 'DELETE',
       token,
     })
