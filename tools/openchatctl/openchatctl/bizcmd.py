@@ -678,6 +678,10 @@ def _build_relation_list(parsed: dict) -> Request:
     return Request(method="GET", path=f"{_base(parsed)}/relations")
 
 
+def _build_relation_requests(parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_base(parsed)}/relations/requests")
+
+
 # ---- group 族：11 条（建 / 列 / 详情 / 改名 / 解散 / 成员 / 角色 / 移除 / 邀请 / 接受 / 退出） ----
 
 def _group_path(parsed: dict, suffix: str = "") -> str:
@@ -1327,6 +1331,11 @@ SPECS: dict[str, Command] = {
         name="relation list", surface="both",
         options=_COMMON | _DUAL_SURFACE,
         build=_build_relation_list,
+    ),
+    "relation requests": Command(
+        name="relation requests", surface="both",
+        options=_COMMON | _DUAL_SURFACE,
+        build=_build_relation_requests,
     ),
     # ---- group 族：11 条 ----
     "group create": Command(

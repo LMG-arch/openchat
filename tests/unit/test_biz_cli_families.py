@@ -183,6 +183,7 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
         "--request", "0190f5b2-0000-7000-8000-0000000000aa",
         "--idempotency-key", IDEMPOTENCY], 1)],
     "relation list": [("list", [], 1)],
+    "relation requests": [("requests", [], 1)],
     "group create": [("create", [
         "--name", "群一", "--member", ACCOUNT, "--idempotency-key", IDEMPOTENCY], 1)],
     "group list": [("list", [], 1)],

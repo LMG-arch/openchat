@@ -2642,6 +2642,36 @@ paths:
         "503": { $ref: "#/components/responses/platform" }
         "409": { $ref: "#/components/responses/conflict" }
   /api/agent/v1/relations/requests:
+    get:
+      operationId: listAgentRelationRequests
+      tags: [relation]
+      summary: 我的待处理好友申请列表（Agent 面，FG-07 / CT-07）
+      description: >-
+        与 App 面同一实现（R06 / 手册 2.12 / CT-21）：只返回调用者自身收到或发出的待处理（pending）好友申请。
+      security:
+        - agentCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     post:
       operationId: createAgentRelationRequest
       tags: [relation]

@@ -1155,6 +1155,15 @@ routes:
     idempotent: true
     auth: session
     notes: 发起好友申请（双方已建立 / 未完结申请 OCH-4005；任一方向屏蔽 OCH-3004）
+  - method: GET
+    path: /api/app/v1/relations/requests
+    surface: app
+    fg: FG-07
+    ct: CT-07
+    cli: relation requests
+    idempotent: false
+    auth: session
+    notes: 我的待处理好友申请列表（收到与发出的 pending 申请，只返回调用者自身参与条目，SEC-012）
   - method: POST
     path: /api/app/v1/relations/requests/{request_id}/acceptance
     surface: app
@@ -1182,6 +1191,15 @@ routes:
     idempotent: true
     auth: agent_credential
     notes: 发起好友申请（Agent 面，与 App 面同一实现 R06 / CT-21）；AC-34 链路
+  - method: GET
+    path: /api/agent/v1/relations/requests
+    surface: agent
+    fg: FG-07
+    ct: CT-07
+    cli: relation requests
+    idempotent: false
+    auth: agent_credential
+    notes: 我的待处理好友申请列表（Agent 面，与 App 面同一实现 R06 / CT-21）
   - method: POST
     path: /api/agent/v1/relations/requests/{request_id}/acceptance
     surface: agent

@@ -2467,6 +2467,36 @@ paths:
         "409": { $ref: "#/components/responses/conflict" }
         "403": { $ref: "#/components/responses/forbidden" }
   /api/app/v1/relations/requests:
+    get:
+      operationId: listRelationRequests
+      tags: [relation]
+      summary: 我的待处理好友申请列表（FG-07 / CT-07）
+      description: >-
+        只返回调用者自身收到或发出的待处理（pending）好友申请，路径不带 account_id（SEC-012）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 RelationRequestList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/relation.schema.json#/$defs/RelationRequestList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+        "409": { $ref: "#/components/responses/conflict" }
     post:
       operationId: createRelationRequest
       tags: [relation]

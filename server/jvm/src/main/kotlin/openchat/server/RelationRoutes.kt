@@ -9,6 +9,7 @@ import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.Meta
 import openchat.contracts.model.RelationList
 import openchat.contracts.model.RelationRequestCreateRequest
+import openchat.contracts.model.RelationRequestList
 import openchat.contracts.model.RelationRequestView
 import openchat.contracts.model.RelationStatus as ContractRelationStatus
 import openchat.contracts.model.RelationView
@@ -100,10 +101,30 @@ private fun Route.relationV1(
                         source = context.caller.source,
                         traceId = context.requestId,
                     )
-                    created.toView()
+                    created.toView(profiles)
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
+            }
+        }
+
+        // ---- GET /relations/requests：我的待处理好友申请列表（接收与发起的 pending 条目） ----
+        get("/relations/requests") {
+            call.executeStandardRead(
+                authResolver = authResolver,
+                allowedQueryParams = emptySet(),
+                limitDefault = 1,
+                limitMax = 1,
+                cursorCodec = OpaqueCursorCodec("relation_requests".toByteArray()),
+                resultSerializer = RelationRequestList.serializer(),
+            ) { caller, _ ->
+                val incoming = requests.listForRecipient(caller.accountId, RelationRequestStatus.PENDING)
+                val outgoing = requests.listForRequester(caller.accountId, RelationRequestStatus.PENDING)
+                val merged = (incoming + outgoing)
+                    .distinctBy { it.requestId }
+                    .sortedByDescending { it.createdAt }
+                    .map { it.toView(profiles) }
+                RelationRequestList(items = merged) to { this }
             }
         }
 
@@ -126,7 +147,7 @@ private fun Route.relationV1(
                         now = context.now,
                         source = context.caller.source,
                         traceId = context.requestId,
-                    ).toView()
+                    ).toView(profiles)
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -176,18 +197,24 @@ private fun requireRequestId(call: io.ktor.server.application.ApplicationCall): 
 
 // ---------------- 视图映射（契约 DTO ↔ 领域模型） ----------------
 
-private fun RelationRequest.toView(): RelationRequestView = RelationRequestView(
-    requestId = requestId,
-    requesterAccountId = requesterAccountId,
-    recipientAccountId = recipientAccountId,
-    status = when (status) {
-        RelationRequestStatus.PENDING -> openchat.contracts.model.RelationRequestStatus.PENDING
-        RelationRequestStatus.ACCEPTED -> openchat.contracts.model.RelationRequestStatus.ACCEPTED
-        RelationRequestStatus.REJECTED -> openchat.contracts.model.RelationRequestStatus.REJECTED
-        RelationRequestStatus.CANCELLED -> openchat.contracts.model.RelationRequestStatus.CANCELLED
-        RelationRequestStatus.EXPIRED -> openchat.contracts.model.RelationRequestStatus.EXPIRED
-    },
-    message = message,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-)
+private fun RelationRequest.toView(profiles: AccountProfileService): RelationRequestView {
+    val reqProfile = runCatching { profiles.byId(requesterAccountId) }.getOrNull()
+    val recProfile = runCatching { profiles.byId(recipientAccountId) }.getOrNull()
+    return RelationRequestView(
+        requestId = requestId,
+        requesterAccountId = requesterAccountId,
+        recipientAccountId = recipientAccountId,
+        status = when (status) {
+            RelationRequestStatus.PENDING -> openchat.contracts.model.RelationRequestStatus.PENDING
+            RelationRequestStatus.ACCEPTED -> openchat.contracts.model.RelationRequestStatus.ACCEPTED
+            RelationRequestStatus.REJECTED -> openchat.contracts.model.RelationRequestStatus.REJECTED
+            RelationRequestStatus.CANCELLED -> openchat.contracts.model.RelationRequestStatus.CANCELLED
+            RelationRequestStatus.EXPIRED -> openchat.contracts.model.RelationRequestStatus.EXPIRED
+        },
+        message = message,
+        requesterDisplayName = reqProfile?.displayName,
+        recipientDisplayName = recProfile?.displayName,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}

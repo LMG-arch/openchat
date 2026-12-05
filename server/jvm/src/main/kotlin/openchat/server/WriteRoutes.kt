@@ -10,6 +10,9 @@ import openchat.contracts.model.RateLimitInfo
 import openchat.core.infra.RateLimiter
 import openchat.core.infra.WritePipeline
 import openchat.core.infra.carriedErrorCode
+import org.slf4j.LoggerFactory
+
+private val WRITE_ACCESS_LOG = LoggerFactory.getLogger("openchat.server.access")
 
 /**
  * 标准写操作 HTTP 胶水（计划书 4.2 / T-P1-08）：把请求头装配为 [WritePipeline.WriteRequest]，
@@ -51,6 +54,10 @@ suspend fun <T> ApplicationCall.executeStandardWrite(
         // 提交后副作用（T-P5-08 推送通知）：写已提交，钩子异常不得改变本次结果
         // （已落库的事实不可撤回，也不因此返回失败给客户端）。
         runCatching { postCommit(outcome.replayed) }
+        WRITE_ACCESS_LOG.info(
+            "[write] endpoint={} status=ok account_id={} seq={} replayed={} request_id={}",
+            endpoint, outcome.accountId, outcome.serverSeq, outcome.replayed, outcome.requestId,
+        )
         val remaining = rateLimiter.peek(outcome.accountId, System.currentTimeMillis())
         val meta = Meta(
             requestId = outcome.requestId,
@@ -67,6 +74,10 @@ suspend fun <T> ApplicationCall.executeStandardWrite(
         // 传输层不再二次加工，避免两处口径漂移。资源保护触发（OCH-5xxx）时 meta.rate_limit
         // 回填登记限额（手册 2.10，T-P5-03）。
         val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
+        WRITE_ACCESS_LOG.warn(
+            "[write] endpoint={} status=failed code={} request_id={}",
+            endpoint, code.code, (exc as? WritePipeline.PipelineRejection)?.requestId ?: "-",
+        )
         respondError(
             code,
             retryAfterSeconds = (exc as? WritePipeline.ErrorCodeCarrier)?.retryAfterSeconds,

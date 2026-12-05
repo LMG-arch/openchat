@@ -15,6 +15,7 @@ const state = {
   selectedConvId: '',
   messages: [],
   relations: [],
+  relationRequests: [],
   groups: [],
   selectedGroupId: '',
   groupMembers: [],
@@ -102,6 +103,7 @@ function resetSessionWorkspaceState() {
   state.selectedConvId = ''
   state.messages = []
   state.relations = []
+  state.relationRequests = []
   state.groups = []
   state.selectedGroupId = ''
   state.groupMembers = []
@@ -228,11 +230,23 @@ function startPolling() {
   stopPolling()
   state.pollTimer = setInterval(async () => {
     const acc = currentAccount()
-    if (!acc || state.nav !== 'chats') return
+    if (!acc) return
     try {
-      const page = await desktopApi.listConversations(acc.access_token)
-      state.conversations = page?.items || []
-      if (state.selectedConvId) {
+      const [convPage, reqPage] = await Promise.all([
+        desktopApi.listConversations(acc.access_token),
+        desktopApi.listRelationRequests(acc.access_token),
+      ])
+      const prevReqs = state.relationRequests
+      const nextReqs = reqPage?.items || []
+      const reqSig = (list) => list.map((r) => `${r.request_id}:${r.status}`).join('|')
+      const reqChanged = reqSig(nextReqs) !== reqSig(prevReqs)
+      state.relationRequests = nextReqs
+
+      const prevUnread = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
+      state.conversations = convPage?.items || []
+      const nextUnread = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
+
+      if (state.nav === 'chats' && state.selectedConvId) {
         const msgPage = await desktopApi.getConversationMessages(acc.access_token, state.selectedConvId)
         const nextMsgs = [...(msgPage?.items || [])].sort((a, b) => (a.server_seq ?? 0) - (b.server_seq ?? 0))
         const sig = (list) => list.map((x) => `${x.message_id}:${x.status}`).join('|')
@@ -242,8 +256,19 @@ function startPolling() {
           if (activeConv && activeConv.last_seq > activeConv.read_position) {
             desktopApi.markRead(acc.access_token, activeConv.conversation_id, activeConv.last_seq).catch(() => {})
           }
-          renderMainWorkspace()
+          render()
+          return
         }
+      }
+
+      if (reqChanged) {
+        if (state.nav === 'contacts') {
+          const relList = await desktopApi.listRelations(acc.access_token)
+          state.relations = relList?.items || []
+        }
+        render()
+      } else if (nextUnread !== prevUnread) {
+        render()
       }
     } catch {
       // ignore transient background poll errors
@@ -255,16 +280,18 @@ async function loadInitialWorkspace() {
   const acc = currentAccount()
   if (!acc) return
   try {
-    const [profile, status, relList, convPage, groupPage] = await Promise.all([
+    const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
       desktopApi.getProfile(acc.access_token),
       desktopApi.getAccountStatus(acc.access_token),
       desktopApi.listRelations(acc.access_token),
+      desktopApi.listRelationRequests(acc.access_token),
       desktopApi.listConversations(acc.access_token),
       desktopApi.listGroups(acc.access_token),
     ])
     state.profile = profile
     state.accountStatus = status
     state.relations = relList?.items || []
+    state.relationRequests = reqPage?.items || []
     state.conversations = convPage?.items || []
     state.groups = groupPage?.items || []
     if (profile?.display_name) {
@@ -316,8 +343,12 @@ async function refreshNavData(nav) {
         await selectConversation(state.selectedConvId, false)
       }
     } else if (nav === 'contacts') {
-      const relList = await desktopApi.listRelations(acc.access_token)
+      const [relList, reqPage] = await Promise.all([
+        desktopApi.listRelations(acc.access_token),
+        desktopApi.listRelationRequests(acc.access_token),
+      ])
       state.relations = relList?.items || []
+      state.relationRequests = reqPage?.items || []
     } else if (nav === 'groups') {
       const groupPage = await desktopApi.listGroups(acc.access_token)
       state.groups = groupPage?.items || []
@@ -485,6 +516,8 @@ function renderChatMainPane() {
 function renderContactsView() {
   const acc = currentAccount()
   const myId = acc?.account_id || ''
+  const incoming = state.relationRequests.filter((r) => r.recipient_account_id === myId)
+  const outgoing = state.relationRequests.filter((r) => r.requester_account_id === myId)
   return `
     <div class="page-scroll">
       <div class="page-container">
@@ -500,6 +533,26 @@ function renderContactsView() {
         </div>
 
         <div class="card">
+          <div class="card-title">
+            <span>收到的好友申请（${incoming.length}）</span>
+            <button class="btn btn-sm" id="btn-refresh-requests">刷新申请</button>
+          </div>
+          ${incoming.length === 0 ? `<div style="color:var(--text-muted);">暂无待处理的他人好友申请。</div>` : incoming.map((r) => `
+            <div class="row-between">
+              <div>
+                <div>
+                  <strong>${escapeHtml(r.requester_display_name || r.requester_account_id.slice(0, 8))}</strong>
+                  <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(r.created_at)}</span>
+                </div>
+                ${r.message ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:3px;">附言：${escapeHtml(r.message)}</div>` : ''}
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">对方 ID: <code class="mono">${escapeHtml(r.requester_account_id)}</code></div>
+              </div>
+              <button class="btn btn-primary btn-sm btn-quick-accept-req" data-req-id="${escapeHtml(r.request_id)}">同意</button>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="card">
           <div class="card-title">添加好友</div>
           <div class="row-flex">
             <div style="flex:2;min-width:220px;">
@@ -512,23 +565,24 @@ function renderContactsView() {
           </div>
           ${state.lastSentRequest ? `
             <div class="highlight-box">
-              <div>好友申请已发送！对方接受时需填写此申请 ID：</div>
+              <div>好友申请已发送！对方在「通讯录」中即可直接点同意（申请 ID 如下）：</div>
               <div class="row-flex" style="margin-top:6px;">
                 <code class="mono">${escapeHtml(state.lastSentRequest.request_id)}</code>
                 <button class="btn btn-sm" id="btn-copy-req-id">复制申请 ID</button>
               </div>
             </div>
           ` : ''}
-        </div>
-
-        <div class="card">
-          <div class="card-title">通过好友申请</div>
-          <div class="row-flex">
-            <div style="flex:1;min-width:260px;">
-              <input id="rel-accept-id" type="text" placeholder="输入收到的好友申请 ID (request_id)" />
+          ${outgoing.length > 0 ? `
+            <div style="margin-top:12px;">
+              <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">我发出的申请（待对方确认：${outgoing.length}）</div>
+              ${outgoing.map((r) => `
+                <div class="row-between" style="padding:6px 0;">
+                  <span>发送给：<strong>${escapeHtml(r.recipient_display_name || r.recipient_account_id.slice(0, 8))}</strong> <code class="mono">${escapeHtml(r.recipient_account_id)}</code></span>
+                  <span style="font-size:12px;color:var(--text-muted);">${formatTime(r.created_at)} · 等待对方同意</span>
+                </div>
+              `).join('')}
             </div>
-            <button class="btn btn-primary" id="btn-accept-rel-req">接受申请</button>
-          </div>
+          ` : ''}
         </div>
 
         <div class="card">
@@ -548,6 +602,16 @@ function renderContactsView() {
               </div>
             </div>
           `).join('')}
+        </div>
+
+        <div class="card">
+          <div class="card-title">手动通过好友申请（备用）</div>
+          <div class="row-flex">
+            <div style="flex:1;min-width:260px;">
+              <input id="rel-accept-id" type="text" placeholder="输入收到的好友申请 ID (request_id)" />
+            </div>
+            <button class="btn btn-sm" id="btn-accept-rel-req">按 ID 同意</button>
+          </div>
         </div>
       </div>
     </div>
@@ -809,6 +873,7 @@ function render() {
     return
   }
   const unreadTotal = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
+  const pendingIncomingCount = state.relationRequests.filter((r) => r.recipient_account_id === acc.account_id).length
   const initial = (state.profile?.display_name || acc.display_name || acc.username || 'O').slice(0, 1).toUpperCase()
   root.innerHTML = `
     <div class="desktop-shell">
@@ -820,6 +885,7 @@ function render() {
         </button>
         <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
           <span>👥</span><span>通讯录</span>
+          ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
         </button>
         <button class="rail-btn ${state.nav === 'groups' ? 'active' : ''}" data-nav="groups">
           <span>🏘️</span><span>群聊</span>
@@ -1058,6 +1124,24 @@ function bindWorkspaceEvents() {
     const copyReq = document.getElementById('btn-copy-req-id')
     if (copyReq) copyReq.onclick = () => copyText(state.lastSentRequest.request_id, '好友申请 ID')
     document.getElementById('btn-refresh-contacts').onclick = () => refreshNavData('contacts')
+    document.getElementById('btn-refresh-requests').onclick = () => refreshNavData('contacts')
+
+    document.querySelectorAll('.btn-quick-accept-req').forEach((btn) => {
+      btn.onclick = async () => {
+        const reqId = btn.getAttribute('data-req-id')
+        if (!reqId) return
+        btn.disabled = true
+        try {
+          await desktopApi.acceptRelationRequest(acc.access_token, reqId)
+          showToast('已同意好友申请', 'success')
+          await refreshNavData('contacts')
+        } catch (err) {
+          handleError(err, '接受好友申请失败')
+        } finally {
+          btn.disabled = false
+        }
+      }
+    })
 
     document.getElementById('btn-send-rel-req').onclick = async () => {
       const targetId = document.getElementById('rel-target-id').value.trim()
@@ -1067,7 +1151,7 @@ function bindWorkspaceEvents() {
         const res = await desktopApi.sendRelationRequest(acc.access_token, { recipientAccountId: targetId, message: msg })
         state.lastSentRequest = res
         showToast('好友申请已发送', 'success')
-        render()
+        await refreshNavData('contacts')
       } catch (err) {
         handleError(err, '发送好友申请失败')
       }

@@ -4,6 +4,21 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-05（待处理好友申请查询接口与双端显示名补全，D-A-537）
+
+- **变更 ID**：CHG-028
+- **日期**：2026-12-05
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-537）
+- **影响 FG / CT**：FG-07 / CT-07（好友申请发起、列表查询与接受）
+- **变更内容**：
+  - `contracts/schemas/relation.schema.json`：在 `RelationRequestView` 补充可选字段 `requester_display_name` 与 `recipient_display_name`（不入 `required`）；新增 `RelationRequestList`。
+  - `contracts/routes.allowlist.yaml`、`openchat.app.v1.yaml`、`openchat.agent.v1.yaml`：按 R06 双面等价登记 `GET /api/app/v1/relations/requests` 与 `GET /api/agent/v1/relations/requests`（`cli: relation requests`）。
+- **缺陷描述**：此前 `RelationRequestService.listForRecipient` / `listForRequester` 领域能力已就绪，但 HTTP 契约仅登记了发起与按 ID 接受接口，缺少待处理申请列表查询接口，导致接收方用户无法看到他人发来的好友申请。
+- **是否破坏性**：否（pure additive：只新增只读路径、列表模型与可选响应字段，既有字段与必填性未动，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：新增 `docs/api/routes/get-api-app-v1-relations-requests.md` 与 `get-api-agent-v1-relations-requests.md`，更新 `docs/api/index.md` 与 CLI `relation requests`，新增 `RelationRequestsAndAccessLogTest`。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-537 记录。
+
 ## [0.1.0] - 2026-11-19（时间戳字段收敛到共享 `Timestamp` 类型，D-A-315）
 
 - **变更 ID**：CHG-027

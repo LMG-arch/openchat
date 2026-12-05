@@ -1184,6 +1184,14 @@
 | recipient_account_id | 是 | common.schema.json#/$defs/UuidV7 | 接收方账号 ID（全局不可变 UUID v7；不含 server_id 即本服账号，带他服标识 OCH-1003） |
 | message | 否 | string \| null | 可选附言（为空时必须传 null，避免空白字符串与缺省语义混淆） |
 
+## RelationRequestList
+
+`relation.schema.json#/$defs/RelationRequestList` — 待处理好友申请列表（单页：调用者收到与发出的待处理申请）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 待处理好友申请条目 |
+
 ## RelationRequestStatus
 
 `relation.schema.json#/$defs/RelationRequestStatus` — 好友申请状态（五态互斥）：pending=待处理；accepted=已接受；rejected=已拒绝；cancelled=发起方已取消；expired=已过期
@@ -1201,6 +1209,8 @@
 | recipient_account_id | 是 | common.schema.json#/$defs/UuidV7 | 接收方账号 ID |
 | status | 是 | #/$defs/RelationRequestStatus | 申请状态 |
 | message | 否 | string \| null | 附言（原文回显） |
+| requester_display_name | 否 | string \| null | 发起方显示名（可选补充视图字段，便于接收方展示通知） |
+| recipient_display_name | 否 | string \| null | 接收方显示名（可选补充视图字段） |
 | created_at | 是 | common.schema.json#/$defs/Timestamp | 创建时刻（服务端时间） |
 | updated_at | 否 | common.schema.json#/$defs/Timestamp | 最近状态变更时刻（服务端时间） |
 
