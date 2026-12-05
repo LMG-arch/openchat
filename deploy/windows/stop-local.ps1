@@ -15,6 +15,19 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 if ([string]::IsNullOrWhiteSpace($RunDir)) {
     $RunDir = Join-Path (Split-Path $RepoRoot -Parent) "openchat-local-run"
 }
+$TunnelStopScript = Join-Path $PSScriptRoot "stop-tunnel.ps1"
+
+function Stop-LinkedTunnel {
+    param([string]$TargetRunDir, [string]$ScriptPath)
+    if (Test-Path -LiteralPath $ScriptPath) {
+        try {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath -RunDir $TargetRunDir -NoPause
+        } catch { }
+    }
+}
+
+Stop-LinkedTunnel -TargetRunDir $RunDir -ScriptPath $TunnelStopScript
+
 $PidFile = Join-Path $RunDir "openchat.pid"
 
 if (-not (Test-Path -LiteralPath $PidFile)) {

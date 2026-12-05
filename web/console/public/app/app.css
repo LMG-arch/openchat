@@ -678,3 +678,54 @@ input:focus, textarea:focus, select:focus {
   margin: 0 auto;
   border-radius: 8px;
 }
+
+@media (max-width: 768px) {
+  .desktop-shell {
+    flex-direction: column-reverse;
+  }
+  .nav-rail {
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    justify-content: space-around;
+    padding: 6px 8px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .rail-avatar,
+  .rail-spacer {
+    display: none;
+  }
+  .rail-btn {
+    width: auto;
+    flex: 1;
+    padding: 6px 4px;
+    font-size: 11px;
+  }
+  .content-area {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .list-pane {
+    width: 100%;
+    max-height: 36vh;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .main-pane {
+    min-height: 0;
+  }
+  .page-scroll {
+    padding: 12px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .auth-card {
+    padding: 20px;
+  }
+  .msg-row {
+    max-width: 88%;
+  }
+}

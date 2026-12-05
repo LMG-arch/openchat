@@ -15,6 +15,9 @@ param(
     [string]$AdminPassword = "",
     [switch]$ConsoleOnly,
     [switch]$NoBrowser,
+    [switch]$NoTunnel,
+    [ValidateSet("auto", "cloudflared", "localhost.run", "serveo", "relay")]
+    [string]$TunnelMode = "auto",
     [switch]$SkipAdminInit,
     [switch]$NoPause
 )
@@ -185,6 +188,27 @@ function Open-DesktopWindow {
     Start-Process $TargetUrl
 }
 
+function Ensure-PublicTunnelIfEnabled {
+    param(
+        [int]$ActivePort,
+        [string]$RunPath,
+        [string]$Mode,
+        [bool]$SkipTunnel
+    )
+    if ($SkipTunnel) { return }
+    $tunnelScript = Join-Path $PSScriptRoot "start-tunnel.ps1"
+    if (-not (Test-Path -LiteralPath $tunnelScript)) { return }
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tunnelScript `
+            -Port $ActivePort -RunDir $RunPath -Mode $Mode -NoPause
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[openchat] 提示：公网隧道未能自动就绪（本地与局域网服务照常可用，可稍后单独运行 start-openchat-tunnel.bat）。" -ForegroundColor Yellow
+        }
+    } catch {
+        Write-Host "[openchat] 提示：拉起公网隧道时出现异常（本地服务照常可用）：$($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+
 function Show-PanelAndWait {
     param(
         [int]$ActivePort,
@@ -202,6 +226,13 @@ function Show-PanelAndWait {
     $metaUrl = "http://127.0.0.1:$ActivePort/api/server/v1/metadata"
     $targetUrl = if ($LaunchConsoleOnly) { $consoleUrl } else { $desktopAppUrl }
     $lanIps = @(Get-LanIpv4Addresses)
+    $tunnelInfo = $null
+    $tunnelStatePath = Join-Path $RunPath "tunnel.json"
+    if (Test-Path -LiteralPath $tunnelStatePath) {
+        try {
+            $tunnelInfo = (Get-Content -LiteralPath $tunnelStatePath -Raw -Encoding UTF8 | ConvertFrom-Json)
+        } catch { $tunnelInfo = $null }
+    }
 
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Cyan
@@ -213,12 +244,17 @@ function Show-PanelAndWait {
     foreach ($ip in $lanIps) {
         Write-Host "  局域网/手机接入: http://${ip}:$ActivePort"
     }
+    if ($tunnelInfo -and $tunnelInfo.status -eq "connected" -and $tunnelInfo.public_url) {
+        Write-Host "  手机公网穿透   : $($tunnelInfo.public_url)  [$($tunnelInfo.provider)]" -ForegroundColor Yellow
+        Write-Host "  手机浏览器直连 : $($tunnelInfo.mobile_web_url)" -ForegroundColor Yellow
+    }
     Write-Host "  管理员账号名   : $AdminName"
     Write-Host "  运行目录       : $RunPath"
     Write-Host "  数据目录       : $DataPath"
     Write-Host "  身份私钥       : $KeyPath"
     Write-Host "  运行日志       : $LogPath"
     Write-Host "  生成桌面图标   : 双击仓库根目录 create-openchat-shortcut.bat"
+    Write-Host "  公网隧道开关   : start-openchat-tunnel.bat / stop-openchat-tunnel.bat"
     Write-Host "  一键停止       : 双击仓库根目录 stop-openchat-pc.bat"
     Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -338,6 +374,7 @@ if (Test-Path -LiteralPath $PidFile) {
                 Stop-StaleServerProcess -TargetPid $existingPid -CheckPort $EffectivePort
             } else {
                 Write-Host "[openchat] 检测到服务已在运行 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
+                Ensure-PublicTunnelIfEnabled -ActivePort $EffectivePort -RunPath $RunDir -Mode $TunnelMode -SkipTunnel ([bool]$NoTunnel)
                 Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
                     -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
                     -OpenBrowser (-not $NoBrowser) -LaunchConsoleOnly ([bool]$ConsoleOnly) -PauseAtEnd (-not $NoPause)
@@ -364,6 +401,7 @@ if (Test-ServerAlive -CheckPort $EffectivePort) {
         }
     } else {
         Write-Host "[openchat] 检测到端口 $EffectivePort 已存在存活的 openchat 服务，跳过重复启动。" -ForegroundColor Yellow
+        Ensure-PublicTunnelIfEnabled -ActivePort $EffectivePort -RunPath $RunDir -Mode $TunnelMode -SkipTunnel ([bool]$NoTunnel)
         Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
             -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
             -OpenBrowser (-not $NoBrowser) -LaunchConsoleOnly ([bool]$ConsoleOnly) -PauseAtEnd (-not $NoPause)
@@ -460,6 +498,8 @@ if (-not $SkipAdminInit -and -not (Test-Path -LiteralPath $AdminFlagFile)) {
         }
     }
 }
+
+Ensure-PublicTunnelIfEnabled -ActivePort $EffectivePort -RunPath $RunDir -Mode $TunnelMode -SkipTunnel ([bool]$NoTunnel)
 
 Show-PanelAndWait -ActivePort $EffectivePort -RunPath $RunDir -DataPath $EffectiveData `
     -KeyPath $EffectiveKey -LogPath $OutLog -AdminName $EffectiveAdmin `
