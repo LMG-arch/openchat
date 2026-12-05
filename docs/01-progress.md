@@ -4,6 +4,8 @@
 
 ## 断点续接卡
 
+- **D-A-534 合并哈希补记（2026-12-05）**：分支 `feature/T-P8-08-d-a534-desktop-app-window` 以 `6b3c47f`（实现 + 桌面端应用 + 自动热重启 + 快捷方式生成）/ `25bf1f8`（决策与进度证据）`--no-ff` 合回 `develop`，合并提交 **`faa3e6e`**。工作树零未提交改动（本补记除外）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
 - **2026-12-05 D-A-534 电脑端独立窗口聊天客户端、自动热重启启动器与快捷方式生成器（代码提交 `6b3c47f`）**：在 `web/console/public/app/` 交付 `/console/app/` 桌面三栏聊天界面（登录/注册/多账号切换、好友申请、私聊/图片/撤回/删记录、群聊、朋友圈点赞评论、资料状态与深色主题），零改动 `web/console/src/` 与后端契约/路由；升级 `deploy/windows/start-local.ps1` 支持 Edge/Chrome `--app` 独立应用窗口启动及「进程早于磁盘 JAR 或界面未就绪时自动热重启旧服务端」（并清理 18080 滞留旧进程，保留仓外数据）；新增 `create-openchat-shortcut.bat` 与 `deploy/windows/create-desktop-shortcut.ps1`（运行时在仓外动态渲染 `openchat.ico`，仓库零二进制入仓）。Edge 无头 CDP 9 步真浏览器实测全通过并顺带修复 `X-Openchat-Request-Id` UUIDv7 合规、移除 `GET /groups?limit=50` 未登记参数与切号状态清理（`CONSOLE_ERRORS=0`/`PAGE_ERRORS=0`/`HTTP_ERRORS=0`）；自动热重启（`OLD_PID=14600` → `NEW_PID=40052`）与快捷方式生成验证全过；控制台回归与隐私/发布守卫 **139 / 139** 全绿，`CK-13` 1066 文件零命中、`CK-08` 728 文件通过。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
 
 - **D-A-478 合并哈希补记（2026-12-02）**：分支 `feature/T-P8-08-d-a478-cold-start-plan` 以 `9108fee`（计划与分支状态）/ `715e2f4`（实现 + 判据）/ `9b24444`（决策与全模块证据）/ `b4d90ed`（门禁证据与进度）`--no-ff` 合回 `develop`，合并提交 **`0eaea27`**。门禁 `da478-dc2.log`（ALL 13 STAGES GREEN / EXIT=0）为合并前同工作树证据，覆盖全部改动；全模块 client/android **355 tests / 0 failures**。工作树零未提交改动（本补记除外）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，缺席不伪造）；下一轮做 D-A-479（审查交接候选：`restoreStoredSession` 早返回残留 `lastActive` / 治理两步写竞态，逐项核实后再定）。
