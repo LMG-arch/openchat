@@ -1,21 +1,167 @@
 <script setup>
-// 服务器设置页：展示元信息已登记的部署读数（基础地址 / 版本 / 联邦声明 / 中继端点）。
-// 数据目录路径与存储用量展示（规格 887 行）依赖管理接口，该接口尚未登记；修改类设置一律不提供，
-// 避免未登记接口与伪实现（不存在「命令行绕道」——CLI 命令同样必须走已登记接口）。
-// D-A-402：加载失败后提供「重试」，传输层瞬断不再要求整页刷新；晚到响应按 attempt 序号丢弃。
-import { computed, onMounted } from 'vue'
+// 服务器设置页：元信息部署读数 + 登录后实时控制前端内容/展示配置与 17 项运行限制阈値（D-A-542 / CHG-029）。
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { fetchAdminDashboard, fetchClientConfig, patchClientConfig } from '../api/adminControl.js'
 import { metadataErrorView } from '../api/metadataLoad.js'
+import AdminLoginPrompt from '../components/AdminLoginPrompt.vue'
+import { useAdminSession } from '../composables/useAdminSession.js'
 import { useMetadata } from '../composables/useMetadata.js'
 
 const { state, load } = useMetadata()
 const errorView = computed(() => metadataErrorView(state.value))
 const metadata = computed(() => state.value.data)
 
+const { adminToken } = useAdminSession()
+const dashboard = ref(null)
+const loadingPanel = ref(false)
+const loadError = ref(null)
+const saving = ref(false)
+const saveError = ref(null)
+const saveSuccess = ref('')
+let disposed = false
+
+const form = reactive({
+  site_title: '星语 openchat',
+  login_subtitle: '',
+  welcome_message: '',
+  registration_notice: '',
+  announcement_enabled: false,
+  announcement_text: '',
+  announcement_level: 'info',
+  default_skin: 'emerald',
+  default_theme: 'light',
+  show_moments: true,
+  show_groups: true,
+  allow_image_upload: true,
+  allow_voice_upload: true,
+  show_console_entry: true,
+})
+
+function applyConfigToForm(cfg) {
+  if (!cfg) return
+  Object.assign(form, {
+    site_title: cfg.site_title ?? '星语 openchat',
+    login_subtitle: cfg.login_subtitle ?? '',
+    welcome_message: cfg.welcome_message ?? '',
+    registration_notice: cfg.registration_notice ?? '',
+    announcement_enabled: Boolean(cfg.announcement_enabled),
+    announcement_text: cfg.announcement_text ?? '',
+    announcement_level: cfg.announcement_level ?? 'info',
+    default_skin: cfg.default_skin ?? 'emerald',
+    default_theme: cfg.default_theme ?? 'light',
+    show_moments: cfg.show_moments !== false,
+    show_groups: cfg.show_groups !== false,
+    allow_image_upload: cfg.allow_image_upload !== false,
+    allow_voice_upload: cfg.allow_voice_upload !== false,
+    show_console_entry: cfg.show_console_entry !== false,
+  })
+}
+
+async function loadAdminControls() {
+  if (!adminToken.value) {
+    dashboard.value = null
+    return
+  }
+  loadingPanel.value = true
+  loadError.value = null
+  try {
+    const [cfgRes, dashRes] = await Promise.all([
+      fetchClientConfig(adminToken.value),
+      fetchAdminDashboard(adminToken.value),
+    ])
+    if (disposed) return
+    applyConfigToForm(cfgRes.data)
+    dashboard.value = dashRes.data
+  } catch (exc) {
+    if (disposed) return
+    loadError.value = exc
+  } finally {
+    if (!disposed) loadingPanel.value = false
+  }
+}
+
+async function saveClientConfig() {
+  if (!adminToken.value) return
+  saveError.value = null
+  saveSuccess.value = ''
+  if (!String(form.site_title || '').trim()) {
+    saveError.value = { code: 'CLIENT-INPUT', message: '站点品牌标题不能为空' }
+    return
+  }
+  saving.value = true
+  try {
+    const res = await patchClientConfig(adminToken.value, {
+      site_title: form.site_title.trim(),
+      login_subtitle: form.login_subtitle.trim(),
+      welcome_message: form.welcome_message.trim(),
+      registration_notice: form.registration_notice.trim(),
+      announcement_enabled: form.announcement_enabled,
+      announcement_text: form.announcement_text.trim(),
+      announcement_level: form.announcement_level,
+      default_skin: form.default_skin,
+      default_theme: form.default_theme,
+      show_moments: form.show_moments,
+      show_groups: form.show_groups,
+      allow_image_upload: form.allow_image_upload,
+      allow_voice_upload: form.allow_voice_upload,
+      show_console_entry: form.show_console_entry,
+    })
+    if (disposed) return
+    applyConfigToForm(res.data)
+    saveSuccess.value = '已保存并写入 settings/frontend-control.json，所有客户端将在刷新元信息后立即生效。'
+    load()
+  } catch (exc) {
+    if (disposed) return
+    saveError.value = exc
+  } finally {
+    if (!disposed) saving.value = false
+  }
+}
+
+async function resetRecommendedDefaults() {
+  const defaultTitle = metadata.value?.display_name || '星语 openchat'
+  applyConfigToForm({
+    site_title: defaultTitle,
+    login_subtitle: '私有可控的星语即时通讯与 AI Agent 协作空间',
+    welcome_message: '欢迎回到星语，选择左侧会话开始实时协作与沟通。',
+    registration_notice: '本服务器为独立自部署实例，账号、聊天记录与媒体资产仅保存在本实例数据目录中。',
+    announcement_enabled: false,
+    announcement_text: '',
+    announcement_level: 'info',
+    default_skin: 'emerald',
+    default_theme: 'light',
+    show_moments: true,
+    show_groups: true,
+    allow_image_upload: true,
+    allow_voice_upload: true,
+    show_console_entry: true,
+  })
+  await saveClientConfig()
+}
+
+watch(adminToken, () => {
+  saveSuccess.value = ''
+  saveError.value = null
+  loadAdminControls()
+})
+
 onMounted(load)
+onMounted(() => {
+  if (adminToken.value) loadAdminControls()
+})
+
+onUnmounted(() => {
+  disposed = true
+})
 </script>
 
 <template>
-  <h2>服务器设置</h2>
+  <div class="page-header">
+    <h2>服务器设置与前端控制</h2>
+    <div class="header-actions">
+      <a href="/console/app/" target="_blank" rel="noopener" class="btn-secondary">打开桌面端预览 ↗</a>
+    </div>
+  </div>
 
   <p v-if="state.status === 'idle' || state.status === 'loading'">正在加载部署读数…</p>
 
@@ -29,6 +175,199 @@ onMounted(load)
   </div>
 
   <template v-else>
+    <AdminLoginPrompt
+      v-if="!adminToken"
+      title="登录解锁前端内容控制与运行阈值详情"
+      subtitle="登录后可实时控制桌面端/移动端站点标题、全站顶部公告、默认皮肤主题以及各功能模块的显示与隐藏，并查看完整数据目录路径。"
+      @logged-in="loadAdminControls"
+    />
+
+    <template v-if="adminToken">
+      <div v-if="loadingPanel" class="card">正在读取前端展示配置与运行阈值…</div>
+      <div v-else-if="loadError" class="state-error" style="margin-bottom: 16px;">
+        管理控制读取失败 <code>{{ loadError.code || 'ERROR' }}</code>：{{ loadError.message }}
+      </div>
+
+      <!-- 板块 A：前端内容与展示实时控制中心 -->
+      <div v-else class="card">
+        <h3>
+          <span>前端内容与展示实时控制（作用于 /console/app/）</span>
+          <span class="pill pill-teal">持久化: settings/frontend-control.json</span>
+        </h3>
+
+        <!-- 实时公告横幅预览 -->
+        <div
+          v-if="form.announcement_enabled && form.announcement_text.trim()"
+          class="preview-banner"
+          :class="'lvl-' + form.announcement_level"
+        >
+          <strong>[实时公告预览 · {{ form.announcement_level }}]</strong> {{ form.announcement_text }}
+        </div>
+
+        <form class="ctrl-form" @submit.prevent="saveClientConfig">
+          <div class="ctrl-section">
+            <h4>品牌文案与引导语</h4>
+            <div class="form-grid">
+              <label class="field-col">
+                <span>站点品牌标题（site_title）</span>
+                <input v-model="form.site_title" type="text" maxlength="64" required />
+              </label>
+              <label class="field-col">
+                <span>登录页副标题（login_subtitle）</span>
+                <input v-model="form.login_subtitle" type="text" maxlength="160" />
+              </label>
+              <label class="field-col full-span">
+                <span>工作区欢迎语（welcome_message）</span>
+                <input v-model="form.welcome_message" type="text" maxlength="240" />
+              </label>
+              <label class="field-col full-span">
+                <span>注册页提示语（registration_notice）</span>
+                <input v-model="form.registration_notice" type="text" maxlength="240" />
+              </label>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <h4>全站顶部公告横幅与默认外观</h4>
+            <div class="form-grid">
+              <label class="switch-row">
+                <input v-model="form.announcement_enabled" type="checkbox" />
+                <span>开启前端顶部全站公告横幅</span>
+              </label>
+              <label class="field-col">
+                <span>公告样式级别（announcement_level）</span>
+                <select v-model="form.announcement_level">
+                  <option value="info">普通通知（info · 翡翠蓝）</option>
+                  <option value="warning">重要提醒（warning · 琥珀橙）</option>
+                  <option value="success">喜报上线（success · 翠绿）</option>
+                </select>
+              </label>
+              <label class="field-col full-span">
+                <span>公告内容文案（announcement_text）</span>
+                <textarea v-model="form.announcement_text" rows="2" maxlength="500" placeholder="输入对全站用户可见的公告说明…"></textarea>
+              </label>
+              <label class="field-col">
+                <span>客户端默认皮肤（未手动覆盖时生效）</span>
+                <select v-model="form.default_skin">
+                  <option value="emerald">翡翠青（emerald）</option>
+                  <option value="simple">极简素雅（simple）</option>
+                  <option value="indigo">星语靛蓝（indigo）</option>
+                </select>
+              </label>
+              <label class="field-col">
+                <span>客户端默认明暗主题（未手动覆盖时生效）</span>
+                <select v-model="form.default_theme">
+                  <option value="light">浅色模式（light）</option>
+                  <option value="dark">深色模式（dark）</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="ctrl-section">
+            <h4>前端功能模块与入口展示控制</h4>
+            <div class="switch-grid">
+              <label class="switch-card">
+                <input v-model="form.show_moments" type="checkbox" />
+                <span>显示「朋友圈动态」模块</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.show_groups" type="checkbox" />
+                <span>显示「群聊管理」模块</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.allow_image_upload" type="checkbox" />
+                <span>聊天栏允许「发送图片」</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.allow_voice_upload" type="checkbox" />
+                <span>聊天栏允许「录制语音」</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.show_console_entry" type="checkbox" />
+                <span>客户端展示「管理控制台」入口</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button type="submit" class="btn-primary" :disabled="saving">
+              {{ saving ? '正在保存下发…' : '保存并立即下发前端' }}
+            </button>
+            <button type="button" class="btn-secondary" :disabled="saving" @click="resetRecommendedDefaults">
+              恢复默认推荐配置
+            </button>
+          </div>
+          <p v-if="saveError" class="state-error" style="margin-top: 10px;">
+            <code v-if="saveError.code">{{ saveError.code }}</code>：{{ saveError.message }}
+          </p>
+          <p v-if="saveSuccess" class="state-ok" style="margin-top: 10px;">
+            {{ saveSuccess }}
+          </p>
+        </form>
+      </div>
+
+      <!-- 板块 B：数据目录与 17 项运行限制阈值 -->
+      <div v-if="dashboard" class="card">
+        <h3>数据目录与全量运行保护阈值（17 项）</h3>
+        <div class="kv" style="margin-bottom: 14px;">
+          <span class="k">OCH_DATA_DIR 绝对路径</span><span class="v"><code>{{ dashboard.runtime.data_dir }}</code></span>
+          <span class="k">数据库与媒体磁盘占用</span>
+          <span class="v">主库 <code>db/openchat.sqlite3</code> 占用 {{ dashboard.runtime.database_bytes }} 字节 · 媒体 {{ dashboard.runtime.media_disk_bytes }} 字节（{{ dashboard.runtime.media_file_count }} 文件）</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>配置项</th>
+                <th>生效值</th>
+                <th>配置项</th>
+                <th>生效值</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>HTTP 监听端口</td><td><code>{{ dashboard.limits.listen_port }}</code></td>
+                <td>单凭证每分钟限流（CFG-31）</td><td>{{ dashboard.limits.rate_limit_requests_per_minute }} 次/分</td>
+              </tr>
+              <tr>
+                <td>默认分页条数（CFG-39）</td><td>{{ dashboard.limits.pagination_default_limit }} 条</td>
+                <td>最大分页上限（CFG-40）</td><td>{{ dashboard.limits.pagination_max_limit }} 条</td>
+              </tr>
+              <tr>
+                <td>消息撤回窗口（CFG-38）</td><td>{{ dashboard.limits.recall_window_seconds }} 秒</td>
+                <td>事件单次补拉上限（CFG-19）</td><td>{{ dashboard.limits.event_pull_max_count }} 条</td>
+              </tr>
+              <tr>
+                <td>单群最大人数（CFG-23）</td><td>{{ dashboard.limits.group_max_members }} 人</td>
+                <td>单账号最大群数（CFG-24）</td><td>{{ dashboard.limits.group_max_per_account }} 个</td>
+              </tr>
+              <tr>
+                <td>动态最大字数（CFG-36）</td><td>{{ dashboard.limits.moment_max_chars }} 字</td>
+                <td>动态最大配图数（CFG-37）</td><td>{{ dashboard.limits.moment_max_images }} 张</td>
+              </tr>
+              <tr>
+                <td>设备会话有效期（CFG-07）</td><td>{{ dashboard.limits.session_expires_seconds }} 秒</td>
+                <td>单号 Agent 凭证上限（CFG-30）</td><td>{{ dashboard.limits.credential_max_per_account }} 份</td>
+              </tr>
+              <tr>
+                <td>账号注销冷却（CFG-29）</td><td>{{ dashboard.limits.account_deletion_cooldown_seconds }} 秒</td>
+                <td>WS 心跳间隔（CFG-16）</td><td>{{ dashboard.limits.ws_heartbeat_seconds }} 秒</td>
+              </tr>
+              <tr>
+                <td>单号 WS 连接上限（CFG-33）</td><td>{{ dashboard.limits.ws_connections_per_account }} 条</td>
+                <td>Webhook 投递超时（CFG-14）</td><td>{{ dashboard.limits.webhook_delivery_timeout_ms }} ms</td>
+              </tr>
+              <tr>
+                <td>审计来源标注（CFG-34）</td><td>{{ dashboard.limits.audit_source_tag_enabled ? '开启' : '关闭' }}</td>
+                <td>日志级别（CFG-56）</td><td><code>{{ dashboard.runtime.log_level }}</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+
     <div class="card">
       <h3>部署读数（元信息公布字段）</h3>
       <div class="kv">
@@ -43,11 +382,53 @@ onMounted(load)
       </div>
     </div>
 
-    <div class="state-pending">
-      数据目录路径与存储用量（规格 10.16：设置页显示绝对路径）依赖管理接口，该接口尚未登记。
-      现阶段请以部署配置 <code>OCH_DATA_DIR</code> 为准确认数据根，数据根下的
-      <code>db/openchat.sqlite3</code> 与 <code>media/</code> 即存储占用；设置修改接口随
-      <code>/api/admin/v1</code> 契约登记后开放。
+    <div v-if="!adminToken" class="state-pending">
+      登录管理员后即可在本页查看 <code>OCH_DATA_DIR</code> 实际路径与存储占盘（<code>db/openchat.sqlite3</code> 与 <code>media/</code>），并实时控制前端内容与模块开关。
     </div>
   </template>
 </template>
+
+<style scoped>
+.preview-banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.lvl-info { background: #e6f6f2; color: #0f5132; border: 1px solid #9adbc8; }
+.lvl-warning { background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; }
+.lvl-success { background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
+.ctrl-section { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #edf2f7; }
+.ctrl-section h4 { margin: 0 0 10px; font-size: 13px; color: #475569; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.full-span { grid-column: 1 / -1; }
+.field-col { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #334155; }
+.field-col input, .field-col select, .field-col textarea {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.field-col input:focus, .field-col select:focus, .field-col textarea:focus {
+  outline: none;
+  border-color: #13987f;
+}
+.switch-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; align-self: center; }
+.switch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.switch-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+  cursor: pointer;
+}
+.action-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .form-grid { grid-template-columns: 1fr; }
+}
+</style>

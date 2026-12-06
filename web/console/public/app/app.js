@@ -34,6 +34,8 @@ const SKIN_OPTIONS = [
 
 const state = {
   metadata: null,
+  dismissedAnnouncement: '',
+  pollMetaTick: 0,
   accounts: loadAccounts(),
   activeAccountId: localStorage.getItem(ACTIVE_KEY) || '',
   theme: localStorage.getItem(THEME_KEY) || 'light',
@@ -98,9 +100,76 @@ const state = {
   busy: false,
 }
 
-applyTheme(state.theme)
-applySkin(state.prefs.skin || state.skin)
+applyTheme(resolveEffectiveTheme(), false)
+applySkin(resolveEffectiveSkin(), false)
 applyFontSize(state.prefs.fontSize)
+
+function getClientConfig() {
+  const raw = state.metadata?.client_config || {}
+  const fallbackTitle = state.metadata?.display_name || '星语 openchat 桌面端'
+  return {
+    site_title: raw.site_title || fallbackTitle,
+    login_subtitle: raw.login_subtitle || '本地自托管 · 真人 / Agent 协同社交工作台',
+    welcome_message: raw.welcome_message || '从左侧选择一段对话，或直接发起新的私聊与群聊协作。',
+    registration_notice: raw.registration_notice || '',
+    announcement_enabled: Boolean(raw.announcement_enabled),
+    announcement_text: String(raw.announcement_text || ''),
+    announcement_level: raw.announcement_level || 'info',
+    default_skin: raw.default_skin || 'emerald',
+    default_theme: raw.default_theme || 'light',
+    show_moments: raw.show_moments !== false,
+    show_groups: raw.show_groups !== false,
+    allow_image_upload: raw.allow_image_upload !== false,
+    allow_voice_upload: raw.allow_voice_upload !== false,
+    show_console_entry: raw.show_console_entry !== false,
+  }
+}
+
+function resolveEffectiveTheme() {
+  const manual = localStorage.getItem(THEME_KEY)
+  if (manual === 'light' || manual === 'dark') return manual
+  return getClientConfig().default_theme === 'dark' ? 'dark' : 'light'
+}
+
+function resolveEffectiveSkin() {
+  const prefSkin = state.prefs?.skin
+  if (prefSkin === 'emerald' || prefSkin === 'simple' || prefSkin === 'indigo') return prefSkin
+  const manual = localStorage.getItem(SKIN_KEY)
+  if (manual === 'emerald' || manual === 'simple' || manual === 'indigo') return manual
+  const srv = getClientConfig().default_skin
+  return srv === 'simple' || srv === 'indigo' ? srv : 'emerald'
+}
+
+function applyServerClientConfig() {
+  const cfg = getClientConfig()
+  applyTheme(resolveEffectiveTheme(), false)
+  applySkin(resolveEffectiveSkin(), false)
+  if (!cfg.show_moments && state.nav === 'moments') {
+    state.nav = 'chats'
+  }
+  if (!cfg.show_groups && state.nav === 'groups') {
+    state.nav = 'chats'
+  }
+  syncWindowTitle()
+}
+
+function renderAnnouncementBanner() {
+  const cfg = getClientConfig()
+  const text = cfg.announcement_text.trim()
+  if (!cfg.announcement_enabled || !text) return ''
+  if (state.dismissedAnnouncement === text) return ''
+  const lvl = cfg.announcement_level === 'warning' || cfg.announcement_level === 'success' ? cfg.announcement_level : 'info'
+  const label = lvl === 'warning' ? '系统提醒' : lvl === 'success' ? '新动态' : '全站公告'
+  return `
+    <div class="site-announcement-banner level-${lvl}" id="site-announcement-banner">
+      <div class="site-announcement-main">
+        <span class="site-announcement-tag">${label}</span>
+        <span>${escapeHtml(text)}</span>
+      </div>
+      <button type="button" class="site-announcement-close" id="btn-dismiss-announcement" title="暂时关闭本条公告">✕</button>
+    </div>
+  `
+}
 
 function loadAccounts() {
   try {
@@ -134,7 +203,7 @@ function upsertAccount(entry) {
   }
   state.activeAccountId = entry.account_id
   state.prefs = loadUserPrefs(entry.account_id)
-  applySkin(state.prefs.skin || state.skin)
+  applySkin(resolveEffectiveSkin(), false)
   applyFontSize(state.prefs.fontSize)
   saveAccounts()
 }
@@ -144,9 +213,9 @@ function persistPrefs() {
   if (acc) saveUserPrefs(acc.account_id, state.prefs)
 }
 
-function applyTheme(theme) {
+function applyTheme(theme, persist = false) {
   state.theme = theme === 'dark' ? 'dark' : 'light'
-  localStorage.setItem(THEME_KEY, state.theme)
+  if (persist) localStorage.setItem(THEME_KEY, state.theme)
   if (state.theme === 'dark') {
     document.documentElement.dataset.theme = 'dark'
   } else {
@@ -154,11 +223,13 @@ function applyTheme(theme) {
   }
 }
 
-function applySkin(skin) {
+function applySkin(skin, persist = false) {
   const v = skin === 'simple' || skin === 'indigo' ? skin : 'emerald'
   state.skin = v
-  if (state.prefs) state.prefs.skin = v
-  localStorage.setItem(SKIN_KEY, v)
+  if (persist) {
+    if (state.prefs) state.prefs.skin = v
+    localStorage.setItem(SKIN_KEY, v)
+  }
   document.documentElement.dataset.skin = v
 }
 
@@ -173,13 +244,14 @@ function applyFontSize(size) {
 }
 
 function syncWindowTitle() {
+  const siteTitle = getClientConfig().site_title
   const acc = currentAccount()
   if (!acc) {
-    document.title = '星语 openchat 桌面端'
+    document.title = siteTitle
     return
   }
   const unreadTotal = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
-  document.title = unreadTotal > 0 ? `(${unreadTotal}) 星语 openchat 桌面端` : '星语 openchat 桌面端'
+  document.title = unreadTotal > 0 ? `(${unreadTotal}) ${siteTitle}` : siteTitle
 }
 
 function escapeHtml(value) {
@@ -298,7 +370,7 @@ function handleError(err, fallback = '操作失败') {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
-      applySkin(state.prefs.skin || state.skin)
+      applySkin(resolveEffectiveSkin(), false)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       stopPolling()
@@ -551,6 +623,21 @@ function startPolling() {
         renderPreservingFocus()
       }
     }
+    state.pollMetaTick = (state.pollMetaTick || 0) + 1
+    if (state.pollMetaTick % 6 === 0) {
+      try {
+        const nextMeta = await desktopApi.getMetadata()
+        if (JSON.stringify(nextMeta?.client_config || null) !== JSON.stringify(state.metadata?.client_config || null)) {
+          state.metadata = nextMeta
+          applyServerClientConfig()
+          if (!isAudioPlaying()) renderPreservingFocus()
+        } else {
+          state.metadata = nextMeta
+        }
+      } catch {
+        // 元信息轮询失败不影响主聊天消息轮询
+      }
+    }
   }, 3500)
 }
 
@@ -575,7 +662,7 @@ async function loadInitialWorkspace() {
   const acc = currentAccount()
   if (!acc) return
   state.prefs = loadUserPrefs(acc.account_id)
-  applySkin(state.prefs.skin || state.skin)
+  applySkin(resolveEffectiveSkin(), false)
   applyFontSize(state.prefs.fontSize)
   try {
     const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
@@ -733,6 +820,7 @@ async function refreshNavData(nav) {
 
 function renderAuthScreen() {
   const meta = state.metadata
+  const cfg = getClientConfig()
   const savedHtml = state.accounts.length > 0 ? `
     <div style="margin-bottom:16px;">
       <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">已保存的本机账号（点击直接进入）：</div>
@@ -747,23 +835,25 @@ function renderAuthScreen() {
   ` : ''
 
   return `
-    <div class="auth-shell">
-      <div class="auth-card">
-        <div class="brand-head">
-          <img src="/console/app/icon.svg" alt="openchat" />
-          <div>
-            <h1 class="brand-title">星语 openchat 桌面端</h1>
-            <p class="brand-sub">本地自托管 · 真人 / Agent 协同社交工作台</p>
+    <div class="app-viewport">
+      ${renderAnnouncementBanner()}
+      <div class="auth-shell">
+        <div class="auth-card">
+          <div class="brand-head">
+            <img src="/console/app/icon.svg" alt="openchat" />
+            <div>
+              <h1 class="brand-title">${escapeHtml(cfg.site_title)}</h1>
+              <p class="brand-sub">${escapeHtml(cfg.login_subtitle)}</p>
+            </div>
+            <button type="button" class="btn btn-icon" id="btn-auth-theme" title="切换浅色 / 深色" style="margin-left:auto;">
+              ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+            </button>
           </div>
-          <button type="button" class="btn btn-icon" id="btn-auth-theme" title="切换浅色 / 深色" style="margin-left:auto;">
-            ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
-          </button>
-        </div>
 
-        <div class="server-pill">
-          <span>服务器：<strong>${escapeHtml(meta?.display_name || '本机服务端')}</strong></span>
-          <a href="/console/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">管理审核台 →</a>
-        </div>
+          <div class="server-pill">
+            <span>服务器：<strong>${escapeHtml(meta?.display_name || '本机服务端')}</strong></span>
+            ${cfg.show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">管理审核台 →</a>` : ''}
+          </div>
 
         ${savedHtml}
 
@@ -790,7 +880,9 @@ function renderAuthScreen() {
           <button id="btn-auth-submit" type="submit" class="btn btn-primary btn-block">
             ${state.authTab === 'register' ? '注册并进入桌面端' : '立即登录'}
           </button>
+          ${state.authTab === 'register' && cfg.registration_notice ? `<div class="reg-notice-box">${escapeHtml(cfg.registration_notice)}</div>` : ''}
         </form>
+        </div>
       </div>
     </div>
   `
@@ -959,6 +1051,7 @@ function renderChatDrawer(conv) {
 
 function renderChatMainPane() {
   const acc = currentAccount()
+  const cfg = getClientConfig()
   const conv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
   if (!conv) {
     return `
@@ -966,8 +1059,8 @@ function renderChatMainPane() {
         <div class="empty-state">
           <div class="welcome-panel">
             <img src="/console/app/icon.svg" alt="openchat" style="width:64px;height:64px;border-radius:16px;box-shadow:var(--shadow);" />
-            <h3 style="margin:4px 0 0;color:var(--text-primary);font-size:19px;">欢迎使用星语 openchat 桌面端</h3>
-            <p style="margin:0;font-size:13px;line-height:1.6;">从左侧选择一段对话，或直接发起新的私聊与群聊协作。</p>
+            <h3 style="margin:4px 0 0;color:var(--text-primary);font-size:19px;">欢迎使用${escapeHtml(cfg.site_title)}</h3>
+            <p style="margin:0;font-size:13px;line-height:1.6;">${escapeHtml(cfg.welcome_message)}</p>
             <div class="welcome-tips">
               <span class="welcome-tip">Ctrl + K 全局搜索消息</span>
               <span class="welcome-tip">Ctrl + L 一键安全锁屏</span>
@@ -1151,13 +1244,17 @@ function renderChatMainPane() {
           <div class="composer-toolbar">
             <button type="button" class="btn btn-sm ${state.showEmojiPicker ? 'btn-primary' : ''}" id="btn-emoji">${ICONS.emoji} 表情</button>
             <button type="button" class="btn btn-sm ${state.showQuickReply ? 'btn-primary' : ''}" id="btn-quick-reply">${ICONS.zap} 常用语</button>
-            <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
-            <button type="button" class="btn btn-sm" id="btn-send-image">${ICONS.image} 图片</button>
-            <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
-              ${state.voiceRecorder ? `⏹ 停止并发送 (${state.voiceRecSeconds}s)` : `${ICONS.mic} 录语音`}
-            </button>
-            <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
-            <button type="button" class="btn btn-sm" id="btn-voice-file">${ICONS.audioFile} 传WAV</button>
+            ${cfg.allow_image_upload ? `
+              <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+              <button type="button" class="btn btn-sm" id="btn-send-image">${ICONS.image} 图片</button>
+            ` : ''}
+            ${cfg.allow_voice_upload ? `
+              <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
+                ${state.voiceRecorder ? `⏹ 停止并发送 (${state.voiceRecSeconds}s)` : `${ICONS.mic} 录语音`}
+              </button>
+              <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
+              <button type="button" class="btn btn-sm" id="btn-voice-file">${ICONS.audioFile} 传WAV</button>
+            ` : ''}
             <span style="flex:1;"></span>
             <button type="button" class="link-btn" id="btn-toggle-send-mode" title="点击切换发送快捷键">
               ${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}
@@ -1652,7 +1749,7 @@ function renderSettingsView() {
             <button class="btn btn-sm" id="btn-pref-notify">桌面通知：${state.prefs.desktopNotify ? '已开启' : '未开启'}</button>
             <button class="btn btn-sm ${state.prefs.soundEnabled !== false ? 'btn-primary' : ''}" id="btn-pref-sound">${ICONS.volume} 提示音：${state.prefs.soundEnabled !== false ? '已开启' : '静音'}</button>
             <button class="btn btn-sm" id="btn-test-sound">试听提示音</button>
-            <a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>
+            ${getClientConfig().show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>` : ''}
           </div>
           <div class="row-flex">
             <span>安全锁屏 PIN：<strong>${hasPin ? '已设置' : '未设置'}</strong></span>
@@ -1901,54 +1998,69 @@ function render() {
   const initial = (state.profile?.display_name || acc.display_name || acc.username || 'O').slice(0, 1).toUpperCase()
   const st = state.accountStatus?.status || 'online'
   const avatarId = state.profile?.avatar_media_id || ''
+  const cfg = getClientConfig()
   syncWindowTitle()
 
   root.innerHTML = `
-    <div class="desktop-shell">
-      <nav class="nav-rail">
-        <div class="rail-avatar-wrap">
-          <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(acc.username)}">
-            ${avatarId ? `<img data-media-id="${escapeHtml(avatarId)}" alt="头像" />` : escapeHtml(initial)}
+    <div class="app-viewport">
+      ${renderAnnouncementBanner()}
+      <div class="desktop-shell">
+        <nav class="nav-rail">
+          <div class="rail-avatar-wrap">
+            <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(acc.username)}">
+              ${avatarId ? `<img data-media-id="${escapeHtml(avatarId)}" alt="头像" />` : escapeHtml(initial)}
+            </div>
+            <span class="status-dot ${escapeHtml(st)}"></span>
           </div>
-          <span class="status-dot ${escapeHtml(st)}"></span>
-        </div>
-        <button class="rail-btn ${state.nav === 'chats' ? 'active' : ''}" data-nav="chats">
-          ${ICONS.chat}<span>消息</span>
-          ${unreadTotal > 0 ? `<span class="rail-badge">${unreadTotal}</span>` : ''}
-        </button>
-        <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
-          ${ICONS.contacts}<span>通讯录</span>
-          ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
-        </button>
-        <button class="rail-btn ${state.nav === 'groups' ? 'active' : ''}" data-nav="groups">
-          ${ICONS.group}<span>群聊</span>
-        </button>
-        <button class="rail-btn ${state.nav === 'moments' ? 'active' : ''}" data-nav="moments">
-          ${ICONS.moments}<span>朋友圈</span>
-        </button>
-        <div class="rail-spacer"></div>
-        <button class="rail-btn" id="btn-rail-theme" title="切换浅色 / 深色模式">
-          ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span>${state.theme === 'dark' ? '浅色' : '深色'}</span>
-        </button>
-        <button class="rail-btn" id="btn-rail-lock" title="安全锁屏 (Ctrl+L)">
-          ${ICONS.lock}<span>锁屏</span>
-        </button>
-        <button class="rail-btn ${state.nav === 'settings' ? 'active' : ''}" data-nav="settings">
-          ${ICONS.settings}<span>设置</span>
-        </button>
-      </nav>
-      <main id="content-area" class="content-area"></main>
+          <button class="rail-btn ${state.nav === 'chats' ? 'active' : ''}" data-nav="chats">
+            ${ICONS.chat}<span>消息</span>
+            ${unreadTotal > 0 ? `<span class="rail-badge">${unreadTotal}</span>` : ''}
+          </button>
+          <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
+            ${ICONS.contacts}<span>通讯录</span>
+            ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
+          </button>
+          ${cfg.show_groups ? `
+            <button class="rail-btn ${state.nav === 'groups' ? 'active' : ''}" data-nav="groups">
+              ${ICONS.group}<span>群聊</span>
+            </button>
+          ` : ''}
+          ${cfg.show_moments ? `
+            <button class="rail-btn ${state.nav === 'moments' ? 'active' : ''}" data-nav="moments">
+              ${ICONS.moments}<span>朋友圈</span>
+            </button>
+          ` : ''}
+          <div class="rail-spacer"></div>
+          <button class="rail-btn" id="btn-rail-theme" title="切换浅色 / 深色模式">
+            ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span>${state.theme === 'dark' ? '浅色' : '深色'}</span>
+          </button>
+          <button class="rail-btn" id="btn-rail-lock" title="安全锁屏 (Ctrl+L)">
+            ${ICONS.lock}<span>锁屏</span>
+          </button>
+          <button class="rail-btn ${state.nav === 'settings' ? 'active' : ''}" data-nav="settings">
+            ${ICONS.settings}<span>设置</span>
+          </button>
+        </nav>
+        <main id="content-area" class="content-area"></main>
+      </div>
     </div>
     ${renderAvatarMenuHtml()}
     ${renderLockOverlay()}
   `
+  const dismissAnnBtn = document.getElementById('btn-dismiss-announcement')
+  if (dismissAnnBtn) {
+    dismissAnnBtn.onclick = () => {
+      state.dismissedAnnouncement = getClientConfig().announcement_text.trim()
+      renderPreservingFocus()
+    }
+  }
   document.getElementById('rail-avatar').onclick = (e) => {
     e.stopPropagation()
     state.showAvatarMenu = !state.showAvatarMenu
     render()
   }
   document.getElementById('btn-rail-theme').onclick = () => {
-    applyTheme(state.theme === 'dark' ? 'light' : 'dark')
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
     render()
   }
   document.getElementById('btn-rail-lock').onclick = () => triggerPinLockFlow()
@@ -1978,7 +2090,7 @@ function render() {
     document.querySelectorAll('.btn-quick-skin').forEach((btn) => {
       btn.onclick = () => {
         state.showAvatarMenu = false
-        applySkin(btn.getAttribute('data-skin'))
+        applySkin(btn.getAttribute('data-skin'), true)
         persistPrefs()
         render()
       }
@@ -2058,10 +2170,17 @@ function triggerPinLockFlow() {
 }
 
 function bindAuthEvents() {
+  const dismissAnnBtn = document.getElementById('btn-dismiss-announcement')
+  if (dismissAnnBtn) {
+    dismissAnnBtn.onclick = () => {
+      state.dismissedAnnouncement = getClientConfig().announcement_text.trim()
+      render()
+    }
+  }
   const authThemeBtn = document.getElementById('btn-auth-theme')
   if (authThemeBtn) {
     authThemeBtn.onclick = () => {
-      applyTheme(state.theme === 'dark' ? 'light' : 'dark')
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
       render()
     }
   }
@@ -2078,7 +2197,7 @@ function bindAuthEvents() {
       const aid = btn.getAttribute('data-acc-id')
       state.activeAccountId = aid
       state.prefs = loadUserPrefs(aid)
-      applySkin(state.prefs.skin || state.skin)
+      applySkin(resolveEffectiveSkin(), false)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       resetSessionWorkspaceState()
@@ -4042,13 +4161,13 @@ function bindWorkspaceEvents() {
     }
     document.querySelectorAll('.btn-skin').forEach((btn) => {
       btn.onclick = () => {
-        applySkin(btn.getAttribute('data-skin'))
+        applySkin(btn.getAttribute('data-skin'), true)
         persistPrefs()
         render()
       }
     })
     document.getElementById('btn-toggle-theme').onclick = () => {
-      applyTheme(state.theme === 'dark' ? 'light' : 'dark')
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
       render()
     }
     document.querySelectorAll('.btn-font-size').forEach((btn) => {
@@ -4232,7 +4351,7 @@ function bindWorkspaceEvents() {
         if (nextId === state.activeAccountId) return
         state.activeAccountId = nextId
         state.prefs = loadUserPrefs(nextId)
-        applySkin(state.prefs.skin || state.skin)
+        applySkin(resolveEffectiveSkin(), false)
         applyFontSize(state.prefs.fontSize)
         saveAccounts()
         resetSessionWorkspaceState()
@@ -4255,7 +4374,7 @@ function bindWorkspaceEvents() {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
-      applySkin(state.prefs.skin || state.skin)
+      applySkin(resolveEffectiveSkin(), false)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       render()
@@ -4323,6 +4442,7 @@ async function bootstrap() {
   } catch {
     state.metadata = null
   }
+  applyServerClientConfig()
   if (currentAccount()) {
     await loadInitialWorkspace()
   }

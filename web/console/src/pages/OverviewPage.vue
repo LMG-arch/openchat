@@ -1,29 +1,125 @@
 <script setup>
-// 总览页：服务器元信息状态页（规格 2001 行：元信息接口服务于统一 Web 平台状态页）。
-// 数据来源仅为已登记接口 GET /api/server/v1/metadata（T-P1-07）；字段缺失时省略显示，不填假值。
-// D-A-402：加载失败后提供「重试」，传输层瞬断（服务器重启 / 升级 / 网络抖动）不再要求整页刷新；
-// 晚到响应由 metadataLoad.js 的单调 attempt 序号丢弃，重试不会把旧结果写回。
-import { computed, onMounted } from 'vue'
+// 总览页：公开元信息 + 管理员登录后的详尽服务器运行态势、磁盘占用、全站业务 KPI 与前端下发状态总览（D-A-542）。
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { fetchAdminDashboard } from '../api/adminControl.js'
 import { metadataErrorView } from '../api/metadataLoad.js'
+import AdminLoginPrompt from '../components/AdminLoginPrompt.vue'
+import { useAdminSession } from '../composables/useAdminSession.js'
 import { useMetadata } from '../composables/useMetadata.js'
 
 const { state, load } = useMetadata()
 const errorView = computed(() => metadataErrorView(state.value))
 const metadata = computed(() => state.value.data)
 
+const { adminToken } = useAdminSession()
+const dashboard = ref(null)
+const dashLoading = ref(false)
+const dashError = ref(null)
+const autoRefresh = ref(false)
+let refreshTimer = null
+let disposed = false
+let dashReqSeq = 0
+
+async function loadDashboard() {
+  if (!adminToken.value) {
+    dashboard.value = null
+    dashError.value = null
+    return
+  }
+  const reqId = ++dashReqSeq
+  dashLoading.value = true
+  dashError.value = null
+  try {
+    const res = await fetchAdminDashboard(adminToken.value)
+    if (disposed || reqId !== dashReqSeq) return
+    dashboard.value = res.data
+  } catch (exc) {
+    if (disposed || reqId !== dashReqSeq) return
+    dashError.value = exc
+  } finally {
+    if (!disposed && reqId === dashReqSeq) dashLoading.value = false
+  }
+}
+
+watch(adminToken, () => {
+  loadDashboard()
+})
+
+watch(autoRefresh, (enabled) => {
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+  if (enabled) {
+    refreshTimer = setInterval(() => {
+      load()
+      if (adminToken.value) loadDashboard()
+    }, 30000)
+  }
+})
+
 onMounted(load)
+onMounted(() => {
+  if (adminToken.value) loadDashboard()
+})
+
+onUnmounted(() => {
+  disposed = true
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+})
 
 function formatBytes(bytes) {
+  const num = Number(bytes || 0)
   const units = [['GB', 1073741824], ['MB', 1048576], ['KB', 1024]]
   for (const [unit, size] of units) {
-    if (bytes >= size) return `${(bytes / size).toFixed(1)} ${unit}`
+    if (num >= size) return `${(num / size).toFixed(1)} ${unit}`
   }
-  return `${bytes} B`
+  return `${num} B`
 }
+
+function formatUptime(sec) {
+  const total = Math.max(0, Number(sec || 0))
+  const d = Math.floor(total / 86400)
+  const h = Math.floor((total % 86400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const parts = []
+  if (d > 0) parts.push(`${d}天`)
+  if (h > 0 || d > 0) parts.push(`${h}时`)
+  if (m > 0 || h > 0 || d > 0) parts.push(`${m}分`)
+  parts.push(`${s}秒`)
+  return parts.join(' ')
+}
+
+const heapPercent = computed(() => {
+  const rt = dashboard.value?.runtime
+  if (!rt || !rt.jvm_heap_max_bytes) return 0
+  return Math.min(100, Math.round((rt.jvm_heap_used_bytes / rt.jvm_heap_max_bytes) * 100))
+})
+
+const heapBarColor = computed(() => {
+  if (heapPercent.value >= 90) return '#dc2626'
+  if (heapPercent.value >= 70) return '#d97706'
+  return '#13987f'
+})
 </script>
 
 <template>
-  <h2>总览</h2>
+  <div class="page-header">
+    <h2>服务器全景总览</h2>
+    <div class="header-actions">
+      <label class="toggle-inline">
+        <input v-model="autoRefresh" type="checkbox" />
+        <span>30 秒自动刷新</span>
+      </label>
+      <button type="button" class="btn-secondary" @click="() => { load(); loadDashboard(); }">
+        刷新态势
+      </button>
+    </div>
+  </div>
 
   <p v-if="state.status === 'idle' || state.status === 'loading'">正在加载服务器元信息…</p>
 
@@ -37,8 +133,131 @@ function formatBytes(bytes) {
   </div>
 
   <template v-else>
+    <AdminLoginPrompt
+      v-if="!adminToken"
+      title="登录查看服务器硬件监控与全站实时统计"
+      subtitle="下方已展示公开服务器身份与能力声明；登录后可实时查看 JVM 内存、磁盘占用、在线人数、全站数据统计及前端下发状态。"
+      @logged-in="loadDashboard"
+    />
+
+    <div v-else-if="dashLoading && !dashboard" class="card">
+      正在采集服务端运行态与全站数据统计…
+    </div>
+
+    <div v-else-if="dashError" class="state-error" style="margin-bottom: 16px;">
+      仪表盘采集失败 <code>{{ dashError.code || 'ERROR' }}</code>：{{ dashError.message }}
+      <button type="button" class="btn-secondary" style="margin-left: 10px;" @click="loadDashboard">重新采集</button>
+    </div>
+
+    <template v-if="dashboard">
+      <!-- 全站核心业务 KPI 格点 -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">注册账号总数</div>
+          <div class="kpi-value">{{ dashboard.stats.accounts_total }}</div>
+          <div class="kpi-sub">真人 {{ dashboard.stats.accounts_human }} · AI {{ dashboard.stats.accounts_ai }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">实时在线与封禁</div>
+          <div class="kpi-value" style="color: #13987f;">{{ dashboard.stats.accounts_online }}</div>
+          <div class="kpi-sub">活跃封禁 {{ dashboard.stats.accounts_banned_active }} · 正常 {{ dashboard.stats.accounts_active }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">活跃认证会话</div>
+          <div class="kpi-value">{{ dashboard.stats.device_sessions_active }}</div>
+          <div class="kpi-sub">Agent 有效凭证 {{ dashboard.stats.agent_credentials_active }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">会话与群组</div>
+          <div class="kpi-value">{{ dashboard.stats.conversations_total }}</div>
+          <div class="kpi-sub">活跃群 {{ dashboard.stats.groups_active }} · 已解散 {{ dashboard.stats.groups_dissolved }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">累计消息 / 动态</div>
+          <div class="kpi-value">{{ dashboard.stats.messages_total }}</div>
+          <div class="kpi-sub">有效朋友圈动态 {{ dashboard.stats.moments_active }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">媒体存储与资产</div>
+          <div class="kpi-value">{{ formatBytes(dashboard.stats.media_available_bytes) }}</div>
+          <div class="kpi-sub">可用 {{ dashboard.stats.media_available_count }} 个 · 物理 {{ dashboard.runtime.media_file_count }} 文件</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">举报审核队列</div>
+          <div class="kpi-value" :style="{ color: dashboard.stats.reports_open > 0 ? '#d97706' : '#0f172a' }">
+            {{ dashboard.stats.reports_open }}
+          </div>
+          <div class="kpi-sub">
+            累计 {{ dashboard.stats.reports_total }} · <a href="#/moderation">前往处置 ↗</a>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">推送令牌与审计</div>
+          <div class="kpi-value">{{ dashboard.stats.audit_requests_total }}</div>
+          <div class="kpi-sub">活跃推送令牌 {{ dashboard.stats.push_tokens_active }}</div>
+        </div>
+      </div>
+
+      <!-- 宿主机与 JVM 实时运行态势 -->
+      <div class="card">
+        <h3>
+          <span>宿主机、JVM 与存储运行态势</span>
+          <span class="pill pill-teal">已运行 {{ formatUptime(dashboard.runtime.uptime_seconds) }}</span>
+        </h3>
+        <div class="heap-box">
+          <div class="heap-meta">
+            <span>JVM 堆内存占用：<strong>{{ formatBytes(dashboard.runtime.jvm_heap_used_bytes) }}</strong> / {{ formatBytes(dashboard.runtime.jvm_heap_max_bytes) }}</span>
+            <span>{{ heapPercent }}%（已分配 {{ formatBytes(dashboard.runtime.jvm_total_memory_bytes) }}）</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" :style="{ width: heapPercent + '%', background: heapBarColor }"></div>
+          </div>
+        </div>
+        <div class="kv">
+          <span class="k">操作系统与架构</span><span class="v">{{ dashboard.runtime.os_name }} ({{ dashboard.runtime.os_arch }})</span>
+          <span class="k">Java 运行时</span><span class="v">JDK {{ dashboard.runtime.java_version }} · {{ dashboard.runtime.cpu_cores }} 逻辑核</span>
+          <span class="k">实例启动时间（UTC）</span><span class="v"><code>{{ dashboard.runtime.started_at }}</code></span>
+          <span class="k">数据根目录（OCH_DATA_DIR）</span><span class="v"><code>{{ dashboard.runtime.data_dir }}</code></span>
+          <span class="k">SQLite 数据库占盘</span><span class="v">{{ formatBytes(dashboard.runtime.database_bytes) }}（含 WAL / SHM）</span>
+          <span class="k">媒体目录实际占盘</span><span class="v">{{ formatBytes(dashboard.runtime.media_disk_bytes) }}（共 {{ dashboard.runtime.media_file_count }} 个文件）</span>
+          <span class="k">运行日志级别（CFG-56）</span><span class="v"><code>{{ dashboard.runtime.log_level }}</code></span>
+        </div>
+      </div>
+
+      <!-- 当前前端内容与展示控制摘要 -->
+      <div class="card">
+        <h3>
+          <span>前端内容与展示下发状态（实时生效）</span>
+          <a href="#/settings" class="btn-secondary">前往调整前端控制 →</a>
+        </h3>
+        <div class="kv">
+          <span class="k">客户端站点标题</span><span class="v"><strong>{{ dashboard.client_config.site_title }}</strong></span>
+          <span class="k">登录副标题</span><span class="v">{{ dashboard.client_config.login_subtitle }}</span>
+          <span class="k">全站公告横幅</span>
+          <span class="v">
+            <span class="pill" :class="dashboard.client_config.announcement_enabled ? 'pill-amber' : 'pill-slate'">
+              {{ dashboard.client_config.announcement_enabled ? '已开启 (' + dashboard.client_config.announcement_level + ')' : '未开启' }}
+            </span>
+            <span v-if="dashboard.client_config.announcement_text" style="margin-left: 8px;">
+              {{ dashboard.client_config.announcement_text }}
+            </span>
+          </span>
+          <span class="k">默认皮肤 / 主题</span>
+          <span class="v"><code>{{ dashboard.client_config.default_skin }}</code> / <code>{{ dashboard.client_config.default_theme }}</code></span>
+          <span class="k">客户端功能入口开关</span>
+          <span class="v" style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <span class="pill" :class="dashboard.client_config.show_moments ? 'pill-green' : 'pill-slate'">朋友圈: {{ dashboard.client_config.show_moments ? '显示' : '隐藏' }}</span>
+            <span class="pill" :class="dashboard.client_config.show_groups ? 'pill-green' : 'pill-slate'">群聊: {{ dashboard.client_config.show_groups ? '显示' : '隐藏' }}</span>
+            <span class="pill" :class="dashboard.client_config.allow_image_upload ? 'pill-green' : 'pill-slate'">发图片: {{ dashboard.client_config.allow_image_upload ? '允许' : '隐藏' }}</span>
+            <span class="pill" :class="dashboard.client_config.allow_voice_upload ? 'pill-green' : 'pill-slate'">发语音: {{ dashboard.client_config.allow_voice_upload ? '允许' : '隐藏' }}</span>
+            <span class="pill" :class="dashboard.client_config.show_console_entry ? 'pill-green' : 'pill-slate'">控制台入口: {{ dashboard.client_config.show_console_entry ? '显示' : '隐藏' }}</span>
+          </span>
+        </div>
+      </div>
+    </template>
+
     <div class="card">
-      <h3>服务器身份</h3>
+      <h3>服务器身份与公开元信息</h3>
       <div class="kv">
         <span class="k">显示名</span><span class="v">{{ metadata.display_name }}</span>
         <span class="k">基础地址</span><span class="v">{{ metadata.base_url }}</span>
@@ -80,3 +299,11 @@ function formatBytes(bytes) {
     </div>
   </template>
 </template>
+
+<style scoped>
+.toggle-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #475569; cursor: pointer; }
+.heap-box { margin-bottom: 14px; padding: 10px 12px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }
+.heap-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; gap: 10px; flex-wrap: wrap; }
+.progress-track { height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+</style>
