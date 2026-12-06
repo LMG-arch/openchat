@@ -6687,4 +6687,14 @@
 - **验证**：
   - 先红：`AdminControlRoutesTest` 新增 3 组边界判据（无令牌/错令牌/普通用户令牌/Agent 令牌无幂等键直击 4 条写路由 → 401 OCH-2001；管理员令牌访问 App/Agent 面 → 401 OCH-2001 双向隔离；4 条写路由失败校验全落 `api_request` 审计），改造前精确 **2 FAILED / 11**；
   - 转绿：`AdminControlRoutesTest`（11/11）+ `GovernanceTest`（9/9）共 **20 / 20 PASSED**；
-  - 运行期负向变异：临时在 `AdminAuthPlugin.kt` 绕过 `verifyToken` → 精确运行期断言失败（`RUNTIME_NEG_EXIT=1`），逐字节还原复测 **20 / 20 PASSED**；`check-deps`、`CK-08`（745 文件）、`CK-13`（1135 文件）、`CK-14` 全绿。
+  - 运行期负向变异：临时在 `AdminAuthPlugin.kt` 绕过 `verifyToken` → 精确运行期断言失败（`RUNTIME_NEG_EXIT=1`），逐字节还原复测 **20 / 20 PASSED**；`check-deps`、`CK-08`（745 文件）、`CK-13`（1135 文件）、`CK-14` 全绿。功能提交 `e0f5735`，经 `--no-ff` 合回 `develop` 提交 **`258b1bb`**。
+
+## D-A-548：审查整改（任务 E / SUGGESTION-2）——CK-08 接入桌面端 AST 静态安全检查并显式声明前端覆盖边界（2026-12-06）
+
+- **背景与设计原则**：
+  原 `CK-08` 对 `web/console/public/app/` 仅做禁止能力关键字正则匹配，无语法与安全/质量静态规则约束；同时手册 6.8 规定 `dev check` 固定 13 阶段与退出码 4 语义，不得私自新增阶段打乱阶段序与退出码口径。
+- **决定**：
+  1. 新增 `web/console/scripts/lint-public-app.mjs`（基于已锁定依赖 `@babel/parser`，零外部网络下载）：对 `web/console/public/app/*.js` 完整解析 ES Module AST，强制校验 8 项安全与质量规则（`FE-01` 语法合法、`FE-02` 禁 `eval`/`new Function`/字符串 `setTimeout`/`setInterval`、`FE-03` 禁 `document.write`/`insertAdjacentHTML`/`outerHTML`、`FE-04` 禁内联 `on*` 事件属性与 `javascript:` 伪协议、`FE-05` 禁 `debugger`/`with`/`var`/重复对象键、`FE-06` 禁非 null 弱相等 `==`/`!=`、`FE-07` 禁阻塞 `alert`/`confirm`/`prompt`、`FE-08` 禁外链 CDN）；
+  2. 将前端 AST 静态检查直接接入既有 `CK-08`（`tools/openchatctl/openchatctl/ck_checks.py:run_antipattern_scan`，仍严格维持 13 阶段与退出码 4 语义），同步接入 `web/console/package.json`（`npm run lint`）与 `.github/workflows/ci.yml`；
+  3. 在 `CK-08` 与 `dev check`（`tools/openchatctl/openchatctl/devcmd.py`）报告末尾显式输出 `[前端覆盖边界/已知项]`，如实告知自动化门禁已覆盖 AST 静态检查与 Node 单测/XSS/API 契约一致性测试，但完整无头浏览器 DOM/视觉 E2E（`npm run test:e2e`）与真机 `T-P8-02`（B-004）不随 13 阶段自动拉起，避免「13 阶段全绿」造成全覆盖错觉。
+- **验证**：`tests/unit/test_ck_framework.py` 新增 2 项判据先红（1 FAIL / 1 ERROR）→ 落地后 12/12 + `test_ci_workflow_guard.py` 4/4 共 **16 / 16 PASS**；真实仓 `npm.cmd run lint` 3 文件 8 规则全清零；负向变异向 `ux.js` 注入 `eval(x)` → `CK-08` 精确输出 `[FE-02] ux.js:660:41: 禁止调用 eval()` 并退出码 `4`（`NEG_CK08_EXIT=4`），逐字节还原复核返回 `0`；`CK-13`（1136 文件零命中）、`CK-14` OK。
