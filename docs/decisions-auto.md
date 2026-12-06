@@ -6730,3 +6730,18 @@
   - 转绿：`OchRuntimeConfigTest`（新增 CFG-15 超时 `503 OCH-7004`、CFG-17/18 事件保留筛选与过期游标 `OCH-4004`、CFG-57 `api_request` 过期清理 3 项真实运行期判据，23/23 PASSED）、`ServerRuntimeTest`（6/6）、`VersionCompatibilityTest`（5/5）及**全量 `gradle test`（含 `OfficialRelayOptionalTest`）`BUILD SUCCESSFUL` 零失败**；
   - 双重负向变异自证：① 临时移除 `ApiRequestTimeoutPlugin.kt` 的 `withTimeout(timeoutMs)` → `OchRuntimeConfigTest` 精确失败（`NEG_JVM_TIMEOUT_EXIT=1`），逐字节还原；② 临时将 `OCH_API_REQUEST_TIMEOUT_MS` 放回 `test_config_usage_guard.py` 的 `UNWIRED` 快照 → `test_unwired_snapshot_has_no_stale_entries` 精确失败（`NEG_GUARD_EXIT=1`），还原复测 **5 / 5 OK**；
   - 终态全仓门禁：完整 `openchatctl dev check` **ALL 13 STAGES GREEN（`EXIT=0`）**——unit **1007 / 0**（含 JVM 全模块与前端 11/11）、CT **23 / 0**（176 生成物逐字节复现）、`CK-10` 148 路由 / 72 CLI、`CK-08` 747 代码文件零命中 + 前端 AST lint 3 文件 8 规则清零、`CK-13` 1138 文件零命中、`CK-14` OK。功能提交 `c7c1421`，经 `--no-ff` 合回 `develop` 提交 **`5d60a22`**。
+
+## D-A-551：Windows 一键启动与部署脚本全面巡检与 4 项实测缺陷修复（2026-12-06）
+
+- **排查实证**：
+  1. 既有运行目录 `openchat-local-run/openchat.env` 在 D-A-550 升级后缺少 4 项新增必填环境变量（`OCH_API_REQUEST_TIMEOUT_MS` / `OCH_EVENT_RETENTION_DAYS` / `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT` / `OCH_LOG_PRIVACY_RETENTION_DAYS`），而 `deploy/windows/start-local.ps1` 仅在 `openchat.env` 不存在时写入默认值，导致升级后启动直接抛出 `ConfigValidationException` 退出；
+  2. `deploy/windows/install-service.ps1` 缺少 UTF-8 BOM，在中文 Windows PowerShell 5.1 下解析报 3 个语法错误无法执行；
+  3. `start-local.ps1` 端口存活分支在 `openchat.pid` 缺失时漏检占口 `openchat-server.jar` 进程创建时间早于 `$jarMtime` 的热重启条件；
+  4. `start-local.ps1` 启动 `java.exe` 未传 UTF-8 编码参数，导致重定向日志文件在中文 Windows 下写入 GBK 字节，被 `view-logs.ps1` 按 UTF-8 读取时中文乱码。
+- **修复与守卫**：
+  1. 在 `deploy/windows/start-local.ps1` 抽取 `Get-DefaultEnvEntries` / `Read-EnvMap` / `Sync-EnvFileDefaults`：对既有 `openchat.env` 自动补齐缺失必填默认项（绝不覆盖用户自定义值），兼容旧 BOM 读取并统一无 BOM UTF-8 写回；
+  2. 为 `deploy/windows/install-service.ps1` 补齐 UTF-8 BOM（全部 7 份 `.ps1` 在 PowerShell 5.1 下 0 语法错误）；
+  3. 补齐 `start-local.ps1` 端口存活分支的 `$jarMtime` 热重启判断；
+  4. 为 `start-local.ps1` 启动 `java.exe` 增加 `-Dfile.encoding=UTF-8` / `-Dsun.stdout.encoding=UTF-8` / `-Dsun.stderr.encoding=UTF-8`；
+  5. 新增 `tests/unit/test_windows_quickstart_scripts.py`（6 项守卫，动态解析 `OchRuntimeConfig.kt` 全部必填变量防止未来再次漂移）。
+- **验证**：先红 **3 FAILED / 5** → 修复后 **6 / 6 PASS**；`DeploymentMatrixTest` **5 / 5 PASSED**；隔离目录真实端到端运行 `start-openchat-pc.bat`（模拟旧 env 缺 4 项自动补齐 + 200 探活 + 幂等跳过 + `view-openchat-logs.bat` UTF-8 中文零乱码 `UTF8_CHINESE_OK=True` + `stop-openchat-pc.bat` 优雅停机）全通。

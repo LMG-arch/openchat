@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 openchat 服务端 Windows 服务安装 / 卸载（T-P7-01 / AC-23）。
 

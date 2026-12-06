@@ -291,63 +291,118 @@ $ErrLog = Join-Path $LogsDir "server.err.log"
 
 New-Item -ItemType Directory -Force -Path $RunDir, $DataDir, $SecretsDir, $LogsDir, $TmpDir | Out-Null
 
-# 若 openchat.env 已存在，以其中的配置为准，否则按当前参数初始化
-if (-not (Test-Path -LiteralPath $EnvFile)) {
-    Ensure-EcPrivateKey -JavaExe $JavaExe -KeyPath $KeyPath -TmpDir $TmpDir
-    $envLines = @(
-        "# openchat local desktop quickstart configuration (auto-generated)"
-        "OCH_DATA_DIR=$DataDir"
-        "OCH_SERVER_BASE_URL=http://127.0.0.1:$Port"
-        "OCH_SERVER_DISPLAY_NAME=openchat-local"
-        "OCH_SERVER_IDENTITY_KEY_PATH=$KeyPath"
-        "OCH_MEDIA_MAX_FILE_BYTES=20971520"
-        "OCH_MEDIA_MAX_VOICE_SECONDS=60"
-        "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT=1073741824"
-        "OCH_CONTENT_MAX_MOMENT_CHARS=2000"
-        "OCH_CONTENT_MAX_MOMENT_IMAGES=9"
-        "OCH_REG_SELF_ENABLED=false"
-        "OCH_REG_DAILY_QUOTA_PER_SOURCE=100"
-        "OCH_REG_RATE_LIMIT_PER_SOURCE=30/60"
-        "OCH_LIMIT_RETRY_AFTER_SECONDS=5"
-        "OCH_LIMIT_REQUESTS_PER_MINUTE=600"
-        "OCH_AUDIT_SOURCE_TAG_ENABLED=true"
-        "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS=86400"
-        "OCH_PAGINATION_DEFAULT_LIMIT=30"
-        "OCH_PAGINATION_MAX_LIMIT=200"
-        "OCH_MESSAGE_RECALL_WINDOW_SECONDS=120"
-        "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS=5000"
-        "OCH_WS_HEARTBEAT_SECONDS=30"
-        "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS=86400"
-        "OCH_EVENT_PULL_MAX_COUNT=200"
-        "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT=5"
-        "OCH_GROUP_MAX_MEMBERS=100"
-        "OCH_GROUP_MAX_PER_ACCOUNT=50"
-        "OCH_LOG_LEVEL=info"
-        "OCH_API_REQUEST_TIMEOUT_MS=15000"
-        "OCH_EVENT_RETENTION_DAYS=7"
-        "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT=10000"
-        "OCH_LOG_PRIVACY_RETENTION_DAYS=30"
-        "OCH_FEDERATION_DISABLED_NOTICE_ENABLED=true"
-        "OCH_PASSWORD_HASH_PARAMS=210000/16/256"
-        "OCH_SESSION_EXPIRES_SECONDS=2592000"
-        "OCH_CREDENTIAL_MAX_PER_ACCOUNT=10"
-        "OCH_ADMIN_INITIAL_ACCOUNT=$AdminAccount"
+function Get-DefaultEnvEntries {
+    param(
+        [string]$DataDir,
+        [int]$Port,
+        [string]$KeyPath,
+        [string]$AdminAccount
     )
-    Set-Content -LiteralPath $EnvFile -Value $envLines -Encoding UTF8
-} else {
-    Ensure-EcPrivateKey -JavaExe $JavaExe -KeyPath $KeyPath -TmpDir $TmpDir
+    return [ordered]@{
+        "OCH_DATA_DIR"                            = $DataDir
+        "OCH_SERVER_BASE_URL"                     = "http://127.0.0.1:$Port"
+        "OCH_SERVER_DISPLAY_NAME"                 = "openchat-local"
+        "OCH_SERVER_IDENTITY_KEY_PATH"            = $KeyPath
+        "OCH_MEDIA_MAX_FILE_BYTES"                = "20971520"
+        "OCH_MEDIA_MAX_VOICE_SECONDS"             = "60"
+        "OCH_LIMIT_STORAGE_BYTES_PER_ACCOUNT"     = "1073741824"
+        "OCH_CONTENT_MAX_MOMENT_CHARS"            = "2000"
+        "OCH_CONTENT_MAX_MOMENT_IMAGES"           = "9"
+        "OCH_REG_SELF_ENABLED"                    = "false"
+        "OCH_REG_DAILY_QUOTA_PER_SOURCE"          = "100"
+        "OCH_REG_RATE_LIMIT_PER_SOURCE"           = "30/60"
+        "OCH_LIMIT_RETRY_AFTER_SECONDS"           = "5"
+        "OCH_LIMIT_REQUESTS_PER_MINUTE"           = "600"
+        "OCH_AUDIT_SOURCE_TAG_ENABLED"            = "true"
+        "OCH_IDEMPOTENCY_RESULT_TTL_SECONDS"      = "86400"
+        "OCH_PAGINATION_DEFAULT_LIMIT"            = "30"
+        "OCH_PAGINATION_MAX_LIMIT"                = "200"
+        "OCH_MESSAGE_RECALL_WINDOW_SECONDS"       = "120"
+        "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS"         = "5000"
+        "OCH_WS_HEARTBEAT_SECONDS"                = "30"
+        "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS"   = "86400"
+        "OCH_EVENT_PULL_MAX_COUNT"                = "200"
+        "OCH_LIMIT_WS_CONNECTIONS_PER_ACCOUNT"    = "5"
+        "OCH_GROUP_MAX_MEMBERS"                   = "100"
+        "OCH_GROUP_MAX_PER_ACCOUNT"               = "50"
+        "OCH_LOG_LEVEL"                           = "info"
+        "OCH_API_REQUEST_TIMEOUT_MS"              = "15000"
+        "OCH_EVENT_RETENTION_DAYS"                = "7"
+        "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT"     = "10000"
+        "OCH_LOG_PRIVACY_RETENTION_DAYS"          = "30"
+        "OCH_FEDERATION_DISABLED_NOTICE_ENABLED"  = "true"
+        "OCH_PASSWORD_HASH_PARAMS"                = "210000/16/256"
+        "OCH_SESSION_EXPIRES_SECONDS"             = "2592000"
+        "OCH_CREDENTIAL_MAX_PER_ACCOUNT"          = "10"
+        "OCH_ADMIN_INITIAL_ACCOUNT"               = $AdminAccount
+    }
 }
 
-$envMap = [ordered]@{}
-foreach ($raw in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-    $line = $raw.Trim()
-    if ($line.Length -eq 0 -or $line.StartsWith("#")) { continue }
-    $idx = $line.IndexOf("=")
-    if ($idx -le 0) { continue }
-    $k = $line.Substring(0, $idx).Trim()
-    $v = $line.Substring($idx + 1).Trim()
-    $envMap[$k] = $v
+function Read-EnvMap {
+    param([string]$EnvPath)
+    $map = [ordered]@{}
+    if (-not (Test-Path -LiteralPath $EnvPath)) { return $map }
+    foreach ($raw in Get-Content -LiteralPath $EnvPath -Encoding UTF8) {
+        $line = $raw.Trim().TrimStart([char]0xFEFF)
+        if ($line.Length -eq 0 -or $line.StartsWith("#")) { continue }
+        $idx = $line.IndexOf("=")
+        if ($idx -le 0) { continue }
+        $k = $line.Substring(0, $idx).Trim().TrimStart([char]0xFEFF)
+        $v = $line.Substring($idx + 1).Trim()
+        if ($k.Length -gt 0) {
+            $map[$k] = $v
+        }
+    }
+    return $map
 }
+
+function Sync-EnvFileDefaults {
+    param(
+        [string]$EnvPath,
+        [System.Collections.IDictionary]$Defaults
+    )
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    if (-not (Test-Path -LiteralPath $EnvPath)) {
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add("# openchat local desktop quickstart configuration (auto-generated)")
+        foreach ($k in $Defaults.Keys) {
+            $lines.Add("$k=$($Defaults[$k])")
+        }
+        [System.IO.File]::WriteAllLines($EnvPath, $lines, $utf8NoBom)
+        return Read-EnvMap -EnvPath $EnvPath
+    }
+
+    $map = Read-EnvMap -EnvPath $EnvPath
+    $addedKeys = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $Defaults.Keys) {
+        if (-not $map.Contains($k) -or [string]::IsNullOrWhiteSpace([string]$map[$k])) {
+            $map[$k] = $Defaults[$k]
+            $addedKeys.Add($k)
+        }
+    }
+    $rawBytes = [System.IO.File]::ReadAllBytes($EnvPath)
+    $hasBom = ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF)
+    if ($addedKeys.Count -gt 0 -or $hasBom) {
+        $existingLines = New-Object System.Collections.Generic.List[string]
+        foreach ($raw in Get-Content -LiteralPath $EnvPath -Encoding UTF8) {
+            $existingLines.Add($raw.TrimStart([char]0xFEFF))
+        }
+        if ($addedKeys.Count -gt 0) {
+            $existingLines.Add("# auto-backfilled required defaults on upgrade")
+            foreach ($k in $addedKeys) {
+                $existingLines.Add("$k=$($Defaults[$k])")
+            }
+            Write-Host ("[openchat] 检测到旧版 openchat.env 缺少必填配置，已自动补齐：" + ($addedKeys -join ", ")) -ForegroundColor Yellow
+        }
+        [System.IO.File]::WriteAllLines($EnvPath, $existingLines, $utf8NoBom)
+    }
+    return $map
+}
+
+# 若 openchat.env 不存在则按当前参数初始化；若已存在则保留用户配置并自动补齐升级新增的必填项
+Ensure-EcPrivateKey -JavaExe $JavaExe -KeyPath $KeyPath -TmpDir $TmpDir
+$defaultEnv = Get-DefaultEnvEntries -DataDir $DataDir -Port $Port -KeyPath $KeyPath -AdminAccount $AdminAccount
+$envMap = Sync-EnvFileDefaults -EnvPath $EnvFile -Defaults $defaultEnv
 
 $EffectivePort = $Port
 if ($envMap.Contains("OCH_SERVER_BASE_URL")) {
@@ -392,13 +447,15 @@ if (Test-Path -LiteralPath $PidFile) {
 
 if (Test-ServerAlive -CheckPort $EffectivePort) {
     $appMissing = (-not $ConsoleOnly) -and (-not (Test-DesktopAppReady -CheckPort $EffectivePort))
-    if ($appMissing) {
-        $conn = Get-NetTCPConnection -LocalPort $EffectivePort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-        $ownerProc = if ($conn) {
-            Get-CimInstance Win32_Process -Filter "ProcessId = $($conn.OwningProcess)" -ErrorAction SilentlyContinue
-        } else { $null }
-        if ($ownerProc -and $ownerProc.CommandLine -match "openchat-server\.jar") {
-            Write-Host "[openchat] 检测到端口 $EffectivePort 上的旧版 openchat 服务缺少桌面界面，正在自动重启 (PID=$($ownerProc.ProcessId))..." -ForegroundColor Yellow
+    $conn = Get-NetTCPConnection -LocalPort $EffectivePort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    $ownerProc = if ($conn) {
+        Get-CimInstance Win32_Process -Filter "ProcessId = $($conn.OwningProcess)" -ErrorAction SilentlyContinue
+    } else { $null }
+    $isOpenchatOwner = $ownerProc -and ($ownerProc.CommandLine -match "openchat-server\.jar")
+    $isOlderJar = $isOpenchatOwner -and $ownerProc.CreationDate -and ($ownerProc.CreationDate -lt $jarMtime)
+    if ($isOlderJar -or $appMissing) {
+        if ($isOpenchatOwner) {
+            Write-Host "[openchat] 检测到端口 $EffectivePort 上的旧版 openchat 服务早于最新构建产物或缺少桌面界面，正在自动重启 (PID=$($ownerProc.ProcessId))..." -ForegroundColor Yellow
             Stop-StaleServerProcess -TargetPid ([int]$ownerProc.ProcessId) -CheckPort $EffectivePort
         } else {
             Write-Host "[openchat] 错误：端口 $EffectivePort 已被其他进程占用且 /console/app/ 不可用，请释放端口或改用 -Port 参数。" -ForegroundColor Red
@@ -422,7 +479,13 @@ foreach ($k in $envMap.Keys) {
 [Environment]::SetEnvironmentVariable("TMP", $TmpDir, "Process")
 
 Write-Host "[openchat] 正在启动本地服务端 ($JavaExe)..." -ForegroundColor Cyan
-$proc = Start-Process -FilePath $JavaExe -ArgumentList @("-jar", $JarPath) `
+$proc = Start-Process -FilePath $JavaExe -ArgumentList @(
+        "-Dfile.encoding=UTF-8",
+        "-Dsun.stdout.encoding=UTF-8",
+        "-Dsun.stderr.encoding=UTF-8",
+        "-jar",
+        $JarPath
+    ) `
     -WorkingDirectory $RunDir `
     -RedirectStandardOutput $OutLog `
     -RedirectStandardError $ErrLog `
