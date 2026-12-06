@@ -14447,4 +14447,9 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **交付物**：`web/console/scripts/lint-public-app.mjs`（基于 `@babel/parser` 的 8 项 AST 安全/质量规则）接入 `ck_checks.py`（CK-08 维持 13 阶段与退出码 4 语义）、`devcmd.py`（显式声明前端覆盖边界）、`package.json`（`npm run lint`）与 `.github/workflows/ci.yml`。
 - **验证**：`test_ck_framework.py` 先红 → 16/16 PASS；真实仓注入 `eval()` 负向变异精确触发 `CK-08` 退出码 `4`（`NEG_CK08_EXIT=4`），还原复核全绿，`CK-13` 1136 文件零命中、`CK-14` OK。
-- **下一步**：合回 `develop` 后进入任务 F（SUGGESTION-3 契约版本语义澄清）。
+- **D-A-548 合并哈希补记**：`feature/T-P8-08-frontend-lint-ck08` 经 `--no-ff` 合回 `develop`，合并提交 **`24a0933`**（提交 `0cb9686`，16/16 PASS + 真实仓 `NEG_CK08_EXIT=4` 负向变异自证通过）。
+
+### D-A-549 审查整改交接：任务 F（SUGGESTION-3）契约版本语义澄清与防漂移守卫（2026-12-06）
+
+- **裁决与交付**：采纳方案 ②（遵循本轮不升版纪律维持 `0.1.0`），在 `docs/compatibility-0.1.0.md` 新增 1.1 节列明 `CHG-028` / `CHG-029` / `CHG-030` 全部基线后 additive 增量（135 → 148 路由 / 144 → 176 生成物），并在 `tests/unit/test_final_release_docs.py` 增加机械防漂移守卫（先红 → 15/15 PASS → 负向变异自证通过）。
+- **下一步**：合回 `develop` 后进入最后一项整改任务 G（SUGGESTION-4 KI-018 剩余 7 个配置变量接线）及全量 13 阶段 `dev check` 总收口。

@@ -32,6 +32,19 @@
 5. **契约登记先行**：新增路由 / 事件 / 错误码先登记 `contracts/` 并通过 CK-04 / CK-10，
    再由实现落地；未登记一律不实现（白名单硬门禁）。
 
+### 1.1 0.1.0 基线之后追加的 additive 变更清单（D-A-549 语义澄清）
+
+> **版本处理裁决**：按《AGENTS.md》冻结约束与本节第 1 条「同版本 additive」承诺，以下全部变更均为纯向前兼容增量（经 `CK-12 contract diff` 逐项验证零破坏性变更，所有新字段均未入 `required`，既有客户端与 Agent 零感知兼容），因此本阶段**维持契约版本 `0.1.0`**（不改冻结三件套与四处版本号基线），并在本清单显式披露 0.1.0 原始基线（135 条路由 / 150 个 schema def / 144 个生成物）之后的全部增量。待下一个功能版 `0.2.0` 立项发版时，再统一推进契约版本号与 `compat.baseline.json` 基线。
+
+| 变更 ID | 日期 | 路由增量 | Schema / 字段增量 | 生成物累计 | 摘要说明 |
+|---|---|---|---|---|---|
+| **CHG-028** | 2026-12-05 | +2（135 → 137） | `RelationRequestList`；`RelationRequestView` 追加可选 `requester_display_name` / `recipient_display_name` | 145 | App / Agent 双面对等查询待处理好友申请列表（`GET /api/{app,agent}/v1/relations/requests`） |
+| **CHG-029** | 2026-12-06 | +5（137 → 142） | `ClientDisplayConfig`（挂为 `ServerMetadata` 可选 `client_config`）与 `admin-control.schema.json` 11 个管理面模型 | 160 | 服务器全景控制中心一期（仪表盘、前端展示实时控制、脱密账号概览、审计日志，仅 `/api/admin/v1` 管理员令牌可达） |
+| **CHG-030** | 2026-12-06 | +6（142 → 148） | `ClientFontSize`、`ClientDisplayConfig` +10 可选控制项、`AdminDailyTrendPoint`（`daily_trends` 可选）及群组/会话强制下线/邀请码管理模型 | 176 | 服务器控制中心二期深化（7 日趋势、群组全景、账号会话与凭证强管、邀请码签发吊销及 10 项精细前端实时控制） |
+
+- **当前实测规模**：白名单路由 **148** 条、共享 Schema Def **182** 个、契约生成物 **176** 个、错误码 **41** 个（零新增）、事件类型 **66** 类（零新增）；`CK-12 contract diff` 报告 48 项 additive 增量、0 破坏性变更。
+- **防漂移守卫**：`tests/unit/test_final_release_docs.py` 的 `test_post_baseline_additive_changes_are_disclosed` 机械核对 `contracts/CHANGELOG.md` 中自 `CHG-028` 起全部基线后变更必须登记于本节。
+
 ## 2. 数据与备份兼容
 
 | 场景 | 规则 | 失败行为 |
