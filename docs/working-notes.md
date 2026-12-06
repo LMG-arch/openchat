@@ -14418,3 +14418,9 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证汇总**：`AdminControlRoutesTest` 先红后绿、`:server:core:test` 与 `:server:jvm:test` 全通过；`npm.cmd run build`（35 模块）+ 113 项控制台守卫全绿；`gradle :server:jvm:jar` 打入后在 `18101` 隔离实例通过 Edge CDP 6 场景全链路实测与 6 张截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；10 项隐私守卫 **95 / 95** 通过；完整 `python -m openchatctl dev check` **ALL 13 STAGES GREEN**（unit **997 / 0**、CT **23 / 0**、176 生成物、148 路由、72 CLI、`CK-08` 744 文件零命中、`CK-13` 1127 文件零命中、`CK-14` OK）。
 - **D-A-543 合并哈希补记**：`feature/T-P8-08-admin-control-phase2` 经 `--no-ff` 合回 `develop`，合并提交 **`93374cf`**（契约/文档/CLI/守卫 `7d75053`、服务端与先红后绿单测 `7d7d106`、Web 控制台二期与桌面端实时联动及记录 `7fa8be6`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-544 审查整改交接：任务 C（BLOCKER-3）HuLa 许可证归属实证定性与合规整改（2026-12-06）
+
+- **实证定性**：逐项核查 D-A-538~543 源码与参考记录：① 全部 JS/Vue/Kotlin 业务代码为借鉴交互设计后独立自研；② `web/console/public/app/app.css` 中的翡翠青/极简主题色板与 `.auth-shell` 流光背景渐变确属改写自 `HuLaSpark/HuLa`（Apache-2.0）的 `default.scss`、`simple.scss` 与 `login-bg.scss`。
+- **合规整改**：修订 `NOTICE`（补齐 `HuLaSpark/HuLa` 版权归属与修改说明、修正「not vendored」绝对表述），在 `web/console/public/app/app.css` 文件头保留上游版权与修改说明，同步修正 `ux.js`/`app.js`/`app.css` 易误导的「迁入」措辞，并在 `tests/unit/test_release_metadata.py` 补充 `test_notice_and_adapted_styles_attribute_hula`（先红后绿 + 负向变异 `NEG_EXIT=1` 验证通过，21/21 全绿）。
+- **分支与下一步**：当前分支 `feature/T-P8-08-hula-license-audit`，跑通完整 `dev check` 后 `--no-ff` 合回 `develop` 并补记哈希，随后进入审查整改任务 A（CI 门禁）。

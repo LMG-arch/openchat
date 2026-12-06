@@ -12,6 +12,25 @@ WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 License for the specific language governing permissions and limitations under
 the License.
 
-Third-party components are consumed as external dependencies (Gradle / npm)
-and are not vendored into this repository. Their licenses remain with their
-respective copyright holders.
+Third-party components:
+
+1. External build dependencies (Gradle / npm / Python) are consumed as external
+   dependencies rather than vendored in bulk into this repository. Their
+   licenses remain with their respective copyright holders.
+
+2. Adapted CSS theme tokens and login-backdrop gradient snippets in
+   `web/console/public/app/app.css` (emerald/simple theme palette variables and
+   `.auth-shell` multi-layer radial-gradient backdrop) are adapted from:
+
+   HuLa (https://github.com/HuLaSpark/HuLa)
+   Copyright 2024 HuLaSpark
+   Licensed under the Apache License, Version 2.0 (Apache-2.0)
+
+   Modifications by openchat contributors (2026):
+   - Re-expressed in pure CSS custom properties (`:root`, `[data-skin]`,
+     `[data-theme="dark"]`) without SCSS / UnoCSS / NaiveUI dependencies;
+   - Added custom `indigo` palette, adjusted alpha channels, animation cadence,
+     and responsive layout rules for openchat's zero-framework desktop client.
+   - All JavaScript (`api.js`, `ux.js`, `app.js`), Vue console (`web/console/src/`),
+     and Kotlin backend (`server/`) code in this repository were independently
+     implemented by openchat contributors inspired by desktop IM UX patterns.

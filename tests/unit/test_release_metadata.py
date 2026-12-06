@@ -59,6 +59,18 @@ class LicenseMetadataTest(unittest.TestCase):
         self.assertIn("LICENSE", files)
         self.assertIn("NOTICE", files)
 
+    def test_notice_and_adapted_styles_attribute_hula(self):
+        notice = read("NOTICE")
+        self.assertIn("HuLaSpark/HuLa", notice)
+        self.assertIn("Copyright 2024 HuLaSpark", notice)
+        self.assertIn("web/console/public/app/app.css", notice)
+        self.assertNotIn("are not vendored into this repository", notice)
+
+        css_head = "\n".join(read("web/console/public/app/app.css").splitlines()[:30])
+        self.assertIn("HuLaSpark/HuLa", css_head)
+        self.assertIn("Copyright 2024 HuLaSpark", css_head)
+        self.assertIn("Apache-2.0", css_head)
+
 
 class PolicyDocumentTest(unittest.TestCase):
     def test_contributing_covers_required_workflow(self):
