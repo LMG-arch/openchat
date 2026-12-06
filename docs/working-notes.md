@@ -14415,5 +14415,6 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **Web 控制台与桌面端联动**：
   - `web/console/src/` 新增 `GroupsPage.vue`（`#/groups`），升级 `OverviewPage.vue`（7 日纯 SVG 多维折线趋势图）、`AccountsPage.vue`（会话/凭证详情抽屉 + 强制全端下线）、`RegistrationConfigPage.vue`（邀请码签发、一次性明文复制横幅与吊销）与 `ServerSettingsPage.vue`（维护模式、开放注册入口、字号、页脚、4 开关与预设常用语模板）；
   - `web/console/public/app/{ux.js,app.css,app.js}` 实时响应上述 10 项控制配置并保持既有快捷键/轮询/外观继承语义。
-- **验证汇总**：`AdminControlRoutesTest` 先红后绿、`:server:core:test` 与 `:server:jvm:test` 全通过；`npm.cmd run build`（35 模块）+ 113 项控制台守卫全绿；`gradle :server:jvm:jar` 打入后在 `18101` 隔离实例通过 Edge CDP 6 场景全链路实测与 6 张截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；10 项隐私守卫 **95 / 95** 通过。待最终 `openchatctl dev check` 核验后合回 `develop` 并补记合并哈希。
+- **验证汇总**：`AdminControlRoutesTest` 先红后绿、`:server:core:test` 与 `:server:jvm:test` 全通过；`npm.cmd run build`（35 模块）+ 113 项控制台守卫全绿；`gradle :server:jvm:jar` 打入后在 `18101` 隔离实例通过 Edge CDP 6 场景全链路实测与 6 张截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；10 项隐私守卫 **95 / 95** 通过；完整 `python -m openchatctl dev check` **ALL 13 STAGES GREEN**（unit **997 / 0**、CT **23 / 0**、176 生成物、148 路由、72 CLI、`CK-08` 744 文件零命中、`CK-13` 1127 文件零命中、`CK-14` OK）。
+- **D-A-543 合并哈希补记**：`feature/T-P8-08-admin-control-phase2` 经 `--no-ff` 合回 `develop`，合并提交 **`93374cf`**（契约/文档/CLI/守卫 `7d75053`、服务端与先红后绿单测 `7d7d106`、Web 控制台二期与桌面端实时联动及记录 `7fa8be6`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
