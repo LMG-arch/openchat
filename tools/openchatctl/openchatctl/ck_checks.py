@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -64,8 +66,53 @@ def run_docs_sync(root: Path | None = None) -> int:
     return 0
 
 
+def _find_node_executable() -> str | None:
+    found = shutil.which("node")
+    if found:
+        return found
+    win_default = Path(r"C:\Program Files\nodejs\node.exe")
+    if win_default.is_file():
+        return str(win_default)
+    return None
+
+
+def _run_frontend_static_lint(repo: Path) -> tuple[bool, str | None, list[str]]:
+    """对 web/console/public/app/*.js 执行 AST 静态安全与质量规则检查（D-A-548）。
+
+    返回 `(ran, summary, problems)`；若目标目录不存在（如仅含后端夹具的临时单测目录）
+    则返回 `(False, None, [])` 以保持既有纯目录夹具测试兼容。
+    """
+    app_dir = repo / "web" / "console" / "public" / "app"
+    if not app_dir.is_dir():
+        return False, None, []
+    # 优先使用仓库内脚本；夹具目录若已拷贝则也可直接执行（并回退查找当前仓库的 @babel/parser）
+    repo_root = Path(__file__).resolve().parents[3]
+    script = repo_root / "web" / "console" / "scripts" / "lint-public-app.mjs"
+    if not script.is_file():
+        script = repo / "web" / "console" / "scripts" / "lint-public-app.mjs"
+    if not script.is_file():
+        return True, None, ["缺少前端静态检查脚本 web/console/scripts/lint-public-app.mjs"]
+    node = _find_node_executable()
+    if node is None:
+        return True, None, ["未找到 node 可执行文件，无法执行前端 AST 静态检查"]
+    proc = subprocess.run(
+        [node, str(script), str(app_dir)],
+        cwd=script.parent.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    out_lines = [line.strip() for line in (proc.stdout + "\n" + proc.stderr).splitlines() if line.strip()]
+    if proc.returncode != 0:
+        return True, None, out_lines or [f"frontend AST lint exited with {proc.returncode}"]
+    summary = out_lines[-1] if out_lines else "frontend AST lint: OK"
+    return True, summary, []
+
+
 def run_antipattern_scan(root: Path | None = None) -> int:
-    """CK-08: static forbidden-capability scan over code files (R11 / P46+)."""
+    """CK-08: static forbidden-capability scan + frontend AST lint (R11 / P46+ / D-A-548)."""
     repo = root or Path.cwd()
     hits: list[tuple[str, int, str]] = []
     scanned = 0
@@ -90,7 +137,20 @@ def run_antipattern_scan(root: Path | None = None) -> int:
         for f, n, s in hits:
             print(f"  - {f}:{n}: {s[:120]}")
         return EXIT_CHECK_FAILED
-    print(f"anti-pattern scan (CK-08): OK ({scanned} code files, no forbidden capability)")
+
+    fe_ran, fe_summary, fe_problems = _run_frontend_static_lint(repo)
+    if fe_problems:
+        print("anti-pattern scan (CK-08): FAILED (frontend AST lint), exit 4")
+        for p in fe_problems:
+            print(f"  - {p}")
+        return EXIT_CHECK_FAILED
+
+    if fe_ran:
+        print(f"anti-pattern scan (CK-08): OK ({scanned} code files, no forbidden capability; {fe_summary})")
+        print("  [前端覆盖边界/已知项] 已自动覆盖 AST 静态检查 + ux 纯函数/XSS 安全/api.js 契约单测；"
+              "完整浏览器 DOM 交互与视觉回归需另跑 `npm run test:e2e`（Edge CDP），不随 13 阶段自动拉起浏览器。")
+    else:
+        print(f"anti-pattern scan (CK-08): OK ({scanned} code files, no forbidden capability)")
     return 0
 
 

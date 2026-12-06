@@ -141,4 +141,6 @@ def run_check(argv: list[str], root: Path | None = None) -> int:
             return EXIT_CHECK_FAILED
         print("  [PASS]")
     print(f"dev check: ALL {total} STAGES GREEN (CK framework enforced)")
+    print("  [覆盖边界声明] 前端自动化覆盖：已含 AST 静态规则（CK-08）与 Node 单测/XSS 安全/API 契约测试（CK-09）；"
+          "完整无头浏览器 DOM/视觉 E2E（web/console/tests/e2e-desktop-cdp.mjs）与真机 T-P8-02（B-004）为已知未随 dev check 自动执行项。")
     return 0

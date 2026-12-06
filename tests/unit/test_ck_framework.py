@@ -96,6 +96,40 @@ class Ck08AntiPatternScanTest(unittest.TestCase):
         self.assertTrue(any("自动内容识别" in label for label, _ in rules))
         self.assertTrue(len(rules) >= 10)
 
+    def test_ck08_runs_frontend_static_lint_and_catches_unsafe_js(self):
+        import contextlib
+        import io
+        import shutil
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app_dir = root / "web" / "console" / "public" / "app"
+            scripts_dir = root / "web" / "console" / "scripts"
+            app_dir.mkdir(parents=True)
+            scripts_dir.mkdir(parents=True)
+            linter_src = REPO_ROOT / "web" / "console" / "scripts" / "lint-public-app.mjs"
+            self.assertTrue(linter_src.is_file(), "缺少前端静态检查脚本 web/console/scripts/lint-public-app.mjs")
+            shutil.copy2(linter_src, scripts_dir / "lint-public-app.mjs")
+            (app_dir / "bad.js").write_text(
+                "export function boom(x) { return eval(x) }\n",
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = ck_checks.run_antipattern_scan(root)
+            self.assertEqual(4, code, f"CK-08 未拦截不安全前端 JS：\n{buf.getvalue()}")
+
+    def test_ck08_real_repo_passes_and_discloses_frontend_coverage_gap(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = ck_checks.run_antipattern_scan(REPO_ROOT)
+        out = buf.getvalue()
+        self.assertEqual(0, code, f"CK-08 真实仓失败：\n{out}")
+        self.assertIn("frontend AST lint", out)
+        self.assertIn("覆盖边界", out)
+
 
 class DevTestSuiteSelectionTest(unittest.TestCase):
     def test_unregistered_suite_is_usage_error(self):

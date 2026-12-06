@@ -14441,4 +14441,10 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **重构成果**：新增 `AdminAuthPlugin.kt`（透明路由选择器 + Ktor `createRouteScopedPlugin`），将 `AdminControlRoutes.kt` 11 路由与 `GovernanceRoutes.kt` 4 条 `/moderation/*` 路由统一挂在 `requireAdminAuth` 下（不污染 `POST /api/admin/v1/sessions`），全服务端唯一 `verifyToken` 入口；抽取 `executeAdminControlWrite` 令全部 4 条管理控制写路由在成功与失败分支均落 `api_request` 审计。
 - **验证**：先红 2 FAIL → `AdminControlRoutesTest` + `GovernanceTest` **20 / 20 PASSED** → 运行期负向变异 `RUNTIME_NEG_EXIT=1` 还原复测全绿；`check-deps`/`CK-08`/`CK-13`/`CK-14` 全绿。
-- **下一步**：合回 `develop` 后进入任务 E（SUGGESTION-2 CK-08 前端静态约束）。
+- **D-A-547 合并哈希补记**：`feature/T-P8-08-admin-auth-middleware` 经 `--no-ff` 合回 `develop`，合并提交 **`258b1bb`**（提交 `e0f5735`，20/20 PASS + 运行期负向变异自证通过）。
+
+### D-A-548 审查整改交接：任务 E（SUGGESTION-2）CK-08 前端 AST 静态检查与覆盖边界披露（2026-12-06）
+
+- **交付物**：`web/console/scripts/lint-public-app.mjs`（基于 `@babel/parser` 的 8 项 AST 安全/质量规则）接入 `ck_checks.py`（CK-08 维持 13 阶段与退出码 4 语义）、`devcmd.py`（显式声明前端覆盖边界）、`package.json`（`npm run lint`）与 `.github/workflows/ci.yml`。
+- **验证**：`test_ck_framework.py` 先红 → 16/16 PASS；真实仓注入 `eval()` 负向变异精确触发 `CK-08` 退出码 `4`（`NEG_CK08_EXIT=4`），还原复核全绿，`CK-13` 1136 文件零命中、`CK-14` OK。
+- **下一步**：合回 `develop` 后进入任务 F（SUGGESTION-3 契约版本语义澄清）。

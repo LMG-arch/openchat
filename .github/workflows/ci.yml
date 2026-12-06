@@ -83,6 +83,9 @@ jobs:
         #     故不执行 vue-tsc，改为 vite build + 原生 ES Module 语法检查。
         run: npm run build
 
+      - name: 桌面端静态 AST 安全与质量检查（CK-08 同源）
+        run: npm run lint
+
       - name: 桌面端静态 ES Module 语法检查
         run: |
           node --check public/app/api.js
