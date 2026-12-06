@@ -14429,4 +14429,10 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **交付物**：`.github/workflows/ci.yml`（3 作业：`contracts-and-privacy` / `web-console` / `dev-check`）与 `tests/unit/test_ci_workflow_guard.py`（4 项守卫，先红后绿 + 负向变异 `NEG_EXIT=1`）。
 - **关键工程防坑**：① `fetch-depth: 0` + 命名分支检出 + `core.hooksPath .githooks` 满足 CK-14；② 显式 `unset ANDROID_HOME ANDROID_SDK_ROOT` 避免 GitHub `ubuntu-latest` 预装 Android SDK 污染 JVM `gradle test`；③ `npm_config_registry: https://registry.npmjs.org` 覆盖本地 `.npmrc` 保证海外 Runner 稳定安装；④ 如实标注 `web/console` 当前为纯 JS + Vue 3（无 `vue-tsc`）；⑤ 本机无远端，状态诚实标注为**「CI 骨架已建、待首次实跑验证」**。
-- **下一步**：完成本机门禁与 `--no-ff` 合回 `develop` 后进入任务 B（BLOCKER-2 前端自动化测试与 XSS 专项）。
+- **D-A-545 合并哈希补记**：`feature/T-P8-08-github-ci` 经 `--no-ff` 合回 `develop`，合并提交 **`0cd9b95`**（提交 `bfd9761`，诚实标注为「CI 骨架已建、待首次实跑验证」）。
+
+### D-A-546 审查整改交接：任务 B（BLOCKER-2）前端自动化测试、XSS 安全专项与 CDP E2E 入仓（2026-12-06）
+
+- **实测捕获并修复的真缺陷**：`ux.js:linkifyEscapedText` 正则吞入 `&quot;/&lt;/&gt;` 转义实体且缺少未转义兜底、`formatDateDivider`/`formatTime` 畸形日期产出 `NaN-NaN-NaN`。已导出唯一 `escapeHtml`/`renderSafeRichText`（`app.js` 复用）并加固正则与日期校验。
+- **测试资产与接入**：`web/console/tests/{ux.test.mjs,xss.test.mjs,api-contract.test.mjs,e2e-desktop-cdp.mjs}`（11/11 PASS，66 个 `desktopApi` 方法 100% 校验覆盖 61/61 App 路由）+ `tests/unit/test_frontend_automation_guard.py`（接入 `dev check` 与 `.github/workflows/ci.yml`）；双重负向变异（XSS 逃逸 `NEG_XSS_EXIT=1`、未登记路由 `NEG_API_EXIT=1`）均精确捕获并逐字节还原。
+- **下一步**：合回 `develop` 后进入任务 D（SUGGESTION-1 管理面统一鉴权）。

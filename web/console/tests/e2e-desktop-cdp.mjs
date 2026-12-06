@@ -1,0 +1,199 @@
+/**
+ * 可重复执行的桌面客户端 Edge/Chrome CDP 端到端实测脚本（D-A-546 / BLOCKER-2）。
+ *
+ * 用法：
+ *   node web/console/tests/e2e-desktop-cdp.mjs --url http://127.0.0.1:18080
+ *
+ * 可选环境变量：
+ *   OPENCHAT_E2E_URL      目标 openchat 服务基址（默认 http://127.0.0.1:18080）
+ *   OPENCHAT_E2E_BROWSER  浏览器可执行文件路径（默认自动探测 Edge / Chrome）
+ *   OPENCHAT_E2E_CDP_PORT 无头 CDP 调试端口（默认 19222）
+ */
+
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+function parseArgs(argv) {
+  const out = {
+    url: process.env.OPENCHAT_E2E_URL || 'http://127.0.0.1:18080',
+    browser: process.env.OPENCHAT_E2E_BROWSER || '',
+    cdpPort: Number(process.env.OPENCHAT_E2E_CDP_PORT || 19222),
+  }
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--url' && argv[i + 1]) out.url = argv[++i]
+    else if (argv[i] === '--browser' && argv[i + 1]) out.browser = argv[++i]
+    else if (argv[i] === '--cdp-port' && argv[i + 1]) out.cdpPort = Number(argv[++i])
+  }
+  return out
+}
+
+function findBrowser(explicitPath) {
+  const candidates = [
+    explicitPath,
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium',
+  ].filter(Boolean)
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p
+  }
+  throw new Error('未找到可用的 Edge/Chrome 浏览器，请通过 --browser 或 OPENCHAT_E2E_BROWSER 指定路径')
+}
+
+async function waitForJson(url, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs
+  let lastErr = null
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url)
+      if (res.ok) return await res.json()
+    } catch (err) {
+      lastErr = err
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  throw new Error(`等待 ${url} 超时：${lastErr?.message || '无响应'}`)
+}
+
+class CdpClient {
+  constructor(ws) {
+    this.ws = ws
+    this.nextId = 1
+    this.pending = new Map()
+    this.events = []
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data))
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id)
+        this.pending.delete(msg.id)
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)))
+        else resolve(msg.result)
+      } else if (msg.method) {
+        this.events.push(msg)
+      }
+    })
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  async evalJs(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    if (res.exceptionDetails) {
+      throw new Error(`页面脚本异常：${res.exceptionDetails.text}`)
+    }
+    return res.result?.value
+  }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2))
+  const baseUrl = opts.url.replace(/\/$/, '')
+  const browserPath = findBrowser(opts.browser)
+
+  // 1. 先检查目标 openchat 服务可达
+  const metaRes = await fetch(`${baseUrl}/api/server/v1/metadata`, {
+    headers: { 'X-Openchat-Api-Version': 'v1' },
+  })
+  assert.equal(metaRes.status, 200, `目标服务元数据不可达：HTTP ${metaRes.status}`)
+
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openchat-e2e-cdp-'))
+  const proc = spawn(
+    browserPath,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--remote-debugging-port=${opts.cdpPort}`,
+      `--user-data-dir=${userDataDir}`,
+      '--window-size=1280,820',
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  )
+
+  let ws = null
+  try {
+    const targets = await waitForJson(`http://127.0.0.1:${opts.cdpPort}/json/list`)
+    const pageTarget = targets.find((t) => t.type === 'page') || targets[0]
+    assert.ok(pageTarget?.webSocketDebuggerUrl, '未获取到 CDP page target')
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true })
+      ws.addEventListener('error', reject, { once: true })
+    })
+
+    const cdp = new CdpClient(ws)
+    await cdp.send('Page.enable')
+    await cdp.send('Runtime.enable')
+    await cdp.send('Network.enable')
+
+    const appUrl = `${baseUrl}/console/app/`
+    await cdp.send('Page.navigate', { url: appUrl })
+    await new Promise((r) => setTimeout(r, 1500))
+
+    // 验证页面正确渲染登录/工作台且零未捕获异常
+    const appLoaded = await cdp.evalJs(`Boolean(document.getElementById('app')?.innerHTML.trim())`)
+    assert.equal(appLoaded, true, '桌面端 #app 未渲染')
+
+    // 真实浏览器内实测注册 + 发含 XSS 载荷消息（通过同源 API + 界面渲染验证不执行）
+    const suffix = Date.now().toString(36)
+    const xssPayload = 'E2E测试 <img src=x onerror="window.__xssTriggered=1"> https://example.com/?a=1"><script>window.__xssTriggered=2</script>'
+    const verdict = await cdp.evalJs(`(async () => {
+      const { desktopApi } = await import('/console/app/api.js')
+      const { renderSafeRichText } = await import('/console/app/ux.js')
+      const u1 = await desktopApi.register({ displayName: 'E2E甲', username: 'e2ea_${suffix}', password: 'password123' })
+      const u2 = await desktopApi.register({ displayName: 'E2E乙', username: 'e2eb_${suffix}', password: 'password123' })
+      const t1 = u1.device_session.access_token
+      const t2 = u2.device_session.access_token
+      const req = await desktopApi.sendRelationRequest(t1, { recipientAccountId: u2.account.account_id, message: 'e2e' })
+      await desktopApi.acceptRelationRequest(t2, req.request_id)
+      const msg = await desktopApi.sendDirectMessage(t1, { toAccountId: u2.account.account_id, content: ${JSON.stringify(xssPayload)} })
+
+      const box = document.createElement('div')
+      box.innerHTML = renderSafeRichText(msg.content)
+      document.body.appendChild(box)
+      await new Promise((r) => setTimeout(r, 150))
+      const scripts = box.querySelectorAll('script, img, svg, iframe').length
+      const triggered = Boolean(window.__xssTriggered)
+      box.remove()
+      return { msgId: msg.message_id, scripts, triggered }
+    })()`)
+
+    assert.ok(verdict.msgId, '端到端发送消息失败')
+    assert.equal(verdict.scripts, 0, '真实浏览器 DOM 中不得产生 script/img/svg/iframe 节点')
+    assert.equal(verdict.triggered, false, '真实浏览器中不得触发 XSS 脚本执行')
+
+    const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
+    assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)
+
+    console.log(JSON.stringify({ ok: true, url: appUrl, messageId: verdict.msgId, xssBlocked: true }))
+  } finally {
+    try { ws?.close() } catch {}
+    try { proc.kill() } catch {}
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch {}
+  }
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
