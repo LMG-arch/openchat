@@ -1,0 +1,139 @@
+# openchat CI 质量门禁工作流（将本地 CK-01—CK-14 硬门禁搬到服务端自证）
+# 状态说明：本机当前无远端仓库，已通过本机 YAML 守卫与全套本地门禁校验，
+#          首次推送至 GitHub 后需完成一次 Actions 实跑验证。
+
+name: openchat-ci
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "feature/T-P*"
+      - "release/v*"
+      - "hotfix/v*"
+  pull_request:
+    branches:
+      - main
+      - develop
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contracts-and-privacy:
+    name: 契约一致性与脱密扫描（CK-01 / CK-02 / CK-13）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: tools/openchatctl
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 openchatctl 运行依赖
+        run: python -m pip install --upgrade pip && pip install pyyaml jsonschema
+
+      - name: CK-01 契约源文件合法性校验
+        run: python -m openchatctl contract validate
+
+      - name: CK-02 契约生成物逐字节一致性比对
+        run: python -m openchatctl contract check
+
+      - name: CK-13 全量信息脱密扫描（失败退出码 4 阻断）
+        run: python -m openchatctl privacy scan
+
+  web-console:
+    name: Web 控制台与桌面端构建检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/console
+    env:
+      # 覆盖本地开发用 .npmrc 的国内镜像，保证 GitHub 托管 Runner 稳定拉取依赖
+      npm_config_registry: https://registry.npmjs.org
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+
+      - name: 安装前端依赖（锁定 lockfile）
+        run: npm ci
+
+      - name: 生产构建验证（vite build）
+        # 注：web/console 当前为纯 JavaScript + Vue 3（未启用 TypeScript / 无 tsconfig.json），
+        #     故不执行 vue-tsc，改为 vite build + 原生 ES Module 语法检查。
+        run: npm run build
+
+      - name: 桌面端静态 ES Module 语法检查
+        run: |
+          node --check public/app/api.js
+          node --check public/app/ux.js
+          node --check public/app/app.js
+
+  dev-check:
+    name: 完整 13 阶段硬门禁（openchatctl dev check）
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: tools/openchatctl
+    steps:
+      - name: 完整历史检出（CK-14 禁止浅克隆与 detached HEAD）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+
+      - name: 激活仓库 Git Hooks 与核对命名分支（CK-14）
+        run: |
+          git config core.hooksPath .githooks
+          chmod +x .githooks/pre-commit .githooks/pre-merge-commit .githooks/commit-msg
+          git branch --show-current
+
+      - name: 安装 JDK 21（Temurin）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: 安装 Gradle 8.14.2 并启用依赖缓存
+        # 注：settings.gradle.kts 已内置阿里云镜像优先 + 官方 gradlePluginPortal / mavenCentral / google 回退
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.2"
+
+      - name: 安装 Python 3.12 与 openchatctl 依赖
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 Python 依赖
+        run: python -m pip install --upgrade pip && pip install pyyaml jsonschema
+
+      - name: 运行完整 13 阶段门禁（失败即退出码 4 阻断）
+        run: |
+          # GitHub ubuntu-latest 默认预装 ANDROID_HOME；JVM 主管线必须排除 Android 模块，
+          # 避免 settings.gradle.kts 将其纳入 gradle test（遵循 AGENTS.md 构建边界）。
+          unset ANDROID_HOME ANDROID_SDK_ROOT
+          export OPENCHATCTL_JAVA_HOME="$JAVA_HOME"
+          GRADLE_BIN="$(command -v gradle)"
+          export OPENCHATCTL_GRADLE_HOME="$(dirname "$(dirname "$GRADLE_BIN")")"
+          python -m openchatctl dev check
