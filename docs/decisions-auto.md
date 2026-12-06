@@ -6673,4 +6673,18 @@
   - 先红：`node --test` 实测 11 项中 **4 FAIL**（`formatDateDivider` 产出 `NaN-NaN-NaN`、`linkifyEscapedText` 吞入 `&quot;&gt;&lt;img`、缺少导出 `escapeHtml`/`renderSafeRichText`）；
   - 转绿：`npm.cmd test` **11 / 11 PASS**（339ms）、`node --check` 全部通过、`vite build` 通过；
   - 双重负向变异自证：① 临时破坏 `ux.js` `<` 转义 → `xss.test.mjs` 精确捕获 `<script` 失败（`NEG_XSS_EXIT=1`）；② 临时改 `api.js` `listGroups` 为未登记路径 `/api/app/v1/groups_unregistered` → `api-contract.test.mjs` 精确报红（`NEG_API_EXIT=1`）；两次均逐字节还原复测全绿；
-  - 守卫与门禁：`test_frontend_automation_guard.py` + `test_ci_workflow_guard.py` 6/6、`test_console_*.py` 109/109、`test_privacy_scan_surface_guard.py` 9/9、`CK-08` 744 文件零命中、`CK-13` 1134 文件零命中、`CK-14` OK。
+  - 守卫与门禁：`test_frontend_automation_guard.py` + `test_ci_workflow_guard.py` 6/6、`test_console_*.py` 109/109、`test_privacy_scan_surface_guard.py` 9/9、`CK-08` 744 文件零命中、`CK-13` 1134 文件零命中、`CK-14` OK。功能提交 `2506ac5`，经 `--no-ff` 合回 `develop` 提交 **`4c98743`**。
+
+## D-A-547：审查整改（任务 D / SUGGESTION-1）——抽取管理面统一鉴权中间件 `requireAdminAuth` 与全写操作审计闭环（2026-12-06）
+
+- **背景与实测缺陷**：
+  1. 原 `AdminControlRoutes.kt`（11 条路由）与 `GovernanceRoutes.kt`（4 条 `/moderation/*` 路由）共 15 条受保护管理路由均逐条手写 `adminAuth.verifyToken(...)` 与版本头检查；
+  2. 更严重的是 `AdminControlRoutes.kt` 的 4 条写路由（`PATCH /server/client-config`、`POST /accounts/{id}/revoke-all`、`POST /registration/invites`、`DELETE /registration/invites/{id}`）把幂等键检查写在鉴权之前，导致未认证不带幂等键返回 `400 OCH-1002` 而非 `401 OCH-2001`；且除 `PATCH /server/client-config` 外其余 3 条写路由在业务/参数校验失败时未向 `api_request` 落失败审计。
+- **决定（零新增错误码、零契约变更）**：
+  1. 新增 `server/jvm/src/main/kotlin/openchat/server/AdminAuthPlugin.kt`：基于 Ktor 3 透明路由选择器 `AdminAuthRouteSelector`（`RouteSelectorEvaluation.Transparent`）与路由级插件 `createRouteScopedPlugin("RequireAdminAuth")` 实现 `Route.requireAdminAuth(adminAuth, apiVersion)`，在不污染同前缀公开登录端点 `POST /api/admin/v1/sessions` 的前提下，统一于子路由执行前完成 `X-Openchat-Api-Version` 校验（`409 OCH-4003`）与管理员令牌验证（`401 OCH-2001`），并将 `AdminPrincipal` 写入 `call.attributes`；
+  2. 将 `AdminControlRoutes.kt` 全部 11 条路由及 `GovernanceRoutes.kt` 全部 4 条 `/moderation/*` 路由收口到 `requireAdminAuth(...) { ... }` 块内，全 `server/jvm/src/main` 仅剩 `AdminAuthPlugin.kt` 一处 `verifyToken` 调用；
+  3. 在 `AdminControlRoutes.kt` 抽取 `executeAdminControlWrite(...)` 统一包裹全部 4 条写路由（`PATCH /server/client-config`、`POST /accounts/{account_id}/revoke-all`、`POST /registration/invites`、`DELETE /registration/invites/{invite_id}`），成功与失败分支均落脱密 `api_request` 审计。
+- **验证**：
+  - 先红：`AdminControlRoutesTest` 新增 3 组边界判据（无令牌/错令牌/普通用户令牌/Agent 令牌无幂等键直击 4 条写路由 → 401 OCH-2001；管理员令牌访问 App/Agent 面 → 401 OCH-2001 双向隔离；4 条写路由失败校验全落 `api_request` 审计），改造前精确 **2 FAILED / 11**；
+  - 转绿：`AdminControlRoutesTest`（11/11）+ `GovernanceTest`（9/9）共 **20 / 20 PASSED**；
+  - 运行期负向变异：临时在 `AdminAuthPlugin.kt` 绕过 `verifyToken` → 精确运行期断言失败（`RUNTIME_NEG_EXIT=1`），逐字节还原复测 **20 / 20 PASSED**；`check-deps`、`CK-08`（745 文件）、`CK-13`（1135 文件）、`CK-14` 全绿。

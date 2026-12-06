@@ -357,193 +357,192 @@ fun Route.governanceAdminV1(
             }
         }
 
-        // ---- GET /moderation/reports：举报队列（FG-17 / CT-17） ----
-        get("/moderation/reports") {
-            try {
-                requireAdminVersionHeader(call)
-                val unregistered = call.request.queryParameters.names()
-                    .filterNot { it in setOf("status", "cursor", "limit") }
-                if (unregistered.isNotEmpty()) {
-                    throw RouteInputException(
-                        "查询参数未登记（OCH-1005）: ${unregistered.sorted().joinToString(", ")}",
-                        OchErrorCode.OCH_1005,
-                    )
-                }
-                val limit = call.request.queryParameters["limit"]?.let {
-                    val parsed = it.toLongOrNull() ?: throw RouteInputException(
-                        "limit 必须为正整数: $it", OchErrorCode.OCH_1007,
-                    )
-                    if (parsed < 1) throw RouteInputException("limit 必须为正整数: $it", OchErrorCode.OCH_1007)
-                    if (parsed > maxLimit) throw RouteInputException(
-                        "limit 超过上限 $maxLimit: $parsed", OchErrorCode.OCH_1004,
-                    )
-                    parsed.toInt()
-                } ?: readDefaultLimit
-                val statusFilter = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotEmpty() }
-                    ?.let { ReportStatus.fromWire(it) }
-                val after = decodeCursor(cursorCodec, call.request.queryParameters["cursor"])
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
-                @Suppress("UNUSED_VARIABLE")
-                val ignored = principal
-                val rows = reports.listForAdmin(statusFilter, limit, after)
-                val nextCursor = rows.lastOrNull()?.takeIf { rows.size == limit }?.let {
-                    cursorCodec.encode(linkedMapOf("created_at" to it.createdAt, "report_id" to it.reportId))
-                }
-                val requestId = call.request.headers["X-Openchat-Request-Id"]
-                    ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
-                    AdminReportPage(items = rows.map { it.toAdminReportView() }, nextCursor = nextCursor),
-                    AdminReportPage.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
-            }
-        }
+        // 受保护治理管理路由统一挂在 requireAdminAuth 透明子路由下（POST /sessions 登录路由除外）
+        route("/moderation") {
+            requireAdminAuth(adminAuth, GOVERNANCE_API_VERSION) {
 
-        // ---- POST /moderation/reports/{report_id}/resolution：处置（处置不冒充） ----
-        post("/moderation/reports/{report_id}/resolution") {
-            try {
-                requireAdminVersionHeader(call)
-                val requestId = call.request.headers["X-Openchat-Request-Id"]
-                    ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val reportId = requireGovernanceUuid(call, "report_id")
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
-                val body = parseJsonBody(call, ModerationResolutionRequest.serializer())
-                val decision = body.decision.toDomain()
-                val action = body.action?.toDomain()
-                val now = openchat.persistence.UtcClock.now()
-                val actionRow = db.transaction { connection ->
-                    val result = moderation.resolve(
-                        connection = connection,
-                        reportId = reportId,
-                        decision = decision,
-                        action = action,
-                        reason = body.reason,
-                        actedBy = principal.accountId,
-                        credentialId = principal.credentialRef,
-                        occurredAt = now,
+            // ---- GET /moderation/reports：举报队列（FG-17 / CT-17） ----
+            get("/reports") {
+                try {
+                    val unregistered = call.request.queryParameters.names()
+                        .filterNot { it in setOf("status", "cursor", "limit") }
+                    if (unregistered.isNotEmpty()) {
+                        throw RouteInputException(
+                            "查询参数未登记（OCH-1005）: ${unregistered.sorted().joinToString(", ")}",
+                            OchErrorCode.OCH_1005,
+                        )
+                    }
+                    val limit = call.request.queryParameters["limit"]?.let {
+                        val parsed = it.toLongOrNull() ?: throw RouteInputException(
+                            "limit 必须为正整数: $it", OchErrorCode.OCH_1007,
+                        )
+                        if (parsed < 1) throw RouteInputException("limit 必须为正整数: $it", OchErrorCode.OCH_1007)
+                        if (parsed > maxLimit) throw RouteInputException(
+                            "limit 超过上限 $maxLimit: $parsed", OchErrorCode.OCH_1004,
+                        )
+                        parsed.toInt()
+                    } ?: readDefaultLimit
+                    val statusFilter = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { ReportStatus.fromWire(it) }
+                    val after = decodeCursor(cursorCodec, call.request.queryParameters["cursor"])
+                    val rows = reports.listForAdmin(statusFilter, limit, after)
+                    val nextCursor = rows.lastOrNull()?.takeIf { rows.size == limit }?.let {
+                        cursorCodec.encode(linkedMapOf("created_at" to it.createdAt, "report_id" to it.reportId))
+                    }
+                    val requestId = call.request.headers["X-Openchat-Request-Id"]
+                        ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
+                        AdminReportPage(items = rows.map { it.toAdminReportView() }, nextCursor = nextCursor),
+                        AdminReportPage.serializer(),
                     )
-                    audit.record(
-                        connection,
-                        auditRecord(
-                            requestId, principal.accountId, principal.credentialRef,
-                            "POST /api/admin/v1/moderation/reports/{report_id}/resolution", "ok",
-                            idempotencyKey, client, listOf("decision", "action", "reason"), now,
-                        ),
-                    )
-                    result
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                val view = actionRow?.toModerationView()
-                    ?: ModerationActionView(
-                        actionId = reportId,
-                        reportId = reportId,
-                        action = ContractAction.WARN,
-                        targetAccountId = null,
-                        reason = body.reason,
-                        occurredAt = now,
-                    )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
-                    view,
-                    ModerationActionView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
-        }
 
-        // ---- POST /moderation/accounts/{account_id}/ban：封禁（即时生效） ----
-        post("/moderation/accounts/{account_id}/ban") {
-            try {
-                requireAdminVersionHeader(call)
-                val requestId = call.request.headers["X-Openchat-Request-Id"]
-                    ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val accountId = requireGovernanceUuid(call, "account_id")
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
-                val body = parseJsonBody(call, AccountBanRequest.serializer())
-                val now = openchat.persistence.UtcClock.now()
-                val ban = db.transaction { connection ->
-                    val result = moderation.banAccount(
-                        connection = connection,
-                        accountId = accountId,
-                        reportId = body.reportId,
-                        reason = body.reason,
-                        actedBy = principal.accountId,
-                        credentialId = principal.credentialRef,
-                        now = now,
+            // ---- POST /moderation/reports/{report_id}/resolution：处置（处置不冒充） ----
+            post("/reports/{report_id}/resolution") {
+                try {
+                    val requestId = call.request.headers["X-Openchat-Request-Id"]
+                        ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
+                    val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
+                        ?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
+                    val client = call.request.headers["X-Openchat-Client"]
+                    val reportId = requireGovernanceUuid(call, "report_id")
+                    val principal = call.adminPrincipal()
+                    val body = parseJsonBody(call, ModerationResolutionRequest.serializer())
+                    val decision = body.decision.toDomain()
+                    val action = body.action?.toDomain()
+                    val now = openchat.persistence.UtcClock.now()
+                    val actionRow = db.transaction { connection ->
+                        val result = moderation.resolve(
+                            connection = connection,
+                            reportId = reportId,
+                            decision = decision,
+                            action = action,
+                            reason = body.reason,
+                            actedBy = principal.accountId,
+                            credentialId = principal.credentialRef,
+                            occurredAt = now,
+                        )
+                        audit.record(
+                            connection,
+                            auditRecord(
+                                requestId, principal.accountId, principal.credentialRef,
+                                "POST /api/admin/v1/moderation/reports/{report_id}/resolution", "ok",
+                                idempotencyKey, client, listOf("decision", "action", "reason"), now,
+                            ),
+                        )
+                        result
+                    }
+                    val view = actionRow?.toModerationView()
+                        ?: ModerationActionView(
+                            actionId = reportId,
+                            reportId = reportId,
+                            action = ContractAction.WARN,
+                            targetAccountId = null,
+                            reason = body.reason,
+                            occurredAt = now,
+                        )
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
+                        view,
+                        ModerationActionView.serializer(),
                     )
-                    audit.record(
-                        connection,
-                        auditRecord(
-                            requestId, principal.accountId, principal.credentialRef,
-                            "POST /api/admin/v1/moderation/accounts/{account_id}/ban", "ok",
-                            idempotencyKey, client, listOf("report_id", "reason"), now,
-                        ),
-                    )
-                    result
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
-                    ban.toBanView(),
-                    AccountBanView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
-        }
 
-        // ---- DELETE /moderation/accounts/{account_id}/ban：解封（追加反向处置） ----
-        delete("/moderation/accounts/{account_id}/ban") {
-            try {
-                requireAdminVersionHeader(call)
-                val requestId = call.request.headers["X-Openchat-Request-Id"]
-                    ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val accountId = requireGovernanceUuid(call, "account_id")
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
-                val body = parseJsonBody(call, AccountBanLiftRequest.serializer())
-                val now = openchat.persistence.UtcClock.now()
-                val ban = db.transaction { connection ->
-                    val result = moderation.liftBan(
-                        connection = connection,
-                        accountId = accountId,
-                        reason = body.reason,
-                        actedBy = principal.accountId,
-                        now = now,
+            // ---- POST /moderation/accounts/{account_id}/ban：封禁（即时生效） ----
+            post("/accounts/{account_id}/ban") {
+                try {
+                    val requestId = call.request.headers["X-Openchat-Request-Id"]
+                        ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
+                    val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
+                        ?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
+                    val client = call.request.headers["X-Openchat-Client"]
+                    val accountId = requireGovernanceUuid(call, "account_id")
+                    val principal = call.adminPrincipal()
+                    val body = parseJsonBody(call, AccountBanRequest.serializer())
+                    val now = openchat.persistence.UtcClock.now()
+                    val ban = db.transaction { connection ->
+                        val result = moderation.banAccount(
+                            connection = connection,
+                            accountId = accountId,
+                            reportId = body.reportId,
+                            reason = body.reason,
+                            actedBy = principal.accountId,
+                            credentialId = principal.credentialRef,
+                            now = now,
+                        )
+                        audit.record(
+                            connection,
+                            auditRecord(
+                                requestId, principal.accountId, principal.credentialRef,
+                                "POST /api/admin/v1/moderation/accounts/{account_id}/ban", "ok",
+                                idempotencyKey, client, listOf("report_id", "reason"), now,
+                            ),
+                        )
+                        result
+                    }
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
+                        ban.toBanView(),
+                        AccountBanView.serializer(),
                     )
-                    audit.record(
-                        connection,
-                        auditRecord(
-                            requestId, principal.accountId, principal.credentialRef,
-                            "DELETE /api/admin/v1/moderation/accounts/{account_id}/ban", "ok",
-                            idempotencyKey, client, listOf("reason"), now,
-                        ),
-                    )
-                    result
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
                 }
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
-                    ban.toBanView(),
-                    AccountBanView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
+            }
+
+            // ---- DELETE /moderation/accounts/{account_id}/ban：解封（追加反向处置） ----
+            delete("/accounts/{account_id}/ban") {
+                try {
+                    val requestId = call.request.headers["X-Openchat-Request-Id"]
+                        ?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
+                    val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
+                        ?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
+                    val client = call.request.headers["X-Openchat-Client"]
+                    val accountId = requireGovernanceUuid(call, "account_id")
+                    val principal = call.adminPrincipal()
+                    val body = parseJsonBody(call, AccountBanLiftRequest.serializer())
+                    val now = openchat.persistence.UtcClock.now()
+                    val ban = db.transaction { connection ->
+                        val result = moderation.liftBan(
+                            connection = connection,
+                            accountId = accountId,
+                            reason = body.reason,
+                            actedBy = principal.accountId,
+                            now = now,
+                        )
+                        audit.record(
+                            connection,
+                            auditRecord(
+                                requestId, principal.accountId, principal.credentialRef,
+                                "DELETE /api/admin/v1/moderation/accounts/{account_id}/ban", "ok",
+                                idempotencyKey, client, listOf("reason"), now,
+                            ),
+                        )
+                        result
+                    }
+                    call.respondEnvelope(
+                        HttpStatusCode.OK,
+                        Meta(requestId = requestId, apiVersion = GOVERNANCE_API_VERSION),
+                        ban.toBanView(),
+                        AccountBanView.serializer(),
+                    )
+                } catch (exc: Throwable) {
+                    call.respondMappedError(exc)
+                }
+            }
             }
         }
     }
