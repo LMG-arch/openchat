@@ -14452,4 +14452,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 ### D-A-549 审查整改交接：任务 F（SUGGESTION-3）契约版本语义澄清与防漂移守卫（2026-12-06）
 
 - **裁决与交付**：采纳方案 ②（遵循本轮不升版纪律维持 `0.1.0`），在 `docs/compatibility-0.1.0.md` 新增 1.1 节列明 `CHG-028` / `CHG-029` / `CHG-030` 全部基线后 additive 增量（135 → 148 路由 / 144 → 176 生成物），并在 `tests/unit/test_final_release_docs.py` 增加机械防漂移守卫（先红 → 15/15 PASS → 负向变异自证通过）。
-- **下一步**：合回 `develop` 后进入最后一项整改任务 G（SUGGESTION-4 KI-018 剩余 7 个配置变量接线）及全量 13 阶段 `dev check` 总收口。
+- **D-A-549 合并哈希补记**：`feature/T-P8-08-contract-version-clarity` 经 `--no-ff` 合回 `develop`，合并提交 **`bdc9aea`**（提交 `f61d6ef`，15/15 PASS + 负向变异自证通过）。
+
+### D-A-550 审查整改交接：任务 G（SUGGESTION-4）KI-018 剩余运维配置接线与终态总收口（2026-12-06）
+
+- **接线范围与诚实边界**：
+  - 真实接线 4 项（零新增错误码/零契约改动/零迁移）：`OCH_API_REQUEST_TIMEOUT_MS`（CFG-15：`ApiRequestTimeoutPlugin.kt` + Netty 超时，超时返 `503 OCH-7004`）、`OCH_EVENT_RETENTION_DAYS`（CFG-17）+ `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT`（CFG-18：`EventRetentionPolicy` 注入 `EventService` / `AgentEventPullService`，零 DELETE，过期游标返 `OCH-4004`）、`OCH_LOG_PRIVACY_RETENTION_DAYS`（CFG-57：`ApiRequestRetentionCleaner.kt` 启动清理 + 每小时后台定时清理）。
+  - 诚实留白 3 项：`OCH_ACCOUNT_DND_DEFAULT_WINDOW`（CFG-20）、`OCH_ACCOUNT_DND_TIMEZONE_SOURCE`（CFG-21）、`OCH_ACCOUNT_PROACTIVE_SWITCH_DEFAULT`（CFG-22）在 v0.1.0 无域表与接口，维持在 `test_config_usage_guard.py` 的 `UNWIRED` 快照中待 0.2.0 立项落地；`docs/known-issues.md` 的 `KI-018` 已同步收窄至 3 项。
+- **验证**：`test_config_usage_guard.py` 先红 2 FAIL → 5/5 OK + 负向变异 `NEG_GUARD_EXIT=1`；`ApiRequestTimeoutPlugin` 运行期负向变异 `NEG_JVM_TIMEOUT_EXIT=1`；全量 `gradle test`（含 `OfficialRelayOptionalTest` 与 `OchRuntimeConfigTest` 3 项新行为判据）`BUILD SUCCESSFUL` 零失败。
+- **下一步**：运行全仓 13 阶段 `openchatctl dev check` 终态总验，合回 `develop` 并补记合并哈希，交付 7 项审查整改全量总结报告。

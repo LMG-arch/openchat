@@ -53,6 +53,10 @@ class ServerRuntimeTest {
         "OCH_GROUP_MAX_MEMBERS" to "100",
         "OCH_GROUP_MAX_PER_ACCOUNT" to "50",
         "OCH_LOG_LEVEL" to "info",
+        "OCH_API_REQUEST_TIMEOUT_MS" to "15000",
+        "OCH_EVENT_RETENTION_DAYS" to "7",
+        "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT" to "10000",
+        "OCH_LOG_PRIVACY_RETENTION_DAYS" to "30",
     )
 
     @Test

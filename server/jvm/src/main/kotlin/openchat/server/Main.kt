@@ -3,6 +3,7 @@ package openchat.server
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.netty.Netty
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
@@ -17,6 +18,7 @@ import openchat.core.conversation.ConversationService
 import openchat.core.conversation.ConversationListReadModel
 import openchat.core.event.AgentEventPullService
 import openchat.core.event.AgentSubscriptionService
+import openchat.core.event.EventRetentionPolicy
 import openchat.core.event.EventService
 import openchat.core.event.WsConnectionRegistry
 import openchat.core.event.WebhookDeliveryService
@@ -24,6 +26,7 @@ import openchat.core.event.WebhookSignature
 import openchat.core.event.WebhookTransport
 import openchat.core.infra.ApiRequestAuditReader
 import openchat.core.infra.ApiRequestAuditWriter
+import openchat.core.infra.ApiRequestRetentionCleaner
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
 import openchat.core.infra.ResourceProtectionBus
@@ -111,6 +114,9 @@ fun main() {
             "${openchat.core.account.AccountDeletionService.DEFAULT_CONFIRMATION_TTL_SECONDS}s), " +
             "webhook(timeout=${config.webhookDeliveryTimeoutMs}ms, backoff_base=${config.retryAfterSeconds}s, " +
             "poll=${WEBHOOK_DISPATCH_POLL_SECONDS}s), " +
+            "api_timeout=${config.apiRequestTimeoutMs}ms, " +
+            "event_retention=${config.eventRetentionDays}d/${config.eventRetentionMaxPerAccount}, " +
+            "privacy_retention=${config.logPrivacyRetentionDays}d, " +
             "ws(heartbeat=${config.wsHeartbeatSeconds}s, connections_per_account=${config.wsConnectionsPerAccount}, " +
             "pull_max=${config.eventPullMaxCount}), " +
             // 推送三态之一（T-P5-08）：未配置是合法降级，启动日志如实写明（不打印凭证）
@@ -204,8 +210,13 @@ fun buildOpenchatServer(
     // 资源保护事实总线（手册 2.10 / T-P5-03）：双管线与 WS 面共用一条总线，事件写入器
     // 订阅后把触发事实落为 error.resource_protection_triggered 不可变事件行（五类触发源
     // 全部接线：请求速率 / 媒体大小 / 存储 / WS 连接数 / 事件补拉，不静默丢弃）。
+    val eventRetentionPolicy = EventRetentionPolicy(
+        retentionDays = config.eventRetentionDays,
+        maxPerAccount = config.eventRetentionMaxPerAccount,
+    )
+    val eventService = EventService(db, eventRetentionPolicy)
     val protectionBus = ResourceProtectionBus()
-    protectionBus.subscribe(ResourceProtectionEventWriter(db, EventService(db)))
+    protectionBus.subscribe(ResourceProtectionEventWriter(db, eventService))
     val writePipeline = WritePipeline(
         db = db,
         authResolver = authResolver,
@@ -416,22 +427,52 @@ fun buildOpenchatServer(
     // （超限 OCH-5003 不踢已有连接）；补拉上限 CFG-19（OCH-5005）；吊销 / 停用 / 轮换立即
     // 断开（H07，失效总线 → 连接登记表）。签名与 Webhook 同一密钥同一口径（D-A-047）。
     // KI-003 / D-A-190：连接状态迁移写入已登记事件 agent.recovered / agent.offline
+    // 隐私审计日志保留期清理循环（CFG-57 OCH_LOG_PRIVACY_RETENTION_DAYS / KI-018 / D-A-550）：
+    // 启动期先清理一次过期审计行，再每小时定时推进，随 ApplicationStopped 优雅释放。
+    val privacyRetentionCleaner = ApiRequestRetentionCleaner(db, config.logPrivacyRetentionDays)
+    runCatching { privacyRetentionCleaner.purgeExpired(openchat.persistence.UtcClock.now()) }
+    val privacyRetentionScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "privacy-retention-cleaner").apply { isDaemon = true }
+    }
+    privacyRetentionScheduler.scheduleWithFixedDelay(
+        {
+            try {
+                val purged = privacyRetentionCleaner.purgeExpired(openchat.persistence.UtcClock.now())
+                if (purged > 0) {
+                    println("privacy retention round purged=$purged (days=${config.logPrivacyRetentionDays})")
+                }
+            } catch (exc: Throwable) {
+                println("privacy retention round failed: ${exc.javaClass.simpleName}: ${exc.message ?: "无消息"}")
+            }
+        },
+        3600L,
+        3600L,
+        java.util.concurrent.TimeUnit.SECONDS,
+    )
+
     val wsRegistry = WsConnectionRegistry(
         config.wsConnectionsPerAccount,
         invalidationBus,
         openchat.core.event.AgentPresenceEventWriter(db),
     )
-    val wsPull = AgentEventPullService(EventService(db), config.eventPullMaxCount)
+    val wsPull = AgentEventPullService(eventService, config.eventPullMaxCount)
     val wsSigner = WebhookSignature.signerFor(IdentityCert.loadKeyPair(identityPem).private)
 
-    val server = embeddedServer(Netty, port = config.listenPort) {
+    val timeoutSeconds = ((config.apiRequestTimeoutMs + 999L) / 1000L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    val server = embeddedServer(Netty, configure = {
+        connector { port = config.listenPort }
+        requestReadTimeoutSeconds = timeoutSeconds
+        responseWriteTimeoutSeconds = timeoutSeconds
+    }) {
         // D-A-527: release background schedulers and bus subscription when the server stops.
         monitor.subscribe(ApplicationStopped) {
             runCatching { webhookScheduler.shutdownNow() }
             runCatching { transcriptionScheduler.shutdownNow() }
             runCatching { deletionScheduler.shutdownNow() }
+            runCatching { privacyRetentionScheduler.shutdownNow() }
             runCatching { wsRegistry.close() }
         }
+        installApiRequestTimeout(config.apiRequestTimeoutMs)
         install(WebSockets) {
             pingPeriod = config.wsHeartbeatSeconds.seconds
             timeout = (config.wsHeartbeatSeconds * 2).seconds
@@ -443,7 +484,7 @@ fun buildOpenchatServer(
                 agentCredentials = agentCredentials,
                 registry = wsRegistry,
                 pullService = wsPull,
-                events = EventService(db),
+                events = eventService,
                 signer = wsSigner,
                 retryAfterSeconds = config.retryAfterSeconds,
                 protectionBus = protectionBus,
@@ -555,7 +596,7 @@ fun buildOpenchatServer(
                 authResolver = agentAuthResolver,
                 subscriptions = AgentSubscriptionService(db),
                 deliveries = webhookDelivery,
-                events = EventService(db),
+                events = eventService,
                 cursorCodec = cursorCodec,
                 maxLimit = config.paginationMaxLimit,
             )

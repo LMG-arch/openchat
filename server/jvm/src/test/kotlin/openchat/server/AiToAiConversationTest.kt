@@ -492,6 +492,10 @@ class AiToAiConversationTest {
         "OCH_GROUP_MAX_MEMBERS" -> "100"
         "OCH_GROUP_MAX_PER_ACCOUNT" -> "50"
         "OCH_LOG_LEVEL" -> "info"
+        "OCH_API_REQUEST_TIMEOUT_MS" -> "15000"
+        "OCH_EVENT_RETENTION_DAYS" -> "7"
+        "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT" -> "10000"
+        "OCH_LOG_PRIVACY_RETENTION_DAYS" -> "30"
         else -> null
     }
 
