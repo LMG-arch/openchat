@@ -35,6 +35,16 @@ const form = reactive({
   allow_image_upload: true,
   allow_voice_upload: true,
   show_console_entry: true,
+  maintenance_mode: false,
+  maintenance_message: '',
+  allow_registration: true,
+  show_contacts: true,
+  show_quick_replies: true,
+  show_stickers: true,
+  allow_message_export: true,
+  default_font_size: 'normal',
+  custom_footer_text: '',
+  preset_quick_replies_text: '',
 })
 
 function applyConfigToForm(cfg) {
@@ -54,6 +64,16 @@ function applyConfigToForm(cfg) {
     allow_image_upload: cfg.allow_image_upload !== false,
     allow_voice_upload: cfg.allow_voice_upload !== false,
     show_console_entry: cfg.show_console_entry !== false,
+    maintenance_mode: Boolean(cfg.maintenance_mode),
+    maintenance_message: cfg.maintenance_message ?? '',
+    allow_registration: cfg.allow_registration !== false,
+    show_contacts: cfg.show_contacts !== false,
+    show_quick_replies: cfg.show_quick_replies !== false,
+    show_stickers: cfg.show_stickers !== false,
+    allow_message_export: cfg.allow_message_export !== false,
+    default_font_size: cfg.default_font_size || 'normal',
+    custom_footer_text: cfg.custom_footer_text ?? '',
+    preset_quick_replies_text: Array.isArray(cfg.preset_quick_replies) ? cfg.preset_quick_replies.join('\n') : '',
   })
 }
 
@@ -80,12 +100,28 @@ async function loadAdminControls() {
   }
 }
 
+function parseQuickReplies() {
+  return String(form.preset_quick_replies_text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
 async function saveClientConfig() {
   if (!adminToken.value) return
   saveError.value = null
   saveSuccess.value = ''
   if (!String(form.site_title || '').trim()) {
     saveError.value = { code: 'CLIENT-INPUT', message: '站点品牌标题不能为空' }
+    return
+  }
+  const replies = parseQuickReplies()
+  if (replies.length > 20) {
+    saveError.value = { code: 'CLIENT-INPUT', message: '全站预设常用语最多允许 20 条' }
+    return
+  }
+  if (replies.some((r) => r.length > 80)) {
+    saveError.value = { code: 'CLIENT-INPUT', message: '每条预设常用语长度不能超过 80 个字符' }
     return
   }
   saving.value = true
@@ -105,6 +141,16 @@ async function saveClientConfig() {
       allow_image_upload: form.allow_image_upload,
       allow_voice_upload: form.allow_voice_upload,
       show_console_entry: form.show_console_entry,
+      maintenance_mode: form.maintenance_mode,
+      maintenance_message: form.maintenance_message.trim(),
+      allow_registration: form.allow_registration,
+      show_contacts: form.show_contacts,
+      show_quick_replies: form.show_quick_replies,
+      show_stickers: form.show_stickers,
+      allow_message_export: form.allow_message_export,
+      default_font_size: form.default_font_size,
+      custom_footer_text: form.custom_footer_text.trim(),
+      preset_quick_replies: replies,
     })
     if (disposed) return
     applyConfigToForm(res.data)
@@ -135,8 +181,27 @@ async function resetRecommendedDefaults() {
     allow_image_upload: true,
     allow_voice_upload: true,
     show_console_entry: true,
+    maintenance_mode: false,
+    maintenance_message: '',
+    allow_registration: true,
+    show_contacts: true,
+    show_quick_replies: true,
+    show_stickers: true,
+    allow_message_export: true,
+    default_font_size: 'normal',
+    custom_footer_text: '',
+    preset_quick_replies: [],
   })
   await saveClientConfig()
+}
+
+function fillSampleQuickReplies() {
+  form.preset_quick_replies_text = [
+    '好的，收到，马上查看！',
+    '正在核对，请稍等几分钟。',
+    '请把相关截图或日志发我一下。',
+    '已处理完毕，请复核。',
+  ].join('\n')
 }
 
 watch(adminToken, () => {
@@ -195,7 +260,10 @@ onUnmounted(() => {
           <span class="pill pill-teal">持久化: settings/frontend-control.json</span>
         </h3>
 
-        <!-- 实时公告横幅预览 -->
+        <!-- 实时维护模式与公告横幅预览 -->
+        <div v-if="form.maintenance_mode" class="preview-banner lvl-maint">
+          <strong>[维护模式已开启]</strong> {{ form.maintenance_message.trim() || '系统正在进行例行维护升级，部分功能可能短暂受限。' }}
+        </div>
         <div
           v-if="form.announcement_enabled && form.announcement_text.trim()"
           class="preview-banner"
@@ -206,7 +274,7 @@ onUnmounted(() => {
 
         <form class="ctrl-form" @submit.prevent="saveClientConfig">
           <div class="ctrl-section">
-            <h4>品牌文案与引导语</h4>
+            <h4>品牌文案、注册页脚与维护开关</h4>
             <div class="form-grid">
               <label class="field-col">
                 <span>站点品牌标题（site_title）</span>
@@ -224,11 +292,27 @@ onUnmounted(() => {
                 <span>注册页提示语（registration_notice）</span>
                 <input v-model="form.registration_notice" type="text" maxlength="240" />
               </label>
+              <label class="field-col full-span">
+                <span>登录页底部自定义归属文案（custom_footer_text）</span>
+                <input v-model="form.custom_footer_text" type="text" maxlength="160" placeholder="例如：由 研发二部 私有部署 · 内网专线访问" />
+              </label>
+              <label class="switch-row">
+                <input v-model="form.maintenance_mode" type="checkbox" />
+                <span style="color: #b91c1c; font-weight: 600;">开启维护提示模式（前端置顶维护条）</span>
+              </label>
+              <label class="switch-row">
+                <input v-model="form.allow_registration" type="checkbox" />
+                <span>允许客户端登录页展示「注册新账号」入口</span>
+              </label>
+              <label class="field-col full-span">
+                <span>维护模式提示文案（maintenance_message）</span>
+                <input v-model="form.maintenance_message" type="text" maxlength="300" placeholder="输入维护期间展示给用户的通知…" />
+              </label>
             </div>
           </div>
 
           <div class="ctrl-section">
-            <h4>全站顶部公告横幅与默认外观</h4>
+            <h4>全站顶部公告横幅与默认外观 / 字号</h4>
             <div class="form-grid">
               <label class="switch-row">
                 <input v-model="form.announcement_enabled" type="checkbox" />
@@ -261,12 +345,24 @@ onUnmounted(() => {
                   <option value="dark">深色模式（dark）</option>
                 </select>
               </label>
+              <label class="field-col">
+                <span>客户端默认字号（default_font_size）</span>
+                <select v-model="form.default_font_size">
+                  <option value="small">紧凑小号（small）</option>
+                  <option value="normal">标准默认（normal）</option>
+                  <option value="large">大号舒适（large）</option>
+                </select>
+              </label>
             </div>
           </div>
 
           <div class="ctrl-section">
-            <h4>前端功能模块与入口展示控制</h4>
+            <h4>前端功能模块与交互细粒度开关</h4>
             <div class="switch-grid">
+              <label class="switch-card">
+                <input v-model="form.show_contacts" type="checkbox" />
+                <span>显示「通讯录」导航入口</span>
+              </label>
               <label class="switch-card">
                 <input v-model="form.show_moments" type="checkbox" />
                 <span>显示「朋友圈动态」模块</span>
@@ -284,10 +380,36 @@ onUnmounted(() => {
                 <span>聊天栏允许「录制语音」</span>
               </label>
               <label class="switch-card">
+                <input v-model="form.show_quick_replies" type="checkbox" />
+                <span>聊天栏启用「快捷常用语」</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.show_stickers" type="checkbox" />
+                <span>启用「收藏贴图」与收藏按钮</span>
+              </label>
+              <label class="switch-card">
+                <input v-model="form.allow_message_export" type="checkbox" />
+                <span>会话抽屉允许「导出聊天记录」</span>
+              </label>
+              <label class="switch-card">
                 <input v-model="form.show_console_entry" type="checkbox" />
                 <span>客户端展示「管理控制台」入口</span>
               </label>
             </div>
+          </div>
+
+          <div class="ctrl-section">
+            <h4>
+              <span>全站预设快捷常用语模板（每行一条，最多 20 条，每条 ≤ 80 字）</span>
+              <button type="button" class="btn-mini-helper" @click="fillSampleQuickReplies">填入推荐常用语</button>
+            </h4>
+            <label class="field-col">
+              <textarea
+                v-model="form.preset_quick_replies_text"
+                rows="4"
+                placeholder="例如：&#10;好的，收到，马上处理！&#10;请把截图或日志发我核对一下。"
+              ></textarea>
+            </label>
           </div>
 
           <div class="action-bar">
@@ -398,8 +520,19 @@ onUnmounted(() => {
 .lvl-info { background: #e6f6f2; color: #0f5132; border: 1px solid #9adbc8; }
 .lvl-warning { background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; }
 .lvl-success { background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
+.lvl-maint { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
 .ctrl-section { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #edf2f7; }
-.ctrl-section h4 { margin: 0 0 10px; font-size: 13px; color: #475569; }
+.ctrl-section h4 { margin: 0 0 10px; font-size: 13px; color: #475569; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.btn-mini-helper {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+}
+.btn-mini-helper:hover { background: #e2e8f0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .full-span { grid-column: 1 / -1; }
 .field-col { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: #334155; }

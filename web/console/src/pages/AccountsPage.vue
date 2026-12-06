@@ -1,7 +1,7 @@
 <script setup>
 // 账号与凭证页：接入已登记的 GET /api/admin/v1/accounts 脱密分页列表，按主体类型/状态/关键词筛选（D-A-542）。
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { fetchAdminAccounts } from '../api/adminControl.js'
+import { fetchAccountSessions, fetchAdminAccounts, revokeAccountAll } from '../api/adminControl.js'
 import AdminLoginPrompt from '../components/AdminLoginPrompt.vue'
 import { useAdminSession } from '../composables/useAdminSession.js'
 
@@ -17,6 +17,14 @@ const error = ref(null)
 const copiedId = ref('')
 let reqSeq = 0
 let disposed = false
+
+const selectedAccountId = ref('')
+const detail = ref(null)
+const detailLoading = ref(false)
+const detailError = ref(null)
+const confirmRevoke = ref(false)
+const revoking = ref(false)
+const revokeResultMsg = ref('')
 
 async function loadAccounts(cursor = '') {
   if (!adminToken.value) {
@@ -65,7 +73,57 @@ async function copyId(id) {
   }
 }
 
+async function openDetail(accountId) {
+  if (!adminToken.value) return
+  if (selectedAccountId.value === accountId && detail.value) {
+    selectedAccountId.value = ''
+    detail.value = null
+    confirmRevoke.value = false
+    revokeResultMsg.value = ''
+    return
+  }
+  selectedAccountId.value = accountId
+  detail.value = null
+  detailError.value = null
+  confirmRevoke.value = false
+  revokeResultMsg.value = ''
+  detailLoading.value = true
+  try {
+    const res = await fetchAccountSessions(adminToken.value, accountId)
+    if (!disposed && selectedAccountId.value === accountId) {
+      detail.value = res.data
+    }
+  } catch (exc) {
+    if (!disposed) detailError.value = exc
+  } finally {
+    if (!disposed) detailLoading.value = false
+  }
+}
+
+async function handleRevokeAll() {
+  if (!adminToken.value || !selectedAccountId.value) return
+  revoking.value = true
+  detailError.value = null
+  revokeResultMsg.value = ''
+  try {
+    const res = await revokeAccountAll(adminToken.value, selectedAccountId.value)
+    if (disposed) return
+    const r = res.data || {}
+    revokeResultMsg.value = `已强制下线：撤销设备会话 ${r.revoked_sessions ?? 0} 个、吊销 Agent 凭证 ${r.revoked_credentials ?? 0} 个`
+    confirmRevoke.value = false
+    const refreshed = await fetchAccountSessions(adminToken.value, selectedAccountId.value)
+    if (!disposed) detail.value = refreshed.data
+    loadAccounts('')
+  } catch (exc) {
+    if (!disposed) detailError.value = exc
+  } finally {
+    if (!disposed) revoking.value = false
+  }
+}
+
 watch(adminToken, () => {
+  selectedAccountId.value = ''
+  detail.value = null
   loadAccounts('')
 })
 
@@ -129,11 +187,11 @@ onUnmounted(() => {
               <th>封禁状态</th>
               <th>活跃会话 / Agent 凭证</th>
               <th>创建时间（UTC）</th>
-              <th>账号 ID</th>
+              <th>账号 ID / 管控</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in items" :key="row.account_id">
+            <tr v-for="row in items" :key="row.account_id" :class="{ 'row-selected': selectedAccountId === row.account_id }">
               <td>
                 <strong>{{ row.display_name }}</strong>
                 <div v-if="row.username" class="sub-user">@{{ row.username }}</div>
@@ -162,9 +220,12 @@ onUnmounted(() => {
               </td>
               <td>会话 {{ row.active_session_count }} · 凭证 {{ row.active_credential_count }}</td>
               <td style="white-space: nowrap;">{{ row.created_at.slice(0, 19).replace('T', ' ') }}</td>
-              <td>
+              <td style="white-space: nowrap;">
                 <button type="button" class="btn-copy" @click="copyId(row.account_id)">
                   {{ copiedId === row.account_id ? '已复制' : row.account_id.slice(0, 8) + '…' }}
+                </button>
+                <button type="button" class="btn-inspect" @click="openDetail(row.account_id)">
+                  {{ selectedAccountId === row.account_id ? '收起详情' : '会话与凭证' }}
                 </button>
               </td>
             </tr>
@@ -180,6 +241,119 @@ onUnmounted(() => {
           {{ loading ? '加载中…' : '加载下一页' }}
         </button>
       </div>
+    </div>
+
+    <!-- 账号会话、Agent 凭证详情与强制下线面板 -->
+    <div v-if="selectedAccountId" class="card detail-drawer">
+      <h3>
+        <span>
+          账号认证详情：{{ detail?.display_name || selectedAccountId }}
+          <code style="margin-left: 8px; font-weight: 400;">{{ selectedAccountId }}</code>
+        </span>
+        <div class="header-actions">
+          <button
+            v-if="!confirmRevoke"
+            type="button"
+            class="btn-danger"
+            :disabled="revoking || detailLoading"
+            @click="confirmRevoke = true"
+          >
+            强制全端下线
+          </button>
+          <template v-else>
+            <span class="confirm-hint">确认立即吊销全部活跃设备会话与 Agent 凭证？</span>
+            <button type="button" class="btn-danger" :disabled="revoking" @click="handleRevokeAll">
+              {{ revoking ? '正在吊销…' : '确认吊销下线' }}
+            </button>
+            <button type="button" class="btn-secondary" :disabled="revoking" @click="confirmRevoke = false">
+              取消
+            </button>
+          </template>
+          <button type="button" class="btn-secondary" @click="selectedAccountId = ''; detail = null">关闭</button>
+        </div>
+      </h3>
+
+      <p v-if="revokeResultMsg" class="state-ok" style="margin-bottom: 12px;">{{ revokeResultMsg }}</p>
+      <div v-if="detailError" class="state-error" style="margin-bottom: 12px;">
+        <code>{{ detailError.code || 'ERROR' }}</code>：{{ detailError.message }}
+      </div>
+      <p v-if="detailLoading">正在读取脱密设备会话与凭证清单…</p>
+
+      <template v-else-if="detail">
+        <div class="detail-grid">
+          <div>
+            <h4>设备会话清单（共 {{ detail.device_sessions.length }} 条）</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>设备标识（device_id）</th>
+                    <th>状态</th>
+                    <th>签发时间</th>
+                    <th>过期 / 撤销时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="s in detail.device_sessions" :key="s.session_id">
+                    <td><code>{{ s.device_id }}</code></td>
+                    <td>
+                      <span
+                        class="pill"
+                        :class="s.status === 'active' ? 'pill-green' : s.status === 'expired' ? 'pill-amber' : 'pill-slate'"
+                      >{{ s.status }}</span>
+                    </td>
+                    <td>{{ s.created_at.slice(0, 19).replace('T', ' ') }}</td>
+                    <td>{{ (s.revoked_at || s.expires_at).slice(0, 19).replace('T', ' ') }}</td>
+                  </tr>
+                  <tr v-if="detail.device_sessions.length === 0">
+                    <td colspan="4" style="color: #64748b;">暂无设备会话记录</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h4>Agent 凭证清单（共 {{ detail.agent_credentials.length }} 份）</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>来源 / ID</th>
+                    <th>状态</th>
+                    <th>授权权限集</th>
+                    <th>最近调用 / 到期</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="c in detail.agent_credentials" :key="c.credential_id">
+                    <td>
+                      <span class="pill pill-teal">{{ c.source }}</span>
+                      <div class="sub-user">{{ c.credential_id.slice(0, 8) }}…</div>
+                    </td>
+                    <td>
+                      <span
+                        class="pill"
+                        :class="c.status === 'active' ? 'pill-green' : c.status === 'revoked' ? 'pill-red' : 'pill-amber'"
+                      >{{ c.status }}</span>
+                    </td>
+                    <td>
+                      <span class="perm-list">{{ (c.permission_set || []).join(', ') || '-' }}</span>
+                    </td>
+                    <td>
+                      <div>{{ c.last_used_at ? '用: ' + c.last_used_at.slice(0, 19).replace('T', ' ') : '尚未使用' }}</div>
+                      <div v-if="c.expires_at" class="sub-user">至 {{ c.expires_at.slice(0, 19).replace('T', ' ') }}</div>
+                    </td>
+                  </tr>
+                  <tr v-if="detail.agent_credentials.length === 0">
+                    <td colspan="4" style="color: #64748b;">暂无 Agent 凭证</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
   </template>
 </template>
@@ -203,4 +377,33 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .btn-copy:hover { background: #e2e8f0; }
+.btn-inspect {
+  margin-left: 6px;
+  background: #eef9f6;
+  color: #0f766e;
+  border: 1px solid #9adbc8;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn-inspect:hover { background: #dcf5ee; }
+.row-selected td { background: #f0fdfa !important; }
+.detail-drawer { border-left: 4px solid #13987f; }
+.detail-drawer h4 { margin: 0 0 8px; font-size: 13.5px; color: #334155; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.btn-danger {
+  background: #dc2626;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-danger:hover:not(:disabled) { background: #b91c1c; }
+.btn-danger:disabled { opacity: 0.55; cursor: not-allowed; }
+.confirm-hint { font-size: 12.5px; color: #b91c1c; font-weight: 600; }
+.perm-list { font-size: 11.5px; color: #475569; word-break: break-all; }
 </style>

@@ -179,7 +179,7 @@ class RouteDocPagingGuardTest(unittest.TestCase):
     def test_scan_surface_is_non_trivial(self):
         self.assertGreaterEqual(len(self.pages), 130, "页面数异常，扫描面可能已空")
         self.assertGreaterEqual(len(self.paging), 130, "openapi operation 数异常")
-        self.assertEqual(sum(1 for v in self.paging.values() if v), 21, "声明分页参数的 operation 数变了，需复核")
+        self.assertEqual(sum(1 for v in self.paging.values() if v), 23, "声明分页参数的 operation 数变了，需复核")
         self.assertGreaterEqual(sum(1 for v in self.paging.values() if not v), 110)
         # 活体覆盖：一条有分页、一条不分页（本轮实测的两侧代表）
         self.assertTrue(self.paging[("GET", "/api/app/v1/conversations")])

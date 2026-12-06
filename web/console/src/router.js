@@ -6,6 +6,7 @@ import { getCurrentInstance, onUnmounted, ref } from 'vue'
 export const routes = [
   { hash: '#/overview', label: '总览', page: 'overview' },
   { hash: '#/accounts', label: '账号与凭证', page: 'accounts' },
+  { hash: '#/groups', label: '群组管理', page: 'groups' },
   { hash: '#/registration', label: '自助注册配置', page: 'registration' },
   { hash: '#/settings', label: '服务器设置', page: 'settings' },
   { hash: '#/admins', label: '管理员与角色', page: 'admins' },

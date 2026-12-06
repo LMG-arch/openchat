@@ -23,5 +23,8 @@ data class AdminServerDashboard(
     @SerialName("limits")
     val limits: AdminRuntimeLimits,
     @SerialName("client_config")
-    val clientConfig: ClientDisplayConfig
+    val clientConfig: ClientDisplayConfig,
+    /** 近 7 天 UTC 按日聚合的核心活跃与请求趋势序列（CHG-030 additive） */
+    @SerialName("daily_trends")
+    val dailyTrends: List<AdminDailyTrendPoint> = emptyList()
 )

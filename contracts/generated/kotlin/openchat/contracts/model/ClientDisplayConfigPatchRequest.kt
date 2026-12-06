@@ -50,5 +50,34 @@ data class ClientDisplayConfigPatchRequest(
     val allowVoiceUpload: Boolean? = null,
     /** 是否在前端展示管理控制台入口链接 */
     @SerialName("show_console_entry")
-    val showConsoleEntry: Boolean? = null
+    val showConsoleEntry: Boolean? = null,
+    /** 是否开启前端维护提示模式 */
+    @SerialName("maintenance_mode")
+    val maintenanceMode: Boolean? = null,
+    /** 维护模式置顶提示文案 */
+    @SerialName("maintenance_message")
+    val maintenanceMessage: String? = null,
+    /** 是否在登录页展示注册新账号入口 */
+    @SerialName("allow_registration")
+    val allowRegistration: Boolean? = null,
+    /** 是否在导航栏展示通讯录模块 */
+    @SerialName("show_contacts")
+    val showContacts: Boolean? = null,
+    /** 是否在聊天输入栏展示快捷常用语入口 */
+    @SerialName("show_quick_replies")
+    val showQuickReplies: Boolean? = null,
+    /** 是否启用表情面板收藏贴图与图片收藏功能 */
+    @SerialName("show_stickers")
+    val showStickers: Boolean? = null,
+    /** 是否允许在会话信息抽屉中导出聊天记录 */
+    @SerialName("allow_message_export")
+    val allowMessageExport: Boolean? = null,
+    @SerialName("default_font_size")
+    val defaultFontSize: ClientFontSize? = null,
+    /** 登录页底部自定义实例归属或运维说明文案 */
+    @SerialName("custom_footer_text")
+    val customFooterText: String? = null,
+    /** 管理员统一下发的全站预设快捷常用语模板 */
+    @SerialName("preset_quick_replies")
+    val presetQuickReplies: List<String> = emptyList()
 )

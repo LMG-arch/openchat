@@ -108,6 +108,20 @@
 
 枚举值：none、cooling、completed
 
+## AdminAccountAuthDetail
+
+`admin-control.schema.json#/$defs/AdminAccountAuthDetail` — 指定账号的脱密设备会话与 Agent 凭证清单详情（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| display_name | 是 | common.schema.json#/$defs/AccountDisplayName |  |
+| actor_type | 是 | #/$defs/AdminActorType |  |
+| status | 是 | #/$defs/AdminAccountStatus |  |
+| banned | 是 | boolean | 是否处于活跃封禁中 |
+| device_sessions | 是 | array | 按创建时间倒序排列的全部设备会话视图 |
+| agent_credentials | 是 | array | 按创建时间倒序排列的全部 Agent 凭证视图 |
+
 ## AdminAccountPage
 
 `admin-control.schema.json#/$defs/AdminAccountPage` — 管理员账号列表 keyset 游标分页响应
@@ -149,6 +163,29 @@
 
 枚举值：human、ai
 
+## AdminAgentCredentialStatus
+
+`admin-control.schema.json#/$defs/AdminAgentCredentialStatus` — Agent 凭证实时状态
+
+枚举值：active、disabled、expired、revoked
+
+## AdminAgentCredentialView
+
+`admin-control.schema.json#/$defs/AdminAgentCredentialView` — 管理员视角脱密 Agent 凭证视图（严禁包含凭证原值或哈希，CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| credential_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| source | 是 | common.schema.json#/$defs/Source |  |
+| permission_set | 是 | array | 已授权的非管理员权限集合 |
+| status | 是 | #/$defs/AdminAgentCredentialStatus |  |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp \| null | 过期时间 |
+| revoked_at | 是 | common.schema.json#/$defs/Timestamp \| null | 吊销时间 |
+| disabled_at | 是 | common.schema.json#/$defs/Timestamp \| null | 停用时间 |
+| last_used_at | 是 | common.schema.json#/$defs/Timestamp \| null | 最近调用时间 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
 ## AdminAuditLogItem
 
 `admin-control.schema.json#/$defs/AdminAuditLogItem` — 管理员操作与接口审计日志脱密条目
@@ -171,6 +208,39 @@
 |---|---|---|---|
 | items | 是 | array | 本页脱密审计日志行 |
 | next_cursor | 是 | common.schema.json#/$defs/Cursor \| null | 下一页不透明游标 |
+
+## AdminDailyTrendPoint
+
+`admin-control.schema.json#/$defs/AdminDailyTrendPoint` — 单日（UTC）活跃与请求聚合统计点（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| date | 是 | string | UTC 统计日期（YYYY-MM-DD） |
+| new_accounts | 是 | integer | 当日新增注册账号数 |
+| new_messages | 是 | integer | 当日新增发送消息数 |
+| new_moments | 是 | integer | 当日新增发布动态数 |
+| api_requests | 是 | integer | 当日脱密审计记录请求总量 |
+| api_errors | 是 | integer | 当日脱密审计记录失败请求数（result <> ok） |
+
+## AdminDeviceSessionStatus
+
+`admin-control.schema.json#/$defs/AdminDeviceSessionStatus` — 设备会话实时状态（active=有效、expired=已到期、revoked=已撤销）
+
+枚举值：active、expired、revoked
+
+## AdminDeviceSessionView
+
+`admin-control.schema.json#/$defs/AdminDeviceSessionView` — 管理员视角脱密设备会话视图（严禁包含令牌明文或哈希，CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| session_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| device_id | 是 | string | 客户端设备标识 |
+| status | 是 | #/$defs/AdminDeviceSessionStatus |  |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| revoked_at | 是 | common.schema.json#/$defs/Timestamp \| null | 撤销时间；未撤销时为空 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## AdminDomainStats
 
@@ -199,6 +269,101 @@
 | reports_total | 是 | integer | 累计举报记录数 |
 | push_tokens_active | 是 | integer | 当前未撤销的设备推送令牌数 |
 | audit_requests_total | 是 | integer | 累计 api_request 脱密审计记录数 |
+
+## AdminGroupPage
+
+`admin-control.schema.json#/$defs/AdminGroupPage` — 管理员群组总览 keyset 游标分页响应（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 本页群组概览 |
+| next_cursor | 是 | common.schema.json#/$defs/Cursor \| null | 下一页不透明游标 |
+| total_count | 是 | integer | 当前过滤条件下的群组总数 |
+
+## AdminGroupSummary
+
+`admin-control.schema.json#/$defs/AdminGroupSummary` — 管理员视角群组元信息概览（不读取群聊天消息正文，CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| conversation_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| name | 是 | string | 群名称 |
+| status | 是 | group.schema.json#/$defs/GroupStatus |  |
+| created_by | 是 | common.schema.json#/$defs/UuidV7 |  |
+| created_by_display_name | 是 | common.schema.json#/$defs/AccountDisplayName |  |
+| active_member_count | 是 | integer | 当前有效成员数 |
+| total_member_count | 是 | integer | 累计成员行数（含历史已退出与移除） |
+| last_seq | 是 | common.schema.json#/$defs/ServerSeq \| null | 服务端最后消息序号（无消息时为空） |
+| last_message_at | 是 | common.schema.json#/$defs/Timestamp \| null | 最近一条消息时间（无消息时为空） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## AdminInviteIssueRequest
+
+`admin-control.schema.json#/$defs/AdminInviteIssueRequest` — 管理员签发 Agent 自助注册邀请码请求体（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| max_uses | 否 | integer | 允许使用上限次数（缺省 1，最大 1000） |
+| ttl_seconds | 否 | integer | 有效时长秒数（缺省 604800=7天；范围 60 秒~365 天） |
+
+## AdminInviteIssued
+
+`admin-control.schema.json#/$defs/AdminInviteIssued` — 签发邀请码响应体：code 为一次性明文邀请码，仅在本次响应出现（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| invite | 是 | #/$defs/AdminInviteView |  |
+| code | 是 | string | 一次性明文邀请码（请立即复制分发，服务端不保存明文） |
+
+## AdminInviteMethod
+
+`admin-control.schema.json#/$defs/AdminInviteMethod` — 邀请验证方式（与 M013 CHECK 枚举一致）
+
+枚举值：invite_code
+
+## AdminInvitePage
+
+`admin-control.schema.json#/$defs/AdminInvitePage` — 管理员邀请码列表 keyset 游标分页响应（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 本页脱密邀请码记录 |
+| next_cursor | 是 | common.schema.json#/$defs/Cursor \| null | 下一页不透明游标 |
+| total_count | 是 | integer | 当前过滤条件下的邀请码总数 |
+
+## AdminInviteStatus
+
+`admin-control.schema.json#/$defs/AdminInviteStatus` — 邀请码实时生命周期状态
+
+枚举值：active、exhausted、expired、revoked
+
+## AdminInviteView
+
+`admin-control.schema.json#/$defs/AdminInviteView` — 管理员视角的脱密邀请码记录（不含任何明文邀请码或摘要，CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| invite_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| method | 是 | #/$defs/AdminInviteMethod |  |
+| max_uses | 是 | integer | 最大可使用次数 |
+| used_count | 是 | integer | 已使用次数 |
+| remaining_uses | 是 | integer | 当前剩余可用次数（已吊销/过期归零） |
+| status | 是 | #/$defs/AdminInviteStatus |  |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| revoked_at | 是 | common.schema.json#/$defs/Timestamp \| null | 吊销时间；未吊销时为空 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## AdminRevokeAllResult
+
+`admin-control.schema.json#/$defs/AdminRevokeAllResult` — 管理员一键强制下线（吊销全部会话与 Agent 凭证）执行结果（CHG-030 additive）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| revoked_sessions | 是 | integer | 本次新撤销的设备会话数量 |
+| revoked_credentials | 是 | integer | 本次新吊销的 Agent 凭证数量 |
+| revoked_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
 ## AdminRuntimeInfo
 
@@ -257,6 +422,7 @@
 | stats | 是 | #/$defs/AdminDomainStats |  |
 | limits | 是 | #/$defs/AdminRuntimeLimits |  |
 | client_config | 是 | server.schema.json#/$defs/ClientDisplayConfig |  |
+| daily_trends | 否 | array | 近 7 天 UTC 按日聚合的核心活跃与请求趋势序列（CHG-030 additive） |
 
 ## ClientDisplayConfigPatchRequest
 
@@ -278,6 +444,16 @@
 | allow_image_upload | 否 | boolean | 是否允许前端展示发送图片入口 |
 | allow_voice_upload | 否 | boolean | 是否允许前端展示录制语音入口 |
 | show_console_entry | 否 | boolean | 是否在前端展示管理控制台入口链接 |
+| maintenance_mode | 否 | boolean | 是否开启前端维护提示模式 |
+| maintenance_message | 否 | string | 维护模式置顶提示文案 |
+| allow_registration | 否 | boolean | 是否在登录页展示注册新账号入口 |
+| show_contacts | 否 | boolean | 是否在导航栏展示通讯录模块 |
+| show_quick_replies | 否 | boolean | 是否在聊天输入栏展示快捷常用语入口 |
+| show_stickers | 否 | boolean | 是否启用表情面板收藏贴图与图片收藏功能 |
+| allow_message_export | 否 | boolean | 是否允许在会话信息抽屉中导出聊天记录 |
+| default_font_size | 否 | server.schema.json#/$defs/ClientFontSize |  |
+| custom_footer_text | 否 | string | 登录页底部自定义实例归属或运维说明文案 |
+| preset_quick_replies | 否 | array | 管理员统一下发的全站预设快捷常用语模板 |
 
 ## AccountRegistrationView
 
@@ -1509,7 +1685,7 @@
 
 ## ClientDisplayConfig
 
-`server.schema.json#/$defs/ClientDisplayConfig` — 前端客户端展示与内容实时控制配置（CHG-029 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效
+`server.schema.json#/$defs/ClientDisplayConfig` — 前端客户端展示与内容实时控制配置（CHG-029 / CHG-030 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效
 
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
@@ -1527,6 +1703,22 @@
 | allow_image_upload | 是 | boolean | 是否在聊天输入栏展示图片发送入口 |
 | allow_voice_upload | 是 | boolean | 是否在聊天输入栏展示语音录制入口 |
 | show_console_entry | 是 | boolean | 是否在客户端登录页与设置页展示管理控制台入口链接 |
+| maintenance_mode | 否 | boolean | 是否开启前端维护提示模式（CHG-030 additive） |
+| maintenance_message | 否 | string | 维护模式置顶展示给用户的提示文案（CHG-030 additive） |
+| allow_registration | 否 | boolean | 是否在客户端登录页展示注册新账号入口（CHG-030 additive） |
+| show_contacts | 否 | boolean | 是否在客户端导航栏展示通讯录模块（CHG-030 additive） |
+| show_quick_replies | 否 | boolean | 是否在聊天输入栏展示快捷常用语入口（CHG-030 additive） |
+| show_stickers | 否 | boolean | 是否启用表情面板收藏贴图与图片收藏功能（CHG-030 additive） |
+| allow_message_export | 否 | boolean | 是否允许在会话信息抽屉中导出聊天记录（CHG-030 additive） |
+| default_font_size | 否 | #/$defs/ClientFontSize |  |
+| custom_footer_text | 否 | string | 登录页底部自定义实例归属或运维说明文案（CHG-030 additive） |
+| preset_quick_replies | 否 | array | 管理员统一下发的全站预设快捷常用语模板（CHG-030 additive） |
+
+## ClientFontSize
+
+`server.schema.json#/$defs/ClientFontSize` — 客户端默认字号档位（small=紧凑、normal=标准、large=大号）
+
+枚举值：small、normal、large
 
 ## ClientSkin
 

@@ -42,7 +42,7 @@
   {
     "file": "contracts/generated/manifest.json",
     "rule": "手机号",
-    "line": 122,
+    "line": 138,
     "reason": "契约生成物清单逐文件登记 SHA-256 摘要（64 位十六进制串），随机数位可能偶然形成手机号形态的子串；摘要在契约内容变化时重新生成且不可人工挑选，属生成器输出而非真实号码，按文件+规则登记结构性豁免",
     "expires": "2027-11-13",
     "reviewer": "openchat-impl-agent"
@@ -50,7 +50,7 @@
   {
     "file": "contracts/generated/manifest.json",
     "rule": "手机号",
-    "line": 132,
+    "line": 148,
     "reason": "契约生成物清单逐文件登记 SHA-256 摘要（64 位十六进制串），随机数位可能偶然形成手机号形态的子串；摘要在契约内容变化时重新生成且不可人工挑选，属生成器输出而非真实号码，按文件+规则登记结构性豁免",
     "expires": "2027-11-13",
     "reviewer": "openchat-impl-agent"

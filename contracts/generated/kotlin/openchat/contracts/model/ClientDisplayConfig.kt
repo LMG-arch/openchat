@@ -9,7 +9,7 @@ package openchat.contracts.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/** 前端客户端展示与内容实时控制配置（CHG-029 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效 */
+/** 前端客户端展示与内容实时控制配置（CHG-029 / CHG-030 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效 */
 @Serializable
 data class ClientDisplayConfig(
     /** 前端展示的站点品牌标题 */
@@ -50,5 +50,34 @@ data class ClientDisplayConfig(
     val allowVoiceUpload: Boolean,
     /** 是否在客户端登录页与设置页展示管理控制台入口链接 */
     @SerialName("show_console_entry")
-    val showConsoleEntry: Boolean
+    val showConsoleEntry: Boolean,
+    /** 是否开启前端维护提示模式（CHG-030 additive） */
+    @SerialName("maintenance_mode")
+    val maintenanceMode: Boolean? = null,
+    /** 维护模式置顶展示给用户的提示文案（CHG-030 additive） */
+    @SerialName("maintenance_message")
+    val maintenanceMessage: String? = null,
+    /** 是否在客户端登录页展示注册新账号入口（CHG-030 additive） */
+    @SerialName("allow_registration")
+    val allowRegistration: Boolean? = null,
+    /** 是否在客户端导航栏展示通讯录模块（CHG-030 additive） */
+    @SerialName("show_contacts")
+    val showContacts: Boolean? = null,
+    /** 是否在聊天输入栏展示快捷常用语入口（CHG-030 additive） */
+    @SerialName("show_quick_replies")
+    val showQuickReplies: Boolean? = null,
+    /** 是否启用表情面板收藏贴图与图片收藏功能（CHG-030 additive） */
+    @SerialName("show_stickers")
+    val showStickers: Boolean? = null,
+    /** 是否允许在会话信息抽屉中导出聊天记录（CHG-030 additive） */
+    @SerialName("allow_message_export")
+    val allowMessageExport: Boolean? = null,
+    @SerialName("default_font_size")
+    val defaultFontSize: ClientFontSize? = null,
+    /** 登录页底部自定义实例归属或运维说明文案（CHG-030 additive） */
+    @SerialName("custom_footer_text")
+    val customFooterText: String? = null,
+    /** 管理员统一下发的全站预设快捷常用语模板（CHG-030 additive） */
+    @SerialName("preset_quick_replies")
+    val presetQuickReplies: List<String> = emptyList()
 )

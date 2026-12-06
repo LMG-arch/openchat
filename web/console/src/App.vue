@@ -4,6 +4,7 @@ import { useHashRoute, routes } from './router.js'
 import { useAdminSession } from './composables/useAdminSession.js'
 import OverviewPage from './pages/OverviewPage.vue'
 import AccountsPage from './pages/AccountsPage.vue'
+import GroupsPage from './pages/GroupsPage.vue'
 import RegistrationConfigPage from './pages/RegistrationConfigPage.vue'
 import ServerSettingsPage from './pages/ServerSettingsPage.vue'
 import AdminRolesPage from './pages/AdminRolesPage.vue'
@@ -12,6 +13,7 @@ import ModerationPage from './pages/ModerationPage.vue'
 const pages = {
   overview: OverviewPage,
   accounts: AccountsPage,
+  groups: GroupsPage,
   registration: RegistrationConfigPage,
   settings: ServerSettingsPage,
   admins: AdminRolesPage,

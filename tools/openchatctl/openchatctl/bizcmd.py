@@ -150,6 +150,20 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     "--allow-image-upload": ("allow_image_upload", "value"),
     "--allow-voice-upload": ("allow_voice_upload", "value"),
     "--show-console-entry": ("show_console_entry", "value"),
+    "--maintenance-mode": ("maintenance_mode", "value"),
+    "--maintenance-message": ("maintenance_message", "value"),
+    "--allow-registration": ("allow_registration", "value"),
+    "--show-contacts": ("show_contacts", "value"),
+    "--show-quick-replies": ("show_quick_replies", "value"),
+    "--show-stickers": ("show_stickers", "value"),
+    "--allow-message-export": ("allow_message_export", "value"),
+    "--default-font-size": ("default_font_size", "value"),
+    "--custom-footer-text": ("custom_footer_text", "value"),
+    "--preset-quick-reply": ("preset_quick_reply", "list"),
+    "--invite-id": ("invite_id", "value"),
+    "--issue": ("issue", "switch"),
+    "--max-uses": ("max_uses", "value"),
+    "--ttl-seconds": ("ttl_seconds", "value"),
 }
 
 
@@ -217,6 +231,7 @@ def _parse(spec: Command, argv: list[str]) -> dict | None:
         "member": [],
         "media_id": [],
         "audience_account": [],
+        "preset_quick_reply": [],
     }
     allowed = spec.options
     i = 0
@@ -1027,10 +1042,13 @@ def _build_admin_client_config(parsed: dict) -> Request | None:
     str_keys = (
         "site_title", "login_subtitle", "welcome_message", "registration_notice",
         "announcement_text", "announcement_level", "default_skin", "default_theme",
+        "maintenance_message", "default_font_size", "custom_footer_text",
     )
     bool_keys = (
         "announcement_enabled", "show_moments", "show_groups",
         "allow_image_upload", "allow_voice_upload", "show_console_entry",
+        "maintenance_mode", "allow_registration", "show_contacts",
+        "show_quick_replies", "show_stickers", "allow_message_export",
     )
     patch: dict = {}
     for key in str_keys:
@@ -1042,6 +1060,8 @@ def _build_admin_client_config(parsed: dict) -> Request | None:
             if val is None:
                 return None
             patch[key] = val
+    if parsed.get("preset_quick_reply"):
+        patch["preset_quick_replies"] = parsed["preset_quick_reply"]
     if patch:
         return Request(method="PATCH", path=f"{_admin_base()}/server/client-config",
                        body=patch, idempotent=True)
@@ -1062,6 +1082,62 @@ def _build_admin_audit_logs(parsed: dict) -> Request:
         if parsed.get(key):
             query[key] = parsed[key]
     return Request(method="GET", path=f"{_admin_base()}/audit/logs", query=query)
+
+
+def _build_admin_groups(parsed: dict) -> Request:
+    query = _paging(parsed)
+    for key in ("q", "status"):
+        if parsed.get(key):
+            query[key] = parsed[key]
+    return Request(method="GET", path=f"{_admin_base()}/groups", query=query)
+
+
+def _build_admin_account_sessions(parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_admin_base()}/accounts/{parsed['account']}/sessions")
+
+
+def _build_admin_account_revoke_all(parsed: dict) -> Request:
+    return Request(
+        method="POST",
+        path=f"{_admin_base()}/accounts/{parsed['account']}/revoke-all",
+        idempotent=True,
+    )
+
+
+def _build_admin_invites(parsed: dict) -> Request | None:
+    if parsed.get("revoke"):
+        if not parsed.get("invite_id"):
+            print("openchatctl admin invites: --revoke 必须配合 --invite-id <id>", file=sys.stderr)
+            return None
+        return Request(
+            method="DELETE",
+            path=f"{_admin_base()}/registration/invites/{parsed['invite_id']}",
+            idempotent=True,
+        )
+    if parsed.get("issue"):
+        body: dict = {}
+        if parsed.get("max_uses") is not None:
+            raw_max = parsed["max_uses"]
+            if not str(raw_max).isdigit() or int(raw_max) < 1:
+                print(f"openchatctl admin invites: --max-uses 必须为正整数: {raw_max}", file=sys.stderr)
+                return None
+            body["max_uses"] = int(raw_max)
+        if parsed.get("ttl_seconds") is not None:
+            raw_ttl = parsed["ttl_seconds"]
+            if not str(raw_ttl).isdigit() or int(raw_ttl) < 1:
+                print(f"openchatctl admin invites: --ttl-seconds 必须为正整数: {raw_ttl}", file=sys.stderr)
+                return None
+            body["ttl_seconds"] = int(raw_ttl)
+        return Request(
+            method="POST",
+            path=f"{_admin_base()}/registration/invites",
+            body=body,
+            idempotent=True,
+        )
+    query = _paging(parsed)
+    if parsed.get("status"):
+        query["status"] = parsed["status"]
+    return Request(method="GET", path=f"{_admin_base()}/registration/invites", query=query)
 
 
 # ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
@@ -1629,7 +1705,10 @@ SPECS: dict[str, Command] = {
             "announcement_enabled", "announcement_text", "announcement_level",
             "default_skin", "default_theme", "show_moments", "show_groups",
             "allow_image_upload", "allow_voice_upload", "show_console_entry",
-            "idempotency_key",
+            "maintenance_mode", "maintenance_message", "allow_registration",
+            "show_contacts", "show_quick_replies", "show_stickers",
+            "allow_message_export", "default_font_size", "custom_footer_text",
+            "preset_quick_reply", "idempotency_key",
         },
         build=_build_admin_client_config,
     ),
@@ -1642,6 +1721,30 @@ SPECS: dict[str, Command] = {
         name="admin audit-logs", surface="admin",
         options=_COMMON | _PAGING | {"source", "result"},
         build=_build_admin_audit_logs,
+    ),
+    "admin groups": Command(
+        name="admin groups", surface="admin",
+        options=_COMMON | _PAGING | {"q", "status"},
+        build=_build_admin_groups,
+    ),
+    "admin account-sessions": Command(
+        name="admin account-sessions", surface="admin",
+        options=_COMMON | {"account"},
+        build=_build_admin_account_sessions,
+        required=("account",),
+    ),
+    "admin account-revoke-all": Command(
+        name="admin account-revoke-all", surface="admin",
+        options=_COMMON | {"account", "idempotency_key"},
+        build=_build_admin_account_revoke_all,
+        required=("account",),
+    ),
+    "admin invites": Command(
+        name="admin invites", surface="admin",
+        options=_COMMON | _PAGING | {
+            "status", "issue", "max_uses", "ttl_seconds", "revoke", "invite_id", "idempotency_key",
+        },
+        build=_build_admin_invites,
     ),
     # ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
     "relay register": Command(

@@ -135,6 +135,20 @@
         "audit_source_tag_enabled": { "type": "boolean", "description": "是否启用写操作来源标注（CFG-34）" }
       }
     },
+    "AdminDailyTrendPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "new_accounts", "new_messages", "new_moments", "api_requests", "api_errors"],
+      "description": "单日（UTC）活跃与请求聚合统计点（CHG-030 additive）",
+      "properties": {
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "UTC 统计日期（YYYY-MM-DD）" },
+        "new_accounts": { "type": "integer", "minimum": 0, "description": "当日新增注册账号数" },
+        "new_messages": { "type": "integer", "minimum": 0, "description": "当日新增发送消息数" },
+        "new_moments": { "type": "integer", "minimum": 0, "description": "当日新增发布动态数" },
+        "api_requests": { "type": "integer", "minimum": 0, "description": "当日脱密审计记录请求总量" },
+        "api_errors": { "type": "integer", "minimum": 0, "description": "当日脱密审计记录失败请求数（result <> ok）" }
+      }
+    },
     "AdminServerDashboard": {
       "type": "object",
       "additionalProperties": false,
@@ -146,7 +160,13 @@
         "runtime": { "$ref": "#/$defs/AdminRuntimeInfo" },
         "stats": { "$ref": "#/$defs/AdminDomainStats" },
         "limits": { "$ref": "#/$defs/AdminRuntimeLimits" },
-        "client_config": { "$ref": "server.schema.json#/$defs/ClientDisplayConfig" }
+        "client_config": { "$ref": "server.schema.json#/$defs/ClientDisplayConfig" },
+        "daily_trends": {
+          "type": "array",
+          "maxItems": 31,
+          "items": { "$ref": "#/$defs/AdminDailyTrendPoint" },
+          "description": "近 7 天 UTC 按日聚合的核心活跃与请求趋势序列（CHG-030 additive）"
+        }
       }
     },
     "ClientDisplayConfigPatchRequest": {
@@ -168,7 +188,22 @@
         "show_groups": { "type": "boolean", "description": "是否在前端展示群聊模块" },
         "allow_image_upload": { "type": "boolean", "description": "是否允许前端展示发送图片入口" },
         "allow_voice_upload": { "type": "boolean", "description": "是否允许前端展示录制语音入口" },
-        "show_console_entry": { "type": "boolean", "description": "是否在前端展示管理控制台入口链接" }
+        "show_console_entry": { "type": "boolean", "description": "是否在前端展示管理控制台入口链接" },
+        "maintenance_mode": { "type": "boolean", "description": "是否开启前端维护提示模式" },
+        "maintenance_message": { "type": "string", "maxLength": 300, "description": "维护模式置顶提示文案" },
+        "allow_registration": { "type": "boolean", "description": "是否在登录页展示注册新账号入口" },
+        "show_contacts": { "type": "boolean", "description": "是否在导航栏展示通讯录模块" },
+        "show_quick_replies": { "type": "boolean", "description": "是否在聊天输入栏展示快捷常用语入口" },
+        "show_stickers": { "type": "boolean", "description": "是否启用表情面板收藏贴图与图片收藏功能" },
+        "allow_message_export": { "type": "boolean", "description": "是否允许在会话信息抽屉中导出聊天记录" },
+        "default_font_size": { "$ref": "server.schema.json#/$defs/ClientFontSize" },
+        "custom_footer_text": { "type": "string", "maxLength": 160, "description": "登录页底部自定义实例归属或运维说明文案" },
+        "preset_quick_replies": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "description": "管理员统一下发的全站预设快捷常用语模板"
+        }
       }
     },
     "AdminActorType": {
@@ -267,6 +302,300 @@
             { "type": "null" }
           ],
           "description": "下一页不透明游标"
+        }
+      }
+    },
+    "AdminGroupSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversation_id",
+        "name",
+        "status",
+        "created_by",
+        "created_by_display_name",
+        "active_member_count",
+        "total_member_count",
+        "last_seq",
+        "last_message_at",
+        "created_at",
+        "updated_at"
+      ],
+      "description": "管理员视角群组元信息概览（不读取群聊天消息正文，CHG-030 additive）",
+      "properties": {
+        "conversation_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "群名称" },
+        "status": { "$ref": "group.schema.json#/$defs/GroupStatus" },
+        "created_by": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "created_by_display_name": { "$ref": "common.schema.json#/$defs/AccountDisplayName" },
+        "active_member_count": { "type": "integer", "minimum": 0, "description": "当前有效成员数" },
+        "total_member_count": { "type": "integer", "minimum": 0, "description": "累计成员行数（含历史已退出与移除）" },
+        "last_seq": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/ServerSeq" },
+            { "type": "null" }
+          ],
+          "description": "服务端最后消息序号（无消息时为空）"
+        },
+        "last_message_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "最近一条消息时间（无消息时为空）"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminGroupPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "next_cursor", "total_count"],
+      "description": "管理员群组总览 keyset 游标分页响应（CHG-030 additive）",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminGroupSummary" },
+          "description": "本页群组概览"
+        },
+        "next_cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "下一页不透明游标"
+        },
+        "total_count": { "type": "integer", "minimum": 0, "description": "当前过滤条件下的群组总数" }
+      }
+    },
+    "AdminDeviceSessionStatus": {
+      "type": "string",
+      "enum": ["active", "expired", "revoked"],
+      "description": "设备会话实时状态（active=有效、expired=已到期、revoked=已撤销）"
+    },
+    "AdminDeviceSessionView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "device_id", "status", "expires_at", "revoked_at", "created_at", "updated_at"],
+      "description": "管理员视角脱密设备会话视图（严禁包含令牌明文或哈希，CHG-030 additive）",
+      "properties": {
+        "session_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "device_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "客户端设备标识" },
+        "status": { "$ref": "#/$defs/AdminDeviceSessionStatus" },
+        "expires_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "revoked_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "撤销时间；未撤销时为空"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminAgentCredentialStatus": {
+      "type": "string",
+      "enum": ["active", "disabled", "expired", "revoked"],
+      "description": "Agent 凭证实时状态"
+    },
+    "AdminAgentCredentialView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credential_id",
+        "source",
+        "permission_set",
+        "status",
+        "expires_at",
+        "revoked_at",
+        "disabled_at",
+        "last_used_at",
+        "created_at",
+        "updated_at"
+      ],
+      "description": "管理员视角脱密 Agent 凭证视图（严禁包含凭证原值或哈希，CHG-030 additive）",
+      "properties": {
+        "credential_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "source": { "$ref": "common.schema.json#/$defs/Source" },
+        "permission_set": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "description": "已授权的非管理员权限集合"
+        },
+        "status": { "$ref": "#/$defs/AdminAgentCredentialStatus" },
+        "expires_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "过期时间"
+        },
+        "revoked_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "吊销时间"
+        },
+        "disabled_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "停用时间"
+        },
+        "last_used_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "最近调用时间"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminAccountAuthDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "display_name",
+        "actor_type",
+        "status",
+        "banned",
+        "device_sessions",
+        "agent_credentials"
+      ],
+      "description": "指定账号的脱密设备会话与 Agent 凭证清单详情（CHG-030 additive）",
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "display_name": { "$ref": "common.schema.json#/$defs/AccountDisplayName" },
+        "actor_type": { "$ref": "#/$defs/AdminActorType" },
+        "status": { "$ref": "#/$defs/AdminAccountStatus" },
+        "banned": { "type": "boolean", "description": "是否处于活跃封禁中" },
+        "device_sessions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminDeviceSessionView" },
+          "description": "按创建时间倒序排列的全部设备会话视图"
+        },
+        "agent_credentials": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminAgentCredentialView" },
+          "description": "按创建时间倒序排列的全部 Agent 凭证视图"
+        }
+      }
+    },
+    "AdminRevokeAllResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account_id", "revoked_sessions", "revoked_credentials", "revoked_at"],
+      "description": "管理员一键强制下线（吊销全部会话与 Agent 凭证）执行结果（CHG-030 additive）",
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "revoked_sessions": { "type": "integer", "minimum": 0, "description": "本次新撤销的设备会话数量" },
+        "revoked_credentials": { "type": "integer", "minimum": 0, "description": "本次新吊销的 Agent 凭证数量" },
+        "revoked_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminInviteMethod": {
+      "type": "string",
+      "enum": ["invite_code"],
+      "description": "邀请验证方式（与 M013 CHECK 枚举一致）"
+    },
+    "AdminInviteStatus": {
+      "type": "string",
+      "enum": ["active", "exhausted", "expired", "revoked"],
+      "description": "邀请码实时生命周期状态"
+    },
+    "AdminInviteView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invite_id",
+        "method",
+        "max_uses",
+        "used_count",
+        "remaining_uses",
+        "status",
+        "expires_at",
+        "revoked_at",
+        "created_at"
+      ],
+      "description": "管理员视角的脱密邀请码记录（不含任何明文邀请码或摘要，CHG-030 additive）",
+      "properties": {
+        "invite_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "method": { "$ref": "#/$defs/AdminInviteMethod" },
+        "max_uses": { "type": "integer", "minimum": 1, "description": "最大可使用次数" },
+        "used_count": { "type": "integer", "minimum": 0, "description": "已使用次数" },
+        "remaining_uses": { "type": "integer", "minimum": 0, "description": "当前剩余可用次数（已吊销/过期归零）" },
+        "status": { "$ref": "#/$defs/AdminInviteStatus" },
+        "expires_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "revoked_at": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Timestamp" },
+            { "type": "null" }
+          ],
+          "description": "吊销时间；未吊销时为空"
+        },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminInvitePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "next_cursor", "total_count"],
+      "description": "管理员邀请码列表 keyset 游标分页响应（CHG-030 additive）",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminInviteView" },
+          "description": "本页脱密邀请码记录"
+        },
+        "next_cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "下一页不透明游标"
+        },
+        "total_count": { "type": "integer", "minimum": 0, "description": "当前过滤条件下的邀请码总数" }
+      }
+    },
+    "AdminInviteIssueRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "管理员签发 Agent 自助注册邀请码请求体（CHG-030 additive）",
+      "properties": {
+        "max_uses": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "允许使用上限次数（缺省 1，最大 1000）"
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 31536000,
+          "description": "有效时长秒数（缺省 604800=7天；范围 60 秒~365 天）"
+        }
+      }
+    },
+    "AdminInviteIssued": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invite", "code"],
+      "description": "签发邀请码响应体：code 为一次性明文邀请码，仅在本次响应出现（CHG-030 additive）",
+      "properties": {
+        "invite": { "$ref": "#/$defs/AdminInviteView" },
+        "code": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "description": "一次性明文邀请码（请立即复制分发，服务端不保存明文）"
         }
       }
     }

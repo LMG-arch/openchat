@@ -199,7 +199,8 @@ fun buildOpenchatServer(
     // P2 起的写路由经 WriteRoutes.executeStandardWrite 接入本管线；
     // 此处装配即完成 CFG-31 / 34 / 41 的启动期校验（缺失或非法直接启动失败）。
     val rateLimiter = RateLimiter(config.rateLimitRequestsPerMinute)
-    val authResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db))
+    val deviceSessionService = DeviceSessionService(db)
+    val authResolver = CallerAuthResolver(agentCredentials, deviceSessionService)
     // 资源保护事实总线（手册 2.10 / T-P5-03）：双管线与 WS 面共用一条总线，事件写入器
     // 订阅后把触发事实落为 error.resource_protection_triggered 不可变事件行（五类触发源
     // 全部接线：请求速率 / 媒体大小 / 存储 / WS 连接数 / 事件补拉，不静默丢弃）。
@@ -219,7 +220,7 @@ fun buildOpenchatServer(
     // Agent 专用写管线（T-P2-09）：与 App 管线共享幂等 / 审计 / 限流 / 序号口径（幂等
     // 作用域与审计模型同库同表，能力对等 R06），差异只在认证适配层——agentOnly 解析器
     // 不回退设备会话库，设备会话与 /api/agent/v1 入口类别不匹配返回 OCH-2001。
-    val agentAuthResolver = CallerAuthResolver(agentCredentials, DeviceSessionService(db), agentOnly = true)
+    val agentAuthResolver = CallerAuthResolver(agentCredentials, deviceSessionService, agentOnly = true)
     val agentPipeline = WritePipeline(
         db = db,
         authResolver = agentAuthResolver,
@@ -284,6 +285,7 @@ fun buildOpenchatServer(
     // 注册与关系（T-P6-11 / FG-02 / FG-03 / FG-07 / AC-19 / AC-34）：
     // 注册双通道共用 RegistrationService 的同一账号创建路径（H04），Agent 自助注册受
     // CFG-25—28 四道风控闸约束；关系域复用既有 RelationService / RelationRequestService。
+    val registrationInviteService = openchat.registration.RegistrationInviteService(db)
     val registrationService = openchat.registration.RegistrationService(
         db = db,
         policy = openchat.registration.RegistrationPolicy(
@@ -296,7 +298,7 @@ fun buildOpenchatServer(
             rateLimitWindowSeconds = config.rateLimitWindowSeconds,
             retryAfterSeconds = config.retryAfterSeconds,
         ),
-        inviteService = openchat.registration.RegistrationInviteService(db),
+        inviteService = registrationInviteService,
     )
     val authRouteLimits = AuthRouteLimits(
         sessionTtlSeconds = config.sessionExpiresSeconds,
@@ -320,7 +322,7 @@ fun buildOpenchatServer(
     val moderationService = openchat.governance.ModerationService(
         db = db,
         agents = agentCredentials,
-        sessions = DeviceSessionService(db),
+        sessions = deviceSessionService,
     )
     val blockService = openchat.governance.BlockService(db)
     val adminAuthService = openchat.governance.AdminAuthService(
@@ -687,6 +689,9 @@ fun buildOpenchatServer(
                 adminAuth = adminAuthService,
                 metadataService = metadataService,
                 frontendControl = frontendControl,
+                deviceSessions = deviceSessionService,
+                agentCredentials = agentCredentials,
+                registrationInvites = registrationInviteService,
                 runtimeLimits = adminRuntimeLimitsOf(config),
                 logLevel = config.logLevel.name.lowercase(),
                 startedAt = startedAt,

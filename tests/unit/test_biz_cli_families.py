@@ -277,6 +277,17 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
     ],
     "admin accounts": [("list", ["--actor-type", "human", "--status", "active"], 1)],
     "admin audit-logs": [("logs", ["--source", "admin"], 1)],
+    "admin groups": [("list", ["--q", "技术", "--status", "active"], 1)],
+    "admin account-sessions": [("sessions", ["--account", ACCOUNT], 1)],
+    "admin account-revoke-all": [("revoke-all", [
+        "--account", ACCOUNT, "--idempotency-key", IDEMPOTENCY], 1)],
+    "admin invites": [
+        ("list", ["--status", "active"], 1),
+        ("issue", ["--issue", "--max-uses", "3", "--ttl-seconds", "3600",
+                   "--idempotency-key", IDEMPOTENCY], 1),
+        ("revoke", ["--revoke", "--invite-id", PUSH_ID,
+                    "--idempotency-key", IDEMPOTENCY], 1),
+    ],
     "relay register": [("register", [
         "--server-id", "srv-1", "--identity-public-key", "pk-1",
         "--certificate-fingerprint", "fp-1", "--relay-type", "self_hosted",

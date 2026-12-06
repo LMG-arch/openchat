@@ -52,3 +52,54 @@ export function fetchAdminAuditLogs(authToken, { source = '', result = '', curso
   ])
   return request(`/api/admin/v1/audit/logs${qs}`, { authToken })
 }
+
+export function fetchAdminGroups(authToken, { q = '', status = '', cursor = '', limit = 20 } = {}) {
+  const qs = buildQuery([
+    ['q', q],
+    ['status', status],
+    ['cursor', cursor],
+    ['limit', limit],
+  ])
+  return request(`/api/admin/v1/groups${qs}`, { authToken })
+}
+
+export function fetchAccountSessions(authToken, accountId) {
+  return request(`/api/admin/v1/accounts/${encodeURIComponent(accountId)}/sessions`, { authToken })
+}
+
+export function revokeAccountAll(authToken, accountId) {
+  return request(`/api/admin/v1/accounts/${encodeURIComponent(accountId)}/revoke-all`, {
+    method: 'POST',
+    authToken,
+    idempotentKey: newRequestId('console-'),
+  })
+}
+
+export function fetchRegistrationInvites(authToken, { status = '', cursor = '', limit = 20 } = {}) {
+  const qs = buildQuery([
+    ['status', status],
+    ['cursor', cursor],
+    ['limit', limit],
+  ])
+  return request(`/api/admin/v1/registration/invites${qs}`, { authToken })
+}
+
+export function issueRegistrationInvite(authToken, { maxUses = 1, ttlSeconds = 604800 } = {}) {
+  return request('/api/admin/v1/registration/invites', {
+    method: 'POST',
+    authToken,
+    idempotentKey: newRequestId('console-'),
+    body: {
+      max_uses: Number(maxUses),
+      ttl_seconds: Number(ttlSeconds),
+    },
+  })
+}
+
+export function revokeRegistrationInvite(authToken, inviteId) {
+  return request(`/api/admin/v1/registration/invites/${encodeURIComponent(inviteId)}`, {
+    method: 'DELETE',
+    authToken,
+    idempotentKey: newRequestId('console-'),
+  })
+}
