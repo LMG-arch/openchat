@@ -529,6 +529,49 @@ export const desktopApi = {
       token,
     })
   },
+  syncChanges(token, { cursor = null, limit = 50 } = {}) {
+    const qs = new URLSearchParams({ limit: String(limit) })
+    if (cursor !== null && cursor !== undefined && cursor !== '') {
+      qs.set('cursor', String(cursor))
+    }
+    return rawRequest(`/api/app/v1/sync?${qs.toString()}`, { token, includeMeta: true })
+  },
+  deleteMedia(token, mediaId) {
+    return rawRequest(`/api/app/v1/media/${encodeURIComponent(mediaId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
+  getMoment(token, momentId) {
+    return rawRequest(`/api/app/v1/moments/${encodeURIComponent(momentId)}`, { token })
+  },
+  getGroup(token, conversationId) {
+    return rawRequest(`/api/app/v1/groups/${encodeURIComponent(conversationId)}`, { token })
+  },
+  listPushTokens(token) {
+    return rawRequest('/api/app/v1/accounts/me/push_tokens', { token })
+  },
+  registerPushToken(token, { pushToken, platform = 'web', provider = 'fcm', deviceId = 'pc-desktop-app' }) {
+    const body = {
+      token: pushToken,
+      platform,
+      provider,
+    }
+    if (deviceId && deviceId.trim()) {
+      body.device_id = deviceId.trim()
+    }
+    return rawRequest('/api/app/v1/accounts/me/push_tokens', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  revokePushToken(token, tokenId) {
+    return rawRequest(`/api/app/v1/accounts/me/push_tokens/${encodeURIComponent(tokenId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
 }
 
 async function prepareImageFile(file) {
