@@ -63,7 +63,8 @@ class RelationRequestsAndAccessLogTest {
 
     private val roots = mutableListOf<Path>()
     private val dbs = mutableListOf<SqliteDatabase>()
-    private val t0 = "2026-12-05T10:00:00.000Z"
+    private val t0: String
+        get() = UtcClock.now()
 
     @AfterEach
     fun cleanup() {
