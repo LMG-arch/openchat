@@ -14406,3 +14406,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证与门禁**：`AdminControlRoutesTest` / `GovernanceTest` / `ServerMetadataTest` 全部通过；14 个控制台守卫 109/109 通过；`npm run build` + `gradle :server:jvm:jar` 后在 `18100` 隔离实例经 Edge CDP 完成四场景闭环实测与截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；`python -m openchatctl dev check` **ALL 13 STAGES GREEN**（unit **997 / 0**、CT **23 / 0**、142 路由同步、`CK-08` 742 文件零命中、`CK-13` 1104 文件零命中、`CK-14` OK）。
 - **D-A-542 合并哈希补记**：`feature/T-P8-08-admin-control-center` 经 `--no-ff` 合回 `develop`，合并提交 **`b561590`**（契约与守卫 `0c5b276`、服务端与单测 `88fe7d6`、控制台与桌面端联动 `cc52d95`、文档与验证记录 `2e5424d`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-543 实测交接：服务器控制中心二期深化与 10 项精细前端实时控制（2026-12-06）
+
+- **契约先行与后端能力（`CHG-030`，版本维持 `0.1.0`）**：
+  - `server.schema.json` 新增 `ClientFontSize` 及 `ClientDisplayConfig` 10 个可选控制字段（`maintenance_mode` / `maintenance_message` / `allow_registration` / `show_contacts` / `show_quick_replies` / `show_stickers` / `allow_message_export` / `default_font_size` / `custom_footer_text` / `preset_quick_replies`）；`admin-control.schema.json` 同步请求体并新增 `AdminDailyTrendPoint`（挂为可选 `AdminServerDashboard.daily_trends`）、`AdminGroupSummary` / `AdminGroupPage`、`AdminAccountAuthDetail` / `AdminRevokeAllResult` 及邀请码分页/签发模型；`routes.allowlist.yaml` 与 `openchat.admin.v1.yaml` 新增 6 条仅管理员令牌路由（142 → 148），同步 176 个生成物、6 份 18 项接口文档、`docs/api/index.md`（148 份）、4 个 `admin` CLI 命令与 `docs/privacy-exemptions.json`（行 15 / 138 / 148）；
+  - `FrontendControlStore.kt` 兼容升级缺失新键的旧 `frontend-control.json` 并校验新配置阈值；`Main.kt` 共享 `DeviceSessionService` 与 `RegistrationInviteService` 并接入 `AdminControlRoutes.kt`（实现 7 日 UTC 趋势统计、群组检索、账号会话/凭证详情与强制全端下线及邀请码管理闭环）。
+- **Web 控制台与桌面端联动**：
+  - `web/console/src/` 新增 `GroupsPage.vue`（`#/groups`），升级 `OverviewPage.vue`（7 日纯 SVG 多维折线趋势图）、`AccountsPage.vue`（会话/凭证详情抽屉 + 强制全端下线）、`RegistrationConfigPage.vue`（邀请码签发、一次性明文复制横幅与吊销）与 `ServerSettingsPage.vue`（维护模式、开放注册入口、字号、页脚、4 开关与预设常用语模板）；
+  - `web/console/public/app/{ux.js,app.css,app.js}` 实时响应上述 10 项控制配置并保持既有快捷键/轮询/外观继承语义。
+- **验证汇总**：`AdminControlRoutesTest` 先红后绿、`:server:core:test` 与 `:server:jvm:test` 全通过；`npm.cmd run build`（35 模块）+ 113 项控制台守卫全绿；`gradle :server:jvm:jar` 打入后在 `18101` 隔离实例通过 Edge CDP 6 场景全链路实测与 6 张截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；10 项隐私守卫 **95 / 95** 通过。待最终 `openchatctl dev check` 核验后合回 `develop` 并补记合并哈希。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

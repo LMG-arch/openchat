@@ -102,7 +102,7 @@ const state = {
 
 applyTheme(resolveEffectiveTheme(), false)
 applySkin(resolveEffectiveSkin(), false)
-applyFontSize(state.prefs.fontSize)
+applyFontSize(resolveEffectiveFontSize(), false)
 
 function getClientConfig() {
   const raw = state.metadata?.client_config || {}
@@ -122,6 +122,16 @@ function getClientConfig() {
     allow_image_upload: raw.allow_image_upload !== false,
     allow_voice_upload: raw.allow_voice_upload !== false,
     show_console_entry: raw.show_console_entry !== false,
+    maintenance_mode: Boolean(raw.maintenance_mode),
+    maintenance_message: String(raw.maintenance_message || ''),
+    allow_registration: raw.allow_registration !== false,
+    show_contacts: raw.show_contacts !== false,
+    show_quick_replies: raw.show_quick_replies !== false,
+    show_stickers: raw.show_stickers !== false,
+    allow_message_export: raw.allow_message_export !== false,
+    default_font_size: raw.default_font_size === 'small' || raw.default_font_size === 'large' ? raw.default_font_size : 'normal',
+    custom_footer_text: String(raw.custom_footer_text || ''),
+    preset_quick_replies: Array.isArray(raw.preset_quick_replies) ? raw.preset_quick_replies.map((x) => String(x)).filter(Boolean) : [],
   }
 }
 
@@ -140,17 +150,48 @@ function resolveEffectiveSkin() {
   return srv === 'simple' || srv === 'indigo' ? srv : 'emerald'
 }
 
+function resolveEffectiveFontSize() {
+  const pref = state.prefs?.fontSize
+  if (pref === 'small' || pref === 'normal' || pref === 'large') return pref
+  return getClientConfig().default_font_size
+}
+
 function applyServerClientConfig() {
   const cfg = getClientConfig()
   applyTheme(resolveEffectiveTheme(), false)
   applySkin(resolveEffectiveSkin(), false)
+  applyFontSize(resolveEffectiveFontSize(), false)
+  if (!cfg.allow_registration && state.authTab === 'register') {
+    state.authTab = 'login'
+  }
+  if (!cfg.show_contacts && state.nav === 'contacts') {
+    state.nav = 'chats'
+  }
   if (!cfg.show_moments && state.nav === 'moments') {
     state.nav = 'chats'
   }
   if (!cfg.show_groups && state.nav === 'groups') {
     state.nav = 'chats'
   }
+  if (!cfg.show_quick_replies) {
+    state.showQuickReply = false
+  }
+  if (!cfg.show_stickers && state.emojiTab === 'stickers') {
+    state.emojiTab = 0
+  }
   syncWindowTitle()
+}
+
+function renderMaintenanceBanner() {
+  const cfg = getClientConfig()
+  if (!cfg.maintenance_mode) return ''
+  const msg = cfg.maintenance_message.trim() || '系统正在进行例行维护升级，部分功能可能短暂受限。'
+  return `
+    <div class="site-maintenance-banner" id="site-maintenance-banner">
+      <span class="site-maintenance-tag">维护模式</span>
+      <span>${escapeHtml(msg)}</span>
+    </div>
+  `
 }
 
 function renderAnnouncementBanner() {
@@ -204,7 +245,7 @@ function upsertAccount(entry) {
   state.activeAccountId = entry.account_id
   state.prefs = loadUserPrefs(entry.account_id)
   applySkin(resolveEffectiveSkin(), false)
-  applyFontSize(state.prefs.fontSize)
+  applyFontSize(resolveEffectiveFontSize(), false)
   saveAccounts()
 }
 
@@ -233,9 +274,9 @@ function applySkin(skin, persist = false) {
   document.documentElement.dataset.skin = v
 }
 
-function applyFontSize(size) {
+function applyFontSize(size, persist = true) {
   const v = size === 'small' || size === 'large' ? size : 'normal'
-  if (state.prefs) state.prefs.fontSize = v
+  if (persist && state.prefs) state.prefs.fontSize = v
   if (v === 'normal') {
     delete document.documentElement.dataset.font
   } else {
@@ -371,7 +412,7 @@ function handleError(err, fallback = '操作失败') {
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
       applySkin(resolveEffectiveSkin(), false)
-      applyFontSize(state.prefs.fontSize)
+      applyFontSize(resolveEffectiveFontSize(), false)
       saveAccounts()
       stopPolling()
       resetSessionWorkspaceState()
@@ -663,7 +704,7 @@ async function loadInitialWorkspace() {
   if (!acc) return
   state.prefs = loadUserPrefs(acc.account_id)
   applySkin(resolveEffectiveSkin(), false)
-  applyFontSize(state.prefs.fontSize)
+  applyFontSize(resolveEffectiveFontSize(), false)
   try {
     const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
       desktopApi.getProfile(acc.access_token),
@@ -836,6 +877,7 @@ function renderAuthScreen() {
 
   return `
     <div class="app-viewport">
+      ${renderMaintenanceBanner()}
       ${renderAnnouncementBanner()}
       <div class="auth-shell">
         <div class="auth-card">
@@ -859,11 +901,11 @@ function renderAuthScreen() {
 
         <div class="tabs">
           <button class="tab-btn ${state.authTab === 'login' ? 'active' : ''}" id="tab-login">账号登录</button>
-          <button class="tab-btn ${state.authTab === 'register' ? 'active' : ''}" id="tab-register">注册新账号</button>
+          ${cfg.allow_registration ? `<button class="tab-btn ${state.authTab === 'register' ? 'active' : ''}" id="tab-register">注册新账号</button>` : ''}
         </div>
 
         <form id="auth-form">
-          ${state.authTab === 'register' ? `
+          ${state.authTab === 'register' && cfg.allow_registration ? `
             <div class="form-group">
               <label for="f-display">昵称</label>
               <input id="f-display" type="text" placeholder="例如：Alice" required />
@@ -874,14 +916,15 @@ function renderAuthScreen() {
             <input id="f-user" type="text" placeholder="英文或数字用户名" required />
           </div>
           <div class="form-group">
-            <label for="f-pass">登录口令${state.authTab === 'register' ? '（至少 8 位）' : ''}</label>
+            <label for="f-pass">登录口令${state.authTab === 'register' && cfg.allow_registration ? '（至少 8 位）' : ''}</label>
             <input id="f-pass" type="password" placeholder="请输入密码" required />
           </div>
           <button id="btn-auth-submit" type="submit" class="btn btn-primary btn-block">
-            ${state.authTab === 'register' ? '注册并进入桌面端' : '立即登录'}
+            ${state.authTab === 'register' && cfg.allow_registration ? '注册并进入桌面端' : '立即登录'}
           </button>
-          ${state.authTab === 'register' && cfg.registration_notice ? `<div class="reg-notice-box">${escapeHtml(cfg.registration_notice)}</div>` : ''}
+          ${state.authTab === 'register' && cfg.allow_registration && cfg.registration_notice ? `<div class="reg-notice-box">${escapeHtml(cfg.registration_notice)}</div>` : ''}
         </form>
+        ${cfg.custom_footer_text.trim() ? `<div class="auth-custom-footer" id="auth-custom-footer">${escapeHtml(cfg.custom_footer_text.trim())}</div>` : ''}
         </div>
       </div>
     </div>
@@ -1010,7 +1053,7 @@ function renderChatDrawer(conv) {
         <div class="drawer-label">记录与工具</div>
         <div class="row-flex">
           <button class="btn btn-sm" id="btn-drawer-history">${ICONS.history} 分类聊天记录</button>
-          <button class="btn btn-sm" id="btn-drawer-export">${ICONS.download} 导出记录 (.md)</button>
+          ${getClientConfig().allow_message_export ? `<button class="btn btn-sm" id="btn-drawer-export">${ICONS.download} 导出记录 (.md)</button>` : ''}
         </div>
       </div>
       ${conv.type === 'direct' && peerId ? `
@@ -1121,7 +1164,7 @@ function renderChatMainPane() {
             ${!state.multiSelectMode ? `
               <div class="msg-actions">
                 ${!recalled && m.content ? `<button class="link-btn btn-copy-msg" data-msg-id="${escapeHtml(m.message_id)}">复制</button>` : ''}
-                ${!recalled && m.media?.media_type === 'image' ? `<button class="link-btn btn-fav-sticker" data-media-id="${escapeHtml(m.media.media_id)}">${isFavSticker ? '已藏贴图' : '收藏贴图'}</button>` : ''}
+                ${cfg.show_stickers && !recalled && m.media?.media_type === 'image' ? `<button class="link-btn btn-fav-sticker" data-media-id="${escapeHtml(m.media.media_id)}">${isFavSticker ? '已藏贴图' : '收藏贴图'}</button>` : ''}
                 ${!recalled ? `<button class="link-btn btn-quote-msg" data-msg-id="${escapeHtml(m.message_id)}">引用</button>` : ''}
                 ${!recalled ? `<button class="link-btn btn-fwd-msg" data-msg-id="${escapeHtml(m.message_id)}">转发</button>` : ''}
                 ${mine && !recalled ? `<button class="link-btn btn-recall" data-msg-id="${escapeHtml(m.message_id)}">撤回</button>` : ''}
@@ -1189,9 +1232,9 @@ function renderChatMainPane() {
               <div class="emoji-tabs">
                 <button type="button" class="emoji-tab ${state.emojiTab === 'recent' ? 'active' : ''}" data-emoji-tab="recent">最近</button>
                 ${EMOJI_GROUPS.map((g, idx) => `<button type="button" class="emoji-tab ${state.emojiTab === idx ? 'active' : ''}" data-emoji-tab="${idx}">${escapeHtml(g.name)}</button>`).join('')}
-                <button type="button" class="emoji-tab ${state.emojiTab === 'stickers' ? 'active' : ''}" data-emoji-tab="stickers">收藏贴图 (${(state.prefs.favoriteStickers || []).length})</button>
+                ${cfg.show_stickers ? `<button type="button" class="emoji-tab ${state.emojiTab === 'stickers' ? 'active' : ''}" data-emoji-tab="stickers">收藏贴图 (${(state.prefs.favoriteStickers || []).length})</button>` : ''}
               </div>
-              ${state.emojiTab === 'stickers' ? `
+              ${cfg.show_stickers && state.emojiTab === 'stickers' ? `
                 ${(state.prefs.favoriteStickers || []).length === 0
                   ? `<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-muted);">暂未收藏贴图，可在聊天图片下方点击「收藏贴图」。</div>`
                   : `<div class="sticker-grid">
@@ -1212,20 +1255,29 @@ function renderChatMainPane() {
               `}
             </div>
           ` : ''}
-          ${state.showQuickReply ? `
+          ${cfg.show_quick_replies && state.showQuickReply ? `
             <div class="quick-reply-popover" id="quick-reply-popover">
               <div style="font-size:12px;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
                 <span>快捷常用语（点击填入）</span>
-                <span style="font-size:11px;color:var(--text-muted);">${(state.prefs.quickReplies || []).length} 条</span>
+                <span style="font-size:11px;color:var(--text-muted);">个人 ${(state.prefs.quickReplies || []).length} 条${cfg.preset_quick_replies.length ? ` · 预设 ${cfg.preset_quick_replies.length} 条` : ''}</span>
               </div>
               <div class="quick-reply-list">
+                ${cfg.preset_quick_replies.length ? `
+                  <div class="quick-reply-preset-head">管理员全站预设</div>
+                  ${cfg.preset_quick_replies.map((qr) => `
+                    <div class="quick-reply-row is-preset">
+                      <button type="button" class="quick-reply-text btn-pick-quick-reply" data-qr-text="${escapeHtml(qr)}" title="${escapeHtml(qr)}">${escapeHtml(qr)}</button>
+                      <button type="button" class="btn btn-primary btn-sm btn-send-quick-reply" data-qr-text="${escapeHtml(qr)}">直发</button>
+                    </div>
+                  `).join('')}
+                ` : ''}
                 ${(state.prefs.quickReplies || []).map((qr, qIdx) => `
                   <div class="quick-reply-row">
                     <button type="button" class="quick-reply-text btn-pick-quick-reply" data-qr-text="${escapeHtml(qr)}" title="${escapeHtml(qr)}">${escapeHtml(qr)}</button>
                     <button type="button" class="btn btn-primary btn-sm btn-send-quick-reply" data-qr-text="${escapeHtml(qr)}">直发</button>
                     <button type="button" class="link-btn btn-del-quick-reply" data-qr-idx="${qIdx}" title="删除">✕</button>
                   </div>
-                `).join('') || `<div style="font-size:12px;color:var(--text-muted);padding:8px;">暂无常用语，请在下方添加。</div>`}
+                `).join('') || (!cfg.preset_quick_replies.length ? `<div style="font-size:12px;color:var(--text-muted);padding:8px;">暂无常用语，请在下方添加。</div>` : '')}
               </div>
               <div class="row-flex">
                 <input id="quick-reply-new-input" type="text" placeholder="添加自定义常用语…" style="flex:1;padding:6px 10px;font-size:12px;" />
@@ -1243,7 +1295,7 @@ function renderChatMainPane() {
           ` : ''}
           <div class="composer-toolbar">
             <button type="button" class="btn btn-sm ${state.showEmojiPicker ? 'btn-primary' : ''}" id="btn-emoji">${ICONS.emoji} 表情</button>
-            <button type="button" class="btn btn-sm ${state.showQuickReply ? 'btn-primary' : ''}" id="btn-quick-reply">${ICONS.zap} 常用语</button>
+            ${cfg.show_quick_replies ? `<button type="button" class="btn btn-sm ${state.showQuickReply ? 'btn-primary' : ''}" id="btn-quick-reply">${ICONS.zap} 常用语</button>` : ''}
             ${cfg.allow_image_upload ? `
               <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
               <button type="button" class="btn btn-sm" id="btn-send-image">${ICONS.image} 图片</button>
@@ -1684,7 +1736,7 @@ function renderSettingsView() {
   const st = state.accountStatus?.status || 'online'
   const initial = (p.display_name || acc?.display_name || acc?.username || 'O').slice(0, 1).toUpperCase()
   const hasPin = !!state.prefs.lockPinHash
-  const fontSize = state.prefs.fontSize || 'normal'
+  const fontSize = resolveEffectiveFontSize()
   const del = state.accountDeletion
   return `
     <div class="page-scroll">
@@ -2003,6 +2055,7 @@ function render() {
 
   root.innerHTML = `
     <div class="app-viewport">
+      ${renderMaintenanceBanner()}
       ${renderAnnouncementBanner()}
       <div class="desktop-shell">
         <nav class="nav-rail">
@@ -2016,10 +2069,12 @@ function render() {
             ${ICONS.chat}<span>消息</span>
             ${unreadTotal > 0 ? `<span class="rail-badge">${unreadTotal}</span>` : ''}
           </button>
-          <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
-            ${ICONS.contacts}<span>通讯录</span>
-            ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
-          </button>
+          ${cfg.show_contacts ? `
+            <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
+              ${ICONS.contacts}<span>通讯录</span>
+              ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
+            </button>
+          ` : ''}
           ${cfg.show_groups ? `
             <button class="rail-btn ${state.nav === 'groups' ? 'active' : ''}" data-nav="groups">
               ${ICONS.group}<span>群聊</span>
@@ -2188,9 +2243,12 @@ function bindAuthEvents() {
     state.authTab = 'login'
     render()
   }
-  document.getElementById('tab-register').onclick = () => {
-    state.authTab = 'register'
-    render()
+  const tabRegisterBtn = document.getElementById('tab-register')
+  if (tabRegisterBtn) {
+    tabRegisterBtn.onclick = () => {
+      state.authTab = 'register'
+      render()
+    }
   }
   document.querySelectorAll('.saved-acc-btn').forEach((btn) => {
     btn.onclick = async () => {
@@ -2198,7 +2256,7 @@ function bindAuthEvents() {
       state.activeAccountId = aid
       state.prefs = loadUserPrefs(aid)
       applySkin(resolveEffectiveSkin(), false)
-      applyFontSize(state.prefs.fontSize)
+      applyFontSize(resolveEffectiveFontSize(), false)
       saveAccounts()
       resetSessionWorkspaceState()
       state.nav = 'chats'
@@ -4172,7 +4230,7 @@ function bindWorkspaceEvents() {
     }
     document.querySelectorAll('.btn-font-size').forEach((btn) => {
       btn.onclick = () => {
-        applyFontSize(btn.getAttribute('data-font'))
+        applyFontSize(btn.getAttribute('data-font'), true)
         persistPrefs()
         render()
       }
@@ -4352,7 +4410,7 @@ function bindWorkspaceEvents() {
         state.activeAccountId = nextId
         state.prefs = loadUserPrefs(nextId)
         applySkin(resolveEffectiveSkin(), false)
-        applyFontSize(state.prefs.fontSize)
+        applyFontSize(resolveEffectiveFontSize(), false)
         saveAccounts()
         resetSessionWorkspaceState()
         state.nav = 'chats'
@@ -4375,7 +4433,7 @@ function bindWorkspaceEvents() {
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
       applySkin(resolveEffectiveSkin(), false)
-      applyFontSize(state.prefs.fontSize)
+      applyFontSize(resolveEffectiveFontSize(), false)
       saveAccounts()
       render()
     }
