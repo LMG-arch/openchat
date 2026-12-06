@@ -8,6 +8,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.serialization.KSerializer
 import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.AdminAccountAuthDetail
 import openchat.contracts.model.AdminAccountPage
@@ -49,6 +50,7 @@ import openchat.core.servermeta.FrontendControlStore
 import openchat.core.servermeta.FrontendControlValidationException
 import openchat.core.servermeta.ServerMetadataService
 import openchat.governance.AdminAuthService
+import openchat.governance.AdminPrincipal
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
@@ -96,13 +98,13 @@ fun Route.adminControlV1(
     val audit = ApiRequestAuditWriter()
 
     route("/api/admin/v1") {
+        // 统一挂载管理面鉴权与版本门中间件（独立透明子路由，不污染 POST /api/admin/v1/sessions）
+        requireAdminAuth(adminAuth, ADMIN_CONTROL_API_VERSION) {
 
         // ---- GET /server/dashboard ----
         get("/server/dashboard") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, emptySet())
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val now = UtcClock.now()
                 val dashboard = AdminServerDashboard(
                     generatedAt = now,
@@ -127,9 +129,7 @@ fun Route.adminControlV1(
         // ---- GET /server/client-config ----
         get("/server/client-config") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, emptySet())
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 call.respondEnvelope(
                     HttpStatusCode.OK,
                     Meta(requestId = resolveRequestId(call), apiVersion = ADMIN_CONTROL_API_VERSION),
@@ -143,56 +143,26 @@ fun Route.adminControlV1(
 
         // ---- PATCH /server/client-config ----
         patch("/server/client-config") {
-            try {
-                requireVersionHeader(call)
-                rejectUnregisteredQueryParams(call, emptySet())
-                val requestId = resolveRequestId(call)
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
+            executeAdminControlWrite(
+                call = call,
+                db = db,
+                audit = audit,
+                endpoint = "PATCH /api/admin/v1/server/client-config",
+                serializer = ClientDisplayConfig.serializer(),
+            ) { _ ->
                 val body = parseJsonBody(call, ClientDisplayConfigPatchRequest.serializer())
-                val now = UtcClock.now()
-                val (updated, changedFields) = try {
+                try {
                     frontendControl.patch(body)
                 } catch (exc: FrontendControlValidationException) {
-                    val mapped = RouteInputException(exc.message ?: "输入校验失败", OchErrorCode.OCH_1007)
-                    recordFailureAuditQuietly(
-                        db,
-                        audit,
-                        adminControlAuditRecord(
-                            requestId, principal.credentialRef, "PATCH /api/admin/v1/server/client-config",
-                            carriedCode(mapped), idempotencyKey, client, emptyList(), now,
-                        ),
-                    )
-                    throw mapped
+                    throw RouteInputException(exc.message ?: "输入校验失败", OchErrorCode.OCH_1007)
                 }
-                recordSuccessAuditQuietly(
-                    db,
-                    audit,
-                    adminControlAuditRecord(
-                        requestId, principal.credentialRef, "PATCH /api/admin/v1/server/client-config",
-                        "ok", idempotencyKey, client, changedFields, now,
-                    ),
-                )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = ADMIN_CONTROL_API_VERSION),
-                    updated,
-                    ClientDisplayConfig.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
             }
         }
 
         // ---- GET /accounts ----
         get("/accounts") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, setOf("q", "actor_type", "status", "cursor", "limit"))
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val limit = parseLimitParam(call, readDefaultLimit, maxLimit)
                 val q = call.request.queryParameters["q"]?.trim()?.takeIf { it.isNotEmpty() }
                     ?.also { if (it.length > 64) throw RouteInputException("q 长度不能超过 64", OchErrorCode.OCH_1007) }
@@ -233,9 +203,7 @@ fun Route.adminControlV1(
         // ---- GET /audit/logs ----
         get("/audit/logs") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, setOf("source", "result", "cursor", "limit"))
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val limit = parseLimitParam(call, readDefaultLimit, maxLimit)
                 val source = call.request.queryParameters["source"]?.trim()?.takeIf { it.isNotEmpty() }
                     ?.let { raw ->
@@ -268,9 +236,7 @@ fun Route.adminControlV1(
         // ---- GET /groups ----
         get("/groups") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, setOf("q", "status", "cursor", "limit"))
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val limit = parseLimitParam(call, readDefaultLimit, maxLimit)
                 val q = call.request.queryParameters["q"]?.trim()?.takeIf { it.isNotEmpty() }
                     ?.also { if (it.length > 64) throw RouteInputException("q 长度不能超过 64", OchErrorCode.OCH_1007) }
@@ -303,9 +269,7 @@ fun Route.adminControlV1(
         // ---- GET /accounts/{account_id}/sessions ----
         get("/accounts/{account_id}/sessions") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, emptySet())
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val accountId = requireAdminUuid(call, "account_id")
                 val detail = queryAccountAuthDetail(db, agentCredentials, accountId, UtcClock.now())
                 call.respondEnvelope(
@@ -321,56 +285,30 @@ fun Route.adminControlV1(
 
         // ---- POST /accounts/{account_id}/revoke-all ----
         post("/accounts/{account_id}/revoke-all") {
-            try {
-                requireVersionHeader(call)
-                rejectUnregisteredQueryParams(call, emptySet())
-                val requestId = resolveRequestId(call)
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
+            executeAdminControlWrite(
+                call = call,
+                db = db,
+                audit = audit,
+                endpoint = "POST /api/admin/v1/accounts/{account_id}/revoke-all",
+                serializer = AdminRevokeAllResult.serializer(),
+            ) { now ->
                 val accountId = requireAdminUuid(call, "account_id")
                 requireAccountExists(db, accountId)
-                val now = UtcClock.now()
                 val revokedSessions = deviceSessions.revokeAllForAccount(accountId, now).toLong()
                 val revokedCredentials = agentCredentials.revokeAllForAccount(accountId, now).toLong()
-                recordSuccessAuditQuietly(
-                    db,
-                    audit,
-                    adminControlAuditRecord(
-                        requestId,
-                        principal.credentialRef,
-                        "POST /api/admin/v1/accounts/{account_id}/revoke-all",
-                        "ok",
-                        idempotencyKey,
-                        client,
-                        listOf("account_id", "revoked_sessions=$revokedSessions", "revoked_credentials=$revokedCredentials"),
-                        now,
-                    ),
-                )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = ADMIN_CONTROL_API_VERSION),
-                    AdminRevokeAllResult(
-                        accountId = accountId,
-                        revokedSessions = revokedSessions,
-                        revokedCredentials = revokedCredentials,
-                        revokedAt = now,
-                    ),
-                    AdminRevokeAllResult.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
+                AdminRevokeAllResult(
+                    accountId = accountId,
+                    revokedSessions = revokedSessions,
+                    revokedCredentials = revokedCredentials,
+                    revokedAt = now,
+                ) to listOf("account_id", "revoked_sessions=$revokedSessions", "revoked_credentials=$revokedCredentials")
             }
         }
 
         // ---- GET /registration/invites ----
         get("/registration/invites") {
             try {
-                requireVersionHeader(call)
                 rejectUnregisteredQueryParams(call, setOf("status", "cursor", "limit"))
-                adminAuth.verifyToken(call.request.headers["Authorization"])
                 val limit = parseLimitParam(call, readDefaultLimit, maxLimit)
                 val status = call.request.queryParameters["status"]?.trim()?.takeIf { it.isNotEmpty() }
                     ?.let { raw ->
@@ -400,15 +338,13 @@ fun Route.adminControlV1(
 
         // ---- POST /registration/invites ----
         post("/registration/invites") {
-            try {
-                requireVersionHeader(call)
-                rejectUnregisteredQueryParams(call, emptySet())
-                val requestId = resolveRequestId(call)
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
+            executeAdminControlWrite(
+                call = call,
+                db = db,
+                audit = audit,
+                endpoint = "POST /api/admin/v1/registration/invites",
+                serializer = AdminInviteIssued.serializer(),
+            ) { now ->
                 val body = parseJsonBody(call, AdminInviteIssueRequest.serializer())
                 val maxUsesLong = body.maxUses ?: 1L
                 if (maxUsesLong < 1L || maxUsesLong > 1000L) {
@@ -418,83 +354,94 @@ fun Route.adminControlV1(
                 if (ttlSeconds < 60L || ttlSeconds > 31_536_000L) {
                     throw RouteInputException("ttl_seconds 必须在 60 到 31536000 之间: $ttlSeconds", OchErrorCode.OCH_1007)
                 }
-                val now = UtcClock.now()
                 val issued = registrationInvites.issue(
                     method = VerificationMethod.INVITE_CODE,
                     maxUses = maxUsesLong.toInt(),
                     ttlSeconds = ttlSeconds,
                     now = now,
                 )
-                recordSuccessAuditQuietly(
-                    db,
-                    audit,
-                    adminControlAuditRecord(
-                        requestId,
-                        principal.credentialRef,
-                        "POST /api/admin/v1/registration/invites",
-                        "ok",
-                        idempotencyKey,
-                        client,
-                        listOf("max_uses=$maxUsesLong", "ttl_seconds=$ttlSeconds"),
-                        now,
-                    ),
-                )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = ADMIN_CONTROL_API_VERSION),
-                    AdminInviteIssued(
-                        invite = toInviteView(issued.invite, now),
-                        code = issued.code,
-                    ),
-                    AdminInviteIssued.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
+                AdminInviteIssued(
+                    invite = toInviteView(issued.invite, now),
+                    code = issued.code,
+                ) to listOf("max_uses=$maxUsesLong", "ttl_seconds=$ttlSeconds")
             }
         }
 
         // ---- DELETE /registration/invites/{invite_id} ----
         delete("/registration/invites/{invite_id}") {
-            try {
-                requireVersionHeader(call)
-                rejectUnregisteredQueryParams(call, emptySet())
-                val requestId = resolveRequestId(call)
-                val idempotencyKey = call.request.headers["X-Openchat-Idempotency-Key"]
-                    ?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
-                val client = call.request.headers["X-Openchat-Client"]
-                val principal = adminAuth.verifyToken(call.request.headers["Authorization"])
+            executeAdminControlWrite(
+                call = call,
+                db = db,
+                audit = audit,
+                endpoint = "DELETE /api/admin/v1/registration/invites/{invite_id}",
+                serializer = AdminInviteView.serializer(),
+            ) { now ->
                 val inviteId = requireAdminUuid(call, "invite_id")
-                val now = UtcClock.now()
                 val revoked = try {
                     registrationInvites.revoke(inviteId, now)
                 } catch (_: InviteNotFoundException) {
                     throw RouteInputException("邀请码不存在: $inviteId", OchErrorCode.OCH_3001)
                 }
-                recordSuccessAuditQuietly(
-                    db,
-                    audit,
-                    adminControlAuditRecord(
-                        requestId,
-                        principal.credentialRef,
-                        "DELETE /api/admin/v1/registration/invites/{invite_id}",
-                        "ok",
-                        idempotencyKey,
-                        client,
-                        listOf("invite_id"),
-                        now,
-                    ),
-                )
-                call.respondEnvelope(
-                    HttpStatusCode.OK,
-                    Meta(requestId = requestId, apiVersion = ADMIN_CONTROL_API_VERSION),
-                    toInviteView(revoked, now),
-                    AdminInviteView.serializer(),
-                )
-            } catch (exc: Throwable) {
-                call.respondMappedError(exc)
+                toInviteView(revoked, now) to listOf("invite_id")
             }
         }
+        }
+    }
+}
+
+/**
+ * 统一管理面写操作执行器（D-A-547）：
+ * - 已由 [requireAdminAuth] 中间件完成版本门与管理员令牌校验；
+ * - 统一校验未登记查询参数与必填幂等键（`OCH-1002`）；
+ * - 无论成功还是参数/业务校验失败，均向 `api_request` 落脱密审计记录。
+ */
+private suspend fun <T> executeAdminControlWrite(
+    call: ApplicationCall,
+    db: SqliteDatabase,
+    audit: ApiRequestAuditWriter,
+    endpoint: String,
+    serializer: KSerializer<T>,
+    action: suspend (now: String) -> Pair<T, List<String>>,
+) {
+    val requestId = resolveRequestId(call)
+    val client = call.request.headers["X-Openchat-Client"]
+    val now = UtcClock.now()
+    var principal: AdminPrincipal? = null
+    var idempotencyKey: String? = null
+    try {
+        principal = call.adminPrincipal()
+        rejectUnregisteredQueryParams(call, emptySet())
+        val requiredKey = call.request.headers["X-Openchat-Idempotency-Key"]
+            ?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw RouteInputException("缺少幂等键（OCH-1002）", OchErrorCode.OCH_1002)
+        idempotencyKey = requiredKey
+        val (result, changedFields) = action(now)
+        recordSuccessAuditQuietly(
+            db,
+            audit,
+            adminControlAuditRecord(
+                requestId, principal.credentialRef, endpoint,
+                "ok", requiredKey, client, changedFields, now,
+            ),
+        )
+        call.respondEnvelope(
+            HttpStatusCode.OK,
+            Meta(requestId = requestId, apiVersion = ADMIN_CONTROL_API_VERSION),
+            result,
+            serializer,
+        )
+    } catch (exc: Throwable) {
+        if (principal != null) {
+            recordFailureAuditQuietly(
+                db,
+                audit,
+                adminControlAuditRecord(
+                    requestId, principal.credentialRef, endpoint,
+                    carriedCode(exc), idempotencyKey, client, emptyList(), now,
+                ),
+            )
+        }
+        call.respondMappedError(exc)
     }
 }
 
@@ -520,17 +467,6 @@ private fun requireAccountExists(db: SqliteDatabase, accountId: String) {
 
 private fun resolveRequestId(call: ApplicationCall): String =
     call.request.headers["X-Openchat-Request-Id"]?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.generate()
-
-private fun requireVersionHeader(call: ApplicationCall) {
-    val headerVersion = call.request.headers["X-Openchat-Api-Version"]
-    if (headerVersion?.trim() != ADMIN_CONTROL_API_VERSION) {
-        throw RouteInputException(
-            "X-Openchat-Api-Version 头缺失或与路径主版本 $ADMIN_CONTROL_API_VERSION 不一致: " +
-                (headerVersion?.trim() ?: "<缺失>"),
-            OchErrorCode.OCH_4003,
-        )
-    }
-}
 
 private fun rejectUnregisteredQueryParams(call: ApplicationCall, allowed: Set<String>) {
     val unregistered = call.request.queryParameters.names().filterNot { it in allowed }
@@ -855,7 +791,7 @@ private fun adminControlAuditRecord(
     credentialId: String?,
     endpoint: String,
     result: String,
-    idempotencyKey: String,
+    idempotencyKey: String?,
     client: String?,
     paramFields: List<String>,
     occurredAt: String,

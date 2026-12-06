@@ -14435,4 +14435,10 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **实测捕获并修复的真缺陷**：`ux.js:linkifyEscapedText` 正则吞入 `&quot;/&lt;/&gt;` 转义实体且缺少未转义兜底、`formatDateDivider`/`formatTime` 畸形日期产出 `NaN-NaN-NaN`。已导出唯一 `escapeHtml`/`renderSafeRichText`（`app.js` 复用）并加固正则与日期校验。
 - **测试资产与接入**：`web/console/tests/{ux.test.mjs,xss.test.mjs,api-contract.test.mjs,e2e-desktop-cdp.mjs}`（11/11 PASS，66 个 `desktopApi` 方法 100% 校验覆盖 61/61 App 路由）+ `tests/unit/test_frontend_automation_guard.py`（接入 `dev check` 与 `.github/workflows/ci.yml`）；双重负向变异（XSS 逃逸 `NEG_XSS_EXIT=1`、未登记路由 `NEG_API_EXIT=1`）均精确捕获并逐字节还原。
-- **下一步**：合回 `develop` 后进入任务 D（SUGGESTION-1 管理面统一鉴权）。
+- **D-A-546 合并哈希补记**：`feature/T-P8-08-frontend-tests` 经 `--no-ff` 合回 `develop`，合并提交 **`4c98743`**（提交 `2506ac5`，11/11 前端测试 + 双重负向变异自证全过）。
+
+### D-A-547 审查整改交接：任务 D（SUGGESTION-1）管理面统一鉴权中间件与全写操作审计闭环（2026-12-06）
+
+- **重构成果**：新增 `AdminAuthPlugin.kt`（透明路由选择器 + Ktor `createRouteScopedPlugin`），将 `AdminControlRoutes.kt` 11 路由与 `GovernanceRoutes.kt` 4 条 `/moderation/*` 路由统一挂在 `requireAdminAuth` 下（不污染 `POST /api/admin/v1/sessions`），全服务端唯一 `verifyToken` 入口；抽取 `executeAdminControlWrite` 令全部 4 条管理控制写路由在成功与失败分支均落 `api_request` 审计。
+- **验证**：先红 2 FAIL → `AdminControlRoutesTest` + `GovernanceTest` **20 / 20 PASSED** → 运行期负向变异 `RUNTIME_NEG_EXIT=1` 还原复测全绿；`check-deps`/`CK-08`/`CK-13`/`CK-14` 全绿。
+- **下一步**：合回 `develop` 后进入任务 E（SUGGESTION-2 CK-08 前端静态约束）。

@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import openchat.contracts.model.AdminRuntimeLimits
 import openchat.contracts.model.Source
+import openchat.core.account.AccountProfileService
 import openchat.core.account.AccountService
 import openchat.core.account.ActorType
 import openchat.core.account.RegisterChannel
@@ -38,7 +39,12 @@ import openchat.core.auth.PasswordHashParams
 import openchat.core.conversation.ConversationService
 import openchat.core.conversation.GroupAccessGuard
 import openchat.core.infra.ApiRequestAuditWriter
+import openchat.core.infra.CallerAuthResolver
+import openchat.core.infra.RateLimiter
+import openchat.core.infra.ResourceProtectionBus
 import openchat.core.infra.ServerSequenceAllocator
+import openchat.core.infra.WriteIdempotencyService
+import openchat.core.infra.WritePipeline
 import openchat.core.media.MediaService
 import openchat.core.media.MediaServiceLimits
 import openchat.core.message.MessageService
@@ -112,6 +118,8 @@ class AdminControlRoutesTest {
         val metadataService: ServerMetadataService
         val reports: ReportService
         val moderation: ModerationService
+        val media: MediaService
+        val profiles: AccountProfileService
         val cursorCodec = OpaqueCursorCodec("admin-ctrl-test-secret".toByteArray())
         val humanId: String
         val aiId: String
@@ -175,7 +183,8 @@ class AdminControlRoutesTest {
                 )
             }
 
-            val media = MediaService(db, dataRoot.mediaDir, MediaServiceLimits(65536, 60, 1048576))
+            media = MediaService(db, dataRoot.mediaDir, MediaServiceLimits(65536, 60, 1048576))
+            profiles = AccountProfileService(db)
             val moments = MomentService(db, MomentServiceLimits(2000, 9), media)
             db.transaction { connection ->
                 moments.publish(
@@ -255,9 +264,36 @@ class AdminControlRoutesTest {
                 webhookDeliveryTimeoutMs = 5000,
                 auditSourceTagEnabled = true,
             )
+            val rateLimiter = RateLimiter(120)
+            val appAuthResolver = CallerAuthResolver(credentials, sessions)
+            val agentAuthResolver = CallerAuthResolver(credentials, sessions, agentOnly = true)
+            val appPipeline = WritePipeline(
+                db = db,
+                authResolver = appAuthResolver,
+                idempotency = WriteIdempotencyService(db),
+                audit = ApiRequestAuditWriter(),
+                rateLimiter = rateLimiter,
+                protectionBus = ResourceProtectionBus(),
+                idempotencyTtlSeconds = 1800,
+                retryAfterSeconds = 30,
+                sourceTagEnabled = true,
+            )
+            val agentPipeline = WritePipeline(
+                db = db,
+                authResolver = agentAuthResolver,
+                idempotency = WriteIdempotencyService(db),
+                audit = ApiRequestAuditWriter(),
+                rateLimiter = rateLimiter,
+                protectionBus = ResourceProtectionBus(),
+                idempotencyTtlSeconds = 1800,
+                retryAfterSeconds = 30,
+                sourceTagEnabled = true,
+            )
             test.application {
                 routing {
                     serverV1(metadataService)
+                    accountProfileAppV1(appPipeline, rateLimiter, appAuthResolver, profiles, media)
+                    accountProfileAgentV1(agentPipeline, rateLimiter, agentAuthResolver, profiles, media)
                     governanceAdminV1(
                         db = db,
                         adminAuth = adminAuth,
@@ -695,5 +731,145 @@ class AdminControlRoutesTest {
         kotlin.runCatching {
             inviteSvc.consume(plainCode, VerificationMethod.INVITE_CODE, UtcClock.now())
         }.exceptionOrNull()!!::class shouldBe InviteInvalidException::class
+    }
+
+    @Test
+    fun `unified requireAdminAuth middleware rejects unauthenticated and non-admin callers before write validation`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+
+        // 故意不携带 X-Openchat-Idempotency-Key：统一中间件必须在写参数/幂等键校验前率先拒绝未认证与非管理员令牌（401 OCH-2001）
+        val tokens = listOf(null, "Bearer invalid-garbage-token", "Bearer ${h.humanToken}", "Bearer ${h.agentToken}")
+        for (auth in tokens) {
+            val patchResp = client.patch("/api/admin/v1/server/client-config") {
+                header("X-Openchat-Api-Version", "v1")
+                if (auth != null) header(HttpHeaders.Authorization, auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"site_title":"hack"}""")
+            }
+            patchResp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(patchResp.bodyAsText()).jsonObject["error"]!!
+                .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+            val revokeResp = client.post("/api/admin/v1/accounts/${h.humanId}/revoke-all") {
+                header("X-Openchat-Api-Version", "v1")
+                if (auth != null) header(HttpHeaders.Authorization, auth)
+            }
+            revokeResp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(revokeResp.bodyAsText()).jsonObject["error"]!!
+                .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+            val invitePostResp = client.post("/api/admin/v1/registration/invites") {
+                header("X-Openchat-Api-Version", "v1")
+                if (auth != null) header(HttpHeaders.Authorization, auth)
+                contentType(ContentType.Application.Json)
+                setBody("""{"max_uses":1}""")
+            }
+            invitePostResp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(invitePostResp.bodyAsText()).jsonObject["error"]!!
+                .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+            val inviteDelResp = client.delete("/api/admin/v1/registration/invites/${UuidV7.generate()}") {
+                header("X-Openchat-Api-Version", "v1")
+                if (auth != null) header(HttpHeaders.Authorization, auth)
+            }
+            inviteDelResp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(inviteDelResp.bodyAsText()).jsonObject["error"]!!
+                .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+        }
+    }
+
+    @Test
+    fun `admin token is rejected on app and agent surfaces under H08 bidirectional isolation`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val appWithAdmin = client.get("/api/app/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        appWithAdmin.status shouldBe HttpStatusCode.Unauthorized
+        Json.parseToJsonElement(appWithAdmin.bodyAsText()).jsonObject["error"]!!
+            .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+        val agentWithAdmin = client.get("/api/agent/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        agentWithAdmin.status shouldBe HttpStatusCode.Unauthorized
+        Json.parseToJsonElement(agentWithAdmin.bodyAsText()).jsonObject["error"]!!
+            .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+        // 正向基线：普通设备会话可读 App 面，Agent 凭证可读 Agent 面
+        val appWithHuman = client.get("/api/app/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer ${h.humanToken}")
+        }
+        appWithHuman.status shouldBe HttpStatusCode.OK
+
+        val agentWithCred = client.get("/api/agent/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer ${h.agentToken}")
+        }
+        agentWithCred.status shouldBe HttpStatusCode.OK
+    }
+
+    @Test
+    fun `every admin control write route writes api_request audit on both success and failure`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        // 1. PATCH /server/client-config 失败校验 -> 落失败审计
+        val badPatch = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"site_title":"   "}""")
+        }
+        badPatch.status shouldBe HttpStatusCode.UnprocessableEntity
+
+        // 2. POST /accounts/{account_id}/revoke-all 不存在账号 -> 落失败审计
+        val badRevoke = client.post("/api/admin/v1/accounts/${UuidV7.generate()}/revoke-all") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        badRevoke.status shouldBe HttpStatusCode.Forbidden
+
+        // 3. POST /registration/invites 越界 max_uses -> 落失败审计
+        val badInvite = client.post("/api/admin/v1/registration/invites") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"max_uses":99999}""")
+        }
+        badInvite.status shouldBe HttpStatusCode.UnprocessableEntity
+
+        // 4. DELETE /registration/invites/{invite_id} 不存在邀请码 -> 落失败审计
+        val badDelInvite = client.delete("/api/admin/v1/registration/invites/${UuidV7.generate()}") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        badDelInvite.status shouldBe HttpStatusCode.Forbidden
+
+        // 查 api_request 确认 4 条管理写路由的失败分支全部记录审计
+        val auditResp = client.get("/api/admin/v1/audit/logs?source=admin&limit=50") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        auditResp.status shouldBe HttpStatusCode.OK
+        val items = Json.parseToJsonElement(auditResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray
+            .map { it.jsonObject["endpoint"]!!.jsonPrimitive.content to it.jsonObject["result"]!!.jsonPrimitive.content }
+
+        items.any { it.first == "PATCH /api/admin/v1/server/client-config" && it.second == "OCH-1007" } shouldBe true
+        items.any { it.first == "POST /api/admin/v1/accounts/{account_id}/revoke-all" && it.second == "OCH-3001" } shouldBe true
+        items.any { it.first == "POST /api/admin/v1/registration/invites" && it.second == "OCH-1007" } shouldBe true
+        items.any { it.first == "DELETE /api/admin/v1/registration/invites/{invite_id}" && it.second == "OCH-3001" } shouldBe true
     }
 }
