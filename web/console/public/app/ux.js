@@ -29,6 +29,8 @@ const DEFAULT_PREFS = {
   desktopNotify: false,
   lockPinHash: null,
   fontSize: 'normal',
+  skin: 'emerald',
+  listWidth: 292,
 }
 
 export function loadUserPrefs(accountId) {
@@ -37,6 +39,7 @@ export function loadUserPrefs(accountId) {
     const raw = localStorage.getItem(PREFS_PREFIX + accountId)
     if (!raw) return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
     const parsed = JSON.parse(raw)
+    const lw = Number(parsed.listWidth)
     return {
       pinnedConvs: Array.isArray(parsed.pinnedConvs) ? parsed.pinnedConvs : [],
       mutedConvs: Array.isArray(parsed.mutedConvs) ? parsed.mutedConvs : [],
@@ -45,6 +48,8 @@ export function loadUserPrefs(accountId) {
       desktopNotify: !!parsed.desktopNotify,
       lockPinHash: typeof parsed.lockPinHash === 'string' ? parsed.lockPinHash : null,
       fontSize: parsed.fontSize === 'small' || parsed.fontSize === 'large' ? parsed.fontSize : 'normal',
+      skin: parsed.skin === 'simple' || parsed.skin === 'indigo' ? parsed.skin : 'emerald',
+      listWidth: Number.isFinite(lw) && lw >= 236 && lw <= 420 ? lw : 292,
     }
   } catch {
     return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
@@ -337,4 +342,53 @@ export function formatFileSize(bytes) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
   return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
+
+const AVATAR_GRADIENTS = [
+  'linear-gradient(135deg, #13987f 0%, #0d7a65 100%)',
+  'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+  'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)',
+  'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+  'linear-gradient(135deg, #ec4899 0%, #db2777 100%)',
+  'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)',
+  'linear-gradient(135deg, #14b8a6 0%, #0f766e 100%)',
+  'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+]
+
+export function avatarStyleFor(seed) {
+  const s = String(seed || 'openchat')
+  let h = 0
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0
+  }
+  const idx = Math.abs(h) % AVATAR_GRADIENTS.length
+  return `background:${AVATAR_GRADIENTS[idx]};`
+}
+
+const svg = (inner, size = 20) =>
+  `<svg class="och-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`
+
+export const ICONS = {
+  chat: svg('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>', 21),
+  contacts: svg('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 21),
+  group: svg('<circle cx="12" cy="7" r="3.2"/><path d="M7.5 20v-1.5a4.5 4.5 0 0 1 9 0V20"/><circle cx="5" cy="9.5" r="2.2"/><path d="M2 20v-1a3 3 0 0 1 3-3h.8"/><circle cx="19" cy="9.5" r="2.2"/><path d="M22 20v-1a3 3 0 0 0-3-3h-.8"/>', 21),
+  moments: svg('<circle cx="12" cy="12" r="9"/><path d="m14.8 9.2-5.6 5.6"/><path d="M9.5 9.2h5.3v5.3"/>', 21),
+  lock: svg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 20),
+  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>', 20),
+  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>', 19),
+  moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 19),
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>', 15),
+  plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>', 16),
+  emoji: svg('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>', 16),
+  image: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>', 16),
+  mic: svg('<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>', 16),
+  audioFile: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10 15.5V12l4-1v4.5"/>', 16),
+  pin: svg('<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>', 15),
+  mute: svg('<path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>', 15),
+  info: svg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>', 15),
+  refresh: svg('<path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>', 15),
+  checkSquare: svg('<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>', 15),
+  send: svg('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', 15),
+  copy: svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>', 14),
+  close: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 15),
 }

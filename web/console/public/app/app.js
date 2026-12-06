@@ -1,8 +1,10 @@
 import { desktopApi } from '/console/app/api.js'
 import {
   EMOJI_GROUPS,
+  ICONS,
   loadUserPrefs,
   saveUserPrefs,
+  avatarStyleFor,
   hashPin,
   parseWavDurationMs,
   createVoiceRecorder,
@@ -18,12 +20,20 @@ import {
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
 const ACTIVE_KEY = 'openchat.desktop.active_id'
 const THEME_KEY = 'openchat.desktop.theme'
+const SKIN_KEY = 'openchat.desktop.skin'
+
+const SKIN_OPTIONS = [
+  { id: 'emerald', label: '翡翠青（HuLa 同款）', color: '#13987f' },
+  { id: 'simple', label: '极简素雅', color: '#3a4048' },
+  { id: 'indigo', label: '星语靛蓝', color: '#4f46e5' },
+]
 
 const state = {
   metadata: null,
   accounts: loadAccounts(),
   activeAccountId: localStorage.getItem(ACTIVE_KEY) || '',
   theme: localStorage.getItem(THEME_KEY) || 'light',
+  skin: localStorage.getItem(SKIN_KEY) || 'emerald',
   prefs: loadUserPrefs(localStorage.getItem(ACTIVE_KEY) || ''),
   authTab: 'login',
   nav: 'chats',
@@ -80,6 +90,7 @@ const state = {
 }
 
 applyTheme(state.theme)
+applySkin(state.prefs.skin || state.skin)
 applyFontSize(state.prefs.fontSize)
 
 function loadAccounts() {
@@ -114,6 +125,7 @@ function upsertAccount(entry) {
   }
   state.activeAccountId = entry.account_id
   state.prefs = loadUserPrefs(entry.account_id)
+  applySkin(state.prefs.skin || state.skin)
   applyFontSize(state.prefs.fontSize)
   saveAccounts()
 }
@@ -131,6 +143,14 @@ function applyTheme(theme) {
   } else {
     delete document.documentElement.dataset.theme
   }
+}
+
+function applySkin(skin) {
+  const v = skin === 'simple' || skin === 'indigo' ? skin : 'emerald'
+  state.skin = v
+  if (state.prefs) state.prefs.skin = v
+  localStorage.setItem(SKIN_KEY, v)
+  document.documentElement.dataset.skin = v
 }
 
 function applyFontSize(size) {
@@ -264,6 +284,7 @@ function handleError(err, fallback = '操作失败') {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
+      applySkin(state.prefs.skin || state.skin)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       stopPolling()
@@ -325,6 +346,22 @@ function messageBrief(m) {
   if (m.status === 'recalled') return '已撤回'
   if (m.media) return m.media.media_type === 'voice' ? '[语音消息]' : '[图片消息]'
   return String(m.content || '').slice(0, 60)
+}
+
+function renderAvatarHtml({ seed, label, mediaId = '', size = '' }) {
+  const cls = size ? `avatar-circle ${size}` : 'avatar-circle'
+  const initial = String(label || seed || 'O').trim().slice(0, 1).toUpperCase() || 'O'
+  const bg = avatarStyleFor(seed || label)
+  if (mediaId) {
+    return `<span class="${cls}" style="${bg}"><img data-media-id="${escapeHtml(mediaId)}" alt="" /></span>`
+  }
+  return `<span class="${cls}" style="${bg}">${escapeHtml(initial)}</span>`
+}
+
+function renderRolePillHtml(role) {
+  if (role === 'owner') return '<span class="role-pill owner">群主</span>'
+  if (role === 'admin') return '<span class="role-pill admin">管理员</span>'
+  return '<span class="role-pill">成员</span>'
 }
 
 function closeModal() {
@@ -518,6 +555,7 @@ async function loadInitialWorkspace() {
   const acc = currentAccount()
   if (!acc) return
   state.prefs = loadUserPrefs(acc.account_id)
+  applySkin(state.prefs.skin || state.skin)
   applyFontSize(state.prefs.fontSize)
   try {
     const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
@@ -695,6 +733,9 @@ function renderAuthScreen() {
             <h1 class="brand-title">星语 openchat 桌面端</h1>
             <p class="brand-sub">本地自托管 · 真人 / Agent 协同社交工作台</p>
           </div>
+          <button type="button" class="btn btn-icon" id="btn-auth-theme" title="切换浅色 / 深色" style="margin-left:auto;">
+            ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+          </button>
         </div>
 
         <div class="server-pill">
@@ -751,19 +792,24 @@ function getSortedFilteredConversations() {
 }
 
 function renderChatListPane() {
+  const acc = currentAccount()
   const items = getSortedFilteredConversations()
   const pinnedSet = new Set(state.prefs.pinnedConvs || [])
   const mutedSet = new Set(state.prefs.mutedConvs || [])
   const drafts = state.prefs.chatDrafts || {}
+  const listWidth = Math.max(236, Math.min(420, Number(state.prefs.listWidth || 292)))
   return `
-    <div class="list-pane">
+    <div class="list-pane" id="chat-list-pane" style="width:${listWidth}px;">
       <div class="pane-header">
         <h2 class="pane-title">消息会话</h2>
-        <button class="btn btn-primary btn-sm" id="btn-new-dm">+ 私聊</button>
+        <div class="row-flex">
+          <button class="btn btn-primary btn-sm" id="btn-new-dm">${ICONS.plus} 私聊</button>
+          <button class="btn btn-icon" id="btn-quick-plus" title="快捷菜单（建群 / 加好友 / 搜索）">${ICONS.plus}</button>
+        </div>
       </div>
       <div class="list-search-box">
         <input id="conv-search-input" type="text" value="${escapeHtml(state.convFilter)}" placeholder="筛选会话…" />
-        <button class="btn btn-sm" id="btn-global-search" title="全局搜索历史消息 (Ctrl+K)">🔍</button>
+        <button class="btn btn-icon" id="btn-global-search" title="全局搜索历史消息 (Ctrl+K)">${ICONS.search}</button>
       </div>
       <div class="scroll-list">
         ${items.length === 0 ? `<div class="empty-state" style="padding:24px;">暂无匹配会话<br/><span style="font-size:12px;">点击上方「+ 私聊」或在通讯录中选择好友开始聊天</span></div>` : items.map((c) => {
@@ -771,22 +817,29 @@ function renderChatListPane() {
           const isMuted = mutedSet.has(c.conversation_id)
           const draftText = (drafts[c.conversation_id] || '').trim()
           const showDraft = draftText && c.conversation_id !== state.selectedConvId
+          const title = conversationTitle(c)
+          const peerId = c.type === 'group' ? c.conversation_id : (c.counterpart_account_id || c.peer_account_id || c.conversation_id)
+          const avatarMediaId = peerId === acc?.account_id ? (state.profile?.avatar_media_id || '') : (c.peer_avatar_media_id || '')
           return `
           <div class="list-item conv-item ${isPinned ? 'pinned' : ''} ${c.conversation_id === state.selectedConvId ? 'active' : ''}" data-conv-id="${escapeHtml(c.conversation_id)}">
-            <div class="item-top">
-              <span class="item-name">${isPinned ? '📌 ' : ''}${escapeHtml(conversationTitle(c))}</span>
-              <span class="conv-flags">
-                ${isMuted ? '<span title="已免打扰">🔕</span>' : ''}
-                ${c.unread_count > 0 ? `<span class="badge">${c.unread_count}</span>` : `<span style="font-size:11px;color:var(--text-muted);">${formatTime(c.last_message_at)}</span>`}
-              </span>
-            </div>
-            <div class="item-sub">
-              ${showDraft ? `<span class="conv-draft-tag">[草稿]</span>${escapeHtml(draftText)}` : escapeHtml(c.last_message_content || '暂无消息')}
+            ${renderAvatarHtml({ seed: peerId, label: title, mediaId: avatarMediaId })}
+            <div class="list-item-body">
+              <div class="item-top">
+                <span class="item-name">${isPinned ? '<span title="已置顶">📌</span> ' : ''}${escapeHtml(title)}</span>
+                <span class="conv-flags">
+                  ${isMuted ? '<span title="已免打扰">🔕</span>' : ''}
+                  ${c.unread_count > 0 ? `<span class="badge">${c.unread_count}</span>` : `<span class="conv-time-text">${formatTime(c.last_message_at)}</span>`}
+                </span>
+              </div>
+              <div class="item-sub">
+                ${showDraft ? `<span class="conv-draft-tag">[草稿]</span>${escapeHtml(draftText)}` : escapeHtml(c.last_message_content || '暂无消息')}
+              </div>
             </div>
           </div>
           `
         }).join('')}
       </div>
+      <div class="resize-handle" id="list-resize-handle" title="拖动调整会话栏宽度"></div>
     </div>
   `
 }
@@ -851,13 +904,19 @@ function renderChatDrawer(conv) {
       ${conv.type === 'group' ? `
         <div class="drawer-section">
           <div class="drawer-label">群成员 (${grp?.active_member_count ?? grpMembers.length})</div>
-          <div style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;">
-            ${grpMembers.slice(0, 20).map((gm) => `
-              <div style="font-size:12px;display:flex;justify-content:space-between;">
-                <span>${escapeHtml(displayNameForAccount(gm.account_id))}</span>
-                <span style="color:var(--text-muted);">${escapeHtml(gm.role)}</span>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;">
+            ${grpMembers.slice(0, 20).map((gm) => {
+              const memberName = displayNameForAccount(gm.account_id)
+              return `
+              <div style="font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span class="row-flex" style="gap:6px;">
+                  ${renderAvatarHtml({ seed: gm.account_id, label: memberName, size: 'sm' })}
+                  <span>${escapeHtml(memberName)}</span>
+                </span>
+                ${renderRolePillHtml(gm.role)}
               </div>
-            `).join('') || '<div style="font-size:12px;color:var(--text-muted);">载入中…</div>'}
+              `
+            }).join('') || '<div style="font-size:12px;color:var(--text-muted);">载入中…</div>'}
           </div>
           <button class="btn btn-primary btn-sm" id="btn-drawer-open-grp-mgr" style="margin-top:8px;">进入完整群管理</button>
         </div>
@@ -870,7 +929,23 @@ function renderChatMainPane() {
   const acc = currentAccount()
   const conv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
   if (!conv) {
-    return `<div class="main-pane"><div class="empty-state"><h3>选择一个会话开始聊天</h3><p>或先前往「通讯录」添加好友，再点击「发起私聊」。</p></div></div>`
+    return `
+      <div class="main-pane">
+        <div class="empty-state">
+          <div class="welcome-panel">
+            <img src="/console/app/icon.svg" alt="openchat" style="width:64px;height:64px;border-radius:16px;box-shadow:var(--shadow);" />
+            <h3 style="margin:4px 0 0;color:var(--text-primary);font-size:19px;">欢迎使用星语 openchat 桌面端</h3>
+            <p style="margin:0;font-size:13px;line-height:1.6;">从左侧选择一段对话，或直接发起新的私聊与群聊协作。</p>
+            <div class="welcome-tips">
+              <span class="welcome-tip">Ctrl + K 全局搜索消息</span>
+              <span class="welcome-tip">Ctrl + L 一键安全锁屏</span>
+              <span class="welcome-tip">支持拖拽/粘贴图片与语音</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-welcome-dm" style="margin-top:6px;">${ICONS.plus} 发起一段私聊</button>
+          </div>
+        </div>
+      </div>
+    `
   }
   const draftVal = state.prefs.chatDrafts?.[conv.conversation_id] || ''
   const isPinned = (state.prefs.pinnedConvs || []).includes(conv.conversation_id)
@@ -890,6 +965,8 @@ function renderChatMainPane() {
     if (day) lastDay = day
 
     const mine = m.sender_account_id === acc?.account_id
+    const senderName = displayNameForAccount(m.sender_account_id)
+    const senderAvatarId = mine ? (state.profile?.avatar_media_id || '') : ''
     const recalled = m.status === 'recalled'
     const flashed = state.flashMessageId === m.message_id ? 'highlight' : ''
     const checked = state.selectedMsgIds.has(m.message_id) ? 'checked' : ''
@@ -904,38 +981,48 @@ function renderChatMainPane() {
     return `
       ${dividerHtml}
       <div class="msg-row ${mine ? 'mine' : 'theirs'} ${flashed}" data-msg-id="${escapeHtml(m.message_id)}">
-        <div class="msg-meta">${escapeHtml(displayNameForAccount(m.sender_account_id))} · ${formatTime(m.created_at)}</div>
-        <div class="msg-select-wrap">
-          ${state.multiSelectMode ? `<input type="checkbox" class="msg-select-chk" data-msg-id="${escapeHtml(m.message_id)}" ${checked} />` : ''}
-          <div class="msg-bubble ${recalled ? 'recalled' : ''}">${fwdHtml}${quoteHtml}${contentHtml}${mediaHtml}</div>
-        </div>
-        ${!state.multiSelectMode ? `
-          <div class="msg-actions">
-            ${!recalled ? `<button class="link-btn btn-quote-msg" data-msg-id="${escapeHtml(m.message_id)}">引用</button>` : ''}
-            ${!recalled ? `<button class="link-btn btn-fwd-msg" data-msg-id="${escapeHtml(m.message_id)}">转发</button>` : ''}
-            ${mine && !recalled ? `<button class="link-btn btn-recall" data-msg-id="${escapeHtml(m.message_id)}">撤回</button>` : ''}
-            <button class="link-btn btn-del-self" data-msg-id="${escapeHtml(m.message_id)}">删记录</button>
-            ${!mine && !recalled ? `<button class="link-btn btn-report-msg" data-msg-id="${escapeHtml(m.message_id)}">举报</button>` : ''}
+        <div class="msg-line">
+          ${renderAvatarHtml({ seed: m.sender_account_id, label: senderName, mediaId: senderAvatarId, size: 'sm' })}
+          <div class="msg-col">
+            <div class="msg-meta">${escapeHtml(senderName)} · ${formatTime(m.created_at)}</div>
+            <div class="msg-select-wrap">
+              ${state.multiSelectMode ? `<input type="checkbox" class="msg-select-chk" data-msg-id="${escapeHtml(m.message_id)}" ${checked} />` : ''}
+              <div class="msg-bubble ${recalled ? 'recalled' : ''}">${fwdHtml}${quoteHtml}${contentHtml}${mediaHtml}</div>
+            </div>
+            ${!state.multiSelectMode ? `
+              <div class="msg-actions">
+                ${!recalled ? `<button class="link-btn btn-quote-msg" data-msg-id="${escapeHtml(m.message_id)}">引用</button>` : ''}
+                ${!recalled ? `<button class="link-btn btn-fwd-msg" data-msg-id="${escapeHtml(m.message_id)}">转发</button>` : ''}
+                ${mine && !recalled ? `<button class="link-btn btn-recall" data-msg-id="${escapeHtml(m.message_id)}">撤回</button>` : ''}
+                <button class="link-btn btn-del-self" data-msg-id="${escapeHtml(m.message_id)}">删记录</button>
+                ${!mine && !recalled ? `<button class="link-btn btn-report-msg" data-msg-id="${escapeHtml(m.message_id)}">举报</button>` : ''}
+              </div>
+            ` : ''}
           </div>
-        ` : ''}
+        </div>
       </div>
     `
   }).join('')
 
+  const convTitle = conversationTitle(conv)
+  const convSeed = conv.type === 'group' ? conv.conversation_id : (conv.counterpart_account_id || conv.peer_account_id || conv.conversation_id)
   return `
     <div class="main-pane" id="chat-main-pane">
       <div class="pane-header">
-        <div>
-          <div class="pane-title">${isPinned ? '📌 ' : ''}${escapeHtml(conversationTitle(conv))} ${isMuted ? '🔕' : ''}</div>
-          <div style="font-size:11px;color:var(--text-muted);">会话 ID: ${escapeHtml(conv.conversation_id)}</div>
+        <div class="row-flex" style="min-width:0;">
+          ${renderAvatarHtml({ seed: convSeed, label: convTitle, size: 'sm' })}
+          <div style="min-width:0;">
+            <div class="pane-title">${isPinned ? '📌 ' : ''}${escapeHtml(convTitle)} ${isMuted ? '🔕' : ''}</div>
+            <div style="font-size:11px;color:var(--text-muted);">${conv.type === 'group' ? '群组会话' : '私聊会话'} · ID: ${escapeHtml(conv.conversation_id.slice(0, 12))}…</div>
+          </div>
         </div>
         <div class="row-flex">
-          <button class="btn btn-sm ${state.multiSelectMode ? 'btn-primary' : ''}" id="btn-toggle-multiselect">${state.multiSelectMode ? '退出多选' : '多选'}</button>
-          <button class="btn btn-sm" id="btn-conv-pin">${isPinned ? '取消置顶' : '置顶'}</button>
-          <button class="btn btn-sm" id="btn-conv-mute">${isMuted ? '取消免打扰' : '免打扰'}</button>
-          ${conv.type === 'group' ? `<button class="btn btn-sm" id="btn-chat-group-manage">群管理</button>` : ''}
-          <button class="btn btn-sm ${state.showChatDrawer ? 'btn-primary' : ''}" id="btn-toggle-drawer">详情</button>
-          <button class="btn btn-sm" id="btn-refresh-chat">刷新</button>
+          <button class="btn btn-sm ${state.multiSelectMode ? 'btn-primary' : ''}" id="btn-toggle-multiselect">${ICONS.checkSquare} ${state.multiSelectMode ? '退出多选' : '多选'}</button>
+          <button class="btn btn-sm ${isPinned ? 'btn-primary' : ''}" id="btn-conv-pin">${ICONS.pin} ${isPinned ? '已置顶' : '置顶'}</button>
+          <button class="btn btn-sm ${isMuted ? 'btn-primary' : ''}" id="btn-conv-mute">${ICONS.mute} ${isMuted ? '已静音' : '免打扰'}</button>
+          ${conv.type === 'group' ? `<button class="btn btn-sm" id="btn-chat-group-manage">${ICONS.group} 群管理</button>` : ''}
+          <button class="btn btn-sm ${state.showChatDrawer ? 'btn-primary' : ''}" id="btn-toggle-drawer">${ICONS.info} 详情</button>
+          <button class="btn btn-icon" id="btn-refresh-chat" title="刷新当前会话">${ICONS.refresh}</button>
         </div>
       </div>
       <div class="chat-messages" id="chat-scroll">
@@ -983,14 +1070,14 @@ function renderChatMainPane() {
             </div>
           ` : ''}
           <div class="composer-toolbar">
-            <button type="button" class="btn btn-sm" id="btn-emoji">😀 表情</button>
+            <button type="button" class="btn btn-sm" id="btn-emoji">${ICONS.emoji} 表情</button>
             <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
-            <button type="button" class="btn btn-sm" id="btn-send-image">🖼️ 图片</button>
+            <button type="button" class="btn btn-sm" id="btn-send-image">${ICONS.image} 图片</button>
             <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
-              ${state.voiceRecorder ? `⏹️ 停止并发送 (${state.voiceRecSeconds}s)` : '🎙️ 录语音'}
+              ${state.voiceRecorder ? `⏹ 停止并发送 (${state.voiceRecSeconds}s)` : `${ICONS.mic} 录语音`}
             </button>
             <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
-            <button type="button" class="btn btn-sm" id="btn-voice-file">📂 传WAV</button>
+            <button type="button" class="btn btn-sm" id="btn-voice-file">${ICONS.audioFile} 传WAV</button>
             <span style="flex:1;"></span>
             <button type="button" class="link-btn" id="btn-toggle-send-mode" title="点击切换发送快捷键">
               ${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}
@@ -998,7 +1085,7 @@ function renderChatMainPane() {
           </div>
           <div class="composer-input-row">
             <textarea id="chat-input" placeholder="输入消息内容… 支持粘贴/拖拽图片${conv.type === 'group' ? '，输入 @ 可提及群成员' : ''}">${escapeHtml(draftVal)}</textarea>
-            <button class="btn btn-primary" id="btn-send-msg">发送</button>
+            <button class="btn btn-primary" id="btn-send-msg">${ICONS.send} 发送</button>
           </div>
         </div>
       `}
@@ -1018,32 +1105,41 @@ function renderContactsView() {
         <div class="card">
           <div class="card-title">
             <span>我的身份名片</span>
-            <button class="btn btn-sm" id="btn-copy-my-id">复制账号 ID</button>
+            <button class="btn btn-sm" id="btn-copy-my-id">${ICONS.copy} 复制账号 ID</button>
           </div>
           <div class="row-flex">
-            <span>昵称：<strong>${escapeHtml(state.profile?.display_name || acc?.display_name || '')}</strong></span>
-            <span>账号 ID：<code class="mono">${escapeHtml(myId)}</code></span>
+            ${renderAvatarHtml({ seed: myId, label: state.profile?.display_name || acc?.display_name || acc?.username, mediaId: state.profile?.avatar_media_id || '' })}
+            <div>
+              <div>昵称：<strong>${escapeHtml(state.profile?.display_name || acc?.display_name || '')}</strong></div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">账号 ID：<code class="mono">${escapeHtml(myId)}</code></div>
+            </div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-title">
             <span>收到的好友申请（${incoming.length}）</span>
-            <button class="btn btn-sm" id="btn-refresh-requests">刷新申请</button>
+            <button class="btn btn-sm" id="btn-refresh-requests">${ICONS.refresh} 刷新申请</button>
           </div>
-          ${incoming.length === 0 ? `<div style="color:var(--text-muted);">暂无待处理的他人好友申请。</div>` : incoming.map((r) => `
+          ${incoming.length === 0 ? `<div style="color:var(--text-muted);">暂无待处理的他人好友申请。</div>` : incoming.map((r) => {
+            const reqName = r.requester_display_name || r.requester_account_id.slice(0, 8)
+            return `
             <div class="row-between">
-              <div>
+              <div class="row-flex" style="min-width:0;">
+                ${renderAvatarHtml({ seed: r.requester_account_id, label: reqName, size: 'sm' })}
                 <div>
-                  <strong>${escapeHtml(r.requester_display_name || r.requester_account_id.slice(0, 8))}</strong>
-                  <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(r.created_at)}</span>
+                  <div>
+                    <strong>${escapeHtml(reqName)}</strong>
+                    <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(r.created_at)}</span>
+                  </div>
+                  ${r.message ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:3px;">附言：${escapeHtml(r.message)}</div>` : ''}
+                  <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">对方 ID: <code class="mono">${escapeHtml(r.requester_account_id)}</code></div>
                 </div>
-                ${r.message ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:3px;">附言：${escapeHtml(r.message)}</div>` : ''}
-                <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">对方 ID: <code class="mono">${escapeHtml(r.requester_account_id)}</code></div>
               </div>
               <button class="btn btn-primary btn-sm btn-quick-accept-req" data-req-id="${escapeHtml(r.request_id)}">同意</button>
             </div>
-          `).join('')}
+            `
+          }).join('')}
         </div>
 
         <div class="card">
@@ -1084,11 +1180,16 @@ function renderContactsView() {
             <span>我的好友（${state.relations.length}）</span>
             <button class="btn btn-sm" id="btn-refresh-contacts">刷新列表</button>
           </div>
-          ${state.relations.length === 0 ? `<div style="color:var(--text-muted);">暂无已建立的好友关系。</div>` : state.relations.map((r) => `
+          ${state.relations.length === 0 ? `<div style="color:var(--text-muted);">暂无已建立的好友关系。</div>` : state.relations.map((r) => {
+            const friendName = r.remark || r.other_display_name || '联系人'
+            return `
             <div class="row-between">
-              <div>
-                <div><strong>${escapeHtml(r.remark || r.other_display_name || '联系人')}</strong></div>
-                <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">ID: <code class="mono">${escapeHtml(r.other_account_id)}</code></div>
+              <div class="row-flex" style="min-width:0;">
+                ${renderAvatarHtml({ seed: r.other_account_id, label: friendName })}
+                <div>
+                  <div><strong>${escapeHtml(friendName)}</strong></div>
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">ID: <code class="mono">${escapeHtml(r.other_account_id)}</code></div>
+                </div>
               </div>
               <div class="row-flex">
                 <button class="btn btn-primary btn-sm btn-dm-friend" data-peer-id="${escapeHtml(r.other_account_id)}">发消息</button>
@@ -1097,7 +1198,8 @@ function renderContactsView() {
                 <button class="btn btn-danger btn-sm btn-block-peer" data-peer-id="${escapeHtml(r.other_account_id)}">屏蔽</button>
               </div>
             </div>
-          `).join('')}
+            `
+          }).join('')}
         </div>
 
         <div class="card">
@@ -1165,9 +1267,12 @@ function renderGroupsView() {
           </div>
           ${state.groups.length === 0 ? `<div style="color:var(--text-muted);">暂未加入任何群聊。</div>` : state.groups.map((g) => `
             <div class="row-between">
-              <div>
-                <div><strong>${escapeHtml(g.name)}</strong> <span style="font-size:12px;color:var(--text-muted);">(${g.active_member_count} 人)</span></div>
-                <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">群 ID: <code class="mono">${escapeHtml(g.conversation_id)}</code></div>
+              <div class="row-flex" style="min-width:0;">
+                ${renderAvatarHtml({ seed: g.conversation_id, label: g.name })}
+                <div>
+                  <div><strong>${escapeHtml(g.name)}</strong> <span style="font-size:12px;color:var(--text-muted);">(${g.active_member_count} 人)</span></div>
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">群 ID: <code class="mono">${escapeHtml(g.conversation_id)}</code></div>
+                </div>
               </div>
               <div class="row-flex">
                 <button class="btn btn-primary btn-sm btn-open-group-chat" data-grp-id="${escapeHtml(g.conversation_id)}">进入群聊</button>
@@ -1211,11 +1316,15 @@ function renderGroupsView() {
                 const isSelf = m.account_id === acc?.account_id
                 const isRowOwner = m.role === 'owner'
                 const nextRole = m.role === 'admin' ? 'member' : 'admin'
+                const memberName = displayNameForAccount(m.account_id)
                 return `
                 <div class="row-between">
-                  <div>
-                    <span><strong>${escapeHtml(displayNameForAccount(m.account_id))}</strong> (<code class="mono">${escapeHtml(m.account_id)}</code>)</span>
-                    <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${escapeHtml(m.role)} · ${escapeHtml(m.status)}</span>
+                  <div class="row-flex" style="min-width:0;">
+                    ${renderAvatarHtml({ seed: m.account_id, label: memberName, size: 'sm' })}
+                    <div>
+                      <span><strong>${escapeHtml(memberName)}</strong> (<code class="mono">${escapeHtml(m.account_id)}</code>)</span>
+                      <span style="margin-left:8px;">${renderRolePillHtml(m.role)} <span style="font-size:12px;color:var(--text-muted);">· ${escapeHtml(m.status)}</span></span>
+                    </div>
                   </div>
                   <div class="row-flex">
                     ${isOwner && !isSelf && !isRowOwner && m.status === 'active' ? `
@@ -1307,12 +1416,17 @@ function renderMomentsView() {
             const liked = !!state.likedMoments[m.moment_id]
             const comments = state.momentComments[m.moment_id] || []
             const scopeLabel = m.audience_scope === 'self_only' ? '仅自己' : (m.audience_scope === 'specified' ? '指定联系人' : '联系人')
+            const authorName = displayNameForAccount(m.author_account_id)
+            const authorAvatarId = isAuthor ? (state.profile?.avatar_media_id || '') : ''
             return `
               <div class="card" style="margin-bottom:12px;background:var(--bg-panel);">
-                <div class="item-top" style="margin-bottom:8px;">
-                  <div>
-                    <strong>${escapeHtml(displayNameForAccount(m.author_account_id))}</strong>
-                    <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(m.created_at)} · ${scopeLabel}</span>
+                <div class="item-top" style="margin-bottom:10px;">
+                  <div class="row-flex">
+                    ${renderAvatarHtml({ seed: m.author_account_id, label: authorName, mediaId: authorAvatarId, size: 'sm' })}
+                    <div>
+                      <div><strong>${escapeHtml(authorName)}</strong></div>
+                      <div style="font-size:11px;color:var(--text-muted);">${formatTime(m.created_at)} · ${scopeLabel}</div>
+                    </div>
                   </div>
                   <div class="row-flex">
                     ${isAuthor ? `
@@ -1377,7 +1491,7 @@ function renderSettingsView() {
         <div class="card">
           <div class="card-title">个人资料与头像</div>
           <div class="row-flex" style="margin-bottom:14px;">
-            <div class="avatar-preview-lg">
+            <div class="avatar-preview-lg" style="${avatarStyleFor(acc?.account_id || p.display_name || acc?.username)}">
               ${p.avatar_media_id ? `<img data-media-id="${escapeHtml(p.avatar_media_id)}" alt="我的头像" />` : escapeHtml(initial)}
             </div>
             <div>
@@ -1413,8 +1527,17 @@ function renderSettingsView() {
             <button class="btn btn-sm" id="btn-update-status">应用状态</button>
           </div>
           <div class="row-flex" style="margin-bottom:12px;">
+            <span>界面皮肤风格：</span>
+            ${SKIN_OPTIONS.map((sk) => `
+              <button class="btn btn-sm btn-skin ${state.skin === sk.id ? 'btn-primary' : ''}" data-skin="${sk.id}">
+                <span class="skin-dot" style="background:${sk.color};"></span>
+                <span>${escapeHtml(sk.label)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="row-flex" style="margin-bottom:12px;">
             <span>界面主题与字体：</span>
-            <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}</button>
+            <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? ICONS.sun : ICONS.moon} ${state.theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}</button>
             <button class="btn btn-sm btn-font-size ${fontSize === 'small' ? 'btn-primary' : ''}" data-font="small">紧凑字号</button>
             <button class="btn btn-sm btn-font-size ${fontSize === 'normal' ? 'btn-primary' : ''}" data-font="normal">标准字号</button>
             <button class="btn btn-sm btn-font-size ${fontSize === 'large' ? 'btn-primary' : ''}" data-font="large">大号字号</button>
@@ -1571,8 +1694,16 @@ function renderAvatarMenuHtml() {
       <button type="button" class="ctx-item btn-quick-status" data-status="invisible">${st === 'invisible' ? '✓ ' : ''}🟣 隐身</button>
       <button type="button" class="ctx-item btn-quick-status" data-status="offline">${st === 'offline' ? '✓ ' : ''}⚪ 离线</button>
       <div class="ctx-divider"></div>
-      <button type="button" class="ctx-item" id="btn-pop-profile">⚙️ 个人资料与设置</button>
-      <button type="button" class="ctx-item" id="btn-pop-lock">🔒 立即锁屏</button>
+      <div style="font-size:12px;color:var(--text-muted);padding:4px 8px;">快捷切换皮肤</div>
+      ${SKIN_OPTIONS.map((sk) => `
+        <button type="button" class="ctx-item btn-quick-skin" data-skin="${sk.id}">
+          <span class="skin-dot" style="background:${sk.color};"></span>
+          <span>${state.skin === sk.id ? '✓ ' : ''}${escapeHtml(sk.label)}</span>
+        </button>
+      `).join('')}
+      <div class="ctx-divider"></div>
+      <button type="button" class="ctx-item" id="btn-pop-profile">${ICONS.settings} 个人资料与设置</button>
+      <button type="button" class="ctx-item" id="btn-pop-lock">${ICONS.lock} 立即锁屏</button>
     </div>
   `
 }
@@ -1597,31 +1728,34 @@ function render() {
     <div class="desktop-shell">
       <nav class="nav-rail">
         <div class="rail-avatar-wrap">
-          <div class="rail-avatar" id="rail-avatar" title="${escapeHtml(acc.username)}">
+          <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(acc.username)}">
             ${avatarId ? `<img data-media-id="${escapeHtml(avatarId)}" alt="头像" />` : escapeHtml(initial)}
           </div>
           <span class="status-dot ${escapeHtml(st)}"></span>
         </div>
         <button class="rail-btn ${state.nav === 'chats' ? 'active' : ''}" data-nav="chats">
-          <span>💬</span><span>消息</span>
+          ${ICONS.chat}<span>消息</span>
           ${unreadTotal > 0 ? `<span class="rail-badge">${unreadTotal}</span>` : ''}
         </button>
         <button class="rail-btn ${state.nav === 'contacts' ? 'active' : ''}" data-nav="contacts">
-          <span>👥</span><span>通讯录</span>
+          ${ICONS.contacts}<span>通讯录</span>
           ${pendingIncomingCount > 0 ? `<span class="rail-badge">${pendingIncomingCount}</span>` : ''}
         </button>
         <button class="rail-btn ${state.nav === 'groups' ? 'active' : ''}" data-nav="groups">
-          <span>🏘️</span><span>群聊</span>
+          ${ICONS.group}<span>群聊</span>
         </button>
         <button class="rail-btn ${state.nav === 'moments' ? 'active' : ''}" data-nav="moments">
-          <span>✨</span><span>朋友圈</span>
+          ${ICONS.moments}<span>朋友圈</span>
         </button>
         <div class="rail-spacer"></div>
+        <button class="rail-btn" id="btn-rail-theme" title="切换浅色 / 深色模式">
+          ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span>${state.theme === 'dark' ? '浅色' : '深色'}</span>
+        </button>
         <button class="rail-btn" id="btn-rail-lock" title="安全锁屏 (Ctrl+L)">
-          <span>🔒</span><span>锁屏</span>
+          ${ICONS.lock}<span>锁屏</span>
         </button>
         <button class="rail-btn ${state.nav === 'settings' ? 'active' : ''}" data-nav="settings">
-          <span>⚙️</span><span>设置</span>
+          ${ICONS.settings}<span>设置</span>
         </button>
       </nav>
       <main id="content-area" class="content-area"></main>
@@ -1632,6 +1766,10 @@ function render() {
   document.getElementById('rail-avatar').onclick = (e) => {
     e.stopPropagation()
     state.showAvatarMenu = !state.showAvatarMenu
+    render()
+  }
+  document.getElementById('btn-rail-theme').onclick = () => {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark')
     render()
   }
   document.getElementById('btn-rail-lock').onclick = () => triggerPinLockFlow()
@@ -1656,6 +1794,14 @@ function render() {
         } catch (err) {
           handleError(err, '切换状态失败')
         }
+      }
+    })
+    document.querySelectorAll('.btn-quick-skin').forEach((btn) => {
+      btn.onclick = () => {
+        state.showAvatarMenu = false
+        applySkin(btn.getAttribute('data-skin'))
+        persistPrefs()
+        render()
       }
     })
     const popProf = document.getElementById('btn-pop-profile')
@@ -1733,6 +1879,13 @@ function triggerPinLockFlow() {
 }
 
 function bindAuthEvents() {
+  const authThemeBtn = document.getElementById('btn-auth-theme')
+  if (authThemeBtn) {
+    authThemeBtn.onclick = () => {
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark')
+      render()
+    }
+  }
   document.getElementById('tab-login').onclick = () => {
     state.authTab = 'login'
     render()
@@ -1746,6 +1899,7 @@ function bindAuthEvents() {
       const aid = btn.getAttribute('data-acc-id')
       state.activeAccountId = aid
       state.prefs = loadUserPrefs(aid)
+      applySkin(state.prefs.skin || state.skin)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       resetSessionWorkspaceState()
@@ -2134,8 +2288,61 @@ function bindWorkspaceEvents() {
   if (state.nav === 'chats') {
     const newDm = document.getElementById('btn-new-dm')
     if (newDm) newDm.onclick = () => openStartDirectModal()
+    const welcomeDm = document.getElementById('btn-welcome-dm')
+    if (welcomeDm) welcomeDm.onclick = () => openStartDirectModal()
+    const quickPlus = document.getElementById('btn-quick-plus')
+    if (quickPlus) {
+      quickPlus.onclick = (e) => {
+        e.stopPropagation()
+        const rect = quickPlus.getBoundingClientRect()
+        showContextMenu(rect.left, rect.bottom + 6, [
+          { label: '发起私聊', onClick: () => openStartDirectModal() },
+          {
+            label: '创建群聊',
+            onClick: () => {
+              state.nav = 'groups'
+              refreshNavData('groups')
+            },
+          },
+          {
+            label: '添加好友 / 审核申请',
+            onClick: () => {
+              state.nav = 'contacts'
+              refreshNavData('contacts')
+            },
+          },
+          { divider: true },
+          { label: '全局搜索历史消息 (Ctrl+K)', onClick: openSearchModal },
+        ])
+      }
+    }
     const gSearch = document.getElementById('btn-global-search')
     if (gSearch) gSearch.onclick = openSearchModal
+
+    const resizeHandle = document.getElementById('list-resize-handle')
+    const listPaneEl = document.getElementById('chat-list-pane')
+    if (resizeHandle && listPaneEl) {
+      resizeHandle.onmousedown = (e) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = listPaneEl.getBoundingClientRect().width
+        resizeHandle.classList.add('dragging')
+        const onMove = (ev) => {
+          const nextW = Math.max(236, Math.min(420, Math.round(startW + ev.clientX - startX)))
+          listPaneEl.style.width = `${nextW}px`
+        }
+        const onUp = (ev) => {
+          document.removeEventListener('mousemove', onMove)
+          document.removeEventListener('mouseup', onUp)
+          resizeHandle.classList.remove('dragging')
+          const finalW = Math.max(236, Math.min(420, Math.round(startW + ev.clientX - startX)))
+          state.prefs.listWidth = finalW
+          persistPrefs()
+        }
+        document.addEventListener('mousemove', onMove)
+        document.addEventListener('mouseup', onUp)
+      }
+    }
 
     const convSearchInput = document.getElementById('conv-search-input')
     if (convSearchInput) {
@@ -3131,6 +3338,13 @@ function bindWorkspaceEvents() {
         handleError(err, '切换状态失败')
       }
     }
+    document.querySelectorAll('.btn-skin').forEach((btn) => {
+      btn.onclick = () => {
+        applySkin(btn.getAttribute('data-skin'))
+        persistPrefs()
+        render()
+      }
+    })
     document.getElementById('btn-toggle-theme').onclick = () => {
       applyTheme(state.theme === 'dark' ? 'light' : 'dark')
       render()
@@ -3233,6 +3447,7 @@ function bindWorkspaceEvents() {
         if (nextId === state.activeAccountId) return
         state.activeAccountId = nextId
         state.prefs = loadUserPrefs(nextId)
+        applySkin(state.prefs.skin || state.skin)
         applyFontSize(state.prefs.fontSize)
         saveAccounts()
         resetSessionWorkspaceState()
@@ -3255,6 +3470,7 @@ function bindWorkspaceEvents() {
       state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
       state.activeAccountId = state.accounts[0]?.account_id || ''
       state.prefs = loadUserPrefs(state.activeAccountId)
+      applySkin(state.prefs.skin || state.skin)
       applyFontSize(state.prefs.fontSize)
       saveAccounts()
       render()
