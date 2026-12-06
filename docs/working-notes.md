@@ -14404,4 +14404,5 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 升级 `web/console/src/`（`App.vue` + 5 大页面 + `useAdminSession.js` + `adminControl.js` + `AdminLoginPrompt.vue`），共享管理员会话，提供 JVM/OS/CPU/磁盘实时监控、全站业务 KPI 格点、前端展示与公告实时控制编辑+预览、全站脱密账号分页检索与 `api_request` 操作审计日志查询（完整保留 `ModerationPage.vue` 既有守卫结构）；
   - 升级 `web/console/public/app/{ux.js,app.css,app.js}` 读取 `metadata.client_config`，实现顶部公告横幅、站点文案/外观默认继承与功能模块显隐控制，并在轮询中每 6 轮增量刷新热生效。
 - **验证与门禁**：`AdminControlRoutesTest` / `GovernanceTest` / `ServerMetadataTest` 全部通过；14 个控制台守卫 109/109 通过；`npm run build` + `gradle :server:jvm:jar` 后在 `18100` 隔离实例经 Edge CDP 完成四场景闭环实测与截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；`python -m openchatctl dev check` **ALL 13 STAGES GREEN**（unit **997 / 0**、CT **23 / 0**、142 路由同步、`CK-08` 742 文件零命中、`CK-13` 1104 文件零命中、`CK-14` OK）。
+- **D-A-542 合并哈希补记**：`feature/T-P8-08-admin-control-center` 经 `--no-ff` 合回 `develop`，合并提交 **`b561590`**（契约与守卫 `0c5b276`、服务端与单测 `88fe7d6`、控制台与桌面端联动 `cc52d95`、文档与验证记录 `2e5424d`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
