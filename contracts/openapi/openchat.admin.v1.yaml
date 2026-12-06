@@ -68,6 +68,36 @@ components:
       required: false
       schema: { type: integer, minimum: 1, maximum: 100000 }
       description: 本页条数；缺省用配置默认值，超过 CFG-18 返回 OCH-1004
+    q:
+      name: q
+      in: query
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 64 }
+      description: 关键字过滤（匹配 username / display_name / account_id）
+    actorType:
+      name: actor_type
+      in: query
+      required: false
+      schema: { $ref: "../schemas/admin-control.schema.json#/$defs/AdminActorType" }
+      description: 账号主体类型过滤（human / ai）；越界 OCH-1007
+    accountStatus:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: "../schemas/admin-control.schema.json#/$defs/AdminAccountStatus" }
+      description: 账号状态过滤（active / deactivating / deactivated）；越界 OCH-1007
+    auditSource:
+      name: source
+      in: query
+      required: false
+      schema: { $ref: "../schemas/common.schema.json#/$defs/Source" }
+      description: 审计来源过滤（app / agent / web / admin）；越界 OCH-1007
+    auditResult:
+      name: result
+      in: query
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 64 }
+      description: 审计结果过滤（ok 或 OCH-* 错误码）
   schemas:
     ResponseEnvelope:
       $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
@@ -309,6 +339,184 @@ paths:
                     properties:
                       data:
                         $ref: "../schemas/governance.schema.json#/$defs/AccountBanView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/server/dashboard:
+    get:
+      operationId: adminGetServerDashboard
+      tags: [server-admin]
+      summary: 服务器管理全景仪表盘（FG-18 / CT-18）
+      description: >-
+        返回服务器元信息、宿主机/JVM 运行态、数据目录磁盘占用、全站业务统计计数、
+        当前运行阈值与前端展示控制配置。仅管理员令牌可达（H08）。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminServerDashboard）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminServerDashboard"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/server/client-config:
+    get:
+      operationId: adminGetClientConfig
+      tags: [server-admin]
+      summary: 读取前端展示与内容控制配置（FG-18 / CT-18）
+      description: 读取当前持久化的前端站点标题、公告、默认外观与功能模块展示开关；仅管理员令牌可达。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 ClientDisplayConfig）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/server.schema.json#/$defs/ClientDisplayConfig"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    patch:
+      operationId: adminUpdateClientConfig
+      tags: [server-admin]
+      summary: 更新前端展示与内容控制配置（FG-18 / CT-18）
+      description: >-
+        局部更新并原子持久化前端展示控制配置至 OCH_DATA_DIR/settings/frontend-control.json，
+        实时反映到 GET /api/server/v1/metadata 的 client_config 并写入 api_request 审计。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/admin-control.schema.json#/$defs/ClientDisplayConfigPatchRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载更新后的 ClientDisplayConfig）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/server.schema.json#/$defs/ClientDisplayConfig"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/accounts:
+    get:
+      operationId: adminListAccounts
+      tags: [server-admin]
+      summary: 管理员账号总览分页列表（FG-18 / CT-18）
+      description: >-
+        分页列出本实例账号与在线/封禁/活跃会话凭证概览；支持按 q、actor_type、status 筛选。
+        遵循最小必要与脱密原则，绝不返回口令哈希与任何凭证原值。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/actorType"
+        - $ref: "#/components/parameters/accountStatus"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminAccountPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminAccountPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/audit/logs:
+    get:
+      operationId: adminListAuditLogs
+      tags: [server-admin]
+      summary: 管理员操作与接口审计日志（FG-18 / CT-18）
+      description: >-
+        按 occurred_at DESC keyset 游标分页返回 api_request 脱密审计流，
+        支持 source 与 result 过滤，不含请求明文与敏感凭证。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/auditSource"
+        - $ref: "#/components/parameters/auditResult"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminAuditLogPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminAuditLogPage"
         "400": { $ref: "#/components/responses/badRequest" }
         "401": { $ref: "#/components/responses/unauthorized" }
         "403": { $ref: "#/components/responses/forbidden" }

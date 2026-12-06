@@ -105,6 +105,103 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "服务器身份证书指纹，SHA-256 摘要的十六进制小写形式（无分隔符）；来自 M001 server_identity 首次启动生成的身份证书"
     },
+    "AnnouncementLevel": {
+      "type": "string",
+      "enum": ["info", "warning", "success"],
+      "description": "公告横幅样式级别（info=通知、warning=提醒、success=喜报）"
+    },
+    "ClientSkin": {
+      "type": "string",
+      "enum": ["emerald", "simple", "indigo"],
+      "description": "客户端皮肤主题标识（emerald / simple / indigo）"
+    },
+    "ClientTheme": {
+      "type": "string",
+      "enum": ["light", "dark"],
+      "description": "客户端明暗外观模式（light / dark）"
+    },
+    "ClientDisplayConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "site_title",
+        "login_subtitle",
+        "welcome_message",
+        "registration_notice",
+        "announcement_enabled",
+        "announcement_text",
+        "announcement_level",
+        "default_skin",
+        "default_theme",
+        "show_moments",
+        "show_groups",
+        "allow_image_upload",
+        "allow_voice_upload",
+        "show_console_entry"
+      ],
+      "description": "前端客户端展示与内容实时控制配置（CHG-029 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效",
+      "properties": {
+        "site_title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "前端展示的站点品牌标题"
+        },
+        "login_subtitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "登录与注册页副标题说明"
+        },
+        "welcome_message": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "工作区空态欢迎语"
+        },
+        "registration_notice": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "前端注册页展示给用户的部署与实例提示"
+        },
+        "announcement_enabled": {
+          "type": "boolean",
+          "description": "是否在前端顶部展示全站公告横幅"
+        },
+        "announcement_text": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "全站公告横幅文案（为空或开关关闭时不展示）"
+        },
+        "announcement_level": {
+          "$ref": "#/$defs/AnnouncementLevel"
+        },
+        "default_skin": {
+          "$ref": "#/$defs/ClientSkin"
+        },
+        "default_theme": {
+          "$ref": "#/$defs/ClientTheme"
+        },
+        "show_moments": {
+          "type": "boolean",
+          "description": "是否在客户端导航栏展示朋友圈动态模块"
+        },
+        "show_groups": {
+          "type": "boolean",
+          "description": "是否在客户端导航栏展示群聊管理模块"
+        },
+        "allow_image_upload": {
+          "type": "boolean",
+          "description": "是否在聊天输入栏展示图片发送入口"
+        },
+        "allow_voice_upload": {
+          "type": "boolean",
+          "description": "是否在聊天输入栏展示语音录制入口"
+        },
+        "show_console_entry": {
+          "type": "boolean",
+          "description": "是否在客户端登录页与设置页展示管理控制台入口链接"
+        }
+      }
+    },
     "ServerMetadata": {
       "type": "object",
       "additionalProperties": false,
@@ -152,7 +249,8 @@
         "media": { "$ref": "#/$defs/MediaLimits" },
         "transcription": { "$ref": "#/$defs/CapabilityAdapter" },
         "push": { "$ref": "#/$defs/CapabilityAdapter" },
-        "relay": { "$ref": "#/$defs/RelayEndpoint" }
+        "relay": { "$ref": "#/$defs/RelayEndpoint" },
+        "client_config": { "$ref": "#/$defs/ClientDisplayConfig" }
       }
     }
   }

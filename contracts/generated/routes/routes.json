@@ -9,8 +9,8 @@
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 137,
-    "schema_defs": 151
+    "routes": 142,
+    "schema_defs": 166
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1286,6 +1286,61 @@
       "method": "DELETE",
       "notes": "解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证",
       "path": "/api/admin/v1/moderation/accounts/{account_id}/ban",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin dashboard",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员控制台全景仪表盘：服务器元信息、宿主机/JVM 运行态、SQLite 与媒体磁盘占用、全站业务统计、运行阈值与前端展示控制配置（仅管理员令牌可达）",
+      "path": "/api/admin/v1/server/dashboard",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin client-config",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "读取当前前端内容与展示实时控制配置（持久化于 OCH_DATA_DIR/settings/frontend-control.json）",
+      "path": "/api/admin/v1/server/client-config",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin client-config",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": true,
+      "method": "PATCH",
+      "notes": "更新前端内容与展示实时控制配置并原子落盘至 OCH_DATA_DIR/settings/frontend-control.json，同步反映到元信息接口并记入 api_request 审计",
+      "path": "/api/admin/v1/server/client-config",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin accounts",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员脱密账号总览分页查询（支持关键词 q / actor_type / status 过滤与 keyset 游标；绝不返回口令与凭证）",
+      "path": "/api/admin/v1/accounts",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin audit-logs",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员脱密接口审计日志分页查询（读 api_request 表，支持 source / result 过滤与 keyset 游标；不含敏感明文）",
+      "path": "/api/admin/v1/audit/logs",
       "surface": "admin"
     },
     {

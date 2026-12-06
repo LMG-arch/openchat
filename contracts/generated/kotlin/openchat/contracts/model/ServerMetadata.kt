@@ -39,5 +39,7 @@ data class ServerMetadata(
     @SerialName("push")
     val push: CapabilityAdapter? = null,
     @SerialName("relay")
-    val relay: RelayEndpoint? = null
+    val relay: RelayEndpoint? = null,
+    @SerialName("client_config")
+    val clientConfig: ClientDisplayConfig? = null
 )

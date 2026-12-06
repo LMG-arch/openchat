@@ -108,6 +108,177 @@
 
 枚举值：none、cooling、completed
 
+## AdminAccountPage
+
+`admin-control.schema.json#/$defs/AdminAccountPage` — 管理员账号列表 keyset 游标分页响应
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 本页脱密账号概览 |
+| next_cursor | 是 | common.schema.json#/$defs/Cursor \| null | 下一页不透明游标 |
+| total_count | 是 | integer | 当前过滤条件下的账号总数 |
+
+## AdminAccountStatus
+
+`admin-control.schema.json#/$defs/AdminAccountStatus` — 账号生命周期状态
+
+枚举值：active、deactivating、deactivated
+
+## AdminAccountSummary
+
+`admin-control.schema.json#/$defs/AdminAccountSummary` — 管理员视角的脱密账号概览行（不含口令哈希与任何凭证原值）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| username | 是 | string \| null | 真人登录用户名（AI 账号通常为空） |
+| display_name | 是 | common.schema.json#/$defs/AccountDisplayName |  |
+| actor_type | 是 | #/$defs/AdminActorType |  |
+| status | 是 | #/$defs/AdminAccountStatus |  |
+| register_channel | 是 | auth.schema.json#/$defs/RegisterChannel |  |
+| presence_state | 是 | account.schema.json#/$defs/PresenceState |  |
+| banned | 是 | boolean | 是否处于活跃治理封禁中 |
+| active_session_count | 是 | integer | 有效设备会话数量 |
+| active_credential_count | 是 | integer | 有效 Agent 凭证数量 |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## AdminActorType
+
+`admin-control.schema.json#/$defs/AdminActorType` — 账号主体类型（human=真人、ai=Agent）
+
+枚举值：human、ai
+
+## AdminAuditLogItem
+
+`admin-control.schema.json#/$defs/AdminAuditLogItem` — 管理员操作与接口审计日志脱密条目
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| request_id | 是 | string | 请求追踪 ID |
+| source | 是 | common.schema.json#/$defs/Source |  |
+| account_id | 是 | string \| null | 调用账号 ID（管理面与匿名入口为空） |
+| credential_id | 是 | string \| null | 调用凭证/管理员标识（不含明文令牌） |
+| endpoint | 是 | string | 请求方法与路径模板 |
+| result | 是 | string | 结果状态（ok 或 OCH-* 错误码） |
+| occurred_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## AdminAuditLogPage
+
+`admin-control.schema.json#/$defs/AdminAuditLogPage` — 管理员脱密审计日志 keyset 游标分页响应
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array | 本页脱密审计日志行 |
+| next_cursor | 是 | common.schema.json#/$defs/Cursor \| null | 下一页不透明游标 |
+
+## AdminDomainStats
+
+`admin-control.schema.json#/$defs/AdminDomainStats` — 全站核心业务领域实时统计计数
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| accounts_total | 是 | integer | 注册账号总数 |
+| accounts_human | 是 | integer | 真人账号数 |
+| accounts_ai | 是 | integer | AI Agent 账号数 |
+| accounts_active | 是 | integer | 正常状态账号数 |
+| accounts_deactivating | 是 | integer | 注销冷却期账号数 |
+| accounts_deactivated | 是 | integer | 已完成注销账号数 |
+| accounts_online | 是 | integer | 当前在线（online）账号数 |
+| accounts_banned_active | 是 | integer | 当前封禁生效中的账号数 |
+| device_sessions_active | 是 | integer | 当前未过期且未吊销的设备会话数 |
+| agent_credentials_active | 是 | integer | 当前有效的 Agent 凭证数 |
+| conversations_total | 是 | integer | 会话总数（含私聊与群聊） |
+| groups_active | 是 | integer | 正常群聊数 |
+| groups_dissolved | 是 | integer | 已解散群聊数 |
+| messages_total | 是 | integer | 累计消息记录数 |
+| moments_active | 是 | integer | 有效空间动态数 |
+| media_available_count | 是 | integer | 可用媒体资产记录数 |
+| media_available_bytes | 是 | integer | 可用媒体资产逻辑总字节数 |
+| reports_open | 是 | integer | 待人工处置的开放举报数 |
+| reports_total | 是 | integer | 累计举报记录数 |
+| push_tokens_active | 是 | integer | 当前未撤销的设备推送令牌数 |
+| audit_requests_total | 是 | integer | 累计 api_request 脱密审计记录数 |
+
+## AdminRuntimeInfo
+
+`admin-control.schema.json#/$defs/AdminRuntimeInfo` — 服务器宿主机与 JVM 实时运行态指标
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| os_name | 是 | string | 操作系统名称 |
+| os_arch | 是 | string | CPU 指令架构 |
+| java_version | 是 | string | JVM 运行时版本 |
+| cpu_cores | 是 | integer | 可用逻辑 CPU 核心数 |
+| uptime_seconds | 是 | integer | 进程已运行时长（秒） |
+| started_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| jvm_heap_used_bytes | 是 | integer | JVM 当前已使用堆内存（字节） |
+| jvm_heap_max_bytes | 是 | integer | JVM 最大可用堆内存（字节） |
+| jvm_total_memory_bytes | 是 | integer | JVM 已向系统申请的堆内存总量（字节） |
+| data_dir | 是 | string | 统一数据根目录 OCH_DATA_DIR 解析路径 |
+| database_bytes | 是 | integer | SQLite 主库及 WAL/SHM 文件总字节数 |
+| media_disk_bytes | 是 | integer | 数据根目录 media/ 下实际磁盘占用字节数 |
+| media_file_count | 是 | integer | 数据根目录 media/ 下实际物理文件数 |
+| log_level | 是 | string | 当前运行时日志级别（OCH_LOG_LEVEL） |
+
+## AdminRuntimeLimits
+
+`admin-control.schema.json#/$defs/AdminRuntimeLimits` — 当前实例已装配的运行阈值与保护配置快照
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| listen_port | 是 | integer | HTTP 服务监听端口 |
+| rate_limit_requests_per_minute | 是 | integer | 每分钟单凭证请求速率上限（CFG-31） |
+| pagination_default_limit | 是 | integer | 分页默认条数（CFG-39） |
+| pagination_max_limit | 是 | integer | 分页最大条数（CFG-40） |
+| recall_window_seconds | 是 | integer | 消息撤回窗口秒数（CFG-38） |
+| group_max_members | 是 | integer | 单群成员人数上限（CFG-23） |
+| group_max_per_account | 是 | integer | 单账号建群/在群上限（CFG-24） |
+| moment_max_chars | 是 | integer | 单条动态最大字符数（CFG-36） |
+| moment_max_images | 是 | integer | 单条动态最大图片数（CFG-37） |
+| session_expires_seconds | 是 | integer | 设备会话有效期秒数（CFG-07） |
+| credential_max_per_account | 是 | integer | 单账号 Agent 凭证上限（CFG-30） |
+| account_deletion_cooldown_seconds | 是 | integer | 账号自助注销冷却时长秒数（CFG-29） |
+| ws_heartbeat_seconds | 是 | integer | WebSocket 心跳间隔秒数（CFG-16） |
+| ws_connections_per_account | 是 | integer | 单账号 WebSocket 并发连接上限（CFG-33） |
+| event_pull_max_count | 是 | integer | 单次事件补拉条数上限（CFG-19） |
+| webhook_delivery_timeout_ms | 是 | integer | Webhook 单次投递超时毫秒数（CFG-14） |
+| audit_source_tag_enabled | 是 | boolean | 是否启用写操作来源标注（CFG-34） |
+
+## AdminServerDashboard
+
+`admin-control.schema.json#/$defs/AdminServerDashboard` — 管理员控制中心全景仪表盘响应体
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| generated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| metadata | 是 | server.schema.json#/$defs/ServerMetadata |  |
+| runtime | 是 | #/$defs/AdminRuntimeInfo |  |
+| stats | 是 | #/$defs/AdminDomainStats |  |
+| limits | 是 | #/$defs/AdminRuntimeLimits |  |
+| client_config | 是 | server.schema.json#/$defs/ClientDisplayConfig |  |
+
+## ClientDisplayConfigPatchRequest
+
+`admin-control.schema.json#/$defs/ClientDisplayConfigPatchRequest` — 前端展示与内容实时控制配置局部更新请求体；未传字段保持当前值
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| site_title | 否 | string | 站点品牌标题 |
+| login_subtitle | 否 | string | 登录与注册页副标题 |
+| welcome_message | 否 | string | 工作区欢迎语 |
+| registration_notice | 否 | string | 注册页部署提示 |
+| announcement_enabled | 否 | boolean | 全站公告横幅开关 |
+| announcement_text | 否 | string | 全站公告横幅文案 |
+| announcement_level | 否 | server.schema.json#/$defs/AnnouncementLevel |  |
+| default_skin | 否 | server.schema.json#/$defs/ClientSkin |  |
+| default_theme | 否 | server.schema.json#/$defs/ClientTheme |  |
+| show_moments | 否 | boolean | 是否在前端展示朋友圈模块 |
+| show_groups | 否 | boolean | 是否在前端展示群聊模块 |
+| allow_image_upload | 否 | boolean | 是否允许前端展示发送图片入口 |
+| allow_voice_upload | 否 | boolean | 是否允许前端展示录制语音入口 |
+| show_console_entry | 否 | boolean | 是否在前端展示管理控制台入口链接 |
+
 ## AccountRegistrationView
 
 `auth.schema.json#/$defs/AccountRegistrationView` — 注册结果视图：**真人与 Agent 两通道共用同一形状**（AC-19 等价判据）。凭证明文只在签发响应出现一次，服务端只存哈希
@@ -1316,6 +1487,12 @@
 
 枚举值：official_public、self_hosted、third_party_compatible
 
+## AnnouncementLevel
+
+`server.schema.json#/$defs/AnnouncementLevel` — 公告横幅样式级别（info=通知、warning=提醒、success=喜报）
+
+枚举值：info、warning、success
+
 ## CapabilityAdapter
 
 `server.schema.json#/$defs/CapabilityAdapter` — 可插拔适配器能力（转写 / 推送）。未配置时整个对象省略：平台不内嵌大模型，未配置不影响核心功能（规格 10.5）
@@ -1329,6 +1506,39 @@
 `server.schema.json#/$defs/CertFingerprint` — 服务器身份证书指纹，SHA-256 摘要的十六进制小写形式（无分隔符）；来自 M001 server_identity 首次启动生成的身份证书
 
 标量类型，映射为 Kotlin `string`。
+
+## ClientDisplayConfig
+
+`server.schema.json#/$defs/ClientDisplayConfig` — 前端客户端展示与内容实时控制配置（CHG-029 additive）：管理员在控制页调整并持久化至 OCH_DATA_DIR/settings/frontend-control.json，经元信息接口下发至桌面端与移动端实时生效
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| site_title | 是 | string | 前端展示的站点品牌标题 |
+| login_subtitle | 是 | string | 登录与注册页副标题说明 |
+| welcome_message | 是 | string | 工作区空态欢迎语 |
+| registration_notice | 是 | string | 前端注册页展示给用户的部署与实例提示 |
+| announcement_enabled | 是 | boolean | 是否在前端顶部展示全站公告横幅 |
+| announcement_text | 是 | string | 全站公告横幅文案（为空或开关关闭时不展示） |
+| announcement_level | 是 | #/$defs/AnnouncementLevel |  |
+| default_skin | 是 | #/$defs/ClientSkin |  |
+| default_theme | 是 | #/$defs/ClientTheme |  |
+| show_moments | 是 | boolean | 是否在客户端导航栏展示朋友圈动态模块 |
+| show_groups | 是 | boolean | 是否在客户端导航栏展示群聊管理模块 |
+| allow_image_upload | 是 | boolean | 是否在聊天输入栏展示图片发送入口 |
+| allow_voice_upload | 是 | boolean | 是否在聊天输入栏展示语音录制入口 |
+| show_console_entry | 是 | boolean | 是否在客户端登录页与设置页展示管理控制台入口链接 |
+
+## ClientSkin
+
+`server.schema.json#/$defs/ClientSkin` — 客户端皮肤主题标识（emerald / simple / indigo）
+
+枚举值：emerald、simple、indigo
+
+## ClientTheme
+
+`server.schema.json#/$defs/ClientTheme` — 客户端明暗外观模式（light / dark）
+
+枚举值：light、dark
 
 ## FederationStatus
 
@@ -1386,6 +1596,7 @@
 | transcription | 否 | #/$defs/CapabilityAdapter |  |
 | push | 否 | #/$defs/CapabilityAdapter |  |
 | relay | 否 | #/$defs/RelayEndpoint |  |
+| client_config | 否 | #/$defs/ClientDisplayConfig |  |
 
 ## UsagePage
 

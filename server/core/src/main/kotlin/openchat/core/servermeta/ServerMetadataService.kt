@@ -1,6 +1,7 @@
 package openchat.core.servermeta
 
 import openchat.contracts.model.CapabilityAdapter
+import openchat.contracts.model.ClientDisplayConfig
 import openchat.contracts.model.FederationStatus
 import openchat.contracts.model.MediaLimits
 import openchat.contracts.model.RelayEndpoint
@@ -25,6 +26,7 @@ import openchat.persistence.SqliteDatabase
 class ServerMetadataService(
     private val db: SqliteDatabase,
     private val settings: ServerMetadataSettings,
+    private val clientConfigProvider: () -> ClientDisplayConfig? = { null },
 ) {
 
     /** 读取本实例元信息（FG-01）；身份未初始化抛 [ServerIdentityUnavailableException]。 */
@@ -58,6 +60,7 @@ class ServerMetadataService(
                     "CFG-47 中继类型已启用而 CFG-48 中继地址缺失（启动期配置校验应已拦截）"
                 })
             },
+            clientConfig = clientConfigProvider(),
         )
     }
 

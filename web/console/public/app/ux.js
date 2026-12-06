@@ -37,7 +37,7 @@ const DEFAULT_PREFS = {
   soundEnabled: true,
   lockPinHash: null,
   fontSize: 'normal',
-  skin: 'emerald',
+  skin: '',
   listWidth: 292,
   recentEmojis: [],
   favoriteStickers: [],
