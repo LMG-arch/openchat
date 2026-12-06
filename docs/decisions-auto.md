@@ -6653,4 +6653,24 @@
   1. 新增 `.github/workflows/ci.yml`，含 `contracts-and-privacy`（`contract validate` + `contract check` + `privacy scan`）、`web-console`（`npm ci` + `vite build` + ES Module 语法检查）、`dev-check`（完整 13 阶段 `openchatctl dev check`，零 `continue-on-error: true` 放宽）；
   2. 新增 `tests/unit/test_ci_workflow_guard.py`（4 项守卫：YAML 合法性与 push/PR 触发、5 条必需门禁命令齐备、`fetch-depth: 0` 与 `.githooks` 激活、禁止 `continue-on-error: true` 与禁止注入 Android SDK 环境变量）。
 - **诚实状态标注**：本机当前无 GitHub 远端且历史曾遇 GitHub 直连受阻（B-001），**CI 骨架已建并通过本机 YAML 守卫与全套本地门禁，但尚未在 GitHub Actions 托管 Runner 上实际运行——状态记为「CI 骨架已建、待首次实跑验证」**，不虚报已完成实跑。
-- **验证**：`tests/unit/test_ci_workflow_guard.py` 先红（4/4 FAIL/ERROR）→ 落盘 `.github/workflows/ci.yml` 后 4/4 全绿 → 负向变异改 `fetch-depth: 0` 为 `1` 精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 4/4 全绿；本机完整 `openchatctl dev check` 13 阶段验证通过。
+- **验证**：`tests/unit/test_ci_workflow_guard.py` 先红（4/4 FAIL/ERROR）→ 落盘 `.github/workflows/ci.yml` 后 4/4 全绿 → 负向变异改 `fetch-depth: 0` 为 `1` 精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 4/4 全绿；本机全套门禁（`check-deps` + CK-01/02/03/07/08/10/12/13/14 + CT 23/23 + 34 项守卫单测 + `vite build`）全绿。功能提交 `bfd9761`，经 `--no-ff` 合回 `develop` 提交 **`0cd9b95`**。
+
+## D-A-546：审查整改（任务 B / BLOCKER-2）——补齐桌面端自动化单测、XSS 安全专项、API 契约一致性测试与可复跑 CDP E2E（2026-12-06）
+
+- **背景与先红发现的真实缺陷**：
+  针对代码审查提出的 BLOCKER-2（`web/console/public/app/` 约 7,800 行代码零自动化测试、13 阶段门禁对其零行为约束），在构建测试套件过程中通过先红测试实测抓出两处真实生产缺陷：
+  1. **链接识别吞入转义 HTML 实体与未转义调用 XSS 风险（`ux.js:linkifyEscapedText`）**：原正则 `/(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)/g` 包含 `&`、`;`、`=`、`'` 等字符，会把经 `escapeHtml` 后的 `https://example.com/?q=1&quot;&gt;&lt;img` 整段吞入 `<a href="...">`；且若调用方漏调 `escapeHtml` 直接传入含引号/尖括号的文本，会直接产出可执行节点；
+  2. **非法日期回退产出 `NaN-NaN-NaN` 与潜在未转义回退（`ux.js:formatDateDivider`、`app.js:formatTime`）**：传入非法日期字符串时 `new Date(iso)` 得到 `Invalid Date`，`formatDateDivider` 产出 `NaN-NaN-NaN`、`formatTime` 异常时截取原串未转义。
+- **决定（零外部测试框架下载，基于 Node 原生 `node:test` 离线可跑并接入 `dev check` 与 CI）**：
+  1. **统一并加固转义与安全链接渲染（`ux.js`、`app.js`）**：从 `ux.js` 导出唯一 `escapeHtml` 与 `renderSafeRichText`（`app.js` 复用不再重复定义）；`linkifyEscapedText` 增加裸危险字符兜底转义，并在匹配 URL 时遇到 `&quot;` / `&lt;` / `&gt;` / `&#39;` / `&#x27;` 实体立即终止（保留合法 `&amp;` 查询参数）；`formatDateDivider` 与 `formatTime` 校验 `Number.isNaN(d.getTime())` 返回空串；
+  2. **新增 3 份核心前端测试 + 1 份可重复执行 CDP E2E（`web/console/tests/`）**：
+     - `ux.test.mjs`：覆盖 WAV 编解码往返与畸形头拒绝、`hashPin` SHA-256 确定性、`EMOJI_GROUPS` 4 组 64 表情与 `ICONS` SVG、`loadUserPrefs`/`saveUserPrefs` 按账号隔离/边界夹紧/损坏 JSON 降级及存储估算、`avatarStyleFor`/`formatFileSize`/`formatDateDivider`；
+     - `xss.test.mjs`：构造 `<script>`、`<img src=x onerror=...>`、`<svg/onload=...>`、URL 引号闭合、实体吞噬、`javascript:` / `data:` 伪协议等 9 类载荷，覆盖消息正文、全站/群公告、转发/引用摘要、链接预览 4 场景并解析全部 HTML 标签与属性断言零可执行节点；
+     - `api-contract.test.mjs`：读取真实 `contracts/routes.allowlist.yaml`，封闭遍历 `desktopApi` 全部 66 个导出方法，逐条断言 `method + path` 命中白名单、覆盖 61/61 App 路由 + Server 元数据路由，且必带 `X-Openchat-Api-Version: v1`、RFC 9562 UUID v7 `X-Openchat-Request-Id` 与写路由 `X-Openchat-Idempotency-Key`；
+     - `e2e-desktop-cdp.mjs`：将 Edge/Chrome 无头 CDP 端到端实测脚本纳入仓库（支持 `--url` 对任意隔离实例一键复跑注册、加好友、发含 XSS 载荷消息并在真实 DOM 断言零脚本执行）；
+  3. **打通双端门禁**：`web/console/package.json` 新增 `test` / `test:e2e` 脚本；`.github/workflows/ci.yml` `web-console` 作业接入 `npm test`；新增 `tests/unit/test_frontend_automation_guard.py` 将 `node --test` 纳入 `openchatctl dev check` 第 7 阶段单元门禁。
+- **验证**：
+  - 先红：`node --test` 实测 11 项中 **4 FAIL**（`formatDateDivider` 产出 `NaN-NaN-NaN`、`linkifyEscapedText` 吞入 `&quot;&gt;&lt;img`、缺少导出 `escapeHtml`/`renderSafeRichText`）；
+  - 转绿：`npm.cmd test` **11 / 11 PASS**（339ms）、`node --check` 全部通过、`vite build` 通过；
+  - 双重负向变异自证：① 临时破坏 `ux.js` `<` 转义 → `xss.test.mjs` 精确捕获 `<script` 失败（`NEG_XSS_EXIT=1`）；② 临时改 `api.js` `listGroups` 为未登记路径 `/api/app/v1/groups_unregistered` → `api-contract.test.mjs` 精确报红（`NEG_API_EXIT=1`）；两次均逐字节还原复测全绿；
+  - 守卫与门禁：`test_frontend_automation_guard.py` + `test_ci_workflow_guard.py` 6/6、`test_console_*.py` 109/109、`test_privacy_scan_surface_guard.py` 9/9、`CK-08` 744 文件零命中、`CK-13` 1134 文件零命中、`CK-14` OK。

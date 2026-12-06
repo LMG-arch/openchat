@@ -89,6 +89,9 @@ jobs:
           node --check public/app/ux.js
           node --check public/app/app.js
 
+      - name: 运行前端自动化单测、XSS 安全专项与 API 契约一致性测试
+        run: npm test
+
   dev-check:
     name: 完整 13 阶段硬门禁（openchatctl dev check）
     runs-on: ubuntu-latest

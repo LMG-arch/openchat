@@ -345,10 +345,20 @@ export function notifyDesktop(title, body) {
   }
 }
 
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 export function formatDateDivider(iso) {
   if (!iso) return ''
   try {
     const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
     const now = new Date()
     const key = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
     const k = key(d)
@@ -357,15 +367,27 @@ export function formatDateDivider(iso) {
     if (k === key(yesterday)) return '昨天'
     return k
   } catch {
-    return String(iso).slice(0, 10)
+    return ''
   }
 }
 
 export function linkifyEscapedText(escapedHtml) {
-  return String(escapedHtml || '').replace(
-    /(https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)/g,
+  // 纵深防御：即使调用方遗漏 escapeHtml，也先兜底转义裸露的危险字符，绝不产生可执行节点。
+  const safeInput = String(escapedHtml || '')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+  // 仅识别 http/https URL，并在遇到 &quot;/&lt;/&gt;/&#39;/&#x27; 实体前立即终止，允许合法 &amp; 查询参数。
+  const urlPattern = /https?:\/\/(?:&amp;|(?!&(?:quot|lt|gt|#39|#x27);)[A-Za-z0-9\-._~:/?#[\]@!$&()*+,;=%])+/gi
+  return safeInput.replace(
+    urlPattern,
     (url) => `<a class="msg-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`,
   )
+}
+
+export function renderSafeRichText(rawText) {
+  return linkifyEscapedText(escapeHtml(rawText))
 }
 
 export function formatFileSize(bytes) {

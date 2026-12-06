@@ -17,7 +17,9 @@ import {
   downloadTextFile,
   estimateAccountStorageBytes,
   formatDateDivider,
+  escapeHtml,
   linkifyEscapedText,
+  renderSafeRichText,
   formatFileSize,
 } from '/console/app/ux.js'
 
@@ -295,14 +297,7 @@ function syncWindowTitle() {
   document.title = unreadTotal > 0 ? `(${unreadTotal}) ${siteTitle}` : siteTitle
 }
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+// escapeHtml 由 /console/app/ux.js 统一提供，确保单测与渲染路径使用唯一转义实现。
 
 function highlightKeyword(text, kw) {
   const src = String(text ?? '')
@@ -434,9 +429,10 @@ function formatTime(iso) {
   if (!iso) return ''
   try {
     const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   } catch {
-    return iso.slice(11, 16)
+    return ''
   }
 }
 
