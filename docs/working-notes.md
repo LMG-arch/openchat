@@ -14394,3 +14394,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证与门禁**：`npm run build` + `gradle :server:jvm:jar` 重打包通过；`18099` 隔离实例经 Edge CDP 端到端实测通全部新功能及 5 组新路由（`ok: true`、`newApisHit: true`、`consoleErrors: 0`、`pageExceptions: 0`、`badHttp: 0`），并审查四场景截图排版零遮挡，临时目录已清理；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` **997 / 0**、`[9/13]` **23 / 0**、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。
 - **D-A-541 合并哈希补记**：`feature/T-P8-08-d-a541-hula-feature-migration` 经 `--no-ff` 合回 `develop`，合并提交 **`b414bab`**（功能与契约迁入 `55d1b71`、文档与验证记录 `5b92543`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-542 实测交接：服务器全景控制中心与前端展示实时控制（2026-12-06）
+
+- **契约先行与后端能力（`CHG-029`，版本维持 `0.1.0`）**：
+  - 扩展 `contracts/schemas/server.schema.json` 新增 `ClientDisplayConfig`（`site_title` / `login_subtitle` / `welcome_message` / `registration_notice` / `announcement_*` / `default_{skin,theme}` / `show_{moments,groups,console_entry}` / `allow_{image,voice}_upload`）并作为可选字段挂入 `ServerMetadata.client_config`；新建 `admin-control.schema.json`，在 `openchat.admin.v1.yaml` 与 `routes.allowlist.yaml` 新增 5 条仅管理员令牌可达的管理面路由（`GET /server/dashboard`、`GET/PATCH /server/client-config`、`GET /accounts`、`GET /audit/logs`），同步 160 个契约生成物、5 份 18 项接口文档、`docs/api/index.md`（142 份）及 4 个 `admin` CLI 命令；
+  - 后端实现 `FrontendControlStore.kt`（原子持久化至 `OCH_DATA_DIR/settings/frontend-control.json`，零数据库迁移）、扩展 `ServerMetadataService.kt`、实现 `AdminControlRoutes.kt` 并接入 `Main.kt`，严格守住 H08 鉴权隔离与脱密输出边界。
+- **Web 控制台与桌面客户端实时联动**：
+  - 升级 `web/console/src/`（`App.vue` + 5 大页面 + `useAdminSession.js` + `adminControl.js` + `AdminLoginPrompt.vue`），共享管理员会话，提供 JVM/OS/CPU/磁盘实时监控、全站业务 KPI 格点、前端展示与公告实时控制编辑+预览、全站脱密账号分页检索与 `api_request` 操作审计日志查询（完整保留 `ModerationPage.vue` 既有守卫结构）；
+  - 升级 `web/console/public/app/{ux.js,app.css,app.js}` 读取 `metadata.client_config`，实现顶部公告横幅、站点文案/外观默认继承与功能模块显隐控制，并在轮询中每 6 轮增量刷新热生效。
+- **验证与门禁**：`AdminControlRoutesTest` / `GovernanceTest` / `ServerMetadataTest` 全部通过；14 个控制台守卫 109/109 通过；`npm run build` + `gradle :server:jvm:jar` 后在 `18100` 隔离实例经 Edge CDP 完成四场景闭环实测与截图审查（`consoleErrors=0`、`pageExceptions=0`、`badResponses=[]`），临时目录已删净；`python -m openchatctl dev check` **ALL 13 STAGES GREEN**（unit **997 / 0**、CT **23 / 0**、142 路由同步、`CK-08` 742 文件零命中、`CK-13` 1104 文件零命中、`CK-14` OK）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
