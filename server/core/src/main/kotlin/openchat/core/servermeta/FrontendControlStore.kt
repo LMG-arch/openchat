@@ -4,6 +4,7 @@ import openchat.contracts.OpenchatJson
 import openchat.contracts.model.AnnouncementLevel
 import openchat.contracts.model.ClientDisplayConfig
 import openchat.contracts.model.ClientDisplayConfigPatchRequest
+import openchat.contracts.model.ClientFontSize
 import openchat.contracts.model.ClientSkin
 import openchat.contracts.model.ClientTheme
 import java.nio.file.Files
@@ -112,21 +113,94 @@ class FrontendControlStore(
             next = next.copy(showConsoleEntry = v)
             changedFields.add("show_console_entry")
         }
+        request.maintenanceMode?.let { v ->
+            next = next.copy(maintenanceMode = v)
+            changedFields.add("maintenance_mode")
+        }
+        request.maintenanceMessage?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.length > 300) {
+                throw FrontendControlValidationException("maintenance_message 长度不能超过 300（OCH-1007）")
+            }
+            next = next.copy(maintenanceMessage = trimmed)
+            changedFields.add("maintenance_message")
+        }
+        request.allowRegistration?.let { v ->
+            next = next.copy(allowRegistration = v)
+            changedFields.add("allow_registration")
+        }
+        request.showContacts?.let { v ->
+            next = next.copy(showContacts = v)
+            changedFields.add("show_contacts")
+        }
+        request.showQuickReplies?.let { v ->
+            next = next.copy(showQuickReplies = v)
+            changedFields.add("show_quick_replies")
+        }
+        request.showStickers?.let { v ->
+            next = next.copy(showStickers = v)
+            changedFields.add("show_stickers")
+        }
+        request.allowMessageExport?.let { v ->
+            next = next.copy(allowMessageExport = v)
+            changedFields.add("allow_message_export")
+        }
+        request.defaultFontSize?.let { size ->
+            next = next.copy(defaultFontSize = size)
+            changedFields.add("default_font_size")
+        }
+        request.customFooterText?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.length > 160) {
+                throw FrontendControlValidationException("custom_footer_text 长度不能超过 160（OCH-1007）")
+            }
+            next = next.copy(customFooterText = trimmed)
+            changedFields.add("custom_footer_text")
+        }
+        request.presetQuickReplies?.let { rawList ->
+            val cleaned = rawList.map { it.trim() }
+            if (cleaned.size > 20) {
+                throw FrontendControlValidationException("preset_quick_replies 最多允许 20 条（OCH-1007）")
+            }
+            for (item in cleaned) {
+                if (item.isEmpty() || item.length > 80) {
+                    throw FrontendControlValidationException("每条 preset_quick_replies 长度必须在 1 到 80 之间（OCH-1007）")
+                }
+            }
+            next = next.copy(presetQuickReplies = cleaned)
+            changedFields.add("preset_quick_replies")
+        }
 
-        writeAtomically(next)
-        cached = next
-        next to changedFields
+        val normalized = normalize(next)
+        writeAtomically(normalized)
+        cached = normalized
+        normalized to changedFields
     }
 
     private fun loadOrDefault(): ClientDisplayConfig {
         if (!Files.exists(filePath)) return defaults
         return try {
             val raw = Files.readString(filePath, Charsets.UTF_8)
-            OpenchatJson.decodeFromString(ClientDisplayConfig.serializer(), raw)
+            val decoded = OpenchatJson.decodeFromString(ClientDisplayConfig.serializer(), raw)
+            normalize(decoded)
         } catch (_: Exception) {
             defaults
         }
     }
+
+    /** 兼容旧版 settings/frontend-control.json：缺失 CHG-030 可选字段时自动回落至安全默认值。 */
+    private fun normalize(raw: ClientDisplayConfig): ClientDisplayConfig = raw.copy(
+        maintenanceMode = raw.maintenanceMode ?: false,
+        maintenanceMessage = raw.maintenanceMessage ?: "",
+        allowRegistration = raw.allowRegistration ?: true,
+        showContacts = raw.showContacts ?: true,
+        showQuickReplies = raw.showQuickReplies ?: true,
+        showStickers = raw.showStickers ?: true,
+        allowMessageExport = raw.allowMessageExport ?: true,
+        defaultFontSize = raw.defaultFontSize ?: ClientFontSize.NORMAL,
+        customFooterText = raw.customFooterText ?: "",
+        presetQuickReplies = raw.presetQuickReplies.take(20),
+    )
 
     private fun writeAtomically(config: ClientDisplayConfig) {
         val parent = filePath.parent
@@ -157,6 +231,16 @@ class FrontendControlStore(
             allowImageUpload = true,
             allowVoiceUpload = true,
             showConsoleEntry = true,
+            maintenanceMode = false,
+            maintenanceMessage = "",
+            allowRegistration = true,
+            showContacts = true,
+            showQuickReplies = true,
+            showStickers = true,
+            allowMessageExport = true,
+            defaultFontSize = ClientFontSize.NORMAL,
+            customFooterText = "",
+            presetQuickReplies = emptyList(),
         )
     }
 }

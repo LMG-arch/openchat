@@ -5,6 +5,7 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -61,6 +62,9 @@ import openchat.persistence.DataRoot
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
+import openchat.registration.InviteInvalidException
+import openchat.registration.RegistrationInviteService
+import openchat.registration.VerificationMethod
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -268,6 +272,9 @@ class AdminControlRoutesTest {
                         adminAuth = adminAuth,
                         metadataService = metadataService,
                         frontendControl = frontendControl,
+                        deviceSessions = sessions,
+                        agentCredentials = credentials,
+                        registrationInvites = RegistrationInviteService(db),
                         runtimeLimits = limits,
                         logLevel = "info",
                         startedAt = startedAt,
@@ -303,6 +310,9 @@ class AdminControlRoutesTest {
             "/api/admin/v1/server/dashboard",
             "/api/admin/v1/server/client-config",
             "/api/admin/v1/accounts",
+            "/api/admin/v1/accounts/${h.humanId}/sessions",
+            "/api/admin/v1/groups",
+            "/api/admin/v1/registration/invites",
             "/api/admin/v1/audit/logs",
         )
         for (path in paths) {
@@ -488,5 +498,202 @@ class AdminControlRoutesTest {
         auditItems.any {
             it.jsonObject["endpoint"]!!.jsonPrimitive.content == "PATCH /api/admin/v1/server/client-config"
         } shouldBe true
+    }
+
+    @Test
+    fun `dashboard daily trends returns seven utc days and phase2 controls persist`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val tooManyReplies = (1..21).joinToString(",") { "\"模板$it\"" }
+        val overLimitPatch = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"preset_quick_replies":[$tooManyReplies]}""")
+        }
+        overLimitPatch.status shouldBe HttpStatusCode.UnprocessableEntity
+
+        val phase2Patch = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"maintenance_mode":true,"maintenance_message":"例行备份中","allow_registration":false,"show_contacts":false,"show_quick_replies":true,"show_stickers":false,"allow_message_export":false,"default_font_size":"large","custom_footer_text":"星语私部署测试站","preset_quick_replies":["已收到","请稍候"]}""",
+            )
+        }
+        phase2Patch.status shouldBe HttpStatusCode.OK
+
+        val metaResp = client.get("/api/server/v1/metadata") {
+            header("X-Openchat-Api-Version", "v1")
+        }
+        metaResp.status shouldBe HttpStatusCode.OK
+        val cfg = Json.parseToJsonElement(metaResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["client_config"]!!.jsonObject
+        cfg["maintenance_mode"]!!.jsonPrimitive.boolean shouldBe true
+        cfg["maintenance_message"]!!.jsonPrimitive.content shouldBe "例行备份中"
+        cfg["allow_registration"]!!.jsonPrimitive.boolean shouldBe false
+        cfg["show_contacts"]!!.jsonPrimitive.boolean shouldBe false
+        cfg["show_stickers"]!!.jsonPrimitive.boolean shouldBe false
+        cfg["allow_message_export"]!!.jsonPrimitive.boolean shouldBe false
+        cfg["default_font_size"]!!.jsonPrimitive.content shouldBe "large"
+        cfg["custom_footer_text"]!!.jsonPrimitive.content shouldBe "星语私部署测试站"
+        cfg["preset_quick_replies"]!!.jsonArray shouldHaveSize 2
+
+        val dashResp = client.get("/api/admin/v1/server/dashboard") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        dashResp.status shouldBe HttpStatusCode.OK
+        val trends = Json.parseToJsonElement(dashResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["daily_trends"]!!.jsonArray
+        trends shouldHaveSize 7
+        val today = trends.last().jsonObject
+        today["new_accounts"]!!.jsonPrimitive.int shouldBe 3
+        today["new_messages"]!!.jsonPrimitive.int shouldBe 1
+        today["new_moments"]!!.jsonPrimitive.int shouldBe 1
+        (today["api_requests"]!!.jsonPrimitive.int >= 2) shouldBe true
+    }
+
+    @Test
+    fun `groups endpoint supports search status filter pagination and omits message text`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val forbiddenByHuman = client.get("/api/admin/v1/groups") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer ${h.humanToken}")
+        }
+        forbiddenByHuman.status shouldBe HttpStatusCode.Unauthorized
+
+        val listResp = client.get("/api/admin/v1/groups?q=内测&status=active") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        listResp.status shouldBe HttpStatusCode.OK
+        val bodyText = listResp.bodyAsText()
+        bodyText shouldNotContain "你好星语控制中心"
+        val data = Json.parseToJsonElement(bodyText).jsonObject["data"]!!.jsonObject
+        data["total_count"]!!.jsonPrimitive.int shouldBe 1
+        val item = data["items"]!!.jsonArray[0].jsonObject
+        item["name"]!!.jsonPrimitive.content shouldBe "星语内测群"
+        item["active_member_count"]!!.jsonPrimitive.int shouldBe 2
+        item["created_by_display_name"]!!.jsonPrimitive.content shouldBe "测试真人小星"
+    }
+
+    @Test
+    fun `account sessions detail and revoke all immediately invalidate sessions and credentials`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val unauthRevoke = client.post("/api/admin/v1/accounts/${h.humanId}/revoke-all") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer ${h.agentToken}")
+        }
+        unauthRevoke.status shouldBe HttpStatusCode.Unauthorized
+
+        val humanDetailResp = client.get("/api/admin/v1/accounts/${h.humanId}/sessions") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        humanDetailResp.status shouldBe HttpStatusCode.OK
+        val humanDetailText = humanDetailResp.bodyAsText()
+        humanDetailText shouldNotContain h.humanToken
+        val humanSessions = Json.parseToJsonElement(humanDetailText).jsonObject["data"]!!
+            .jsonObject["device_sessions"]!!.jsonArray
+        humanSessions shouldHaveSize 1
+        humanSessions[0].jsonObject["status"]!!.jsonPrimitive.content shouldBe "active"
+
+        val revokeHuman = client.post("/api/admin/v1/accounts/${h.humanId}/revoke-all") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        revokeHuman.status shouldBe HttpStatusCode.OK
+        Json.parseToJsonElement(revokeHuman.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["revoked_sessions"]!!.jsonPrimitive.int shouldBe 1
+
+        // 幂等重复调用返回 0，且原设备访问令牌已被立即吊销
+        val revokeHumanAgain = client.post("/api/admin/v1/accounts/${h.humanId}/revoke-all") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        revokeHumanAgain.status shouldBe HttpStatusCode.OK
+        Json.parseToJsonElement(revokeHumanAgain.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["revoked_sessions"]!!.jsonPrimitive.int shouldBe 0
+        kotlin.runCatching { h.sessions.verifyAccessToken(h.humanToken) }.isFailure shouldBe true
+
+        val revokeAi = client.post("/api/admin/v1/accounts/${h.aiId}/revoke-all") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        revokeAi.status shouldBe HttpStatusCode.OK
+        Json.parseToJsonElement(revokeAi.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["revoked_credentials"]!!.jsonPrimitive.int shouldBe 1
+        kotlin.runCatching { h.credentials.verify(h.agentToken) }.isFailure shouldBe true
+    }
+
+    @Test
+    fun `registration invites issue list and revoke lifecycle enforces H08 and redaction`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val unauthIssue = client.post("/api/admin/v1/registration/invites") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer ${h.humanToken}")
+            contentType(ContentType.Application.Json)
+            setBody("""{"max_uses":2}""")
+        }
+        unauthIssue.status shouldBe HttpStatusCode.Unauthorized
+
+        val issueResp = client.post("/api/admin/v1/registration/invites") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"max_uses":3,"ttl_seconds":3600}""")
+        }
+        issueResp.status shouldBe HttpStatusCode.OK
+        val issued = Json.parseToJsonElement(issueResp.bodyAsText()).jsonObject["data"]!!.jsonObject
+        val plainCode = issued["code"]!!.jsonPrimitive.content
+        val inviteId = issued["invite"]!!.jsonObject["invite_id"]!!.jsonPrimitive.content
+        issued["invite"]!!.jsonObject["remaining_uses"]!!.jsonPrimitive.int shouldBe 3
+
+        val listResp = client.get("/api/admin/v1/registration/invites?status=active") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        listResp.status shouldBe HttpStatusCode.OK
+        val listText = listResp.bodyAsText()
+        listText shouldNotContain plainCode
+        val inviteItems = Json.parseToJsonElement(listText).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray
+        inviteItems shouldHaveSize 1
+        inviteItems[0].jsonObject["invite_id"]!!.jsonPrimitive.content shouldBe inviteId
+
+        val revokeResp = client.delete("/api/admin/v1/registration/invites/$inviteId") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        revokeResp.status shouldBe HttpStatusCode.OK
+        Json.parseToJsonElement(revokeResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["status"]!!.jsonPrimitive.content shouldBe "revoked"
+
+        // 吊销后即时失效，无法被消费
+        val inviteSvc = RegistrationInviteService(h.db)
+        kotlin.runCatching {
+            inviteSvc.consume(plainCode, VerificationMethod.INVITE_CODE, UtcClock.now())
+        }.exceptionOrNull()!!::class shouldBe InviteInvalidException::class
     }
 }
