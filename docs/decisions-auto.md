@@ -6710,4 +6710,23 @@
 - **实施与守卫**：
   1. 在 `docs/compatibility-0.1.0.md` 新增第 1.1 节「0.1.0 基线之后追加的 additive 变更清单」，逐条列明 `CHG-028`、`CHG-029`、`CHG-030` 的日期、路由/模型/生成物增量（135 → 148 路由，144 → 176 生成物）及版本维持口径；
   2. 在 `tests/unit/test_final_release_docs.py` 新增 `test_post_baseline_additive_changes_are_disclosed` 机械守卫，保证后续任何基线后 `CHG-*` 增量若未同步登记到 `docs/compatibility-0.1.0.md` 即判红。
-- **验证**：先红 1 FAIL → 补全文档后 `test_final_release_docs.py` **15 / 15 PASS** → 负向变异移除 `CHG-030` 登记行精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 15/15 PASS；`CK-13`、`CK-14` 全绿。
+- **验证**：先红 1 FAIL → 补全文档后 `test_final_release_docs.py` **15 / 15 PASS** → 负向变异移除 `CHG-030` 登记行精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 15/15 PASS；`CK-13`、`CK-14` 全绿。功能提交 `f61d6ef`，经 `--no-ff` 合回 `develop` 提交 **`bdc9aea`**。
+
+## D-A-550：审查整改（任务 G / SUGGESTION-4）——KI-018 剩余运维配置接线（4 项真实接线，收窄至 3 项无 0.1.0 域表配置）（2026-12-06）
+
+- **背景与实核裁决**：
+  KI-018 剩余 7 项未接线配置变量中，逐项实核其运行期执行面后明确区分：
+  - **4 项有真实运行期消费面**（零新增错误码、零契约变更、零数据库迁移，立即全部真实接线）：
+    1. `OCH_API_REQUEST_TIMEOUT_MS`（CFG-15）：在 `OchRuntimeConfig` 校验为必填正整数（ms），装配期注入 Netty `requestReadTimeoutSeconds`/`responseWriteTimeoutSeconds`，并在 `ApiRequestTimeoutPlugin.kt` 为全部 `/api/` REST 路由安装协程 `withTimeout(timeoutMs)`（跳过 `/ws/` 长连接与 `/console/` 静态资源），超时取消并返回已登记可重试错误码 `503 OCH-7004`；
+    2. `OCH_EVENT_RETENTION_DAYS`（CFG-17）+ `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT`（CFG-18）：在 `OchRuntimeConfig` 校验为必填正整数，构建 `EventRetentionPolicy` 注入 `EventService` 与 `AgentEventPullService`；严格遵守 `M023_event` 不可变触发器（零 DELETE），在读/补拉路径实时按「天数窗口」与「单账号保留条数上限」谁先到按谁生效计算有效下界，当调用方游标落入淘汰窗口时抛 `EventCursorExpiredException`（映射已登记 `OCH-4004`）；
+    3. `OCH_LOG_PRIVACY_RETENTION_DAYS`（CFG-57）：在 `OchRuntimeConfig` 校验为必填正整数，新增 `ApiRequestRetentionCleaner.kt` 清理过期 `api_request` 审计行；在 `Main.kt` 启动即执行一次清理并挂入每小时后台守护线程（订阅 `ApplicationStopped` 优雅释放）。
+  - **3 项在 v0.1.0 无对应业务域表与接口**（`OCH_ACCOUNT_DND_DEFAULT_WINDOW` CFG-20、`OCH_ACCOUNT_DND_TIMEZONE_SOURCE` CFG-21、`OCH_ACCOUNT_PROACTIVE_SWITCH_DEFAULT` CFG-22）：若强行读取而无业务消费者即属空桩实现，若私自建表/加接口又违背白名单硬门禁，故**诚实保留在 `tests/unit/test_config_usage_guard.py` 的 `UNWIRED` 双向封闭快照中**（KI-018 由剩余 7 项收窄至 3 项，计划随 0.2.0 对应功能域立项落地）。
+- **同步工程排查**：
+  1. 同步更新 `deploy/windows/start-local.ps1` 与 7 份测试 env 夹具，显式提供 4 项新接线的必填配置默认值；
+  2. 排查并修复 D-A-536 遗留的 Gradle 编译隐雷：自包含可执行 fat jar（`openchat-server.jar` / `openchat-relay-server.jar`）进入 `:server:jvm` 编译类路径时遮蔽独立 `kotlinx-serialization-core` 的 `MANIFEST.MF` 版本元数据，引发 `compileTestKotlin` 序列化版本冲突；在 `server/jvm/build.gradle.kts` 通过 `tasks.withType<KotlinCompile>` 通用排除 `openchat-*-server.jar`（不新增任何 `relay` 文本引用，严格通过 `OfficialRelayOptionalTest` 守卫）；
+  3. 随着 `ApiRequestTimeoutPlugin` 真实抛出已登记可重试码 `OCH-7004`，双向守卫 `tests/unit/test_error_code_guard.py` 精确提示将其从 `UNREACHABLE` 快照移除，同步更新使 `OCH-7004` 归位为真实可达错误码。
+- **验证**：
+  - 先红：`test_config_usage_guard.py` 移除 4 项前运行 2 FAIL；
+  - 转绿：`OchRuntimeConfigTest`（新增 CFG-15 超时 `503 OCH-7004`、CFG-17/18 事件保留筛选与过期游标 `OCH-4004`、CFG-57 `api_request` 过期清理 3 项真实运行期判据，23/23 PASSED）、`ServerRuntimeTest`（6/6）、`VersionCompatibilityTest`（5/5）及**全量 `gradle test`（含 `OfficialRelayOptionalTest`）`BUILD SUCCESSFUL` 零失败**；
+  - 双重负向变异自证：① 临时移除 `ApiRequestTimeoutPlugin.kt` 的 `withTimeout(timeoutMs)` → `OchRuntimeConfigTest` 精确失败（`NEG_JVM_TIMEOUT_EXIT=1`），逐字节还原；② 临时将 `OCH_API_REQUEST_TIMEOUT_MS` 放回 `test_config_usage_guard.py` 的 `UNWIRED` 快照 → `test_unwired_snapshot_has_no_stale_entries` 精确失败（`NEG_GUARD_EXIT=1`），还原复测 **5 / 5 OK**；
+  - 终态全仓门禁：完整 `openchatctl dev check` **ALL 13 STAGES GREEN（`EXIT=0`）**——unit **1007 / 0**（含 JVM 全模块与前端 11/11）、CT **23 / 0**（176 生成物逐字节复现）、`CK-10` 148 路由 / 72 CLI、`CK-08` 747 代码文件零命中 + 前端 AST lint 3 文件 8 规则清零、`CK-13` 1138 文件零命中、`CK-14` OK。

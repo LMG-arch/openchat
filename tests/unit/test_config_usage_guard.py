@@ -64,19 +64,6 @@ UNWIRED = {
         "稳定服务器 ID 由身份引导（T-P1-07 ServerIdentityBootstrap）在首次启动时生成并持久化，"
         "后续从数据库 / 身份文件读取；按设计不由环境变量覆盖，避免运维误改导致服务器身份漂移。",
     ),
-    "OCH_API_REQUEST_TIMEOUT_MS": (
-        "not-wired",
-        "HTTP 请求超时沿用 Ktor / JDK 客户端默认值，无读取点；运维按附录 I 设置后静默无效（KI-018）。",
-    ),
-    "OCH_EVENT_RETENTION_DAYS": (
-        "not-wired",
-        "事件保留期清理任务尚未实现（D-A-044 明确「保留期随清理任务统一处理」），"
-        "事件表只增不删；运维设置后静默无效（KI-018）。",
-    ),
-    "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT": (
-        "not-wired",
-        "同 OCH_EVENT_RETENTION_DAYS：按账号事件条数上限依赖未实现的清理任务；运维设置后静默无效（KI-018）。",
-    ),
     "OCH_ACCOUNT_DND_DEFAULT_WINDOW": (
         "not-wired",
         "账号免打扰窗口在 v0.1.0 无实现面（无 DND 域服务与存储），仅有字典与示例声明；运维设置后静默无效（KI-018）。",
@@ -98,10 +85,6 @@ UNWIRED = {
         "api-parameter",
         "同一语义已实现为 `RestoreOptions.preRestoreCopies`（默认 1，构造即校验 ≥1，D-A-153），"
         "由调用方显式传入；不读环境变量。",
-    ),
-    "OCH_LOG_PRIVACY_RETENTION_DAYS": (
-        "not-wired",
-        "日志脱密保留期无清理作业实现（v0.1.0 无日志保留任务）；运维设置后静默无效（KI-018）。",
     ),
 }
 

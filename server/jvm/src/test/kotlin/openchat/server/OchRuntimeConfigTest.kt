@@ -2,7 +2,36 @@ package openchat.server
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import openchat.contracts.error.OchErrorCode
+import openchat.contracts.event.EventType
+import openchat.contracts.model.Source
+import openchat.core.account.AccountService
+import openchat.core.account.ActorType
+import openchat.core.account.RegisterChannel
+import openchat.core.event.AgentEventPullService
+import openchat.core.event.EventCursorExpiredException
+import openchat.core.event.EventRetentionPolicy
+import openchat.core.event.EventService
+import openchat.core.infra.ApiRequestAuditWriter
+import openchat.core.infra.ApiRequestRetentionCleaner
+import openchat.persistence.DataRoot
+import openchat.persistence.SqliteDatabase
+import openchat.persistence.UuidV7
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * 运行时配置装配测试（T-P1-07 / 附录 I / 规格 I.3）：
@@ -47,6 +76,11 @@ class OchRuntimeConfigTest {
         "OCH_GROUP_MAX_MEMBERS" to "100",
         "OCH_GROUP_MAX_PER_ACCOUNT" to "50",
         "OCH_LOG_LEVEL" to "info",
+        // CFG-15 / CFG-17 / CFG-18 / CFG-57（KI-018 接线 / D-A-550）：接口超时、事件保留窗口与隐私审计保留期
+        "OCH_API_REQUEST_TIMEOUT_MS" to "15000",
+        "OCH_EVENT_RETENTION_DAYS" to "7",
+        "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT" to "10000",
+        "OCH_LOG_PRIVACY_RETENTION_DAYS" to "30",
     )
 
     private fun env(name: String): String? = fullEnv[name]
@@ -80,6 +114,11 @@ class OchRuntimeConfigTest {
         config.groupMaxMembers shouldBe 100
         config.groupMaxPerAccount shouldBe 50
         config.logLevel shouldBe openchat.core.obs.OpenchatLogLevel.INFO
+        // KI-018 / D-A-550：超时与保留窗口配置真实装配
+        config.apiRequestTimeoutMs shouldBe 15_000L
+        config.eventRetentionDays shouldBe 7
+        config.eventRetentionMaxPerAccount shouldBe 10_000
+        config.logPrivacyRetentionDays shouldBe 30
     }
 
     @Test
@@ -265,6 +304,8 @@ class OchRuntimeConfigTest {
             "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
             "OCH_PASSWORD_HASH_PARAMS", "OCH_SESSION_EXPIRES_SECONDS", "OCH_CREDENTIAL_MAX_PER_ACCOUNT",
             "OCH_GROUP_MAX_MEMBERS", "OCH_GROUP_MAX_PER_ACCOUNT", "OCH_LOG_LEVEL",
+            "OCH_API_REQUEST_TIMEOUT_MS", "OCH_EVENT_RETENTION_DAYS",
+            "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT", "OCH_LOG_PRIVACY_RETENTION_DAYS",
         ).forEach { name ->
             require(message.contains(name)) { "应点名 $name，实际:\n$message" }
         }
@@ -388,5 +429,122 @@ class OchRuntimeConfigTest {
             OchRuntimeConfig.fromEnv { if (it == "OCH_PUSH_CREDENTIAL_ENV") "OCH_TEST_PUSH_CREDENTIAL" else env(it) }
         }
         halfConfigured.message!!.contains("OCH_PUSH_CREDENTIAL_ENV")
+    }
+
+    @Test
+    fun `api request timeout cfg 15 cancels slow api handler with OCH-7004 while allowing fast requests`() = testApplication {
+        application {
+            installApiRequestTimeout(timeoutMs = 50L)
+            routing {
+                get("/api/test/fast") { call.respondText("ok") }
+                get("/api/test/slow") {
+                    delay(300L)
+                    call.respondText("too-late")
+                }
+            }
+        }
+        val client = createClient { }
+
+        val fast = client.get("/api/test/fast")
+        fast.status shouldBe HttpStatusCode.OK
+        fast.bodyAsText() shouldBe "ok"
+
+        val slow = client.get("/api/test/slow")
+        slow.status shouldBe HttpStatusCode.ServiceUnavailable
+        val err = Json.parseToJsonElement(slow.bodyAsText()).jsonObject["error"]!!.jsonObject
+        err["code"]!!.jsonPrimitive.content shouldBe "OCH-7004"
+        err["retryable"]!!.jsonPrimitive.boolean shouldBe true
+    }
+
+    @Test
+    fun `event retention cfg 17 and cfg 18 filter expired events and reject stale cursor with OCH-4004`() {
+        val dir = Path.of("build", "test-data", "evret-${System.nanoTime()}").toAbsolutePath()
+        Files.createDirectories(dir)
+        val db = SqliteDatabase.open(DataRoot.of(dir, resolvedFrom = "test"))
+        try {
+            val baseTime = "2026-12-06T12:00:00.000Z"
+            val oldTime = "2026-11-20T12:00:00.000Z" // 超出 7 天保留窗
+            db.connection.prepareStatement(
+                "INSERT INTO server_identity (id, server_id, identity_public_key, cert_fingerprint, " +
+                    "status, created_at, updated_at) VALUES (1, ?, 'pub', " +
+                    "'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'active', ?, ?)",
+            ).use { st ->
+                st.setString(1, UuidV7.generate())
+                st.setString(2, oldTime)
+                st.setString(3, oldTime)
+                st.executeUpdate()
+            }
+            val accId = AccountService(db).create(ActorType.AI, RegisterChannel.AGENT, "事件测试账号").accountId
+            val svc = EventService(db, EventRetentionPolicy(retentionDays = 7, maxPerAccount = 2))
+            val pull = AgentEventPullService(svc, pullMaxCount = 50)
+
+            val seqs = mutableListOf<Long>()
+            db.transaction { conn ->
+                // 写入 1 条超过 7 天的旧事件 + 3 条当天事件（maxPerAccount=2，因此前 2 条都应被淘汰）
+                seqs += svc.append(conn, EventType.AGENT_RECOVERED, accId, Source.AGENT, "account", accId, listOf(accId), now = oldTime).first().serverSeq
+                seqs += svc.append(conn, EventType.AGENT_RECOVERED, accId, Source.AGENT, "account", accId, listOf(accId), now = baseTime).first().serverSeq
+                seqs += svc.append(conn, EventType.AGENT_RECOVERED, accId, Source.AGENT, "account", accId, listOf(accId), now = baseTime).first().serverSeq
+                seqs += svc.append(conn, EventType.AGENT_RECOVERED, accId, Source.AGENT, "account", accId, listOf(accId), now = baseTime).first().serverSeq
+            }
+
+            // 从 0 补拉仅返回保留窗口内的最新 2 条（seqs[2], seqs[3]）
+            val page = pull.pull(accId, afterServerSeq = 0L, now = baseTime)
+            page.events.map { it.serverSeq } shouldBe listOf(seqs[2], seqs[3])
+
+            // 携带已落入淘汰窗的旧游标 seqs[0] → 必须抛出 OCH-4004，禁止伪装成完整历史
+            val expired = shouldThrow<EventCursorExpiredException> {
+                pull.pull(accId, afterServerSeq = seqs[0], now = baseTime)
+            }
+            expired.errorCode shouldBe OchErrorCode.OCH_4004
+        } finally {
+            db.close()
+            Files.walk(dir).use { s -> s.sorted(java.util.Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        }
+    }
+
+    @Test
+    fun `log privacy retention cfg 57 purges expired api_request rows while keeping recent rows`() {
+        val dir = Path.of("build", "test-data", "logret-${System.nanoTime()}").toAbsolutePath()
+        Files.createDirectories(dir)
+        val db = SqliteDatabase.open(DataRoot.of(dir, resolvedFrom = "test"))
+        try {
+            val now = "2026-12-06T12:00:00.000Z"
+            val expiredAt = "2026-11-01T12:00:00.000Z" // 35 天前，超 30 天保留窗
+            val recentAt = "2026-12-05T12:00:00.000Z"  // 1 天前，窗口内
+            val writer = ApiRequestAuditWriter()
+            val oldId = UuidV7.generate()
+            val newId = UuidV7.generate()
+            db.transaction { conn ->
+                writer.record(
+                    conn,
+                    ApiRequestAuditWriter.Record(
+                        requestId = oldId, accountId = null, credentialId = null, source = Source.APP,
+                        endpoint = "POST /api/app/v1/messages", result = "ok", idempotencyKey = "k-old",
+                        serverSeq = null, client = null, paramFields = emptyList(), paramsDigest = "00".repeat(32),
+                        occurredAt = expiredAt,
+                    ),
+                )
+                writer.record(
+                    conn,
+                    ApiRequestAuditWriter.Record(
+                        requestId = newId, accountId = null, credentialId = null, source = Source.APP,
+                        endpoint = "POST /api/app/v1/messages", result = "ok", idempotencyKey = "k-new",
+                        serverSeq = null, client = null, paramFields = emptyList(), paramsDigest = "11".repeat(32),
+                        occurredAt = recentAt,
+                    ),
+                )
+            }
+            val cleaner = ApiRequestRetentionCleaner(db, retentionDays = 30)
+            cleaner.purgeExpired(now) shouldBe 1
+
+            val remaining = mutableListOf<String>()
+            db.connection.prepareStatement("SELECT request_id FROM api_request").use { st ->
+                st.executeQuery().use { rs -> while (rs.next()) remaining.add(rs.getString(1)) }
+            }
+            remaining shouldBe listOf(newId)
+        } finally {
+            db.close()
+            Files.walk(dir).use { s -> s.sorted(java.util.Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        }
     }
 }

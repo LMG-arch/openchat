@@ -66,8 +66,14 @@ data class OchRuntimeConfig(
     val recallWindowSeconds: Long,
     /** CFG-14 Webhook 单次投递超时（毫秒）；传输层整体超时，禁止不限时等待（规格 I.6）。 */
     val webhookDeliveryTimeoutMs: Long,
+    /** CFG-15 `OCH_API_REQUEST_TIMEOUT_MS` 业务接口超时（毫秒）；REST 服务端处理上限（KI-018 / D-A-550）。 */
+    val apiRequestTimeoutMs: Long,
     /** CFG-16 WebSocket 心跳间隔（秒）；RFC 6455 ping/pong 节奏，禁止零值（规格 I.6）。 */
     val wsHeartbeatSeconds: Long,
+    /** CFG-17 `OCH_EVENT_RETENTION_DAYS` 离线事件保留天数（天，先到者生效，KI-018 / D-A-550）。 */
+    val eventRetentionDays: Int,
+    /** CFG-18 `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT` 每账号离线事件最大保留条数（KI-018 / D-A-550）。 */
+    val eventRetentionMaxPerAccount: Int,
     /** CFG-29 账号注销冷却时长（秒，19.2 冻结值 86400）；申请时快照，禁止 0 跳过冷却。 */
     val accountDeletionCooldownSeconds: Long,
     /** CFG-19 单次事件补拉上限（条，19.2 冻结值 200）；显式超限 OCH-5005 不静默截断。 */
@@ -107,6 +113,8 @@ data class OchRuntimeConfig(
      * 未登记取值即启动失败并列出可用值，**禁止用「全量调试」兜底**。
      */
     val logLevel: openchat.core.obs.OpenchatLogLevel,
+    /** CFG-57 `OCH_LOG_PRIVACY_RETENTION_DAYS` 脱密审计日志保留天数（正整数，KI-018 / D-A-550）。 */
+    val logPrivacyRetentionDays: Int,
 ) {
     companion object {
 
@@ -223,8 +231,14 @@ data class OchRuntimeConfig(
                 "OCH_MESSAGE_RECALL_WINDOW_SECONDS", required("OCH_MESSAGE_RECALL_WINDOW_SECONDS"))
             val webhookDeliveryTimeoutMs = requirePositive(
                 "OCH_WEBHOOK_DELIVERY_TIMEOUT_MS", required("OCH_WEBHOOK_DELIVERY_TIMEOUT_MS"))
+            val apiRequestTimeoutMs = requirePositive(
+                "OCH_API_REQUEST_TIMEOUT_MS", required("OCH_API_REQUEST_TIMEOUT_MS"))
             val wsHeartbeatSeconds = requirePositive(
                 "OCH_WS_HEARTBEAT_SECONDS", required("OCH_WS_HEARTBEAT_SECONDS"))
+            val eventRetentionDays = requirePositiveInt(
+                "OCH_EVENT_RETENTION_DAYS", required("OCH_EVENT_RETENTION_DAYS"))
+            val eventRetentionMaxPerAccount = requirePositiveInt(
+                "OCH_EVENT_RETENTION_MAX_PER_ACCOUNT", required("OCH_EVENT_RETENTION_MAX_PER_ACCOUNT"))
             val accountDeletionCooldownSeconds = requirePositive(
                 "OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS",
                 required("OCH_ACCOUNT_DELETION_COOLDOWN_SECONDS"))
@@ -251,6 +265,8 @@ data class OchRuntimeConfig(
                 }
                 logLevel = openchat.core.obs.OpenchatLogLevel.INFO
             }
+            val logPrivacyRetentionDays = requirePositiveInt(
+                "OCH_LOG_PRIVACY_RETENTION_DAYS", required("OCH_LOG_PRIVACY_RETENTION_DAYS"))
             if (paginationDefaultLimit > 0 && paginationMaxLimit > 0 &&
                 paginationMaxLimit < paginationDefaultLimit
             ) {
@@ -426,7 +442,10 @@ data class OchRuntimeConfig(
                 paginationMomentLimitIsFallback = paginationMomentLimitIsFallback,
                 recallWindowSeconds = recallWindowSeconds,
                 webhookDeliveryTimeoutMs = webhookDeliveryTimeoutMs,
+                apiRequestTimeoutMs = apiRequestTimeoutMs,
                 wsHeartbeatSeconds = wsHeartbeatSeconds,
+                eventRetentionDays = eventRetentionDays,
+                eventRetentionMaxPerAccount = eventRetentionMaxPerAccount,
                 accountDeletionCooldownSeconds = accountDeletionCooldownSeconds,
                 eventPullMaxCount = eventPullMaxCount,
                 wsConnectionsPerAccount = wsConnectionsPerAccount,
@@ -441,6 +460,7 @@ data class OchRuntimeConfig(
                 groupMaxMembers = groupMaxMembers,
                 groupMaxPerAccount = groupMaxPerAccount,
                 logLevel = logLevel,
+                logPrivacyRetentionDays = logPrivacyRetentionDays,
                 relayType = relayType,
                 relayUrl = relayUrl,
             )

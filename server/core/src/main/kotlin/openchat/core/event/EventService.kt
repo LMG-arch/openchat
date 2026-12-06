@@ -1,5 +1,6 @@
 package openchat.core.event
 
+import openchat.contracts.error.OchErrorCode
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
 import openchat.core.conversation.GroupMembershipQuery
@@ -9,6 +10,40 @@ import openchat.core.servermeta.ServerIdentityUnavailableException
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/**
+ * 离线事件保留窗口策略（CFG-17 `OCH_EVENT_RETENTION_DAYS` & CFG-18 `OCH_EVENT_RETENTION_MAX_PER_ACCOUNT` / KI-018）。
+ *
+ * 严格尊重 M023 `event` 表不可变触发器（零 DELETE），在读与补拉路径按「天数上限与单账号条数上限谁先到按谁生效」
+ * 计算有效保留窗口下界，超窗游标经 [EventCursorExpiredException]（`OCH-4004`）显式拒绝，绝不伪装成完整历史。
+ */
+data class EventRetentionPolicy(
+    val retentionDays: Int,
+    val maxPerAccount: Int,
+) {
+    init {
+        require(retentionDays > 0) {
+            "离线事件保留天数（CFG-17 OCH_EVENT_RETENTION_DAYS）必须为正整数: $retentionDays"
+        }
+        require(maxPerAccount > 0) {
+            "每账号离线事件上限（CFG-18 OCH_EVENT_RETENTION_MAX_PER_ACCOUNT）必须为正整数: $maxPerAccount"
+        }
+    }
+}
+
+/** 请求的补拉游标已落在事件保留窗口之外（CFG-17 / CFG-18，对应已登记错误码 `OCH-4004`）。 */
+class EventCursorExpiredException(
+    val requestedAfterSeq: Long,
+    val expiredFloorSeq: Long,
+) : RuntimeException(
+    "事件游标已超出保留窗口（OCH-4004）：requested_after=$requestedAfterSeq, expired_floor=$expiredFloorSeq",
+) {
+    val errorCode: OchErrorCode = OchErrorCode.OCH_4004
+}
 
 /**
  * 不可变事件服务（附录 D / 计划书 4.2 第 7 步 / T-P2-05）。
@@ -33,7 +68,10 @@ import openchat.persistence.UuidV7
  * - 签名或投递凭证：本层写空串占位（信封字段在场），Webhook 签名随 T-P2-06 填充，
  *   不在本层发明未登记的签名机制。
  */
-class EventService(private val db: SqliteDatabase) {
+class EventService(
+    private val db: SqliteDatabase,
+    private val retentionPolicy: EventRetentionPolicy? = null,
+) {
 
     /**
      * 追加事件：必须在与业务写同一事务的连接内调用（计划书 4.2 第 6—7 步；事件与业务
@@ -115,18 +153,58 @@ class EventService(private val db: SqliteDatabase) {
         }
 
     /**
+     * 计算某账号在保留策略（CFG-17 天数上限 vs CFG-18 条数上限，先到者生效）下
+     * 已被淘汰的最高 `server_seq`（无被淘汰事件或未配置策略返回 0）。
+     */
+    fun retentionExpiredFloorSeq(accountId: String, now: String = UtcClock.now()): Long {
+        val policy = retentionPolicy ?: return 0L
+        val cutoffInstant = Instant.parse(now).minus(Duration.ofDays(policy.retentionDays.toLong()))
+        val cutoffIso = RETENTION_UTC_FMT.format(cutoffInstant)
+
+        // 1. 时间窗口淘汰：occurred_at < cutoffIso 的最高 server_seq
+        val timeExpiredSeq = db.connection.prepareStatement(
+            "SELECT COALESCE(MAX(server_seq), 0) FROM event WHERE recipient_account_id = ? AND occurred_at < ?",
+        ).use { st ->
+            st.setString(1, accountId)
+            st.setString(2, cutoffIso)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else 0L }
+        }
+
+        // 2. 单账号条数窗口淘汰：最新 maxPerAccount 条之外的最高 server_seq
+        val countExpiredSeq = db.connection.prepareStatement(
+            "SELECT server_seq FROM event WHERE recipient_account_id = ? " +
+                "ORDER BY server_seq DESC LIMIT 1 OFFSET ?",
+        ).use { st ->
+            st.setString(1, accountId)
+            st.setInt(2, policy.maxPerAccount)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else 0L }
+        }
+
+        return maxOf(timeExpiredSeq, countExpiredSeq)
+    }
+
+    /**
      * 接收账号在全局序号之后的事件（游标补拉；升序、limit 截取，事件流 = 全序）。
      *
      * 投递时刻逐项校验（T-P6-03 / AC-20）：群消息与群会话事件只有在该账号**此刻**仍是
      * 该群 active 成员时才进入补拉与 WebSocket 推送（[GroupMembershipQuery.deliverablePredicate]
      * 与 `GroupAccessGuard.deliverableTo` 同一语义）——被移除 / 已退出成员即使事件行在写入
      * 时刻已指向该账号，也不再获得交付。一对一会话 / 账号级事件口径零变化。
+     *
+     * 若配置了 [retentionPolicy]（CFG-17 / CFG-18），自动滤除已超保留窗口的历史事件。
      */
-    fun eventsAfter(accountId: String, afterServerSeq: Long, limit: Int): List<EventRow> {
+    fun eventsAfter(
+        accountId: String,
+        afterServerSeq: Long,
+        limit: Int,
+        now: String = UtcClock.now(),
+    ): List<EventRow> {
         require(limit > 0) { "事件补拉 limit 必须为正" }
         if (afterServerSeq < 0) {
             throw IllegalArgumentException("事件游标非法（不能为负）: $afterServerSeq")
         }
+        val floorSeq = retentionExpiredFloorSeq(accountId, now)
+        val effectiveAfter = maxOf(afterServerSeq, floorSeq)
         return db.connection.prepareStatement(
             "SELECT e.event_id, e.event_type, e.event_version, e.server_id, e.occurred_at, e.server_seq, " +
                 "e.recipient_account_id, e.actor_account_id, e.source, e.resource_type, e.resource_id, " +
@@ -136,7 +214,7 @@ class EventService(private val db: SqliteDatabase) {
                 "ORDER BY e.server_seq ASC LIMIT ?",
         ).use { statement ->
             statement.setString(1, accountId)
-            statement.setLong(2, afterServerSeq)
+            statement.setLong(2, effectiveAfter)
             statement.setInt(3, limit)
             statement.executeQuery().use { rs ->
                 val out = mutableListOf<EventRow>()
@@ -268,6 +346,9 @@ class EventService(private val db: SqliteDatabase) {
         updatedAt = rs.getString("updated_at"),
     )
 }
+
+private val RETENTION_UTC_FMT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
 /** event 表行映射（EventService 与投递服务共用；source 线格式反解一处定义）。 */
 internal fun mapEventRow(rs: java.sql.ResultSet): EventRow = EventRow(

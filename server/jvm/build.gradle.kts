@@ -75,3 +75,8 @@ tasks.jar {
     exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/INDEX.LIST")
     exclude("module-info.class", "META-INF/versions/**/module-info.class")
 }
+
+// 防止自包含可执行 fat jar（openchat-*-server.jar）在编译类路径中遮蔽独立 kotlinx-serialization-core 的清单版本元数据
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    libraries.setFrom(libraries.filter { !(it.name.startsWith("openchat-") && it.name.endsWith("-server.jar")) })
+}

@@ -183,13 +183,23 @@ class AgentEventPullService(
 
     /**
      * 从 [afterServerSeq] 之后补拉（升序）。[limit] 为 null 时取 CFG-19 上限；
-     * 显式 [limit] 超过上限抛 [WsPullLimitException]（连接不断开，可改小重试）。
+     * 显式 [limit] 超过上限抛 [WsPullLimitException]（连接不断开，可改小重试）；
+     * 若配置了保留窗口（CFG-17 / CFG-18）且非零游标已落在窗口之外，抛 [EventCursorExpiredException]（OCH-4004）。
      */
-    fun pull(accountId: String, afterServerSeq: Long, limit: Int? = null): PullPage {
+    fun pull(
+        accountId: String,
+        afterServerSeq: Long,
+        limit: Int? = null,
+        now: String = UtcClock.now(),
+    ): PullPage {
         val effective = limit ?: pullMaxCount
         if (limit != null && limit > pullMaxCount) throw WsPullLimitException(limit, pullMaxCount)
-        val rows = events.eventsAfter(accountId, afterServerSeq, effective)
-        return PullPage(rows, rows.lastOrNull()?.serverSeq ?: afterServerSeq)
+        val expiredFloor = events.retentionExpiredFloorSeq(accountId, now)
+        if (afterServerSeq > 0L && expiredFloor > 0L && afterServerSeq < expiredFloor) {
+            throw EventCursorExpiredException(afterServerSeq, expiredFloor)
+        }
+        val rows = events.eventsAfter(accountId, afterServerSeq, effective, now)
+        return PullPage(rows, rows.lastOrNull()?.serverSeq ?: maxOf(afterServerSeq, expiredFloor))
     }
 
     /** CFG-19 上限值（连接层实时推送单轮读取上限与补拉缺省共用同一口径）。 */
