@@ -9,7 +9,7 @@
 | 区块 | 位置 | 说明 |
 |---|---|---|
 | 统一约定速览 | 本文第 2 节 | 版本 / 方法 / 封装 / 幂等 / 分页 / 限流 / 错误 / 兼容的一页速查 |
-| 逐接口参考（18 项） | `docs/api/routes/*.md` | 142 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
+| 逐接口参考（18 项） | `docs/api/routes/*.md` | 148 份，每份按手册 4.2 的 18 项模板逐项写全（规格 12.4 全部契约信息） |
 | 机器可读 REST 契约 | `contracts/openapi/*.yaml` | OpenAPI 3.1.0，五份入口文件（见第 3 节） |
 | 机器可读事件契约 | `contracts/asyncapi/openchat.events.v1.yaml` + `contracts/events.yaml` | 事件类型字典与信封 |
 | 事件参考 | `contracts/generated/docs/api/events.md`（生成）+ [docs/events-guide.md](../events-guide.md)（手写导览） | 信封、双通道、去重、退避、补拉 |
@@ -58,7 +58,7 @@ REST 契约源为五份 OpenAPI 3.1.0 文件，路径登记与 `contracts/routes
 WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心跳 / pull 控制帧 /
 补拉 / 断链语义见 [docs/events-guide.md](../events-guide.md) 第 5 节。
 
-## 4. 逐接口文档索引（142 份，按域分组）
+## 4. 逐接口文档索引（148 份，按域分组）
 
 每份文档 18 项：接口名称与 ID / 一句话用途 / 前置条件 / 路径与方法 / 请求头 / 请求字段 /
 响应字段 / 错误码 / 权限 / 幂等 / 分页 / 限流与超时 / 事件副作用 / 删除撤回语义 / 审计 /
@@ -228,6 +228,12 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 | 读取前端展示控制配置 | GET | [GET /server/client-config](routes/get-api-admin-v1-server-client-config.md) |
 | 更新前端展示控制配置（持久化并下发客户端） | PATCH | [PATCH /server/client-config](routes/patch-api-admin-v1-server-client-config.md) |
 | 管理员账号总览（脱密分页与筛选） | GET | [GET /accounts](routes/get-api-admin-v1-accounts.md) |
+| 查看账号设备会话与 Agent 凭证清单（脱密） | GET | [GET /accounts/{id}/sessions](routes/get-api-admin-v1-accounts-account_id-sessions.md) |
+| 强制下线（吊销账号全部会话与凭证） | POST | [POST /accounts/{id}/revoke-all](routes/post-api-admin-v1-accounts-account_id-revoke-all.md) |
+| 群组全景分页列表（群元信息与成员计数） | GET | [GET /groups](routes/get-api-admin-v1-groups.md) |
+| Agent 注册邀请码分页列表（脱密） | GET | [GET /registration/invites](routes/get-api-admin-v1-registration-invites.md) |
+| 签发 Agent 注册邀请码（一次性明文） | POST | [POST /registration/invites](routes/post-api-admin-v1-registration-invites.md) |
+| 吊销 Agent 注册邀请码（幂等置位） | DELETE | [DELETE /registration/invites/{id}](routes/delete-api-admin-v1-registration-invites-invite_id.md) |
 | 管理员操作与接口审计日志（api_request 流） | GET | [GET /audit/logs](routes/get-api-admin-v1-audit-logs.md) |
 
 管理面鉴权与账号凭证完全分离（H08 / SEC-021）：管理员令牌只在 `/api/admin/v1` 有效，

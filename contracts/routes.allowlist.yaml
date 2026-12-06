@@ -1153,6 +1153,61 @@ routes:
     idempotent: false
     auth: admin
     notes: 管理员脱密接口审计日志分页查询（读 api_request 表，支持 source / result 过滤与 keyset 游标；不含敏感明文）
+  # ---- D-A-543 / CHG-030：群组全景、账号会话/凭证详情与强制下线、邀请码可视化管理（FG-18 / CT-18 / H08） ----
+  - method: GET
+    path: /api/admin/v1/groups
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin groups
+    idempotent: false
+    auth: admin
+    notes: 管理员群组全景分页列表（群元信息、群主与成员数统计，不读取聊天正文，支持 q / status 筛选与 keyset 游标）
+  - method: GET
+    path: /api/admin/v1/accounts/{account_id}/sessions
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin account-sessions
+    idempotent: false
+    auth: admin
+    notes: 查询指定账号的脱密设备会话与 Agent 凭证清单（绝不返回令牌明文或哈希）
+  - method: POST
+    path: /api/admin/v1/accounts/{account_id}/revoke-all
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin account-revoke-all
+    idempotent: true
+    auth: admin
+    notes: 管理员一键强制下线：撤销目标账号全部活跃设备会话与 Agent 凭证并广播断链，写入 api_request 审计
+  - method: GET
+    path: /api/admin/v1/registration/invites
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin invites
+    idempotent: false
+    auth: admin
+    notes: 管理员自助注册邀请码分页列表（只返回使用计数、状态与有效期，绝不返回摘要与明文）
+  - method: POST
+    path: /api/admin/v1/registration/invites
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin invites
+    idempotent: true
+    auth: admin
+    notes: 管理员签发 Agent 自助注册邀请码（明文仅在签发响应返回一次，库内仅存 SHA-256 摘要）
+  - method: DELETE
+    path: /api/admin/v1/registration/invites/{invite_id}
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin invites
+    idempotent: true
+    auth: admin
+    notes: 管理员幂等吊销 Agent 自助注册邀请码，吊销后立即生效（OCH-2005）
   # ---- T-P6-11：注册 / 登录 / 关系（FG-02 / FG-03 / FG-07；AC-19 等价 + AC-34 自助注册 E2E 前置）----
   # 这三组是本工程首次登记「匿名入口」与「关系域」路由：D-A-070（B-003 裁决「API 侧等价复评」）
   # 预留的登记批次，也是 T-P2-09 记录的「注册 / 登录 / 关系路由无归属任务」的清偿。

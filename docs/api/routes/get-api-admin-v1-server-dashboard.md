@@ -8,7 +8,7 @@
 | 4 | 路径与方法 | `GET /api/admin/v1/server/dashboard`，主版本 v1 |
 | 5 | 请求头 | X-Openchat-Api-Version（必填）；Authorization（必填，`Bearer <admin_token>`）；X-Openchat-Request-Id（可选）；X-Openchat-Client（可选） |
 | 6 | 请求字段 | 无请求体；无已登记查询参数；任何未登记查询参数 OCH-1005 |
-| 7 | 响应字段 | `data`：`AdminServerDashboard`——generated_at / metadata（含 client_config）/ runtime（AdminRuntimeInfo）/ stats（AdminDomainStats）/ limits（AdminRuntimeLimits）/ client_config（ClientDisplayConfig） |
+| 7 | 响应字段 | `data`：`AdminServerDashboard`——generated_at / metadata（含 client_config）/ runtime（AdminRuntimeInfo）/ stats（AdminDomainStats）/ limits（AdminRuntimeLimits）/ client_config（ClientDisplayConfig）/ daily_trends[]（可选，近7天 UTC 按日统计 AdminDailyTrendPoint） |
 | 8 | 错误码 | OCH-1005（查询参数未登记，400）；OCH-1007（输入格式不合法，422）；OCH-2001（管理员令牌缺失 / 无效 / 过期，401）；OCH-3001（无权限，403）；OCH-4003（版本门，409）；OCH-5001（限流，429）；OCH-7002（平台内部错误，503） |
 | 9 | 权限 | auth: admin；仅管理员令牌可达（H08：设备会话与 Agent 凭证在此前缀下 401） |
 | 10 | 幂等 | 读路由不适用幂等键 |

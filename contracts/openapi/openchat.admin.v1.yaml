@@ -98,6 +98,18 @@ components:
       required: false
       schema: { type: string, minLength: 1, maxLength: 64 }
       description: 审计结果过滤（ok 或 OCH-* 错误码）
+    groupStatus:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: "../schemas/group.schema.json#/$defs/GroupStatus" }
+      description: 群组状态过滤（active / dissolved）；越界 OCH-1007
+    inviteStatus:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: "../schemas/admin-control.schema.json#/$defs/AdminInviteStatus" }
+      description: 邀请码状态过滤（active / exhausted / expired / revoked）；越界 OCH-1007
   schemas:
     ResponseEnvelope:
       $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
@@ -517,6 +529,230 @@ paths:
                     properties:
                       data:
                         $ref: "../schemas/admin-control.schema.json#/$defs/AdminAuditLogPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/groups:
+    get:
+      operationId: adminListGroups
+      tags: [server-admin]
+      summary: 管理员群组全景分页列表（FG-18 / CT-18）
+      description: >-
+        分页查询全站群聊元信息、群主显示名、当前有效成员数与最后消息序号；支持按 q、status 筛选。
+        遵循最小必要与隐私保护原则，不暴露群聊天消息正文。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/groupStatus"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminGroupPage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminGroupPage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/accounts/{account_id}/sessions:
+    get:
+      operationId: adminGetAccountSessions
+      tags: [server-admin]
+      summary: 查看指定账号设备会话与 Agent 凭证清单（FG-18 / CT-18）
+      description: >-
+        返回目标账号的脱密设备会话列表与 Agent 凭证列表（含来源、权限集、有效期与状态），
+        绝不返回任何访问/刷新令牌明文或哈希。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminAccountAuthDetail）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminAccountAuthDetail"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/accounts/{account_id}/revoke-all:
+    post:
+      operationId: adminRevokeAccountAll
+      tags: [server-admin]
+      summary: 强制下线：一键吊销账号全部设备会话与 Agent 凭证（FG-18 / CT-18）
+      description: >-
+        管理员一键吊销目标账号全部未撤销设备会话与未吊销 Agent 凭证，并经凭证失效总线断开活跃实时连接；
+        写操作写入 api_request 审计（source=admin）。重复执行幂等返回 0 计数。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: account_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminRevokeAllResult）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminRevokeAllResult"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/registration/invites:
+    get:
+      operationId: adminListRegistrationInvites
+      tags: [server-admin]
+      summary: 分页查询 Agent 自助注册邀请码（FG-18 / CT-18）
+      description: >-
+        按 created_at DESC keyset 游标分页列出邀请码记录（使用次数、剩余额度、状态与过期时间），
+        不含任何明文邀请码或 SHA-256 摘要。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+        - $ref: "#/components/parameters/inviteStatus"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminInvitePage）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminInvitePage"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    post:
+      operationId: adminIssueRegistrationInvite
+      tags: [server-admin]
+      summary: 签发 Agent 自助注册邀请码（FG-18 / CT-18）
+      description: >-
+        签发一枚新的 Agent 自助注册邀请码并设置可使用次数上限与过期秒数；
+        明文邀请码仅在本次响应出现一次，服务端只持久化 SHA-256 摘要并记录审计。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/admin-control.schema.json#/$defs/AdminInviteIssueRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminInviteIssued）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminInviteIssued"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/admin/v1/registration/invites/{invite_id}:
+    delete:
+      operationId: adminRevokeRegistrationInvite
+      tags: [server-admin]
+      summary: 吊销 Agent 自助注册邀请码（FG-18 / CT-18）
+      description: >-
+        幂等吊销指定邀请码，吊销后即时生效（任何消费尝试均 OCH-2005 拒绝）并记录 api_request 审计。
+      security:
+        - adminCredential: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: invite_id
+          in: path
+          required: true
+          schema: { $ref: "../schemas/common.schema.json#/$defs/UuidV7" }
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AdminInviteView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/admin-control.schema.json#/$defs/AdminInviteView"
         "400": { $ref: "#/components/responses/badRequest" }
         "401": { $ref: "#/components/responses/unauthorized" }
         "403": { $ref: "#/components/responses/forbidden" }

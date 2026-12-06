@@ -4,6 +4,22 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-06（控制中心二期：7日趋势图表、群组全景、强制下线、邀请码管理与精细前端控制，D-A-543）
+
+- **变更 ID**：CHG-030
+- **日期**：2026-12-06
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-543）
+- **影响 FG / CT**：FG-01 / FG-18；CT-01 / CT-18（服务器元信息、仪表盘趋势、群组全景、账号会话与凭证强管、邀请码管理与精细化前端展示控制）
+- **变更内容**：
+  - `contracts/schemas/server.schema.json`：新增 `ClientFontSize`（`small|normal|large`），在 `ClientDisplayConfig` 追加 10 个**可选字段**（`maintenance_mode`、`maintenance_message`、`allow_registration`、`show_contacts`、`show_quick_replies`、`show_stickers`、`allow_message_export`、`default_font_size`、`custom_footer_text`、`preset_quick_replies`），不加入 `required` 保持 100% 向前兼容。
+  - `contracts/schemas/admin-control.schema.json`：在 `ClientDisplayConfigPatchRequest` 同步上述 10 个可选字段；新增 `AdminDailyTrendPoint` 并以可选 `daily_trends` 挂入 `AdminServerDashboard`；新增 `AdminGroupSummary`、`AdminGroupPage`、`AdminDeviceSessionStatus`、`AdminDeviceSessionView`、`AdminAgentCredentialStatus`、`AdminAgentCredentialView`、`AdminAccountAuthDetail`、`AdminRevokeAllResult`、`AdminInviteMethod`、`AdminInviteStatus`、`AdminInviteView`、`AdminInvitePage`、`AdminInviteIssueRequest`、`AdminInviteIssued`。
+  - `contracts/routes.allowlist.yaml`、`openchat.admin.v1.yaml`：在 FG-18 登记 6 条仅管理员令牌可达的管理面路由（`GET /api/admin/v1/groups`、`GET /api/admin/v1/accounts/{account_id}/sessions`、`POST /api/admin/v1/accounts/{account_id}/revoke-all`、`GET /api/admin/v1/registration/invites`、`POST /api/admin/v1/registration/invites`、`DELETE /api/admin/v1/registration/invites/{invite_id}`）。
+- **缺陷描述**：控制中心一期缺少多日变化趋势对比、群组运行全景视图、单账号设备与 Agent 凭证穿透核查及一键强制下线、邀请码签发与吊销界面，以及维护模式、封闭注册入口和预设快捷回复等精细化客户端控制能力。
+- **是否破坏性**：否（pure additive：所有新字段均未进入既有模型的 `required`，新路径全归管理员独立控制面，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：新增 6 份 `docs/api/routes/*.md`，同步 `docs/api/index.md` 与 `admin` CLI 命令族，扩充 `AdminControlRoutesTest` 并升级 Web 管理控制台与桌面端实时响应。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-543 记录。
+
 ## [0.1.0] - 2026-12-06（服务器全景管理监控、前端展示实时控制、账号概览与审计日志，D-A-542）
 
 - **变更 ID**：CHG-029

@@ -9,8 +9,8 @@
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 142,
-    "schema_defs": 166
+    "routes": 148,
+    "schema_defs": 182
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1341,6 +1341,72 @@
       "method": "GET",
       "notes": "管理员脱密接口审计日志分页查询（读 api_request 表，支持 source / result 过滤与 keyset 游标；不含敏感明文）",
       "path": "/api/admin/v1/audit/logs",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin groups",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员群组全景分页列表（群元信息、群主与成员数统计，不读取聊天正文，支持 q / status 筛选与 keyset 游标）",
+      "path": "/api/admin/v1/groups",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin account-sessions",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "查询指定账号的脱密设备会话与 Agent 凭证清单（绝不返回令牌明文或哈希）",
+      "path": "/api/admin/v1/accounts/{account_id}/sessions",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin account-revoke-all",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "管理员一键强制下线：撤销目标账号全部活跃设备会话与 Agent 凭证并广播断链，写入 api_request 审计",
+      "path": "/api/admin/v1/accounts/{account_id}/revoke-all",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin invites",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "管理员自助注册邀请码分页列表（只返回使用计数、状态与有效期，绝不返回摘要与明文）",
+      "path": "/api/admin/v1/registration/invites",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin invites",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "管理员签发 Agent 自助注册邀请码（明文仅在签发响应返回一次，库内仅存 SHA-256 摘要）",
+      "path": "/api/admin/v1/registration/invites",
+      "surface": "admin"
+    },
+    {
+      "auth": "admin",
+      "cli": "admin invites",
+      "ct": "CT-18",
+      "fg": "FG-18",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "管理员幂等吊销 Agent 自助注册邀请码，吊销后立即生效（OCH-2005）",
+      "path": "/api/admin/v1/registration/invites/{invite_id}",
       "surface": "admin"
     },
     {
