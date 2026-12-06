@@ -4,6 +4,22 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-06（服务器全景管理监控、前端展示实时控制、账号概览与审计日志，D-A-542）
+
+- **变更 ID**：CHG-029
+- **日期**：2026-12-06
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-542）
+- **影响 FG / CT**：FG-01 / FG-18；CT-01 / CT-18（服务器元信息、管理员监控仪表盘、前端展示与内容实时控制、脱密账号概览与审计日志）
+- **变更内容**：
+  - `contracts/schemas/server.schema.json`：新增 `AnnouncementLevel`、`ClientSkin`、`ClientTheme` 与 `ClientDisplayConfig`，并在 `ServerMetadata` 追加可选字段 `client_config`（不入 `required`，保持向后兼容）。
+  - `contracts/schemas/admin-control.schema.json`：新增 `AdminRuntimeInfo`、`AdminDomainStats`、`AdminRuntimeLimits`、`AdminServerDashboard`、`ClientDisplayConfigPatchRequest`、`AdminActorType`、`AdminAccountStatus`、`AdminAccountSummary`、`AdminAccountPage`、`AdminAuditLogItem`、`AdminAuditLogPage`。
+  - `contracts/routes.allowlist.yaml`、`openchat.admin.v1.yaml`：按 FG-18 登记 5 条仅管理员令牌可达的管理面路由（`GET /api/admin/v1/server/dashboard`、`GET /api/admin/v1/server/client-config`、`PATCH /api/admin/v1/server/client-config`、`GET /api/admin/v1/accounts`、`GET /api/admin/v1/audit/logs`）。
+- **缺陷描述**：此前 `/api/admin/v1` 仅有举报与封禁管理接口，管理控制台缺少实时宿主机/JVM/磁盘/全站业务统计展示、脱密账号与审计流查询以及由管理员实时下发控制客户端内容与功能展示的配置接口。
+- **是否破坏性**：否（pure additive：只新增管理面路径、只读/配置模型与 `ServerMetadata.client_config` 可选字段，既有必填性与接口行为一字未动，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：新增 5 份 `docs/api/routes/*.md`，更新 `docs/api/index.md` 与 `admin` CLI 命令族，新增 `AdminControlRoutesTest` 并升级前端控制台与桌面端实时联动。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-542 记录。
+
 ## [0.1.0] - 2026-12-05（待处理好友申请查询接口与双端显示名补全，D-A-537）
 
 - **变更 ID**：CHG-028

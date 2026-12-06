@@ -269,6 +269,14 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
     "admin login": [("login", [
         "--username", "admin", "--password", "pw-1",
         "--idempotency-key", IDEMPOTENCY], 1)],
+    "admin dashboard": [("dashboard", [], 1)],
+    "admin client-config": [
+        ("read", [], 1),
+        ("patch", ["--site-title", "星语演示站", "--announcement-enabled", "true",
+                   "--idempotency-key", IDEMPOTENCY], 1),
+    ],
+    "admin accounts": [("list", ["--actor-type", "human", "--status", "active"], 1)],
+    "admin audit-logs": [("logs", ["--source", "admin"], 1)],
     "relay register": [("register", [
         "--server-id", "srv-1", "--identity-public-key", "pk-1",
         "--certificate-fingerprint", "fp-1", "--relay-type", "self_hosted",

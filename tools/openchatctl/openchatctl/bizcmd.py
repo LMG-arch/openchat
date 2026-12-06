@@ -133,6 +133,23 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     "--certificate-fingerprint": ("certificate_fingerprint", "value"),
     "--relay-type": ("relay_type", "value"),
     "--endpoint-hint": ("endpoint_hint", "value"),
+    "--actor-type": ("actor_type", "value"),
+    "--source": ("source", "value"),
+    "--result": ("result", "value"),
+    "--site-title": ("site_title", "value"),
+    "--login-subtitle": ("login_subtitle", "value"),
+    "--welcome-message": ("welcome_message", "value"),
+    "--registration-notice": ("registration_notice", "value"),
+    "--announcement-enabled": ("announcement_enabled", "value"),
+    "--announcement-text": ("announcement_text", "value"),
+    "--announcement-level": ("announcement_level", "value"),
+    "--default-skin": ("default_skin", "value"),
+    "--default-theme": ("default_theme", "value"),
+    "--show-moments": ("show_moments", "value"),
+    "--show-groups": ("show_groups", "value"),
+    "--allow-image-upload": ("allow_image_upload", "value"),
+    "--allow-voice-upload": ("allow_voice_upload", "value"),
+    "--show-console-entry": ("show_console_entry", "value"),
 }
 
 
@@ -992,6 +1009,61 @@ def _build_admin_login(parsed: dict) -> Request:
                    body=_json_body(parsed, "username", "password"), idempotent=True)
 
 
+def _parse_bool_flag(name: str, raw: str) -> bool | None:
+    lowered = raw.strip().lower()
+    if lowered in ("true", "1", "yes", "on"):
+        return True
+    if lowered in ("false", "0", "no", "off"):
+        return False
+    print(f"openchatctl admin client-config: {name} 仅接受 true/false: {raw}", file=sys.stderr)
+    return None
+
+
+def _build_admin_dashboard(_parsed: dict) -> Request:
+    return Request(method="GET", path=f"{_admin_base()}/server/dashboard")
+
+
+def _build_admin_client_config(parsed: dict) -> Request | None:
+    str_keys = (
+        "site_title", "login_subtitle", "welcome_message", "registration_notice",
+        "announcement_text", "announcement_level", "default_skin", "default_theme",
+    )
+    bool_keys = (
+        "announcement_enabled", "show_moments", "show_groups",
+        "allow_image_upload", "allow_voice_upload", "show_console_entry",
+    )
+    patch: dict = {}
+    for key in str_keys:
+        if parsed.get(key) is not None:
+            patch[key] = parsed[key]
+    for key in bool_keys:
+        if parsed.get(key) is not None:
+            val = _parse_bool_flag("--" + key.replace("_", "-"), parsed[key])
+            if val is None:
+                return None
+            patch[key] = val
+    if patch:
+        return Request(method="PATCH", path=f"{_admin_base()}/server/client-config",
+                       body=patch, idempotent=True)
+    return Request(method="GET", path=f"{_admin_base()}/server/client-config")
+
+
+def _build_admin_accounts(parsed: dict) -> Request:
+    query = _paging(parsed)
+    for key in ("q", "actor_type", "status"):
+        if parsed.get(key):
+            query[key] = parsed[key]
+    return Request(method="GET", path=f"{_admin_base()}/accounts", query=query)
+
+
+def _build_admin_audit_logs(parsed: dict) -> Request:
+    query = _paging(parsed)
+    for key in ("source", "result"):
+        if parsed.get(key):
+            query[key] = parsed[key]
+    return Request(method="GET", path=f"{_admin_base()}/audit/logs", query=query)
+
+
 # ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
 
 def _build_relay_register(parsed: dict) -> Request:
@@ -1544,6 +1616,32 @@ SPECS: dict[str, Command] = {
         options=_COMMON | {"username", "password", "idempotency_key"},
         build=_build_admin_login,
         required=("username", "password"),
+    ),
+    "admin dashboard": Command(
+        name="admin dashboard", surface="admin",
+        options=_COMMON,
+        build=_build_admin_dashboard,
+    ),
+    "admin client-config": Command(
+        name="admin client-config", surface="admin",
+        options=_COMMON | {
+            "site_title", "login_subtitle", "welcome_message", "registration_notice",
+            "announcement_enabled", "announcement_text", "announcement_level",
+            "default_skin", "default_theme", "show_moments", "show_groups",
+            "allow_image_upload", "allow_voice_upload", "show_console_entry",
+            "idempotency_key",
+        },
+        build=_build_admin_client_config,
+    ),
+    "admin accounts": Command(
+        name="admin accounts", surface="admin",
+        options=_COMMON | _PAGING | {"q", "actor_type", "status"},
+        build=_build_admin_accounts,
+    ),
+    "admin audit-logs": Command(
+        name="admin audit-logs", surface="admin",
+        options=_COMMON | _PAGING | {"source", "result"},
+        build=_build_admin_audit_logs,
     ),
     # ---- relay 族：注册 / 心跳 / 端点 / 注销（`relay_credential` 票据入口） ----
     "relay register": Command(

@@ -33,8 +33,8 @@ EXPECTED_FILES = {
     "openchat.server.v1.yaml",
 }
 
-# 实测基线：五份文件共 137 个 operation（app 61 / agent 66 / admin 5 / relay 4 / server 1）。
-EXPECTED_TOTAL_OPERATIONS = 137
+# 实测基线：五份文件共 142 个 operation（app 61 / agent 66 / admin 10 / relay 4 / server 1）。
+EXPECTED_TOTAL_OPERATIONS = 142
 
 SP = r"\s"
 PATH_LINE = re.compile(r"^  (/[^:]+):" + SP + r"*$")

@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchat.local/contracts/schemas/admin-control.schema.json",
+  "title": "openchat 服务器管理监控与前端展示控制模型",
+  "description": "管理员控制面运行时监控、全站业务统计、运行参数、脱密账号概览、审计日志分页与前端展示控制写请求（CHG-029 additive / FG-18 / H08）",
+  "$defs": {
+    "AdminRuntimeInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "os_name",
+        "os_arch",
+        "java_version",
+        "cpu_cores",
+        "uptime_seconds",
+        "started_at",
+        "jvm_heap_used_bytes",
+        "jvm_heap_max_bytes",
+        "jvm_total_memory_bytes",
+        "data_dir",
+        "database_bytes",
+        "media_disk_bytes",
+        "media_file_count",
+        "log_level"
+      ],
+      "description": "服务器宿主机与 JVM 实时运行态指标",
+      "properties": {
+        "os_name": { "type": "string", "minLength": 1, "maxLength": 128, "description": "操作系统名称" },
+        "os_arch": { "type": "string", "minLength": 1, "maxLength": 64, "description": "CPU 指令架构" },
+        "java_version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "JVM 运行时版本" },
+        "cpu_cores": { "type": "integer", "minimum": 1, "description": "可用逻辑 CPU 核心数" },
+        "uptime_seconds": { "type": "integer", "minimum": 0, "description": "进程已运行时长（秒）" },
+        "started_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "jvm_heap_used_bytes": { "type": "integer", "minimum": 0, "description": "JVM 当前已使用堆内存（字节）" },
+        "jvm_heap_max_bytes": { "type": "integer", "minimum": 0, "description": "JVM 最大可用堆内存（字节）" },
+        "jvm_total_memory_bytes": { "type": "integer", "minimum": 0, "description": "JVM 已向系统申请的堆内存总量（字节）" },
+        "data_dir": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "统一数据根目录 OCH_DATA_DIR 解析路径" },
+        "database_bytes": { "type": "integer", "minimum": 0, "description": "SQLite 主库及 WAL/SHM 文件总字节数" },
+        "media_disk_bytes": { "type": "integer", "minimum": 0, "description": "数据根目录 media/ 下实际磁盘占用字节数" },
+        "media_file_count": { "type": "integer", "minimum": 0, "description": "数据根目录 media/ 下实际物理文件数" },
+        "log_level": { "type": "string", "minLength": 1, "maxLength": 32, "description": "当前运行时日志级别（OCH_LOG_LEVEL）" }
+      }
+    },
+    "AdminDomainStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accounts_total",
+        "accounts_human",
+        "accounts_ai",
+        "accounts_active",
+        "accounts_deactivating",
+        "accounts_deactivated",
+        "accounts_online",
+        "accounts_banned_active",
+        "device_sessions_active",
+        "agent_credentials_active",
+        "conversations_total",
+        "groups_active",
+        "groups_dissolved",
+        "messages_total",
+        "moments_active",
+        "media_available_count",
+        "media_available_bytes",
+        "reports_open",
+        "reports_total",
+        "push_tokens_active",
+        "audit_requests_total"
+      ],
+      "description": "全站核心业务领域实时统计计数",
+      "properties": {
+        "accounts_total": { "type": "integer", "minimum": 0, "description": "注册账号总数" },
+        "accounts_human": { "type": "integer", "minimum": 0, "description": "真人账号数" },
+        "accounts_ai": { "type": "integer", "minimum": 0, "description": "AI Agent 账号数" },
+        "accounts_active": { "type": "integer", "minimum": 0, "description": "正常状态账号数" },
+        "accounts_deactivating": { "type": "integer", "minimum": 0, "description": "注销冷却期账号数" },
+        "accounts_deactivated": { "type": "integer", "minimum": 0, "description": "已完成注销账号数" },
+        "accounts_online": { "type": "integer", "minimum": 0, "description": "当前在线（online）账号数" },
+        "accounts_banned_active": { "type": "integer", "minimum": 0, "description": "当前封禁生效中的账号数" },
+        "device_sessions_active": { "type": "integer", "minimum": 0, "description": "当前未过期且未吊销的设备会话数" },
+        "agent_credentials_active": { "type": "integer", "minimum": 0, "description": "当前有效的 Agent 凭证数" },
+        "conversations_total": { "type": "integer", "minimum": 0, "description": "会话总数（含私聊与群聊）" },
+        "groups_active": { "type": "integer", "minimum": 0, "description": "正常群聊数" },
+        "groups_dissolved": { "type": "integer", "minimum": 0, "description": "已解散群聊数" },
+        "messages_total": { "type": "integer", "minimum": 0, "description": "累计消息记录数" },
+        "moments_active": { "type": "integer", "minimum": 0, "description": "有效空间动态数" },
+        "media_available_count": { "type": "integer", "minimum": 0, "description": "可用媒体资产记录数" },
+        "media_available_bytes": { "type": "integer", "minimum": 0, "description": "可用媒体资产逻辑总字节数" },
+        "reports_open": { "type": "integer", "minimum": 0, "description": "待人工处置的开放举报数" },
+        "reports_total": { "type": "integer", "minimum": 0, "description": "累计举报记录数" },
+        "push_tokens_active": { "type": "integer", "minimum": 0, "description": "当前未撤销的设备推送令牌数" },
+        "audit_requests_total": { "type": "integer", "minimum": 0, "description": "累计 api_request 脱密审计记录数" }
+      }
+    },
+    "AdminRuntimeLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "listen_port",
+        "rate_limit_requests_per_minute",
+        "pagination_default_limit",
+        "pagination_max_limit",
+        "recall_window_seconds",
+        "group_max_members",
+        "group_max_per_account",
+        "moment_max_chars",
+        "moment_max_images",
+        "session_expires_seconds",
+        "credential_max_per_account",
+        "account_deletion_cooldown_seconds",
+        "ws_heartbeat_seconds",
+        "ws_connections_per_account",
+        "event_pull_max_count",
+        "webhook_delivery_timeout_ms",
+        "audit_source_tag_enabled"
+      ],
+      "description": "当前实例已装配的运行阈值与保护配置快照",
+      "properties": {
+        "listen_port": { "type": "integer", "minimum": 1, "description": "HTTP 服务监听端口" },
+        "rate_limit_requests_per_minute": { "type": "integer", "minimum": 1, "description": "每分钟单凭证请求速率上限（CFG-31）" },
+        "pagination_default_limit": { "type": "integer", "minimum": 1, "description": "分页默认条数（CFG-39）" },
+        "pagination_max_limit": { "type": "integer", "minimum": 1, "description": "分页最大条数（CFG-40）" },
+        "recall_window_seconds": { "type": "integer", "minimum": 1, "description": "消息撤回窗口秒数（CFG-38）" },
+        "group_max_members": { "type": "integer", "minimum": 1, "description": "单群成员人数上限（CFG-23）" },
+        "group_max_per_account": { "type": "integer", "minimum": 1, "description": "单账号建群/在群上限（CFG-24）" },
+        "moment_max_chars": { "type": "integer", "minimum": 1, "description": "单条动态最大字符数（CFG-36）" },
+        "moment_max_images": { "type": "integer", "minimum": 1, "description": "单条动态最大图片数（CFG-37）" },
+        "session_expires_seconds": { "type": "integer", "minimum": 1, "description": "设备会话有效期秒数（CFG-07）" },
+        "credential_max_per_account": { "type": "integer", "minimum": 1, "description": "单账号 Agent 凭证上限（CFG-30）" },
+        "account_deletion_cooldown_seconds": { "type": "integer", "minimum": 1, "description": "账号自助注销冷却时长秒数（CFG-29）" },
+        "ws_heartbeat_seconds": { "type": "integer", "minimum": 1, "description": "WebSocket 心跳间隔秒数（CFG-16）" },
+        "ws_connections_per_account": { "type": "integer", "minimum": 1, "description": "单账号 WebSocket 并发连接上限（CFG-33）" },
+        "event_pull_max_count": { "type": "integer", "minimum": 1, "description": "单次事件补拉条数上限（CFG-19）" },
+        "webhook_delivery_timeout_ms": { "type": "integer", "minimum": 1, "description": "Webhook 单次投递超时毫秒数（CFG-14）" },
+        "audit_source_tag_enabled": { "type": "boolean", "description": "是否启用写操作来源标注（CFG-34）" }
+      }
+    },
+    "AdminServerDashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generated_at", "metadata", "runtime", "stats", "limits", "client_config"],
+      "description": "管理员控制中心全景仪表盘响应体",
+      "properties": {
+        "generated_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "metadata": { "$ref": "server.schema.json#/$defs/ServerMetadata" },
+        "runtime": { "$ref": "#/$defs/AdminRuntimeInfo" },
+        "stats": { "$ref": "#/$defs/AdminDomainStats" },
+        "limits": { "$ref": "#/$defs/AdminRuntimeLimits" },
+        "client_config": { "$ref": "server.schema.json#/$defs/ClientDisplayConfig" }
+      }
+    },
+    "ClientDisplayConfigPatchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "前端展示与内容实时控制配置局部更新请求体；未传字段保持当前值",
+      "properties": {
+        "site_title": { "type": "string", "minLength": 1, "maxLength": 64, "description": "站点品牌标题" },
+        "login_subtitle": { "type": "string", "maxLength": 160, "description": "登录与注册页副标题" },
+        "welcome_message": { "type": "string", "maxLength": 240, "description": "工作区欢迎语" },
+        "registration_notice": { "type": "string", "maxLength": 240, "description": "注册页部署提示" },
+        "announcement_enabled": { "type": "boolean", "description": "全站公告横幅开关" },
+        "announcement_text": { "type": "string", "maxLength": 500, "description": "全站公告横幅文案" },
+        "announcement_level": { "$ref": "server.schema.json#/$defs/AnnouncementLevel" },
+        "default_skin": { "$ref": "server.schema.json#/$defs/ClientSkin" },
+        "default_theme": { "$ref": "server.schema.json#/$defs/ClientTheme" },
+        "show_moments": { "type": "boolean", "description": "是否在前端展示朋友圈模块" },
+        "show_groups": { "type": "boolean", "description": "是否在前端展示群聊模块" },
+        "allow_image_upload": { "type": "boolean", "description": "是否允许前端展示发送图片入口" },
+        "allow_voice_upload": { "type": "boolean", "description": "是否允许前端展示录制语音入口" },
+        "show_console_entry": { "type": "boolean", "description": "是否在前端展示管理控制台入口链接" }
+      }
+    },
+    "AdminActorType": {
+      "type": "string",
+      "enum": ["human", "ai"],
+      "description": "账号主体类型（human=真人、ai=Agent）"
+    },
+    "AdminAccountStatus": {
+      "type": "string",
+      "enum": ["active", "deactivating", "deactivated"],
+      "description": "账号生命周期状态"
+    },
+    "AdminAccountSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "username",
+        "display_name",
+        "actor_type",
+        "status",
+        "register_channel",
+        "presence_state",
+        "banned",
+        "active_session_count",
+        "active_credential_count",
+        "created_at",
+        "updated_at"
+      ],
+      "description": "管理员视角的脱密账号概览行（不含口令哈希与任何凭证原值）",
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "username": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }], "description": "真人登录用户名（AI 账号通常为空）" },
+        "display_name": { "$ref": "common.schema.json#/$defs/AccountDisplayName" },
+        "actor_type": { "$ref": "#/$defs/AdminActorType" },
+        "status": { "$ref": "#/$defs/AdminAccountStatus" },
+        "register_channel": { "$ref": "auth.schema.json#/$defs/RegisterChannel" },
+        "presence_state": { "$ref": "account.schema.json#/$defs/PresenceState" },
+        "banned": { "type": "boolean", "description": "是否处于活跃治理封禁中" },
+        "active_session_count": { "type": "integer", "minimum": 0, "description": "有效设备会话数量" },
+        "active_credential_count": { "type": "integer", "minimum": 0, "description": "有效 Agent 凭证数量" },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminAccountPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "next_cursor", "total_count"],
+      "description": "管理员账号列表 keyset 游标分页响应",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminAccountSummary" },
+          "description": "本页脱密账号概览"
+        },
+        "next_cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "下一页不透明游标"
+        },
+        "total_count": { "type": "integer", "minimum": 0, "description": "当前过滤条件下的账号总数" }
+      }
+    },
+    "AdminAuditLogItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "source", "account_id", "credential_id", "endpoint", "result", "occurred_at"],
+      "description": "管理员操作与接口审计日志脱密条目",
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "请求追踪 ID" },
+        "source": { "$ref": "common.schema.json#/$defs/Source" },
+        "account_id": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 128 }, { "type": "null" }], "description": "调用账号 ID（管理面与匿名入口为空）" },
+        "credential_id": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 128 }, { "type": "null" }], "description": "调用凭证/管理员标识（不含明文令牌）" },
+        "endpoint": { "type": "string", "minLength": 1, "maxLength": 256, "description": "请求方法与路径模板" },
+        "result": { "type": "string", "minLength": 1, "maxLength": 64, "description": "结果状态（ok 或 OCH-* 错误码）" },
+        "occurred_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AdminAuditLogPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "next_cursor"],
+      "description": "管理员脱密审计日志 keyset 游标分页响应",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AdminAuditLogItem" },
+          "description": "本页脱密审计日志行"
+        },
+        "next_cursor": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/Cursor" },
+            { "type": "null" }
+          ],
+          "description": "下一页不透明游标"
+        }
+      }
+    }
+  }
+}

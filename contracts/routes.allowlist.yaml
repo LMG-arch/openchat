@@ -1107,6 +1107,52 @@ routes:
     idempotent: true
     auth: admin
     notes: 解封账号：封禁状态行记 lifted_at / lift_reason / lifted_by，历史流水行保留不删除；不恢复已吊销凭证
+  # ---- D-A-542 / CHG-029：服务器控制中心全景监控、前端展示实时控制、账号概览与审计日志（FG-18 / CT-18 / H08） ----
+  - method: GET
+    path: /api/admin/v1/server/dashboard
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin dashboard
+    idempotent: false
+    auth: admin
+    notes: 管理员控制台全景仪表盘：服务器元信息、宿主机/JVM 运行态、SQLite 与媒体磁盘占用、全站业务统计、运行阈值与前端展示控制配置（仅管理员令牌可达）
+  - method: GET
+    path: /api/admin/v1/server/client-config
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin client-config
+    idempotent: false
+    auth: admin
+    notes: 读取当前前端内容与展示实时控制配置（持久化于 OCH_DATA_DIR/settings/frontend-control.json）
+  - method: PATCH
+    path: /api/admin/v1/server/client-config
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin client-config
+    idempotent: true
+    auth: admin
+    notes: 更新前端内容与展示实时控制配置并原子落盘至 OCH_DATA_DIR/settings/frontend-control.json，同步反映到元信息接口并记入 api_request 审计
+  - method: GET
+    path: /api/admin/v1/accounts
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin accounts
+    idempotent: false
+    auth: admin
+    notes: 管理员脱密账号总览分页查询（支持关键词 q / actor_type / status 过滤与 keyset 游标；绝不返回口令与凭证）
+  - method: GET
+    path: /api/admin/v1/audit/logs
+    surface: admin
+    fg: FG-18
+    ct: CT-18
+    cli: admin audit-logs
+    idempotent: false
+    auth: admin
+    notes: 管理员脱密接口审计日志分页查询（读 api_request 表，支持 source / result 过滤与 keyset 游标；不含敏感明文）
   # ---- T-P6-11：注册 / 登录 / 关系（FG-02 / FG-03 / FG-07；AC-19 等价 + AC-34 自助注册 E2E 前置）----
   # 这三组是本工程首次登记「匿名入口」与「关系域」路由：D-A-070（B-003 裁决「API 侧等价复评」）
   # 预留的登记批次，也是 T-P2-09 记录的「注册 / 登录 / 关系路由无归属任务」的清偿。
