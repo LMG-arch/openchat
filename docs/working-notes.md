@@ -14372,3 +14372,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **实测与合规**：重打包 `openchat-server.jar`（34,913,467 字节）后，在 `18097` 隔离实例经真实 Edge CDP 跑通全量 10 项测试（`DA539_ALL_FIXES_AND_UX_PASSED=TRUE`，`console=0 page=0 http=0`）并目视核验紧致气泡抽屉与安全设置截图，测试后停机并清净全部临时文件；`openchatctl dev check` **13 阶段全绿**（997/0、CT 23/0、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。
 - **D-A-539 合并哈希补记**：`feature/T-P8-08-d-a539-audit-and-hula-deep-ux` 经 `--no-ff` 合回 `develop`，合并提交 **`8129801`**（功能实现 `26f8407`、文档与验证记录 `02db423`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-540 实测交接：参考 HuLa 视觉体系重塑桌面端 UI 与跨天单测修复（2026-12-06）
+
+- **UI 视觉重塑内容（提交 `415bece`，`web/console/public/app/`）**：
+  - **多皮肤与双色切换**：新增翡翠青 `emerald`（HuLa 同款）、极简素雅 `simple` 与星语靛蓝 `indigo` 3 套皮肤 × 浅/深双色模式，支持设置页 `.btn-skin` 与左栏头像快捷菜单 `.btn-quick-skin` 即时切换，左栏底部与登录页右上角新增一键浅/深切换按钮；
+  - **矢量视觉与首字头像**：重绘翡翠青圆角气泡图标 `icon.svg`，在 `ux.js` 提供 22 个 24×24 SVG 矢量图标 `ICONS` 及 8 组双色渐变首字头像 `avatarStyleFor(seed)`，统一替换左栏/工具栏/列表操作按钮，为会话列表、聊天气泡、通讯录、群成员与朋友圈接入彩色头像，群成员新增彩色 `.role-pill` 角色徽章；
+  - **现代三栏空间细节**：流光呼吸登录背景与磨砂卡片；中栏可拖拽加宽分隔条 `#list-resize-handle`（236..420px 持久化）与顶部 `+` 快捷菜单；左右不对称圆角消息气泡（`.msg-line`/`.msg-col`）与悬停操作条；顶部居中胶囊式 `.toast` 与皮肤色点 `.skin-dot` 白色描边（解决选中态视觉融合与手机端遮挡问题）。
+- **单测跨天修复（提交 `59541aa`）**：修复 `RelationRequestsAndAccessLogTest.kt` 将 `t0` 写死为 `2026-12-05T10:00:00.000Z` 致跨天后凭证过期的缺陷，改用 `UtcClock.now()`。
+- **验证与门禁**：`npm run build` + `gradle :server:jvm:jar` 重打包通过；`18098` 隔离实例经 Edge CDP 完成双账号互加好友与双向消息、快捷菜单、深色模式、拖拽调宽（`362px`）、引用表情与抽屉、群角色徽章、三皮肤切换与 `390×844` 手机竖屏实测（`scrollWidth=390`，`consoleErrors=0`、`pageExceptions=0`、`badHttp=0`）并目视审查 5 张截图确认无瑕疵，临时文件已全面删净；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` **997 / 0**、`[9/13]` **23 / 0**、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）；待合规合回 `develop` 并补记合并哈希后收尾。

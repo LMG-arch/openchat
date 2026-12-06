@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
     <linearGradient id="ochGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4f46e5" />
-      <stop offset="100%" stop-color="#3730a3" />
+      <stop offset="0%" stop-color="#19b597" />
+      <stop offset="100%" stop-color="#0f7c67" />
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#ochGrad)" />
-  <path d="M64 32c-22 0-38 14-38 31 0 9.6 5.1 18.2 13.3 23.8L35 100l15.4-7.6c4.3 1.1 8.9 1.6 13.6 1.6 22 0 38-14 38-31S86 32 64 32z" fill="#ffffff" />
-  <circle cx="51" cy="63" r="5" fill="#4f46e5" />
-  <circle cx="64" cy="63" r="5" fill="#4f46e5" />
-  <circle cx="77" cy="63" r="5" fill="#4f46e5" />
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#ochGrad)" />
+  <path d="M64 31c-22.5 0-39 14.2-39 31.5 0 9.8 5.3 18.6 13.8 24.3L34.5 100l15.8-7.7c4.4 1.1 9.1 1.7 13.7 1.7 22.5 0 39-14.2 39-31.5S86.5 31 64 31z" fill="#ffffff" />
+  <circle cx="50" cy="62.5" r="5" fill="#13987f" />
+  <circle cx="64" cy="62.5" r="5" fill="#13987f" />
+  <circle cx="78" cy="62.5" r="5" fill="#13987f" />
 </svg>
