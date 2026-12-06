@@ -14423,4 +14423,10 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **实证定性**：逐项核查 D-A-538~543 源码与参考记录：① 全部 JS/Vue/Kotlin 业务代码为借鉴交互设计后独立自研；② `web/console/public/app/app.css` 中的翡翠青/极简主题色板与 `.auth-shell` 流光背景渐变确属改写自 `HuLaSpark/HuLa`（Apache-2.0）的 `default.scss`、`simple.scss` 与 `login-bg.scss`。
 - **合规整改**：修订 `NOTICE`（补齐 `HuLaSpark/HuLa` 版权归属与修改说明、修正「not vendored」绝对表述），在 `web/console/public/app/app.css` 文件头保留上游版权与修改说明，同步修正 `ux.js`/`app.js`/`app.css` 易误导的「迁入」措辞，并在 `tests/unit/test_release_metadata.py` 补充 `test_notice_and_adapted_styles_attribute_hula`（先红后绿 + 负向变异 `NEG_EXIT=1` 验证通过，21/21 全绿）。
-- **分支与下一步**：当前分支 `feature/T-P8-08-hula-license-audit`，跑通完整 `dev check` 后 `--no-ff` 合回 `develop` 并补记哈希，随后进入审查整改任务 A（CI 门禁）。
+- **D-A-544 合并哈希补记**：`feature/T-P8-08-hula-license-audit` 经 `--no-ff` 合回 `develop`，合并提交 **`96ba89a`**（提交 `1a2e24f`，完整 `dev check` **ALL 13 STAGES GREEN**，unit **998 / 0**、CT **23 / 0**、`CK-08` 744 文件零命中、`CK-13` 1127 文件零命中）。
+
+### D-A-545 审查整改交接：任务 A（BLOCKER-1）建立 GitHub Actions CI 骨架（2026-12-06）
+
+- **交付物**：`.github/workflows/ci.yml`（3 作业：`contracts-and-privacy` / `web-console` / `dev-check`）与 `tests/unit/test_ci_workflow_guard.py`（4 项守卫，先红后绿 + 负向变异 `NEG_EXIT=1`）。
+- **关键工程防坑**：① `fetch-depth: 0` + 命名分支检出 + `core.hooksPath .githooks` 满足 CK-14；② 显式 `unset ANDROID_HOME ANDROID_SDK_ROOT` 避免 GitHub `ubuntu-latest` 预装 Android SDK 污染 JVM `gradle test`；③ `npm_config_registry: https://registry.npmjs.org` 覆盖本地 `.npmrc` 保证海外 Runner 稳定安装；④ 如实标注 `web/console` 当前为纯 JS + Vue 3（无 `vue-tsc`）；⑤ 本机无远端，状态诚实标注为**「CI 骨架已建、待首次实跑验证」**。
+- **下一步**：完成本机门禁与 `--no-ff` 合回 `develop` 后进入任务 B（BLOCKER-2 前端自动化测试与 XSS 专项）。

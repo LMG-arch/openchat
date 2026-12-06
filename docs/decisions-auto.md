@@ -6639,4 +6639,18 @@
   1. **更新 `NOTICE`**：修正原先「not vendored into this repository」的绝对化不准确表述；新增第 2 条明确归属 `HuLaSpark/HuLa`（`Copyright 2024 HuLaSpark`，`Apache License, Version 2.0`），精确标注衍生范围（`web/console/public/app/app.css` 主题色板与 `.auth-shell` 流光背景）与修改说明，同时澄清 JS / Vue / Kotlin 代码系独立自研；
   2. **保留文件头版权与修改声明**：在 `web/console/public/app/app.css` 文件头保留 `HuLaSpark/HuLa` 的 `Copyright 2024 HuLaSpark`、`Apache-2.0` 归属及 2026 年修改说明；修正 `ux.js`、`app.css`、`app.js` 中误导性的「功能迁入 / HuLa 同款」注释与文案；
   3. **先红后绿守卫加固**：在 `tests/unit/test_release_metadata.py` 新增 `test_notice_and_adapted_styles_attribute_hula`，机械锁死 `NOTICE` 与 `app.css` 版权声明不得被误删。
-- **验证**：`tests/unit/test_release_metadata.py` 先红（1 FAIL）→ 整改后 21/21 全绿 → 负向变异移除 `app.css` 版权行后精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 21/21 全绿；`node --check` 校验前端 JS 通过；完整 `openchatctl dev check` 13 阶段全绿（见本轮收口记录）。
+- **验证**：`tests/unit/test_release_metadata.py` 先红（1 FAIL）→ 整改后 21/21 全绿 → 负向变异移除 `app.css` 版权行后精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 21/21 全绿；`node --check` 校验前端 JS 通过；完整 `openchatctl dev check` **ALL 13 STAGES GREEN**（unit **998 / 0**、CT **23 / 0**、`CK-08` 744 文件零命中、`CK-13` 1127 文件零命中、`CK-14` OK）。功能提交 `1a2e24f`，经 `--no-ff` 合回 `develop` 提交 **`96ba89a`**。
+
+## D-A-545：审查整改（任务 A / BLOCKER-1）——建立 GitHub Actions CI 硬门禁骨架（2026-12-06）
+
+- **背景与前置实核**：
+  1. 原仓库 `.github/` 下仅有 `PULL_REQUEST_TEMPLATE.md`，无 `.github/workflows/`，13 阶段 `openchatctl dev check` 只能依赖本机手工运行。
+  2. 前置实核关键工程事实：
+     - 仓库无 `gradlew` wrapper，CI 须通过 `gradle/actions/setup-gradle@v4` 精确锁定 Gradle `8.14.2`（配合 JDK 21 Temurin 与内置缓存）；`settings.gradle.kts` 已内置阿里云优先 + 官方 `gradlePluginPortal` / `mavenCentral` / `google` 回退策略，可在海外 Actions Runner 上自动回退官方源；
+     - `web/console/.npmrc` 配置了 `registry.npmmirror.com`，CI 作业内通过 `npm_config_registry: https://registry.npmjs.org` 覆盖以保证海外 Runner 稳定 `npm ci`；同时实核 `web/console` 当前为纯 JavaScript + Vue 3（无 `tsconfig.json` / `.ts` / `vue-tsc`），故前端作业执行 `npm ci && npm run build` + `node --check public/app/*.js`（后续任务 B 补齐前端测试后再接入 `npm test`）；
+     - `CK-14`（`release_check.py`）严格拒绝浅克隆与 detached HEAD 且检查 `core.hooksPath=.githooks`，故 `dev-check` 作业显式设置 `fetch-depth: 0`、`ref: head_ref / ref_name` 并激活 `.githooks`；同时因 GitHub `ubuntu-latest` 预装 `ANDROID_HOME`，作业内显式 `unset ANDROID_HOME ANDROID_SDK_ROOT` 防止 `settings.gradle.kts` 将 Android 模块混入 JVM `gradle test`（遵循 `AGENTS.md` 构建边界）。
+- **决定**：
+  1. 新增 `.github/workflows/ci.yml`，含 `contracts-and-privacy`（`contract validate` + `contract check` + `privacy scan`）、`web-console`（`npm ci` + `vite build` + ES Module 语法检查）、`dev-check`（完整 13 阶段 `openchatctl dev check`，零 `continue-on-error: true` 放宽）；
+  2. 新增 `tests/unit/test_ci_workflow_guard.py`（4 项守卫：YAML 合法性与 push/PR 触发、5 条必需门禁命令齐备、`fetch-depth: 0` 与 `.githooks` 激活、禁止 `continue-on-error: true` 与禁止注入 Android SDK 环境变量）。
+- **诚实状态标注**：本机当前无 GitHub 远端且历史曾遇 GitHub 直连受阻（B-001），**CI 骨架已建并通过本机 YAML 守卫与全套本地门禁，但尚未在 GitHub Actions 托管 Runner 上实际运行——状态记为「CI 骨架已建、待首次实跑验证」**，不虚报已完成实跑。
+- **验证**：`tests/unit/test_ci_workflow_guard.py` 先红（4/4 FAIL/ERROR）→ 落盘 `.github/workflows/ci.yml` 后 4/4 全绿 → 负向变异改 `fetch-depth: 0` 为 `1` 精确 1 FAIL（`NEG_EXIT=1`）→ 还原复测 4/4 全绿；本机完整 `openchatctl dev check` 13 阶段验证通过。
