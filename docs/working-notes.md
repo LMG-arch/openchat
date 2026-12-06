@@ -14383,3 +14383,13 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证与门禁**：`npm run build` + `gradle :server:jvm:jar` 重打包通过；`18098` 隔离实例经 Edge CDP 完成双账号互加好友与双向消息、快捷菜单、深色模式、拖拽调宽（`362px`）、引用表情与抽屉、群角色徽章、三皮肤切换与 `390×844` 手机竖屏实测（`scrollWidth=390`，`consoleErrors=0`、`pageExceptions=0`、`badHttp=0`）并目视审查 5 张截图确认无瑕疵，临时文件已全面删净；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` **997 / 0**、`[9/13]` **23 / 0**、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。
 - **D-A-540 合并哈希补记**：`feature/T-P8-08-d-a540-hula-ui-redesign` 经 `--no-ff` 合回 `develop`，合并提交 **`a987f64`**（UI 视觉重构 `415bece`、单测时钟修复 `59541aa`、文档与验证记录 `d703b04`）。工作树零未提交。
 - **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-541 实测交接：补齐 App 面 61/61 全契约并迁入 HuLa 桌面高频功能（2026-12-06）
+
+- **全契约补齐（`web/console/public/app/api.js`，提交 `55d1b71`）**：新增 `syncChanges`、`deleteMedia`、`getMoment`、`getGroup`、`listPushTokens`、`registerPushToken`、`revokePushToken` 7 个接口方法，正式覆盖 `routes.allowlist.yaml` App 面全部 **61 / 61** 条登记路由（零后端生产改动）。
+- **功能迁入要点（`ux.js`、`app.css`、`app.js`）**：
+  1. **多媒体与表达**：纯 Canvas 拖拽缩放头像裁剪器 `openAvatarCropperModal`（导出 256×256 PNG）、最近常用表情与图片贴图收藏网格（含一键直接发送贴图）、WebAudio 双音提示音与开关试听；
+  2. **高效会话操作**：分类聊天记录与图片画廊弹窗（全部/图片画廊/语音/链接 + 关键词筛选 + 定位回消息）、快捷常用语弹出层（填入/直发/增删持久化）、我方撤回消息「重新编辑」、气泡复制与空输入按 `↑` 快速编辑、多选合并摘要转发、抽屉 Markdown 记录导出及群详情刷新/邀请复制；
+  3. **通讯录、动态与系统管理**：通讯录关键字筛选、本地好友备注弹窗（全站名称联动）与加好友名片复制；朋友圈移除未发布配图联动删服务端媒体及动态详情弹窗；设置页推送设备令牌登记/状态列表/撤销、本地存储占用统计与草稿/媒体缓存清理、`GET /sync` 增量同步检查及 `Ctrl+/` 快捷键速查弹窗。
+- **验证与门禁**：`npm run build` + `gradle :server:jvm:jar` 重打包通过；`18099` 隔离实例经 Edge CDP 端到端实测通全部新功能及 5 组新路由（`ok: true`、`newApisHit: true`、`consoleErrors: 0`、`pageExceptions: 0`、`badHttp: 0`），并审查四场景截图排版零遮挡，临时目录已清理；`python -m openchatctl dev check` **13 阶段全绿**（`[7/13]` **997 / 0**、`[9/13]` **23 / 0**、`CK-08` 733 文件零命中、`CK-13` 1077 文件零命中）。
+- **下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）；待合规合回 `develop` 并补记合并哈希后收尾。
