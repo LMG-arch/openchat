@@ -45,6 +45,8 @@ import openchat.core.moment.MomentServiceLimits
 import openchat.group.GroupLimits
 import openchat.group.GroupMemberService
 import openchat.group.GroupService
+import openchat.contracts.model.AdminRuntimeLimits
+import openchat.core.servermeta.FrontendControlStore
 import openchat.core.servermeta.ServerMetadataService
 import openchat.core.servermeta.ServerMetadataSettings
 import openchat.persistence.IdentityClaimRegistry
@@ -165,6 +167,12 @@ fun buildOpenchatServer(
         // 令牌失效自愈：适配器报不可重试失败 → 撤销该令牌（保留行可追溯），可重试失败不动。
         onTokenRejected = { tokenId, _ -> pushTokens.markRejected(tokenId) },
     )
+    val startedAt = openchat.persistence.UtcClock.now()
+    val startedNano = System.nanoTime()
+    val frontendControl = FrontendControlStore(
+        filePath = db.dataRoot.path.resolve("settings").resolve("frontend-control.json"),
+        defaultSiteTitle = config.displayName,
+    )
     val metadataService = ServerMetadataService(
         db,
         ServerMetadataSettings(
@@ -184,6 +192,7 @@ fun buildOpenchatServer(
             relayType = config.relayType,
             relayUrl = config.relayUrl,
         ),
+        frontendControl::current,
     )
 
     // ---- 标准写操作基础设施（计划书 4.2 / T-P1-08）----
@@ -673,6 +682,19 @@ fun buildOpenchatServer(
                 readDefaultLimit = config.paginationDefaultLimit,
                 maxLimit = config.paginationMaxLimit,
             )
+            adminControlV1(
+                db = db,
+                adminAuth = adminAuthService,
+                metadataService = metadataService,
+                frontendControl = frontendControl,
+                runtimeLimits = adminRuntimeLimitsOf(config),
+                logLevel = config.logLevel.name.lowercase(),
+                startedAt = startedAt,
+                startedNano = startedNano,
+                cursorCodec = cursorCodec,
+                readDefaultLimit = config.paginationDefaultLimit,
+                maxLimit = config.paginationMaxLimit,
+            )
             // 注册 / 登录 / 关系（T-P6-11 / FG-02 / FG-03 / FG-07 / AC-19 / AC-34）：
             // 注册两条通道共用同一账号创建领域服务（H04），响应视图同形（AC-19 等价判据）；
             // 关系三条 App 面与 Agent 面同一实现（relationV1，R06 / 手册 2.12 / CT-21）。
@@ -722,6 +744,27 @@ internal fun groupLimitsOf(config: OchRuntimeConfig): GroupLimits =
     GroupLimits(
         maxMembersPerGroup = config.groupMaxMembers,
         maxGroupsPerAccount = config.groupMaxPerAccount,
+    )
+
+internal fun adminRuntimeLimitsOf(config: OchRuntimeConfig): AdminRuntimeLimits =
+    AdminRuntimeLimits(
+        listenPort = config.listenPort.toLong(),
+        rateLimitRequestsPerMinute = config.rateLimitRequestsPerMinute.toLong(),
+        paginationDefaultLimit = config.paginationDefaultLimit.toLong(),
+        paginationMaxLimit = config.paginationMaxLimit.toLong(),
+        recallWindowSeconds = config.recallWindowSeconds,
+        groupMaxMembers = config.groupMaxMembers.toLong(),
+        groupMaxPerAccount = config.groupMaxPerAccount.toLong(),
+        momentMaxChars = config.momentMaxChars.toLong(),
+        momentMaxImages = config.momentMaxImages.toLong(),
+        sessionExpiresSeconds = config.sessionExpiresSeconds,
+        credentialMaxPerAccount = config.credentialMaxPerAccount.toLong(),
+        accountDeletionCooldownSeconds = config.accountDeletionCooldownSeconds,
+        wsHeartbeatSeconds = config.wsHeartbeatSeconds,
+        wsConnectionsPerAccount = config.wsConnectionsPerAccount.toLong(),
+        eventPullMaxCount = config.eventPullMaxCount.toLong(),
+        webhookDeliveryTimeoutMs = config.webhookDeliveryTimeoutMs,
+        auditSourceTagEnabled = config.auditSourceTagEnabled,
     )
 
 /**

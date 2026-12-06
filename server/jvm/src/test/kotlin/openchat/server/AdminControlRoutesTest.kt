@@ -1,0 +1,492 @@
+package openchat.server
+
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import openchat.contracts.model.AdminRuntimeLimits
+import openchat.contracts.model.Source
+import openchat.core.account.AccountService
+import openchat.core.account.ActorType
+import openchat.core.account.RegisterChannel
+import openchat.core.auth.AgentCredentialService
+import openchat.core.auth.DeviceSessionService
+import openchat.core.auth.PasswordCredentialService
+import openchat.core.auth.PasswordHashParams
+import openchat.core.conversation.ConversationService
+import openchat.core.conversation.GroupAccessGuard
+import openchat.core.infra.ApiRequestAuditWriter
+import openchat.core.infra.ServerSequenceAllocator
+import openchat.core.media.MediaService
+import openchat.core.media.MediaServiceLimits
+import openchat.core.message.MessageService
+import openchat.core.moment.MomentAudienceScope
+import openchat.core.moment.MomentAudienceSpec
+import openchat.core.moment.MomentService
+import openchat.core.moment.MomentServiceLimits
+import openchat.core.relation.RelationService
+import openchat.core.servermeta.FrontendControlStore
+import openchat.core.servermeta.ServerMetadataService
+import openchat.core.servermeta.ServerMetadataSettings
+import openchat.governance.AdminAuthService
+import openchat.governance.BlockService
+import openchat.governance.ModerationService
+import openchat.governance.ReportReasonCode
+import openchat.governance.ReportResourceType
+import openchat.governance.ReportService
+import openchat.group.GroupLimits
+import openchat.group.GroupService
+import openchat.persistence.DataRoot
+import openchat.persistence.SqliteDatabase
+import openchat.persistence.UtcClock
+import openchat.persistence.UuidV7
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * 服务器控制中心行为判据单测（D-A-542 / FG-01 / FG-18 / H08）：
+ * 1. H08 鉴权隔离：未认证 / 真人设备会话 / Agent 凭证访问 5 条新增管理接口一律 401 OCH-2001；
+ * 2. `GET /api/admin/v1/server/dashboard` 返回真实运行态、数据目录字节与全站业务统计；
+ * 3. `PATCH /api/admin/v1/server/client-config` 校验幂等键与枚举，原子落盘并实时同步至
+ *    `GET /api/server/v1/metadata` 的 `client_config`；重启重建 Store 仍保留更新；
+ * 4. `GET /api/admin/v1/accounts` 支持关键词 / actor_type / status 筛选与游标分页且严格脱密；
+ * 5. `GET /api/admin/v1/audit/logs` 返回写入审计记录并支持 source 筛选。
+ */
+class AdminControlRoutesTest {
+
+    private val roots = mutableListOf<Path>()
+    private val dbs = mutableListOf<SqliteDatabase>()
+    private val hashParams = PasswordHashParams(
+        iterations = PasswordHashParams.MIN_ITERATIONS,
+        saltBytes = PasswordHashParams.MIN_SALT_BYTES,
+        keyBits = PasswordHashParams.MIN_KEY_BITS,
+    )
+
+    @AfterEach
+    fun cleanup() {
+        dbs.forEach { it.close() }
+        dbs.clear()
+        roots.forEach { dir ->
+            Files.walk(dir).use { stream ->
+                stream.sorted(java.util.Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+        }
+        roots.clear()
+    }
+
+    private inner class Harness {
+        val dir: Path = Path.of("build", "test-data", "adminctrl-${System.nanoTime()}").toAbsolutePath()
+        val db: SqliteDatabase
+        val accounts: AccountService
+        val credentials: AgentCredentialService
+        val sessions: DeviceSessionService
+        val adminAuth: AdminAuthService
+        val frontendControl: FrontendControlStore
+        val metadataService: ServerMetadataService
+        val reports: ReportService
+        val moderation: ModerationService
+        val cursorCodec = OpaqueCursorCodec("admin-ctrl-test-secret".toByteArray())
+        val humanId: String
+        val aiId: String
+        val adminId: String
+        val humanToken: String
+        val agentToken: String
+        val startedAt = UtcClock.now()
+        val startedNano = System.nanoTime() - 5_000_000_000L
+        val controlFile: Path
+
+        init {
+            Files.createDirectories(dir)
+            roots.add(dir)
+            val dataRoot = DataRoot.of(dir, resolvedFrom = "test")
+            db = SqliteDatabase.open(dataRoot).also { dbs.add(it) }
+            db.connection.prepareStatement(
+                "INSERT INTO server_identity (id, server_id, identity_public_key, cert_fingerprint, " +
+                    "status, created_at, updated_at) VALUES (1, ?, 'test-pub', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', " +
+                    "'active', ?, ?)",
+            ).use { st ->
+                st.setString(1, "01948a2b-7c3d-7f21-9d4e-8f0a1b2c8888")
+                st.setString(2, startedAt)
+                st.setString(3, startedAt)
+                st.executeUpdate()
+            }
+
+            accounts = AccountService(db)
+            credentials = AgentCredentialService(db)
+            sessions = DeviceSessionService(db)
+            humanId = accounts.create(ActorType.HUMAN, RegisterChannel.HUMAN, "测试真人小星").accountId
+            aiId = accounts.create(ActorType.AI, RegisterChannel.AGENT, "助手小语").accountId
+            adminId = accounts.create(ActorType.HUMAN, RegisterChannel.HUMAN, "系统管理员").accountId
+
+            val passwords = PasswordCredentialService(db)
+            passwords.create(humanId, "alice_star", "human-pass-123", hashParams, startedAt)
+            passwords.create(adminId, "root_admin", "admin-pass-123", hashParams, startedAt)
+
+            humanToken = sessions.issue(humanId, "dev-a", 3600, startedAt).accessToken
+            agentToken = credentials.issue(accountId = aiId, maxPerAccount = 5, ttlSeconds = 3600, now = startedAt).token
+
+            RelationService(db).establish(humanId, aiId, startedAt)
+            val conv = ConversationService(db).ensureDirect(humanId, aiId, now = startedAt)
+            db.transaction { connection ->
+                val serverSeq = ServerSequenceAllocator.next(connection, startedAt)
+                MessageService(db).sendText(
+                    connection = connection,
+                    conversationId = conv.conversationId,
+                    senderAccountId = humanId,
+                    content = "你好星语控制中心",
+                    serverSeq = serverSeq,
+                    source = Source.APP,
+                    credentialId = null,
+                )
+                GroupService(db, GroupLimits(50, 20)).create(
+                    connection = connection,
+                    creatorAccountId = humanId,
+                    name = "星语内测群",
+                    initialMemberRefs = listOf(aiId),
+                    source = Source.APP,
+                    credentialId = null,
+                )
+            }
+
+            val media = MediaService(db, dataRoot.mediaDir, MediaServiceLimits(65536, 60, 1048576))
+            val moments = MomentService(db, MomentServiceLimits(2000, 9), media)
+            db.transaction { connection ->
+                moments.publish(
+                    connection = connection,
+                    authorAccountId = humanId,
+                    content = "测试动态一条",
+                    mediaIds = emptyList(),
+                    audience = MomentAudienceSpec(MomentAudienceScope.ALL_CONTACTS),
+                    source = Source.APP,
+                    credentialId = null,
+                )
+            }
+
+            reports = ReportService(db, moments, GroupAccessGuard(db))
+            moderation = ModerationService(db, credentials, sessions)
+            db.transaction { connection ->
+                reports.submit(
+                    connection = connection,
+                    reporterAccountId = humanId,
+                    resourceType = ReportResourceType.ACCOUNT,
+                    resourceId = aiId,
+                    conversationId = null,
+                    reasonCode = ReportReasonCode.SPAM,
+                    reasonDetail = "测试举报",
+                    source = Source.APP,
+                    credentialId = null,
+                )
+            }
+
+            controlFile = dataRoot.path.resolve("settings").resolve("frontend-control.json")
+            frontendControl = FrontendControlStore(controlFile, "星语测试节点")
+            metadataService = ServerMetadataService(
+                db,
+                ServerMetadataSettings(
+                    baseUrl = "http://127.0.0.1:18080",
+                    displayName = "星语测试节点",
+                    serverVersion = "0.1.0",
+                    contractVersion = "0.1.0",
+                    federationNoticeEnabled = true,
+                    selfRegistrationEnabled = true,
+                    registrationMethod = "invite_code",
+                    registrationDailyQuota = 10,
+                    mediaMaxFileBytes = 65536,
+                    mediaMaxVoiceSeconds = 60,
+                    storageBytesPerAccount = 1048576,
+                    transcribeAdapter = null,
+                    pushAdapter = null,
+                    relayType = null,
+                    relayUrl = null,
+                ),
+                frontendControl::current,
+            )
+            adminAuth = AdminAuthService(
+                db = db,
+                adminAccountName = "root_admin",
+                hmacKey = "admin-ctrl-test-hmac".toByteArray(),
+            )
+        }
+
+        fun install(test: ApplicationTestBuilder): HttpClient {
+            val limits = AdminRuntimeLimits(
+                listenPort = 18080,
+                rateLimitRequestsPerMinute = 120,
+                paginationDefaultLimit = 20,
+                paginationMaxLimit = 50,
+                recallWindowSeconds = 120,
+                groupMaxMembers = 100,
+                groupMaxPerAccount = 50,
+                momentMaxChars = 2000,
+                momentMaxImages = 9,
+                sessionExpiresSeconds = 86400,
+                credentialMaxPerAccount = 5,
+                accountDeletionCooldownSeconds = 86400,
+                wsHeartbeatSeconds = 30,
+                wsConnectionsPerAccount = 5,
+                eventPullMaxCount = 200,
+                webhookDeliveryTimeoutMs = 5000,
+                auditSourceTagEnabled = true,
+            )
+            test.application {
+                routing {
+                    serverV1(metadataService)
+                    governanceAdminV1(
+                        db = db,
+                        adminAuth = adminAuth,
+                        reports = reports,
+                        moderation = moderation,
+                        cursorCodec = cursorCodec,
+                        readDefaultLimit = 20,
+                        maxLimit = 50,
+                    )
+                    adminControlV1(
+                        db = db,
+                        adminAuth = adminAuth,
+                        metadataService = metadataService,
+                        frontendControl = frontendControl,
+                        runtimeLimits = limits,
+                        logLevel = "info",
+                        startedAt = startedAt,
+                        startedNano = startedNano,
+                        cursorCodec = cursorCodec,
+                        readDefaultLimit = 20,
+                        maxLimit = 50,
+                    )
+                }
+            }
+            return test.createClient { }
+        }
+
+        suspend fun loginAdmin(client: HttpClient): String {
+            val resp = client.post("/api/admin/v1/sessions") {
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Idempotency-Key", UuidV7.generate())
+                contentType(ContentType.Application.Json)
+                setBody("""{"username":"root_admin","password":"admin-pass-123"}""")
+            }
+            resp.status shouldBe HttpStatusCode.OK
+            val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+            return body["data"]!!.jsonObject["admin_token"]!!.jsonPrimitive.content
+        }
+    }
+
+    @Test
+    fun `non admin credentials are rejected across all admin control endpoints`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+
+        val paths = listOf(
+            "/api/admin/v1/server/dashboard",
+            "/api/admin/v1/server/client-config",
+            "/api/admin/v1/accounts",
+            "/api/admin/v1/audit/logs",
+        )
+        for (path in paths) {
+            val noAuth = client.get(path) { header("X-Openchat-Api-Version", "v1") }
+            noAuth.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(noAuth.bodyAsText()).jsonObject["error"]!!
+                .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-2001"
+
+            val appAuth = client.get(path) {
+                header("X-Openchat-Api-Version", "v1")
+                header(HttpHeaders.Authorization, "Bearer ${h.humanToken}")
+            }
+            appAuth.status shouldBe HttpStatusCode.Unauthorized
+
+            val agentAuth = client.get(path) {
+                header("X-Openchat-Api-Version", "v1")
+                header(HttpHeaders.Authorization, "Bearer ${h.agentToken}")
+            }
+            agentAuth.status shouldBe HttpStatusCode.Unauthorized
+        }
+
+        val patchByHuman = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer ${h.humanToken}")
+            contentType(ContentType.Application.Json)
+            setBody("""{"site_title":"劫持标题"}""")
+        }
+        patchByHuman.status shouldBe HttpStatusCode.Unauthorized
+    }
+
+    @Test
+    fun `dashboard returns runtime metrics domain stats limits and client config`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val resp = client.get("/api/admin/v1/server/dashboard") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        resp.status shouldBe HttpStatusCode.OK
+        val data = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["data"]!!.jsonObject
+        val runtime = data["runtime"]!!.jsonObject
+        runtime["cpu_cores"]!!.jsonPrimitive.int shouldBeGreaterThan 0
+        runtime["jvm_heap_max_bytes"]!!.jsonPrimitive.long shouldBe java.lang.Runtime.getRuntime().maxMemory()
+        runtime["log_level"]!!.jsonPrimitive.content shouldBe "info"
+        (runtime["database_bytes"]!!.jsonPrimitive.long > 0L) shouldBe true
+
+        val stats = data["stats"]!!.jsonObject
+        stats["accounts_total"]!!.jsonPrimitive.int shouldBe 3
+        stats["accounts_human"]!!.jsonPrimitive.int shouldBe 2
+        stats["accounts_ai"]!!.jsonPrimitive.int shouldBe 1
+        stats["conversations_total"]!!.jsonPrimitive.int shouldBe 2
+        stats["groups_active"]!!.jsonPrimitive.int shouldBe 1
+        stats["messages_total"]!!.jsonPrimitive.int shouldBe 1
+        stats["moments_active"]!!.jsonPrimitive.int shouldBe 1
+        stats["reports_open"]!!.jsonPrimitive.int shouldBe 1
+        stats["device_sessions_active"]!!.jsonPrimitive.int shouldBe 1
+        stats["agent_credentials_active"]!!.jsonPrimitive.int shouldBe 1
+
+        data["limits"]!!.jsonObject["listen_port"]!!.jsonPrimitive.int shouldBe 18080
+        data["client_config"]!!.jsonObject["site_title"]!!.jsonPrimitive.content shouldBe "星语测试节点"
+    }
+
+    @Test
+    fun `patch client config validates persists and updates public server metadata`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        val missingIdem = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"site_title":"新标题"}""")
+        }
+        missingIdem.status shouldBe HttpStatusCode.BadRequest
+        Json.parseToJsonElement(missingIdem.bodyAsText()).jsonObject["error"]!!
+            .jsonObject["code"]!!.jsonPrimitive.content shouldBe "OCH-1002"
+
+        val badSkin = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"default_skin":"invalid_skin"}""")
+        }
+        badSkin.status shouldBe HttpStatusCode.UnprocessableEntity
+
+        val okPatch = client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"site_title":"星语定制中心","announcement_enabled":true,"announcement_text":"今晚十点升级维护","announcement_level":"warning","default_skin":"indigo","show_moments":false}""",
+            )
+        }
+        okPatch.status shouldBe HttpStatusCode.OK
+
+        // 匿名读取公开元信息，client_config 必须立即体现最新下发配置
+        val metaResp = client.get("/api/server/v1/metadata") {
+            header("X-Openchat-Api-Version", "v1")
+        }
+        metaResp.status shouldBe HttpStatusCode.OK
+        val clientCfg = Json.parseToJsonElement(metaResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["client_config"]!!.jsonObject
+        clientCfg["site_title"]!!.jsonPrimitive.content shouldBe "星语定制中心"
+        clientCfg["announcement_enabled"]!!.jsonPrimitive.boolean shouldBe true
+        clientCfg["announcement_text"]!!.jsonPrimitive.content shouldBe "今晚十点升级维护"
+        clientCfg["announcement_level"]!!.jsonPrimitive.content shouldBe "warning"
+        clientCfg["default_skin"]!!.jsonPrimitive.content shouldBe "indigo"
+        clientCfg["show_moments"]!!.jsonPrimitive.boolean shouldBe false
+
+        // 重启后重新构造 FrontendControlStore，从 settings/frontend-control.json 读取必须依然存在
+        val reloaded = FrontendControlStore(h.controlFile, "星语测试节点").current()
+        reloaded.siteTitle shouldBe "星语定制中心"
+        reloaded.announcementEnabled shouldBe true
+        reloaded.announcementText shouldBe "今晚十点升级维护"
+        reloaded.showMoments shouldBe false
+    }
+
+    @Test
+    fun `accounts and audit logs support filtering pagination and strict secret redaction`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+        val adminToken = h.loginAdmin(client)
+
+        client.patch("/api/admin/v1/server/client-config") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"welcome_message":"欢迎回家"}""")
+        }.status shouldBe HttpStatusCode.OK
+
+        // 账号过滤：按 actor_type=ai
+        val aiOnlyResp = client.get("/api/admin/v1/accounts?actor_type=ai") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        aiOnlyResp.status shouldBe HttpStatusCode.OK
+        val aiBodyText = aiOnlyResp.bodyAsText()
+        aiBodyText shouldNotContain "human-pass-123"
+        aiBodyText shouldNotContain "admin-pass-123"
+        aiBodyText shouldNotContain h.humanToken
+        aiBodyText shouldNotContain h.agentToken
+        val aiItems = Json.parseToJsonElement(aiBodyText).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray
+        aiItems shouldHaveSize 1
+        aiItems[0].jsonObject["account_id"]!!.jsonPrimitive.content shouldBe h.aiId
+        aiItems[0].jsonObject["active_credential_count"]!!.jsonPrimitive.int shouldBe 1
+
+        // 全量分页 limit=2 测游标
+        val page1 = client.get("/api/admin/v1/accounts?limit=2") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        page1.status shouldBe HttpStatusCode.OK
+        val p1Data = Json.parseToJsonElement(page1.bodyAsText()).jsonObject["data"]!!.jsonObject
+        p1Data["total_count"]!!.jsonPrimitive.int shouldBe 3
+        p1Data["items"]!!.jsonArray shouldHaveSize 2
+        val cursor = p1Data["next_cursor"]!!.jsonPrimitive.content
+
+        val page2 = client.get("/api/admin/v1/accounts?limit=2&cursor=$cursor") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        page2.status shouldBe HttpStatusCode.OK
+        Json.parseToJsonElement(page2.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray shouldHaveSize 1
+
+        // 审计日志过滤 source=admin：至少包含登录和刚才的 PATCH
+        val auditResp = client.get("/api/admin/v1/audit/logs?source=admin") {
+            header("X-Openchat-Api-Version", "v1")
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+        }
+        auditResp.status shouldBe HttpStatusCode.OK
+        val auditItems = Json.parseToJsonElement(auditResp.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray
+        (auditItems.size >= 2) shouldBe true
+        auditItems.any {
+            it.jsonObject["endpoint"]!!.jsonPrimitive.content == "PATCH /api/admin/v1/server/client-config"
+        } shouldBe true
+    }
+}
