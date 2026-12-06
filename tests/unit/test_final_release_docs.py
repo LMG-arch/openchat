@@ -175,6 +175,28 @@ class CompatibilityTest(unittest.TestCase):
     def test_links_resolve(self):
         self.assertEqual(resolve_relative_links(COMPATIBILITY), [])
 
+    def test_post_baseline_additive_changes_are_disclosed(self):
+        # 机械读取 contracts/CHANGELOG.md 中在 0.1.0 基线（CHG-027）之后追加的 [0.1.0] 变更 ID，
+        # 要求 docs/compatibility-0.1.0.md 显式列明该 additive 追加清单，避免 0.1.0 版本语义失真（D-A-549）。
+        changelog = read(REPO_ROOT / "contracts" / "CHANGELOG.md")
+        chg_ids = sorted(
+            {
+                m.group(1)
+                for m in re.finditer(r"\*\*变更 ID\*\*：(CHG-(\d{3}))", changelog)
+                if int(m.group(2)) >= 28
+            }
+        )
+        self.assertGreaterEqual(len(chg_ids), 3, f"期望至少 3 条基线后 additive 变更，实际：{chg_ids}")
+        self.assertIn("0.1.0 基线之后追加的 additive 变更清单", self.text)
+        for chg_id in chg_ids:
+            self.assertIn(
+                chg_id,
+                self.text,
+                f"docs/compatibility-0.1.0.md 遗漏基线后 additive 变更登记：{chg_id}",
+            )
+        self.assertIn("148", self.text)
+        self.assertIn("176", self.text)
+
 
 class UpgradeBackupGuideTest(unittest.TestCase):
     def setUp(self):
