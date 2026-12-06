@@ -21,23 +21,45 @@ export const EMOJI_GROUPS = [
 
 const PREFS_PREFIX = 'openchat.desktop.prefs.v1.'
 
+const DEFAULT_QUICK_REPLIES = [
+  '好的，收到！',
+  '稍等一下，我马上处理。',
+  '已核对确认，没问题。',
+  '辛苦了，谢谢！',
+]
+
 const DEFAULT_PREFS = {
   pinnedConvs: [],
   mutedConvs: [],
   chatDrafts: {},
   sendMode: 'enter',
   desktopNotify: false,
+  soundEnabled: true,
   lockPinHash: null,
   fontSize: 'normal',
   skin: 'emerald',
   listWidth: 292,
+  recentEmojis: [],
+  favoriteStickers: [],
+  quickReplies: [...DEFAULT_QUICK_REPLIES],
+  contactRemarks: {},
 }
 
 export function loadUserPrefs(accountId) {
-  if (!accountId) return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
+  const mkDefault = () => ({
+    ...DEFAULT_PREFS,
+    pinnedConvs: [],
+    mutedConvs: [],
+    chatDrafts: {},
+    recentEmojis: [],
+    favoriteStickers: [],
+    quickReplies: [...DEFAULT_QUICK_REPLIES],
+    contactRemarks: {},
+  })
+  if (!accountId) return mkDefault()
   try {
     const raw = localStorage.getItem(PREFS_PREFIX + accountId)
-    if (!raw) return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
+    if (!raw) return mkDefault()
     const parsed = JSON.parse(raw)
     const lw = Number(parsed.listWidth)
     return {
@@ -46,13 +68,22 @@ export function loadUserPrefs(accountId) {
       chatDrafts: parsed.chatDrafts && typeof parsed.chatDrafts === 'object' ? parsed.chatDrafts : {},
       sendMode: parsed.sendMode === 'ctrl_enter' ? 'ctrl_enter' : 'enter',
       desktopNotify: !!parsed.desktopNotify,
+      soundEnabled: parsed.soundEnabled !== false,
       lockPinHash: typeof parsed.lockPinHash === 'string' ? parsed.lockPinHash : null,
       fontSize: parsed.fontSize === 'small' || parsed.fontSize === 'large' ? parsed.fontSize : 'normal',
       skin: parsed.skin === 'simple' || parsed.skin === 'indigo' ? parsed.skin : 'emerald',
       listWidth: Number.isFinite(lw) && lw >= 236 && lw <= 420 ? lw : 292,
+      recentEmojis: Array.isArray(parsed.recentEmojis) ? parsed.recentEmojis.slice(0, 16) : [],
+      favoriteStickers: Array.isArray(parsed.favoriteStickers)
+        ? parsed.favoriteStickers.filter((s) => s && typeof s.media_id === 'string').slice(0, 24)
+        : [],
+      quickReplies: Array.isArray(parsed.quickReplies)
+        ? parsed.quickReplies.map((q) => String(q)).filter(Boolean).slice(0, 20)
+        : [...DEFAULT_QUICK_REPLIES],
+      contactRemarks: parsed.contactRemarks && typeof parsed.contactRemarks === 'object' ? parsed.contactRemarks : {},
     }
   } catch {
-    return { ...DEFAULT_PREFS, pinnedConvs: [], mutedConvs: [], chatDrafts: {} }
+    return mkDefault()
   }
 }
 
@@ -391,4 +422,215 @@ export const ICONS = {
   send: svg('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', 15),
   copy: svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>', 14),
   close: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 15),
+  history: svg('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>', 15),
+  zap: svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', 15),
+  volume: svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>', 15),
+  download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>', 15),
+  keyboard: svg('<rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/>', 15),
+  star: svg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 14),
+  bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 15),
+  edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>', 14),
+}
+
+export function playNotificationChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const now = ctx.currentTime
+    const notes = [1046.5, 1318.5] // C6 -> E6
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + idx * 0.085)
+      gain.gain.setValueAtTime(0.001, now + idx * 0.085)
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.085 + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.085 + 0.22)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + idx * 0.085)
+      osc.stop(now + idx * 0.085 + 0.24)
+    })
+    setTimeout(() => {
+      try { ctx.close() } catch {}
+    }, 450)
+  } catch {
+    // 浏览器音频上下文受限时静默忽略
+  }
+}
+
+export function downloadTextFile(filename, content, mime = 'text/markdown;charset=utf-8') {
+  const blob = new Blob([String(content || '')], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function estimateAccountStorageBytes(accountId) {
+  if (!accountId) return 0
+  try {
+    const raw = localStorage.getItem(PREFS_PREFIX + accountId) || ''
+    return new Blob([raw]).size
+  } catch {
+    return 0
+  }
+}
+
+export function openAvatarCropperModal(file) {
+  return new Promise((resolve) => {
+    const prev = document.getElementById('avatar-cropper-modal')
+    if (prev) prev.remove()
+
+    const objectUrl = URL.createObjectURL(file)
+    const img = new Image()
+    let resolved = false
+    const finish = (result) => {
+      if (resolved) return
+      resolved = true
+      URL.revokeObjectURL(objectUrl)
+      document.removeEventListener('keydown', onEsc)
+      backdrop.remove()
+      resolve(result)
+    }
+
+    const backdrop = document.createElement('div')
+    backdrop.id = 'avatar-cropper-modal'
+    backdrop.className = 'modal-backdrop'
+    backdrop.innerHTML = `
+      <div class="modal-card" style="max-width:420px;">
+        <h3 style="margin:0 0 10px;">头像裁剪与缩放</h3>
+        <div class="cropper-stage">
+          <canvas id="cropper-canvas" class="cropper-canvas" width="260" height="260"></canvas>
+        </div>
+        <div class="cropper-controls">
+          <span style="font-size:12px;color:var(--text-secondary);">缩放</span>
+          <input type="range" id="cropper-zoom" min="1" max="3" step="0.05" value="1" style="flex:1;" />
+          <button type="button" class="btn btn-sm" id="btn-crop-reset">复位</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">可拖动画布微调居中位置，确认后将裁剪为 256×256 PNG 上传。</div>
+        <div class="row-flex" style="justify-content:flex-end;">
+          <button type="button" class="btn" id="btn-crop-cancel">取消</button>
+          <button type="button" class="btn btn-primary" id="btn-crop-confirm">裁剪并上传</button>
+        </div>
+      </div>
+    `
+
+    const onEsc = (e) => {
+      if (e.key === 'Escape') finish(null)
+    }
+    document.addEventListener('keydown', onEsc)
+
+    img.onerror = () => finish(null)
+    img.onload = () => {
+      document.body.appendChild(backdrop)
+      const canvas = backdrop.querySelector('#cropper-canvas')
+      const ctx = canvas.getContext('2d')
+      const zoomInput = backdrop.querySelector('#cropper-zoom')
+      let zoom = 1
+      let offsetX = 0
+      let offsetY = 0
+      let dragging = false
+      let dragStartX = 0
+      let dragStartY = 0
+
+      const draw = () => {
+        const size = canvas.width
+        ctx.clearRect(0, 0, size, size)
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(0, 0, size, size)
+
+        const baseScale = Math.max(size / Math.max(1, img.naturalWidth), size / Math.max(1, img.naturalHeight))
+        const s = baseScale * zoom
+        const drawW = img.naturalWidth * s
+        const drawH = img.naturalHeight * s
+        const dx = (size - drawW) / 2 + offsetX
+        const dy = (size - drawH) / 2 + offsetY
+        ctx.drawImage(img, dx, dy, drawW, drawH)
+
+        // 半透明遮罩标示圆形参考框
+        ctx.save()
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.42)'
+        ctx.beginPath()
+        ctx.rect(0, 0, size, size)
+        ctx.arc(size / 2, size / 2, size * 0.43, 0, Math.PI * 2, true)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(size / 2, size / 2, size * 0.43, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      draw()
+
+      canvas.onmousedown = (e) => {
+        dragging = true
+        dragStartX = e.clientX - offsetX
+        dragStartY = e.clientY - offsetY
+      }
+      const onMove = (e) => {
+        if (!dragging) return
+        offsetX = Math.max(-180, Math.min(180, e.clientX - dragStartX))
+        offsetY = Math.max(-180, Math.min(180, e.clientY - dragStartY))
+        draw()
+      }
+      const onUp = () => { dragging = false }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+
+      const cleanupListeners = () => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+      }
+
+      zoomInput.oninput = () => {
+        zoom = Math.max(1, Math.min(3, Number(zoomInput.value || 1)))
+        draw()
+      }
+      backdrop.querySelector('#btn-crop-reset').onclick = () => {
+        zoom = 1
+        offsetX = 0
+        offsetY = 0
+        zoomInput.value = '1'
+        draw()
+      }
+      backdrop.querySelector('#btn-crop-cancel').onclick = () => {
+        cleanupListeners()
+        finish(null)
+      }
+      backdrop.onclick = (e) => {
+        if (e.target === backdrop) {
+          cleanupListeners()
+          finish(null)
+        }
+      }
+      backdrop.querySelector('#btn-crop-confirm').onclick = () => {
+        const out = document.createElement('canvas')
+        out.width = 256
+        out.height = 256
+        const octx = out.getContext('2d')
+        const viewSize = canvas.width
+        const baseScale = Math.max(viewSize / Math.max(1, img.naturalWidth), viewSize / Math.max(1, img.naturalHeight))
+        const s = baseScale * zoom * (256 / viewSize)
+        const drawW = img.naturalWidth * s
+        const drawH = img.naturalHeight * s
+        const dx = (256 - drawW) / 2 + offsetX * (256 / viewSize)
+        const dy = (256 - drawH) / 2 + offsetY * (256 / viewSize)
+        octx.drawImage(img, dx, dy, drawW, drawH)
+        out.toBlob((blob) => {
+          cleanupListeners()
+          if (!blob) return finish(null)
+          finish(new File([blob], 'avatar-cropped.png', { type: 'image/png' }))
+        }, 'image/png')
+      }
+    }
+    img.src = objectUrl
+  })
 }
