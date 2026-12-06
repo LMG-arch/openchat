@@ -14462,3 +14462,8 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证**：`test_config_usage_guard.py` 先红 2 FAIL → 5/5 OK + 负向变异 `NEG_GUARD_EXIT=1`；`ApiRequestTimeoutPlugin` 运行期负向变异 `NEG_JVM_TIMEOUT_EXIT=1`；全量 `gradle test`（含 `OfficialRelayOptionalTest` 与 `OchRuntimeConfigTest` 3 项新行为判据）`BUILD SUCCESSFUL` 零失败。
 - **D-A-550 合并哈希补记**：`feature/T-P8-08-ki018-config-wiring` 经 `--no-ff` 合回 `develop`，合并提交 **`5d60a22`**（提交 `c7c1421`；全仓 13 阶段 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**，unit 1007/0、CT 23/0、`CK-08` 747 文件 + 前端 AST lint 3 文件零命中、`CK-13` 1138 文件零命中、`CK-14` OK）。
 - **终态续接状态**：7 项审查整改（C/A/B/D/E/F/G）全部收口合回 `develop`，工作树洁净；唯一未执行计划任务仍为 `T-P8-02`（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-551 一键启动脚本全面巡检与修复交接（2026-12-06）
+
+- **修复内容**：`deploy/windows/start-local.ps1` 新增旧 `openchat.env` 自动补缺（`Sync-EnvFileDefaults`）、端口存活分支 `$jarMtime` 热重启检测与 `java.exe` UTF-8 日志编码参数；`deploy/windows/install-service.ps1` 补齐 UTF-8 BOM 消除 PowerShell 5.1 语法报错；新增 `tests/unit/test_windows_quickstart_scripts.py`（6/6 PASS）。
+- **端到端验证**：隔离目录模拟旧版缺 4 项 `openchat.env` 实测 `start-openchat-pc.bat` 自动补齐并健康启动（200 OK）、二次启动幂等跳过、`view-openchat-logs.bat` UTF-8 中文零乱码、`stop-openchat-pc.bat` 优雅停机全过。
