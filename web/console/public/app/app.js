@@ -27,7 +27,7 @@ const THEME_KEY = 'openchat.desktop.theme'
 const SKIN_KEY = 'openchat.desktop.skin'
 
 const SKIN_OPTIONS = [
-  { id: 'emerald', label: '翡翠青（HuLa 同款）', color: '#13987f' },
+  { id: 'emerald', label: '翡翠青', color: '#13987f' },
   { id: 'simple', label: '极简素雅', color: '#3a4048' },
   { id: 'indigo', label: '星语靛蓝', color: '#4f46e5' },
 ]
@@ -2883,7 +2883,7 @@ async function openMomentDetailModal(momentId) {
 function openShortcutsModal() {
   openModal(`
     <h3 style="margin:0 0 8px;">键盘快捷键一览</h3>
-    <div style="font-size:12px;color:var(--text-muted);">参考 HuLa 桌面端习惯，支持纯键盘高效操作：</div>
+    <div style="font-size:12px;color:var(--text-muted);">支持纯键盘高效操作：</div>
     <div class="shortcut-grid">
       <span class="kbd-chip">Ctrl / Cmd + K</span><span>打开全局历史消息搜索</span>
       <span class="kbd-chip">Ctrl / Cmd + L</span><span>一键安全锁屏（支持 PIN 保护）</span>

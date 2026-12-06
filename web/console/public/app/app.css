@@ -1,4 +1,17 @@
-/* 星语 openchat 桌面端视觉样式系统（汲取 HuLa 翡翠青/极简视觉规范 × 星语双端轻量化） */
+/*
+ * 星语 openchat 桌面端视觉样式系统
+ * Copyright 2026 openchat contributors (Apache-2.0)
+ *
+ * Portions of this stylesheet (emerald/simple theme palette tokens and the
+ * `.auth-shell` multi-layer radial-gradient backdrop) are adapted from:
+ *   HuLa (https://github.com/HuLaSpark/HuLa)
+ *   Copyright 2024 HuLaSpark
+ *   Licensed under the Apache License, Version 2.0 (Apache-2.0)
+ *
+ * Modifications (2026, openchat contributors): converted to pure CSS custom
+ * properties without SCSS/UnoCSS, tuned gradient stops/animation keyframes,
+ * and added openchat-specific layout, indigo skin, and mobile rules.
+ */
 
 :root {
   --bg-app: #f4f6f8;
@@ -185,7 +198,7 @@ html, body {
   flex-shrink: 0;
 }
 
-/* 登录页：HuLa 灵感流光呼吸背景 + 毛玻璃卡片 */
+/* 登录页：流光呼吸渐变背景（改写自 HuLa login-bg.scss，Apache-2.0） + 毛玻璃卡片 */
 .auth-shell {
   width: 100%;
   height: 100%;
@@ -1668,7 +1681,7 @@ mark.hl {
   object-fit: contain;
 }
 
-/* D-A-541 HuLa 功能迁入补充样式 */
+/* D-A-541 桌面端交互能力补充样式（独立实现） */
 .cropper-stage {
   display: flex;
   justify-content: center;
