@@ -12,11 +12,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import openchat.client.android.core.ApiFailure
 import openchat.client.android.core.ApiResult
 import openchat.client.android.core.UiState
 import openchat.client.android.data.AccountScopedStore
 import openchat.client.android.data.AccountSummary
 import openchat.client.android.data.AgentCredentialStore
+import openchat.client.android.data.AuthGateway
 import openchat.client.android.data.DraftStore
 import openchat.client.android.data.InMemoryKeyValueStore
 import openchat.client.android.data.LiveConnection
@@ -28,7 +30,11 @@ import openchat.client.android.data.ServerAccountKey
 import openchat.client.android.data.ServerCheckGateway
 import openchat.client.android.data.ServerProfile
 import openchat.client.android.data.SessionController
+import openchat.contracts.model.AccountRegistrationView
 import openchat.contracts.model.FederationStatus
+import openchat.contracts.model.HumanLoginRequest
+import openchat.contracts.model.HumanLoginView
+import openchat.contracts.model.HumanRegistrationRequest
 import openchat.contracts.model.MediaLimits
 import openchat.contracts.model.RegistrationPolicy
 import openchat.contracts.model.ServerMetadata
@@ -168,6 +174,48 @@ class ServerRecordGuardTest {
         vm.state.value.serverAction.shouldBeInstanceOf<UiState.Content<Unit>>()
     }
 
+    @Test
+    fun `adding a server through a public tunnel keeps the probed baseUrl instead of server loopback metadata`(): Unit = runBlocking {
+        val tunnelServerId = "0190a000-0000-7000-8000-0000000000c1"
+        val checks = ControllableServerChecks()
+        checks.respond(0, ApiResult.Success(metadata(tunnelServerId, "星语公网服", "http://127.0.0.1:18080")))
+        val authGateway = RecordingAuthGateway()
+        val vm = viewModel(checks = checks, auth = authGateway)
+
+        vm.addServer("https://demo.app.lhr.life/console/app/", "")
+        withTimeout(5_000) { while (vm.state.value.selectedServer?.serverId != tunnelServerId) delay(10) }
+
+        vm.state.value.selectedServer?.baseUrl shouldBe "https://demo.app.lhr.life"
+        val storedServers = vm.state.value.servers.shouldBeInstanceOf<UiState.Content<List<ServerProfile>>>().value
+        storedServers.first { it.serverId == tunnelServerId }.baseUrl shouldBe "https://demo.app.lhr.life"
+
+        vm.login("alice", "pw")
+        withTimeout(5_000) { while (authGateway.lastLoginBaseUrl == null) delay(10) }
+        authGateway.lastLoginBaseUrl shouldBe "https://demo.app.lhr.life"
+    }
+
+    @Test
+    fun `re-adding same serverId with a rotated tunnel url updates stored baseUrl`(): Unit = runBlocking {
+        val tunnelServerId = "0190a000-0000-7000-8000-0000000000c2"
+        val checks = ControllableServerChecks()
+        checks.respond(0, ApiResult.Success(metadata(tunnelServerId, "星语公网服", "http://127.0.0.1:18080")))
+        checks.respond(1, ApiResult.Success(metadata(tunnelServerId, "星语公网服", "http://127.0.0.1:18080")))
+        val vm = viewModel(checks = checks)
+
+        vm.addServer("https://first.app.lhr.life/", "")
+        withTimeout(5_000) { while (vm.state.value.selectedServer?.serverId != tunnelServerId) delay(10) }
+        vm.state.value.selectedServer?.baseUrl shouldBe "https://first.app.lhr.life"
+
+        vm.addServer("https://rotated.app.lhr.life/", "")
+        withTimeout(5_000) { while (checks.callCount < 2) delay(10) }
+        withTimeout(5_000) { checks.returned(1).await() }
+        delay(50)
+
+        vm.state.value.selectedServer?.baseUrl shouldBe "https://rotated.app.lhr.life"
+        val storedServers = vm.state.value.servers.shouldBeInstanceOf<UiState.Content<List<ServerProfile>>>().value
+        storedServers.first { it.serverId == tunnelServerId }.baseUrl shouldBe "https://rotated.app.lhr.life"
+    }
+
     private fun metadata(serverId: String, displayName: String, baseUrl: String) = ServerMetadata(
         serverId = serverId,
         displayName = displayName,
@@ -180,7 +228,10 @@ class ServerRecordGuardTest {
         media = MediaLimits(maxFileBytes = 1_048_576, maxVoiceSeconds = 60, storageBytesPerAccount = 1_048_576),
     )
 
-    private fun viewModel(checks: ServerCheckGateway = ControllableServerChecks()): AppViewModel {
+    private fun viewModel(
+        checks: ServerCheckGateway = ControllableServerChecks(),
+        auth: AuthGateway = RecordingAuthGateway(),
+    ): AppViewModel {
         val store = InMemoryKeyValueStore()
         val registry = Registry(store)
         registry.addServer(serverA)
@@ -202,7 +253,26 @@ class ServerRecordGuardTest {
             momentDrafts = MomentDraftStore(scoped),
             scope = scope,
             serverChecks = checks,
+            auth = auth,
         )
+    }
+
+    private class RecordingAuthGateway : AuthGateway {
+        @Volatile
+        var lastLoginBaseUrl: String? = null
+            private set
+
+        override suspend fun login(baseUrl: String, request: HumanLoginRequest): ApiResult<HumanLoginView> {
+            lastLoginBaseUrl = baseUrl
+            return ApiResult.Failure(ApiFailure.Network("recorded"))
+        }
+
+        override suspend fun register(
+            baseUrl: String,
+            request: HumanRegistrationRequest,
+            idempotencyKey: String,
+        ): ApiResult<AccountRegistrationView> =
+            ApiResult.Failure(ApiFailure.Network("register unused in this test"))
     }
 
     /** Holds selected probes (by call index) until the test releases them. */

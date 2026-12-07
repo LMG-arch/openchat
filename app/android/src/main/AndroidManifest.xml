@@ -11,6 +11,7 @@
         android:allowBackup="false"
         android:label="openchat"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Openchat" />
+        android:theme="@style/Theme.Openchat"
+        android:usesCleartextTraffic="true" />
 
 </manifest>

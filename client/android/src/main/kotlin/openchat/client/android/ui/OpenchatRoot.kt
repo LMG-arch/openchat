@@ -228,6 +228,7 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
             ?: state.servers.let { if (it is UiState.Content) it.value.lastOrNull() else null }
         if (server != null) {
             Text("服务器：${server.displayName}", style = MaterialTheme.typography.bodyMedium)
+            Text(server.baseUrl, style = MaterialTheme.typography.bodySmall)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { registerMode = false }, enabled = registerMode) { Text("登录") }

@@ -208,6 +208,34 @@ Write-Output "EXPIRED=$a;NORMAL=$b"
             self.assertEqual(res.returncode, 0, f"Test-TunnelLineExpired 调用失败：\n{res.stdout}\n{res.stderr}")
             self.assertIn("EXPIRED=True;NORMAL=False", res.stdout)
 
+    def test_start_tunnel_tolerates_slow_free_tier_and_tracks_rotated_url(self) -> None:
+        start_tunnel = DEPLOY_WIN_DIR / "start-tunnel.ps1"
+        ps_text = start_tunnel.read_text(encoding="utf-8-sig")
+
+        fn_idx = ps_text.find("function Test-PublicUrlAlive")
+        self.assertGreater(fn_idx, 0)
+        fn_block = ps_text[fn_idx : fn_idx + 800]
+        m_timeout = re.search(r"\[int\]\$TimeoutSec\s*=\s*(\d+)", fn_block)
+        self.assertIsNotNone(m_timeout, "Test-PublicUrlAlive 必须显式设置默认超时")
+        self.assertGreaterEqual(int(m_timeout.group(1)), 10, "免费隧道限速较多，默认探活超时应至少 10 秒")
+        m_retries = re.search(r"\[int\]\$Retries\s*=\s*(\d+)", fn_block)
+        self.assertIsNotNone(m_retries, "Test-PublicUrlAlive 必须支持重试以容忍免费通道瞬时慢响应")
+        self.assertGreaterEqual(int(m_retries.group(1)), 2)
+
+        worker_idx = ps_text.find("if ($Worker)")
+        self.assertGreater(worker_idx, 0)
+        worker_block = ps_text[worker_idx:]
+        self.assertRegex(
+            worker_block,
+            r"\$u\s*-ne\s*\$foundUrl",
+            "Worker 应在同会话域名轮换时持续识别新公网地址并更新 tunnel.json",
+        )
+
+        banner_idx = ps_text.find("function Show-TunnelBanner")
+        self.assertGreater(banner_idx, 0)
+        banner_block = ps_text[banner_idx : banner_idx + 1400]
+        self.assertIn("localhost.run", banner_block, "Show-TunnelBanner 应对 localhost.run 免费域名周期轮换/限速给出明确提醒")
+
 
 if __name__ == "__main__":
     unittest.main()
