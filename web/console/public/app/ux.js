@@ -86,6 +86,7 @@ export function loadUserPrefs(accountId) {
       seenMomentActivity: parsed.seenMomentActivity && typeof parsed.seenMomentActivity === 'object'
         ? {
             initialized: !!parsed.seenMomentActivity.initialized,
+            version: Number(parsed.seenMomentActivity.version || 0) || 0,
             likeKeys: Array.isArray(parsed.seenMomentActivity.likeKeys)
               ? [...new Set(parsed.seenMomentActivity.likeKeys.filter((k) => typeof k === 'string' && k))].slice(-400)
               : [],
@@ -523,6 +524,132 @@ export function sanitizeExternalUrl(raw) {
     return u.href
   } catch {
     return ''
+  }
+}
+
+export function buildMomentLikeKey(momentId, likerAccountId, createdAt = '') {
+  return `${String(momentId || '')}:${String(likerAccountId || '')}:${String(createdAt || '')}`
+}
+
+export function collectMomentActivityAlerts({
+  moments,
+  myAccountId,
+  seenActivity,
+  nowMs = Date.now(),
+  resolveActorName = null,
+}) {
+  const allHistory = []
+  const unreadAlerts = []
+  const activeLikeKeys = []
+  const activeCommentIds = []
+  const allMomentLikeKeys = []
+  const allMomentCommentIds = []
+
+  if (!myAccountId || !Array.isArray(moments)) {
+    return {
+      allHistory,
+      unreadAlerts,
+      activeLikeKeys,
+      activeCommentIds,
+      allMomentLikeKeys,
+      allMomentCommentIds,
+    }
+  }
+
+  const initialized = Boolean(seenActivity?.initialized)
+  const useLegacyFallback = initialized && Number(seenActivity?.version || 0) < 2
+  const seenLikeSet = new Set(Array.isArray(seenActivity?.likeKeys) ? seenActivity.likeKeys : [])
+  const seenCmtSet = new Set(Array.isArray(seenActivity?.commentIds) ? seenActivity.commentIds : [])
+  const recentWindowMs = 24 * 3600 * 1000
+  const pickName = (accountId, fallback) => {
+    if (typeof resolveActorName === 'function') {
+      const resolved = resolveActorName(accountId, fallback)
+      if (resolved) return resolved
+    }
+    return String(fallback || '').trim() || String(accountId || '').slice(0, 8) || '好友'
+  }
+  const isWithinRecentWindow = (iso) => {
+    const ts = Date.parse(iso || '')
+    if (!Number.isFinite(ts)) return false
+    const diff = nowMs - ts
+    return diff <= recentWindowMs && diff >= -60000
+  }
+
+  for (const m of moments) {
+    if (!m || !m.moment_id) continue
+    const isMyMoment = m.author_account_id === myAccountId
+    const momentPreview = String(m.content || '').trim().slice(0, 28) || (Array.isArray(m.media) && m.media.length > 0 ? '[图片动态]' : '[动态]')
+
+    for (const lk of (Array.isArray(m.likes) ? m.likes : [])) {
+      if (!lk || !lk.account_id) continue
+      const key = buildMomentLikeKey(m.moment_id, lk.account_id, lk.created_at || '')
+      allMomentLikeKeys.push(key)
+      if (!isMyMoment || lk.account_id === myAccountId) continue
+
+      activeLikeKeys.push(key)
+      const legacyKey = `${m.moment_id}:${lk.account_id}`
+      const isSeen = initialized
+        ? (seenLikeSet.has(key) || (useLegacyFallback && seenLikeSet.has(legacyKey)))
+        : !isWithinRecentWindow(lk.created_at)
+
+      const actorName = pickName(lk.account_id, lk.display_name || '')
+      const entry = {
+        type: 'like',
+        id: key,
+        key,
+        momentId: m.moment_id,
+        momentPreview,
+        actorAccountId: lk.account_id,
+        actorName,
+        content: '',
+        createdAt: lk.created_at || '',
+        text: `❤️ ${actorName} 赞了你的动态`,
+        unread: !isSeen,
+      }
+      allHistory.push(entry)
+      if (!isSeen) unreadAlerts.push(entry)
+    }
+
+    for (const cm of (Array.isArray(m.comments) ? m.comments : [])) {
+      if (!cm || !cm.comment_id) continue
+      allMomentCommentIds.push(cm.comment_id)
+      if (!isMyMoment || cm.author_account_id === myAccountId) continue
+
+      activeCommentIds.push(cm.comment_id)
+      const isSeen = initialized
+        ? seenCmtSet.has(cm.comment_id)
+        : !isWithinRecentWindow(cm.created_at)
+
+      const actorName = pickName(cm.author_account_id, cm.author_display_name || '')
+      const snippet = String(cm.content || '').slice(0, 24)
+      const entry = {
+        type: 'comment',
+        id: cm.comment_id,
+        key: cm.comment_id,
+        momentId: m.moment_id,
+        momentPreview,
+        actorAccountId: cm.author_account_id,
+        actorName,
+        content: String(cm.content || ''),
+        createdAt: cm.created_at || '',
+        text: `💬 ${actorName} 评论了你的动态：${snippet}`,
+        unread: !isSeen,
+      }
+      allHistory.push(entry)
+      if (!isSeen) unreadAlerts.push(entry)
+    }
+  }
+
+  const byNewest = (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+  allHistory.sort(byNewest)
+  unreadAlerts.sort(byNewest)
+  return {
+    allHistory,
+    unreadAlerts,
+    activeLikeKeys,
+    activeCommentIds,
+    allMomentLikeKeys,
+    allMomentCommentIds,
   }
 }
 

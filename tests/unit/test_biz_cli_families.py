@@ -169,6 +169,12 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
         ("write", ["--display-name", "Alice", "--signature", "sig-1",
                    "--bio", "bio-1", "--expected-row-version", "1",
                    "--idempotency-key", IDEMPOTENCY], 1),
+        ("write-social", ["--cover-media-id", MEDIA, "--gender", "female",
+                          "--birthday", "1999-12-07", "--region", "上海",
+                          "--occupation", "研发", "--website", "https://openchat.example.com",
+                          "--tags", "摄影,开源", "--idempotency-key", IDEMPOTENCY], 1),
+        ("clear-social", ["--cover-media-id", "", "--birthday", "", "--tags", "",
+                          "--idempotency-key", IDEMPOTENCY], 1),
     ],
     "account deletion": [
         ("read", [], 1),

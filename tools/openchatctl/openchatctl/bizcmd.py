@@ -73,8 +73,15 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     # ---- KI-014 其余命令族（auth / agent / account / relation / group / media / moment /
     # moderation / admin / relay）共用的取值选项 ----
     "--display-name": ("display_name", "value"),
-    # KI-007 资料读写（`account profile`）：其余资料字段与乐观并发
+    # KI-007 / CHG-034 资料读写（`account profile`）：全 11 项资料字段与乐观并发
     "--avatar-media-id": ("avatar_media_id", "value"),
+    "--cover-media-id": ("cover_media_id", "value"),
+    "--gender": ("gender", "value"),
+    "--birthday": ("birthday", "value"),
+    "--region": ("region", "value"),
+    "--occupation": ("occupation", "value"),
+    "--website": ("website", "value"),
+    "--tags": ("tags", "value"),
     "--signature": ("signature", "value"),
     "--bio": ("bio", "value"),
     "--expected-row-version": ("expected_row_version", "value"),
@@ -624,16 +631,45 @@ def _build_account_status(parsed: dict) -> Request:
     return Request(method="GET", path=path)
 
 
-def _build_account_profile(parsed: dict) -> Request:
-    """资料读写（KI-007）：无参数即 GET；给任一资料字段或 --expected-row-version 即 PATCH。
+_PROFILE_CLEARABLE_FIELDS = (
+    "avatar_media_id",
+    "cover_media_id",
+    "birthday",
+    "region",
+    "occupation",
+    "website",
+    "signature",
+    "bio",
+)
 
-    显式开关口径（D-A-196 同型）：路由由**是否提供写字段**决定，不靠位置或猜测。
+
+def _build_account_profile(parsed: dict) -> Request:
+    """资料读写（CHG-034）：无参数即 GET；给任一资料字段或 --expected-row-version 即 PATCH。
+
+    - 支持全部 11 项资料字段（含封面背景/性别/生日/所在地/职业/外链/标签）；
+    - 对可空字段显式传入空串 ``""`` 将发送 JSON ``null`` 以一键清空，``--tags ""`` 发送 ``[]``。
     """
     path = f"{_base(parsed)}/accounts/me/profile"
-    body = {}
-    for key in ("display_name", "avatar_media_id", "signature", "bio"):
-        if parsed.get(key) is not None:
-            body[key] = parsed[key]
+    body: dict[str, object] = {}
+    if parsed.get("display_name") is not None:
+        body["display_name"] = parsed["display_name"]
+    if parsed.get("gender") is not None:
+        body["gender"] = parsed["gender"]
+    for key in _PROFILE_CLEARABLE_FIELDS:
+        val = parsed.get(key)
+        if val is not None:
+            body[key] = None if str(val).strip() == "" else val
+    if parsed.get("tags") is not None:
+        raw_tags = str(parsed["tags"]).strip()
+        if raw_tags == "":
+            body["tags"] = []
+        else:
+            seen_tags: list[str] = []
+            for part in raw_tags.replace("，", ",").split(","):
+                clean = part.strip()
+                if clean and clean not in seen_tags:
+                    seen_tags.append(clean)
+            body["tags"] = seen_tags
     if parsed.get("expected_row_version") is not None:
         body["expected_row_version"] = int(parsed["expected_row_version"])
     if body:
@@ -1481,8 +1517,11 @@ SPECS: dict[str, Command] = {
     ),
     "account profile": Command(
         name="account profile", surface="both",
-        options=_COMMON | _DUAL_SURFACE | {"display_name", "avatar_media_id", "signature",
-                                           "bio", "expected_row_version", "idempotency_key"},
+        options=_COMMON | _DUAL_SURFACE | {
+            "display_name", "avatar_media_id", "cover_media_id",
+            "gender", "birthday", "region", "occupation", "website", "tags",
+            "signature", "bio", "expected_row_version", "idempotency_key",
+        },
         build=_build_account_profile,
     ),
     "account push-token": Command(

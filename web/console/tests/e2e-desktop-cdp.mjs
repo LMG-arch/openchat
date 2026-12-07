@@ -221,6 +221,25 @@ async function main() {
         },
       })
       const agentStatus = agentRes.status
+      const agentPatchRes = await fetch('/api/agent/v1/accounts/me/profile', {
+        method: 'PATCH',
+        headers: {
+          Authorization: 'Bearer ' + issuedToken,
+          'X-Openchat-Api-Version': 'v1',
+          'X-Openchat-Idempotency-Key': 'e2e-agent-patch-${suffix}',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          region: '杭州',
+          occupation: 'AI 代理',
+          tags: ['自动测试'],
+          birthday: '2000-06-15',
+        }),
+      })
+      const agentPatchStatus = agentPatchRes.status
+      const agentPatchJson = await agentPatchRes.json().catch(() => ({}))
+      const agentPatchedRegion = agentPatchJson?.data?.region || ''
+      const agentPatchedTag = agentPatchJson?.data?.tags?.[0] || ''
       document.querySelector('.btn-revoke-agent-cred')?.click()
       await new Promise((r) => setTimeout(r, 600))
       const afterRevokeRes = await fetch('/api/agent/v1/accounts/me/profile', {
@@ -249,24 +268,58 @@ async function main() {
       const bCommentText = 'E2E乙的持久化评论_' + '${suffix}'
       await desktopApi.commentMoment(t2, { momentId: latestMomentId, content: bCommentText })
 
-      // 等待后台 3.5 秒轮询检测到他人点赞与评论并点亮左栏朋友圈红点
+      // 等待后台 3.5 秒轮询检测到他人点赞与评论并点亮左栏朋友圈红点及窗口标题
       let badgeBeforeEnter = ''
+      let titleBeforeEnter = ''
       for (let i = 0; i < 60; i++) {
         const b = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')
         if (b && Number(b.textContent.trim()) >= 2) {
           badgeBeforeEnter = b.textContent.trim()
+          titleBeforeEnter = document.title
           break
         }
         await new Promise((r) => setTimeout(r, 150))
       }
 
-      // 进入朋友圈，验证红点清零、点赞人名单与持久化评论完整展示
+      // 进入朋友圈：不得悄无声息清零！必须出现顶部常驻未读提醒横幅 #moment-unread-banner 与点赞人名单
       document.querySelector('.rail-btn[data-nav="moments"]')?.click()
       for (let i = 0; i < 40; i++) {
-        if (document.querySelector('.moment-likes-bar')) break
+        if (document.querySelector('.moment-likes-bar') && document.getElementById('moment-unread-banner')) break
         await new Promise((r) => setTimeout(r, 100))
       }
-      const badgeAfterEnter = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')?.textContent?.trim() || ''
+      const bannerOnEnter = document.getElementById('moment-unread-banner')?.textContent?.trim() || ''
+      // 点击标为已读后，横幅应消失且左栏红点清零
+      document.getElementById('btn-mark-moment-alerts-read')?.click()
+      for (let i = 0; i < 30; i++) {
+        if (!document.getElementById('moment-unread-banner')) break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const badgeAfterMarkRead = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')?.textContent?.trim() || ''
+
+      // 在朋友圈页内验证「取消点赞 -> 重新点赞」二次提醒：等待 1.2s 确保产生新的 created_at
+      await desktopApi.unlikeMoment(t2, latestMomentId)
+      await new Promise((r) => setTimeout(r, 1200))
+      await desktopApi.likeMoment(t2, latestMomentId)
+      let bannerAfterRelike = ''
+      for (let i = 0; i < 80; i++) {
+        const b = document.getElementById('moment-unread-banner')
+        if (b && b.textContent.includes('E2E乙')) {
+          bannerAfterRelike = b.textContent.trim()
+          break
+        }
+        await new Promise((r) => setTimeout(r, 150))
+      }
+      // 点击查看详情打开互动消息箱弹窗，校验包含 E2E乙，再一键标为已读清零关闭
+      document.getElementById('btn-view-moment-alerts')?.click()
+      for (let i = 0; i < 30; i++) {
+        if (document.getElementById('moment-inbox-modal')) break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const inboxText = document.getElementById('moment-inbox-modal')?.textContent?.trim() || ''
+      document.getElementById('btn-inbox-mark-all')?.click()
+      await new Promise((r) => setTimeout(r, 150))
+      const badgeAfterInboxMark = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')?.textContent?.trim() || ''
+
       const firstLikesBarText = document.querySelector('.moment-likes-bar')?.textContent?.trim() || ''
       const momentsPageText = document.querySelector('.page-scroll')?.textContent || ''
 
@@ -462,9 +515,17 @@ async function main() {
         directFirstMsgRendered,
         issuedTokenLen: issuedToken.length,
         agentStatus,
+        agentPatchStatus,
+        agentPatchedRegion,
+        agentPatchedTag,
         afterRevokeStatus: afterRevokeRes.status,
         badgeBeforeEnter,
-        badgeAfterEnter,
+        titleBeforeEnter,
+        bannerOnEnter,
+        badgeAfterMarkRead,
+        bannerAfterRelike,
+        inboxHasActor: inboxText.includes('E2E乙'),
+        badgeAfterInboxMark,
         firstLikesBarText,
         hasCommentOnMoments: momentsPageText.includes(bCommentText),
         lowerLikeBtnFound,
@@ -504,9 +565,17 @@ async function main() {
     assert.equal(verdict.directFirstMsgRendered, true, '直跳新建私聊页后发送首条消息必须自动建会话并展示')
     assert.ok(verdict.issuedTokenLen >= 16, '设置页点击签发必须展示一次性 Agent 凭证明文')
     assert.equal(verdict.agentStatus, 200, '设置页签发的 Agent 凭证必须可立即调用 /api/agent/v1/*')
+    assert.equal(verdict.agentPatchStatus, 200, 'Agent 凭证调用 PATCH /api/agent/v1/accounts/me/profile 修改扩展资料必须返回 200')
+    assert.equal(verdict.agentPatchedRegion, '杭州', `Agent 修改 region 必须生效，实际：${verdict.agentPatchedRegion}`)
+    assert.equal(verdict.agentPatchedTag, '自动测试', `Agent 修改 tags 必须生效，实际：${verdict.agentPatchedTag}`)
     assert.equal(verdict.afterRevokeStatus, 401, '设置页点击吊销后 Agent 凭证必须立即失效')
     assert.ok(Number(verdict.badgeBeforeEnter) >= 2, `他人点赞与评论后左栏朋友圈必须出现未读红点(>=2)，实际：${verdict.badgeBeforeEnter}`)
-    assert.equal(verdict.badgeAfterEnter, '', '进入朋友圈后未读红点必须清零')
+    assert.ok(/^\(\d+\)/.test(verdict.titleBeforeEnter), `收到未读点赞/评论时窗口标题必须显示计数，实际：${verdict.titleBeforeEnter}`)
+    assert.ok(verdict.bannerOnEnter.includes('E2E乙'), `进入朋友圈后顶部常驻提醒横幅必须显示 E2E乙，实际：${verdict.bannerOnEnter}`)
+    assert.equal(verdict.badgeAfterMarkRead, '', '点击标为已读后朋友圈红点必须清零')
+    assert.ok(verdict.bannerAfterRelike.includes('E2E乙'), `取消点赞后重新点赞必须再次在顶部弹出提醒横幅，实际：${verdict.bannerAfterRelike}`)
+    assert.equal(verdict.inboxHasActor, true, '互动消息箱弹窗必须列出 E2E乙 的点赞记录')
+    assert.equal(verdict.badgeAfterInboxMark, '', '在互动消息箱全部标为已读后红点必须清零')
     assert.ok(verdict.firstLikesBarText.includes('E2E乙'), `动态下方点赞栏必须显示点赞人 E2E乙，实际：${verdict.firstLikesBarText}`)
     assert.equal(verdict.hasCommentOnMoments, true, '动态下方必须展示持久化的评论正文')
     assert.equal(verdict.lowerLikeBtnFound, true, '必须真实定位并点击下方动态的点赞按钮')

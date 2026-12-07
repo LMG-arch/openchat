@@ -5,6 +5,8 @@ import {
   EMOJI_GROUPS,
   ICONS,
   avatarStyleFor,
+  buildMomentLikeKey,
+  collectMomentActivityAlerts,
   deriveAgeAndZodiac,
   encodePcmToWav,
   estimateAccountStorageBytes,
@@ -215,4 +217,74 @@ test('deriveAgeAndZodiac / formatGenderLabel / sanitizeExternalUrl 校验生日�
   assert.equal(sanitizeExternalUrl('data:text/html,hi'), '')
   assert.equal(sanitizeExternalUrl('ftp://example.com'), '')
   assert.equal(sanitizeExternalUrl('https://openchat.example/home'), 'https://openchat.example/home')
+})
+
+test('collectMomentActivityAlerts 覆盖新赞告警、取消后重赞再提醒、首次 24h 内不吞提醒及本人过滤', () => {
+  const nowMs = Date.UTC(2026, 11, 7, 12, 0, 0)
+  const freshIso = new Date(nowMs - 5 * 60 * 1000).toISOString() // 5 分钟前
+  const staleIso = new Date(nowMs - 48 * 3600 * 1000).toISOString() // 48 小时前
+  const relikeIso = new Date(nowMs - 10 * 1000).toISOString() // 10 秒前重新点赞
+
+  const baseMoment = {
+    moment_id: 'mom-1',
+    author_account_id: 'acc-me',
+    content: '今天天气不错',
+    likes: [
+      { account_id: 'acc-me', display_name: '我', created_at: freshIso },
+      { account_id: 'acc-friend', display_name: '小李', created_at: freshIso },
+      { account_id: 'acc-old', display_name: '老王', created_at: staleIso },
+    ],
+    comments: [
+      { comment_id: 'cmt-1', author_account_id: 'acc-friend', author_display_name: '小李', content: '真棒', created_at: freshIso },
+    ],
+  }
+
+  // 场景 1：首次冷启动（未初始化）不得吞掉最近 24h 内的赞和评论，同时超 24h 老赞自动入基线
+  const cold = collectMomentActivityAlerts({
+    moments: [baseMoment],
+    myAccountId: 'acc-me',
+    seenActivity: null,
+    nowMs,
+  })
+  assert.equal(cold.unreadAlerts.length, 2, '冷启动应包含 5 分钟前的新赞与新评，并过滤本人自赞与 48h 前老赞')
+  assert.ok(cold.unreadAlerts.some((a) => a.type === 'like' && a.actorName === '小李'))
+  assert.ok(cold.unreadAlerts.some((a) => a.type === 'comment' && a.actorName === '小李'))
+
+  // 场景 2：标为已读后，已读状态应清零未读
+  const seenState = {
+    initialized: true,
+    version: 2,
+    likeKeys: cold.allMomentLikeKeys,
+    commentIds: cold.allMomentCommentIds,
+  }
+  const afterRead = collectMomentActivityAlerts({
+    moments: [baseMoment],
+    myAccountId: 'acc-me',
+    seenActivity: seenState,
+    nowMs,
+  })
+  assert.equal(afterRead.unreadAlerts.length, 0)
+
+  // 场景 3：好友取消点赞后再重新点赞（产生新 created_at），必须产生新 key 并再次提醒
+  const relikedMoment = {
+    ...baseMoment,
+    likes: [
+      { account_id: 'acc-me', display_name: '我', created_at: freshIso },
+      { account_id: 'acc-friend', display_name: '小李', created_at: relikeIso },
+      { account_id: 'acc-old', display_name: '老王', created_at: staleIso },
+    ],
+  }
+  assert.notEqual(
+    buildMomentLikeKey('mom-1', 'acc-friend', freshIso),
+    buildMomentLikeKey('mom-1', 'acc-friend', relikeIso),
+  )
+  const afterRelike = collectMomentActivityAlerts({
+    moments: [relikedMoment],
+    myAccountId: 'acc-me',
+    seenActivity: seenState,
+    nowMs,
+  })
+  assert.equal(afterRelike.unreadAlerts.length, 1, '取消点赞后重新点赞必须再次产生未读提醒')
+  assert.equal(afterRelike.unreadAlerts[0].type, 'like')
+  assert.equal(afterRelike.unreadAlerts[0].actorName, '小李')
 })

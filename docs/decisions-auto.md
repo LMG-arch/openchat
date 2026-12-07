@@ -6809,3 +6809,23 @@
      - `app.js` / `app.css` 新增左栏「主页」与头像弹出菜单「我的个人主页」入口、共享 `buildProfileHeroHtml`、独立 `renderProfileHomeView`（封面背景英雄区/统计条/我的动态/相册墙）、`openEditProfileModal`（封面更换与恢复默认、裁剪头像上传、动态标签增删、出生日期清空等）及覆盖好友详情封面主页的 `openFriendDetailModal`；
      - `renderSettingsView` 重构为 6 分类侧栏导航（账号与登录 / 外观与显示 / 消息与通知 / 隐私与安全 / 开放接口与 Agent / 数据与高级），彻底剥离资料编辑表单，并对 `bindWorkspaceEvents()` 设置面板事件全面判空以兼容分栏切换。
 - **验证**：前端 `npm test` **12 / 12 PASS**、`npm run lint`（AST/security 8 规则清零）、`vite build` 与最新 `openchat-server.jar` 构建成功；全量 JVM 模块测试（`:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test`）`BUILD SUCCESSFUL`；同步清理 `docs/privacy-exemptions.json` 失效豁免行 154、将 `docs/api/index.md` 与 `test_openapi_operation_id_unique_guard.py` 基线对齐至 `151`、规范 3 份 `*agent_credentials*.md` 第 10/15 项审计/幂等措辞、修正 `docs/agent-bot-guide.md` 客户端示例变量前缀（`BOT_*`）与 `OCH-1006` 状态码（`415`）；隔离 `18114` 服务实测新版 `e2e-desktop-cdp.mjs` 全绿通过（`ok=true`、`settingsProfileFormRemoved=true`、`homeZodiac="27岁 · 射手座"`、`homeRegion="📍 上海"`、`homeOccupation="💼 研发"`、`homeTags="# 摄影"`、`peerZodiac="27岁 · 射手座"`、`peerRegion="📍 上海"`、`agentStatus=200` → `401`、`scrollBefore=360` → `360`、`xssBlocked=true`）；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` 752 代码文件 + 前端 AST lint 清零、`CK-13` 1156 文件零命中、`CK-14` OK）。
+
+## D-A-556：彻底修复「别人朋友圈点赞没有提示」并补齐 Agent 全 11 项资料修改验证与 CLI（零契约/零迁移，2026-12-07）
+
+- **用户诉求与根因实核**：
+  1. **别人朋友圈点赞没有提示（实查 5 项盲区）**：① 原 `processMomentNotifications` 在 `state.nav === 'moments'` 时静默调用 `markMomentsActivitySeen`，进入页面瞬间把红点清零且无任何页内提示横幅；② 原 `likeKeys` 为 `${momentId}:${accountId}` 不含时间戳，好友取消赞再重赞被旧 key 吞掉；③ 首次登录直接将所有现有互动标已读，错过近期刚收到的点赞；④ 仅拉取混合动态前 20 条，本人旧动态被新动态挤出后无法检出新赞；⑤ 标题栏未纳入朋友圈未读计数，且本人点赞/评论顺带误清他人未读。
+  2. **确保 Agent 可以修改所有内容**：核实服务端 `/api/agent/v1/accounts/me/profile` 已全面对齐 App 面支持全部 11 项资料与 `null` 清空，但缺少 Agent 面 11 字段专项自动化用例、`openchatctl account profile` CLI 7 个新字段选项与文档示例。
+- **决定与实施（零契约改动、零迁移、版本维持 `0.1.0`）**：
+  1. **朋友圈全链路点赞/评论实时提醒重构**（`web/console/public/app/{ux.js,app.js,app.css}`）：
+     - `ux.js`：在 `loadUserPrefs` 保留 `seenMomentActivity.version`，导出 `buildMomentLikeKey(momentId, likerAccountId, createdAt)`（三段含时间戳 key，平滑兼容老两段格式）与 `collectMomentActivityAlerts`（冷启动 24 小时内新赞/评保留为未读，超过 24 小时归入基线；清理取消点赞对应的已提示缓存以支持再次点赞重新触发）；
+     - `app.js` / `app.css`：轮询与初始化并行合并拉取 `listAccountMoments(..., { limit: 50 })` 确保个人历史动态被赞不遗漏；`syncWindowTitle` 将消息与朋友圈总未读同步写入标题栏；移除静默及自己操作时的误清零；在「动态广场」标题栏新增 `🔔 互动消息`（`#btn-open-moment-inbox`）及醒目常驻横幅 `#moment-unread-banner`（含 `#btn-view-moment-alerts` 与 `#btn-mark-moment-alerts-read`），新增 `openMomentInboxModal()` 与 `jumpToMomentCard()` 实现一键滚动定位与动态卡片闪烁高亮（`.moment-card-flash`）。
+  2. **Agent 全内容修改测试、CLI 与文档补齐**：
+     - `ProfileSocialFieldsTest.kt`：挂载 `accountProfileAgentV1` / `mediaAgentV1` / `relationAgentV1`，新增 Agent 凭证上传图片、一次性更新 11 项资料、好友 Agent 读取扩展资料与封面媒体，以及显式 `null` / `[]` 全清空用例；
+     - `tools/openchatctl/openchatctl/bizcmd.py` & `tests/unit/test_biz_cli_families.py`：`openchatctl account profile` 的 `_OPTIONS` 与构造器补齐 `--cover-media-id` / `--gender` / `--birthday` / `--region` / `--occupation` / `--website` / `--tags`（含传空串 `""` 清空）；
+     - `docs/agent-bot-guide.md`：更新全 11 项字段示例与清空说明，补充 `moment.liked` / `moment.commented` 实时事件消费说明。
+- **验证**：
+  - `web/console/tests/ux.test.mjs` 先红失败（缺少 `collectMomentActivityAlerts` 导出）→ 转绿，前端 `npm test` **13 / 13 PASS**、`npm run lint`（AST/security 8 规则清零）、`vite build` 通过；
+  - `tests/unit/test_biz_cli_families.py`：先发现 `_OPTIONS` 缺新键（3 FAIL）→ 补齐转绿 **14 / 14 OK**；
+  - 后端 `:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test`（含新增 Agent 11 字段用例）全量 `BUILD SUCCESSFUL` 并重新打包 `openchat-server.jar`；
+  - 扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18115` 隔离服实测全绿：`ok=true`、`agentPatchStatus=200`（`agentPatchedRegion="杭州"`、`agentPatchedTag="自动测试"`）、`badgeBeforeEnter="2"`、`titleBeforeEnter="(2) openchat-local"`、`bannerOnEnter` 常驻展示 `E2E乙`、点已读后 `badgeAfterMarkRead=""`、取消点赞等待 1.2s 再重赞后 `bannerAfterRelike` 再次弹出 `❤️ E2E乙 赞了你的动态`、`inboxHasActor=true`、`badgeAfterInboxMark=""`、0 页面异常；
+  - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` 752 代码文件 + 前端 AST lint 清零、`CK-13` 1156 文件零命中、`CK-14` OK）。

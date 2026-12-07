@@ -24,6 +24,7 @@ import {
   formatGenderLabel,
   deriveAgeAndZodiac,
   sanitizeExternalUrl,
+  collectMomentActivityAlerts,
 } from '/console/app/ux.js'
 
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
@@ -89,6 +90,8 @@ const state = {
   momentSpecIds: [],
   momentDraft: null,
   momentUnreadCount: 0,
+  momentUnreadAlerts: [],
+  momentHistoryAlerts: [],
   momentCommentDrafts: {},
   pageScrollPositions: {},
   lastRenderedNav: '',
@@ -306,7 +309,8 @@ function syncWindowTitle() {
     return
   }
   const unreadTotal = state.conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0)
-  document.title = unreadTotal > 0 ? `(${unreadTotal}) ${siteTitle}` : siteTitle
+  const totalAlerts = unreadTotal + (state.momentUnreadCount || 0)
+  document.title = totalAlerts > 0 ? `(${totalAlerts}) ${siteTitle}` : siteTitle
 }
 
 // escapeHtml 由 /console/app/ux.js 统一提供，确保单测与渲染路径使用唯一转义实现。
@@ -332,7 +336,7 @@ function highlightKeyword(text, kw) {
   return out
 }
 
-function showToast(msg, kind = 'info') {
+function showToast(msg, kind = 'info', durationMs = 3200) {
   const el = document.getElementById('toast')
   if (!el) return
   el.textContent = msg
@@ -340,7 +344,7 @@ function showToast(msg, kind = 'info') {
   clearTimeout(el._timer)
   el._timer = setTimeout(() => {
     el.className = 'toast hidden'
-  }, 3200)
+  }, durationMs)
 }
 
 function cancelVoiceRecording() {
@@ -394,6 +398,8 @@ function resetSessionWorkspaceState() {
   state.momentSpecIds = []
   state.momentDraft = null
   state.momentUnreadCount = 0
+  state.momentUnreadAlerts = []
+  state.momentHistoryAlerts = []
   state.momentCommentDrafts = {}
   state.pageScrollPositions = {}
   state.lastRenderedNav = ''
@@ -708,91 +714,101 @@ function resolveMomentActorName(accountId, fallbackName = '') {
   return displayNameForAccount(accountId)
 }
 
-function snapshotMomentInteractions(items) {
-  const likeKeys = []
-  const commentIds = []
-  for (const m of items || []) {
-    for (const lk of (Array.isArray(m.likes) ? m.likes : [])) {
-      likeKeys.push(`${m.moment_id}:${lk.account_id}`)
-    }
-    for (const cm of (Array.isArray(m.comments) ? m.comments : [])) {
-      commentIds.push(cm.comment_id)
-    }
+function mergeMomentsById(primary, secondary) {
+  const map = new Map()
+  for (const m of primary || []) {
+    if (m?.moment_id) map.set(m.moment_id, m)
   }
-  return { likeKeys, commentIds }
+  for (const m of secondary || []) {
+    if (m?.moment_id && !map.has(m.moment_id)) map.set(m.moment_id, m)
+  }
+  return Array.from(map.values())
 }
 
 function markMomentsActivitySeen(items) {
   const acc = currentAccount()
   if (!acc) return
+  const sourceMoments = Array.isArray(items) && items.length > 0
+    ? mergeMomentsById(items, state.myHomeMoments)
+    : mergeMomentsById(state.moments, state.myHomeMoments)
   const prev = state.prefs.seenMomentActivity || { initialized: false, likeKeys: [], commentIds: [] }
-  const snap = snapshotMomentInteractions(items)
-  const mergedLikes = Array.from(new Set([...(prev.likeKeys || []), ...snap.likeKeys])).slice(-400)
-  const mergedCmts = Array.from(new Set([...(prev.commentIds || []), ...snap.commentIds])).slice(-400)
-  state.prefs.seenMomentActivity = { initialized: true, likeKeys: mergedLikes, commentIds: mergedCmts }
+  const collected = collectMomentActivityAlerts({
+    moments: sourceMoments,
+    myAccountId: acc.account_id,
+    seenActivity: prev,
+    resolveActorName: resolveMomentActorName,
+  })
+  const mergedLikes = Array.from(new Set([...(prev.likeKeys || []), ...collected.allMomentLikeKeys])).slice(-400)
+  const mergedCmts = Array.from(new Set([...(prev.commentIds || []), ...collected.allMomentCommentIds])).slice(-400)
+  state.prefs.seenMomentActivity = { initialized: true, version: 2, likeKeys: mergedLikes, commentIds: mergedCmts }
   state.momentUnreadCount = 0
+  state.momentUnreadAlerts = []
+  state.momentHistoryAlerts = collected.allHistory.map((item) => ({ ...item, unread: false }))
+  if (state._notifiedMomentKeys) {
+    for (const k of [...collected.activeLikeKeys, ...collected.activeCommentIds]) {
+      state._notifiedMomentKeys.add(k)
+    }
+  }
   persistPrefs()
   updateRailBadgesInPlace()
 }
 
 function processMomentNotifications(items, { allowNotify = true } = {}) {
   const acc = currentAccount()
-  if (!acc || !Array.isArray(items)) return { changed: false, newCount: 0 }
+  if (!acc || !Array.isArray(items)) return { changed: false, newCount: 0, justTriggered: false }
   const prev = state.prefs.seenMomentActivity
-  const snap = snapshotMomentInteractions(items)
-  if (!prev || !prev.initialized) {
+  const hadInitialized = Boolean(prev?.initialized)
+  const collected = collectMomentActivityAlerts({
+    moments: items,
+    myAccountId: acc.account_id,
+    seenActivity: prev,
+    resolveActorName: resolveMomentActorName,
+  })
+
+  if (!hadInitialized) {
+    // 首次登录时，将超过 24 小时的历史互动记入已读基线；最近 24 小时的他人赞/评保留为未读提醒
+    const unreadKeySet = new Set(collected.unreadAlerts.map((a) => a.key || a.id))
     state.prefs.seenMomentActivity = {
       initialized: true,
-      likeKeys: snap.likeKeys.slice(-400),
-      commentIds: snap.commentIds.slice(-400),
+      version: 2,
+      likeKeys: collected.allMomentLikeKeys.filter((k) => !unreadKeySet.has(k)).slice(-400),
+      commentIds: collected.allMomentCommentIds.filter((c) => !unreadKeySet.has(c)).slice(-400),
     }
     persistPrefs()
-    return { changed: false, newCount: 0 }
   }
-  const seenLikeSet = new Set(prev.likeKeys || [])
-  const seenCmtSet = new Set(prev.commentIds || [])
-  const newAlerts = []
-  for (const m of items) {
-    const isMyMoment = m.author_account_id === acc.account_id
-    for (const lk of (Array.isArray(m.likes) ? m.likes : [])) {
-      const key = `${m.moment_id}:${lk.account_id}`
-      if (!seenLikeSet.has(key)) {
-        if (lk.account_id !== acc.account_id && isMyMoment) {
-          const who = resolveMomentActorName(lk.account_id, lk.display_name || '')
-          newAlerts.push({ type: 'like', key, text: `❤️ ${who} 赞了你的动态` })
-        }
-      }
-    }
-    for (const cm of (Array.isArray(m.comments) ? m.comments : [])) {
-      if (!seenCmtSet.has(cm.comment_id)) {
-        if (cm.author_account_id !== acc.account_id && isMyMoment) {
-          const who = resolveMomentActorName(cm.author_account_id, cm.author_display_name || '')
-          const snippet = String(cm.content || '').slice(0, 24)
-          newAlerts.push({ type: 'comment', id: cm.comment_id, text: `💬 ${who} 评论了你的动态：${snippet}` })
-        }
-      }
+
+  state.momentHistoryAlerts = collected.allHistory
+  state.momentUnreadAlerts = collected.unreadAlerts
+  state.momentUnreadCount = collected.unreadAlerts.length
+
+  if (!state._notifiedMomentKeys) state._notifiedMomentKeys = new Set()
+  // 移除已取消点赞的缓存 key，确保取消后再重新点赞能再次触发提醒
+  const activeAlertKeys = new Set(collected.unreadAlerts.map((a) => a.key || a.id))
+  const activeHistoryKeys = new Set(collected.allHistory.map((a) => a.key || a.id))
+  for (const cachedKey of Array.from(state._notifiedMomentKeys)) {
+    if (!activeHistoryKeys.has(cachedKey)) {
+      state._notifiedMomentKeys.delete(cachedKey)
     }
   }
 
-  if (state.nav === 'moments') {
-    markMomentsActivitySeen(items)
-  } else {
-    state.momentUnreadCount = newAlerts.length
-  }
-
-  if (allowNotify && newAlerts.length > 0) {
-    // 记录本次已弹窗提示的 key，避免 3.5 秒轮询反复重复弹窗
-    if (!state._notifiedMomentKeys) state._notifiedMomentKeys = new Set()
-    const freshAlerts = newAlerts.filter((a) => !state._notifiedMomentKeys.has(a.key || a.id))
+  let justTriggered = false
+  if (allowNotify && collected.unreadAlerts.length > 0) {
+    const freshAlerts = collected.unreadAlerts.filter((a) => !state._notifiedMomentKeys.has(a.key || a.id))
     if (freshAlerts.length > 0) {
+      justTriggered = true
       freshAlerts.forEach((a) => state._notifiedMomentKeys.add(a.key || a.id))
       const topMsg = freshAlerts.length === 1 ? freshAlerts[0].text : `${freshAlerts[0].text} 等 ${freshAlerts.length} 条朋友圈互动`
-      showToast(topMsg, 'info')
+      showToast(topMsg, 'info', 4500)
       if (state.prefs.soundEnabled !== false) playNotificationChime()
       if (state.prefs.desktopNotify) notifyDesktop('朋友圈新互动', topMsg)
     }
   }
-  return { changed: newAlerts.length > 0, newCount: newAlerts.length }
+  updateRailBadgesInPlace()
+  return {
+    changed: activeAlertKeys.size > 0,
+    newCount: collected.unreadAlerts.length,
+    justTriggered,
+  }
 }
 
 function momentsSignature(list) {
@@ -827,24 +843,30 @@ function startPolling() {
     const acc = currentAccount()
     if (!acc || state.locked) return
     try {
-      const [convPage, reqPage, momPage] = await Promise.all([
+      const [convPage, reqPage, momPage, myMomPage] = await Promise.all([
         desktopApi.listConversations(acc.access_token),
         desktopApi.listRelationRequests(acc.access_token),
         desktopApi.listMomentsPage(acc.access_token, { limit: 20 }).catch(() => null),
+        desktopApi.listAccountMoments(acc.access_token, acc.account_id, { limit: 50 }).catch(() => null),
       ])
       const wasOffline = state.offline
       state.pollFailCount = 0
       state.offline = false
 
       let momentsChanged = false
-      if (momPage?.data?.items) {
-        const latestMom = momPage.data.items
+      let momentAlertResult = { changed: false, newCount: 0, justTriggered: false }
+      if (myMomPage?.data?.items) {
+        state.myHomeMoments = myMomPage.data.items
+      }
+      if (momPage?.data?.items || myMomPage?.data?.items) {
+        const latestMom = momPage?.data?.items || []
         const latestIds = new Set(latestMom.map((x) => x.moment_id))
         const olderKept = state.moments.filter((x) => !latestIds.has(x.moment_id))
         const mergedMom = [...latestMom, ...olderKept]
         momentsChanged = momentsSignature(mergedMom) !== momentsSignature(state.moments)
         state.moments = mergedMom
-        processMomentNotifications(latestMom, { allowNotify: true })
+        const notifyPool = mergeMomentsById(latestMom, state.myHomeMoments)
+        momentAlertResult = processMomentNotifications(notifyPool, { allowNotify: true })
         updateRailBadgesInPlace()
       }
 
@@ -909,7 +931,7 @@ function startPolling() {
           state.relations = relList?.items || []
         }
         renderPreservingFocus()
-      } else if (momentsChanged && state.nav === 'moments') {
+      } else if ((momentsChanged || momentAlertResult.justTriggered) && (state.nav === 'moments' || state.nav === 'profile')) {
         renderPreservingFocus()
       } else if (nextUnread !== prevUnread) {
         renderPreservingFocus()
@@ -963,7 +985,7 @@ async function loadInitialWorkspace() {
   applySkin(resolveEffectiveSkin(), false)
   applyFontSize(resolveEffectiveFontSize(), false)
   try {
-    const [profile, status, relList, reqPage, convPage, groupPage, momPage] = await Promise.all([
+    const [profile, status, relList, reqPage, convPage, groupPage, momPage, myMomPage] = await Promise.all([
       desktopApi.getProfile(acc.access_token),
       desktopApi.getAccountStatus(acc.access_token),
       desktopApi.listRelations(acc.access_token),
@@ -971,6 +993,7 @@ async function loadInitialWorkspace() {
       desktopApi.listConversations(acc.access_token),
       desktopApi.listGroups(acc.access_token),
       desktopApi.listMomentsPage(acc.access_token, { limit: 20 }).catch(() => null),
+      desktopApi.listAccountMoments(acc.access_token, acc.account_id, { limit: 50 }).catch(() => null),
     ])
     state.profile = profile
     state.accountStatus = status
@@ -979,11 +1002,13 @@ async function loadInitialWorkspace() {
     state.conversations = convPage?.items || []
     state.groups = groupPage?.items || []
     state.moments = momPage?.data?.items || []
+    state.myHomeMoments = myMomPage?.data?.items || []
     state.momentHasMore = !!momPage?.meta?.has_more
     state.momentNextCursor = momPage?.meta?.next_cursor || null
     state._notifiedMomentKeys = new Set()
-    if (momPage?.data?.items) {
-      processMomentNotifications(momPage.data.items, { allowNotify: true })
+    const initNotifyPool = mergeMomentsById(state.moments, state.myHomeMoments)
+    if (initNotifyPool.length > 0) {
+      processMomentNotifications(initNotifyPool, { allowNotify: true })
     }
     if (profile?.display_name || profile?.username || profile?.account_no) {
       if (profile.display_name) acc.display_name = profile.display_name
@@ -1097,15 +1122,19 @@ async function refreshNavData(nav) {
         state.groupMembers = memPage?.items || []
       }
     } else if (nav === 'moments') {
-      const [momPage, draft] = await Promise.all([
+      const [momPage, myMomPage, draft] = await Promise.all([
         desktopApi.listMomentsPage(acc.access_token, { limit: 20 }),
+        desktopApi.listAccountMoments(acc.access_token, acc.account_id, { limit: 50 }).catch(() => null),
         desktopApi.getMomentDraft(acc.access_token).catch(() => null),
       ])
       state.moments = momPage?.data?.items || []
+      if (myMomPage?.data?.items) {
+        state.myHomeMoments = myMomPage.data.items
+      }
       state.momentHasMore = !!momPage?.meta?.has_more
       state.momentNextCursor = momPage?.meta?.next_cursor || null
       state.momentDraft = draft || null
-      markMomentsActivitySeen(state.moments)
+      processMomentNotifications(mergeMomentsById(state.moments, state.myHomeMoments), { allowNotify: false })
     } else if (nav === 'profile') {
       const [profile, status, relList, myMomPage] = await Promise.all([
         desktopApi.getProfile(acc.access_token),
@@ -2067,10 +2096,33 @@ function renderMomentsView() {
         </div>
 
         <div class="card">
-          <div class="card-title">
-            <span>动态广场（${state.moments.length}）</span>
-            <button class="btn btn-sm" id="btn-refresh-moments">刷新</button>
-          </div>
+          ${(() => {
+            const unreadAlerts = state.momentUnreadAlerts || []
+            const firstAlert = unreadAlerts[0]
+            const alertSummary = unreadAlerts.length === 1
+              ? firstAlert.text
+              : (unreadAlerts.length > 1 ? `${firstAlert.text} 等 ${unreadAlerts.length} 条新互动` : '')
+            return `
+              <div class="card-title">
+                <span>动态广场（${state.moments.length}）</span>
+                <div class="row-flex">
+                  <button type="button" class="btn btn-sm ${unreadAlerts.length > 0 ? 'btn-primary' : ''}" id="btn-open-moment-inbox">
+                    ${ICONS.bell} 互动消息${unreadAlerts.length > 0 ? ` (${unreadAlerts.length})` : ''}
+                  </button>
+                  <button class="btn btn-sm" id="btn-refresh-moments">刷新</button>
+                </div>
+              </div>
+              ${unreadAlerts.length > 0 ? `
+                <div class="moment-unread-banner" id="moment-unread-banner">
+                  <div class="moment-unread-banner-text">${escapeHtml(alertSummary)}</div>
+                  <div class="row-flex">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-view-moment-alerts">查看详情</button>
+                    <button type="button" class="btn btn-sm" id="btn-mark-moment-alerts-read">标为已读</button>
+                  </div>
+                </div>
+              ` : ''}
+            `
+          })()}
           ${state.moments.length === 0 ? `<div style="color:var(--text-muted);">暂无可见动态。</div>` : state.moments.map((m) => {
             const isAuthor = m.author_account_id === acc?.account_id
             const likes = Array.isArray(m.likes) ? m.likes : []
@@ -3640,6 +3692,85 @@ function openForwardModal(messageIds) {
   })
 }
 
+async function jumpToMomentCard(momentId) {
+  const acc = currentAccount()
+  if (!acc || !momentId) return
+  if (!state.moments.some((m) => m.moment_id === momentId)) {
+    const localHit = (state.myHomeMoments || []).find((m) => m.moment_id === momentId)
+      || (await desktopApi.getMoment(acc.access_token, momentId).catch(() => null))
+    if (localHit) {
+      state.moments = mergeMomentsById(state.moments, [localHit])
+    }
+  }
+  state.nav = 'moments'
+  render()
+  requestAnimationFrame(() => {
+    const card = document.querySelector(`.moment-card[data-mom-card-id="${momentId}"]`)
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      card.classList.add('moment-card-flash')
+      setTimeout(() => card.classList.remove('moment-card-flash'), 1800)
+    }
+  })
+}
+
+function openMomentInboxModal() {
+  const acc = currentAccount()
+  if (!acc) return
+  const list = state.momentHistoryAlerts || []
+  const unreadCount = (state.momentUnreadAlerts || []).length
+  openModal(`
+    <div class="moment-inbox-modal" id="moment-inbox-modal">
+      <div class="row-between" style="margin-bottom:12px;">
+        <h3 style="margin:0;">朋友圈互动消息${unreadCount > 0 ? `（${unreadCount} 条未读）` : ''}</h3>
+        <div class="row-flex">
+          ${unreadCount > 0 ? '<button type="button" class="btn btn-primary btn-sm" id="btn-inbox-mark-all">全部标为已读</button>' : ''}
+          <button type="button" class="btn btn-sm" id="btn-inbox-close">✕</button>
+        </div>
+      </div>
+      <div class="moment-inbox-list">
+        ${list.length === 0 ? '<div style="color:var(--text-muted);font-size:13px;padding:18px 4px;text-align:center;">暂未收到好友点赞或评论。</div>' : list.slice(0, 60).map((item) => `
+          <button type="button" class="moment-inbox-item ${item.unread ? 'unread' : ''}" data-mom-id="${escapeHtml(item.momentId)}">
+            ${renderAvatarHtml({ seed: item.actorAccountId, label: item.actorName, size: 'sm' })}
+            <div class="moment-inbox-body">
+              <div class="row-between" style="gap:8px;">
+                <span class="moment-inbox-title">
+                  ${item.type === 'like' ? `❤️ <strong>${escapeHtml(item.actorName)}</strong> 赞了你的动态` : `💬 <strong>${escapeHtml(item.actorName)}</strong>：${escapeHtml(item.content)}`}
+                </span>
+                ${item.unread ? '<span class="moment-inbox-badge">新</span>' : ''}
+              </div>
+              <div class="moment-inbox-meta">
+                <span>原动态：${escapeHtml(item.momentPreview || '')}</span>
+                <span>${escapeHtml(formatTime(item.createdAt))}</span>
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `, (root) => {
+    hydrateImages()
+    root.querySelector('#btn-inbox-close').onclick = closeModal
+    const markAllBtn = root.querySelector('#btn-inbox-mark-all')
+    if (markAllBtn) {
+      markAllBtn.onclick = () => {
+        markMomentsActivitySeen()
+        closeModal()
+        showToast('已全部标为已读', 'success')
+        render()
+      }
+    }
+    root.querySelectorAll('.moment-inbox-item').forEach((btn) => {
+      btn.onclick = async () => {
+        const mid = btn.getAttribute('data-mom-id')
+        markMomentsActivitySeen()
+        closeModal()
+        await jumpToMomentCard(mid)
+      }
+    })
+  })
+}
+
 async function openUserMomentsModal(accountId) {
   const acc = currentAccount()
   if (!acc || !accountId) return
@@ -5083,6 +5214,18 @@ function bindWorkspaceEvents() {
 
   if (state.nav === 'moments') {
     document.getElementById('btn-refresh-moments').onclick = () => refreshNavData('moments')
+    const inboxBtn = document.getElementById('btn-open-moment-inbox')
+    if (inboxBtn) inboxBtn.onclick = openMomentInboxModal
+    const viewAlertsBtn = document.getElementById('btn-view-moment-alerts')
+    if (viewAlertsBtn) viewAlertsBtn.onclick = openMomentInboxModal
+    const markAlertsReadBtn = document.getElementById('btn-mark-moment-alerts-read')
+    if (markAlertsReadBtn) {
+      markAlertsReadBtn.onclick = () => {
+        markMomentsActivitySeen()
+        showToast('已标为已读', 'success')
+        render()
+      }
+    }
     const momInput = document.getElementById('mom-content')
     if (momInput) {
       momInput.oninput = () => {
@@ -5288,12 +5431,14 @@ function bindWorkspaceEvents() {
               }
             }
           }
-          // 从服务端拉取该条动态最新持久化快照并原地替换，绝不跳回顶部
+          // 从服务端拉取该条动态最新持久化快照并原地替换，绝不跳回顶部，也绝不悄悄清掉他人未读提醒
           const fresh = await desktopApi.getMoment(acc.access_token, mid).catch(() => null)
           if (fresh) {
             const idx = state.moments.findIndex((x) => x.moment_id === mid)
             if (idx >= 0) state.moments[idx] = fresh
-            markMomentsActivitySeen(state.moments)
+            const hIdx = (state.myHomeMoments || []).findIndex((x) => x.moment_id === mid)
+            if (hIdx >= 0) state.myHomeMoments[hIdx] = fresh
+            processMomentNotifications(mergeMomentsById(state.moments, state.myHomeMoments), { allowNotify: false })
           }
           render()
         } catch (err) {
@@ -5315,7 +5460,9 @@ function bindWorkspaceEvents() {
           if (fresh) {
             const idx = state.moments.findIndex((x) => x.moment_id === mid)
             if (idx >= 0) state.moments[idx] = fresh
-            markMomentsActivitySeen(state.moments)
+            const hIdx = (state.myHomeMoments || []).findIndex((x) => x.moment_id === mid)
+            if (hIdx >= 0) state.myHomeMoments[hIdx] = fresh
+            processMomentNotifications(mergeMomentsById(state.moments, state.myHomeMoments), { allowNotify: false })
           }
           showToast('评论已发表', 'success')
           render()
@@ -5334,7 +5481,9 @@ function bindWorkspaceEvents() {
           if (fresh) {
             const idx = state.moments.findIndex((x) => x.moment_id === mid)
             if (idx >= 0) state.moments[idx] = fresh
-            markMomentsActivitySeen(state.moments)
+            const hIdx = (state.myHomeMoments || []).findIndex((x) => x.moment_id === mid)
+            if (hIdx >= 0) state.myHomeMoments[hIdx] = fresh
+            processMomentNotifications(mergeMomentsById(state.moments, state.myHomeMoments), { allowNotify: false })
           }
           showToast('评论已删除', 'success')
           render()
