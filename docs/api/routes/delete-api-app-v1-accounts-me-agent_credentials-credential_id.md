@@ -16,7 +16,7 @@
 | 12 | 限流与超时 | 经速率保护（CFG-31）；接口超时 CFG-15 |
 | 13 | 事件副作用 | 广播 `CredentialInvalidation(REVOKED)` 立刻断开对应 WebSocket 与停用 Webhook（H07） |
 | 14 | 删除 / 撤回语义 | 软吊销保留行（`revoked_at` 非空）以维持审计追溯；已完成的业务结果不回滚 |
-| 15 | 审计 | 经标准写管线落 `api_request` 脱密审计行 |
+| 15 | 审计 | 记录审计行（经标准写管线落 `api_request` 脱密记录） |
 | 16 | 契约测试编号 | CT-04（登记编号）：`AgentCredentialRoutesTest`；路由实现 `server/jvm/.../AgentCredentialRoutes.kt` |
 | 17 | 兼容策略 | `AgentCredentialView` 字段只增不改不删 |
 | 18 | 对应 CLI 命令 | `credential revoke`（routes.allowlist cli 登记） |

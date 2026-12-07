@@ -444,9 +444,9 @@ class MediaService(
         }
 
         /**
-         * 好友头像派生读取判定（CHG-033）：仅当该媒体是某账号当前公开资料 `account_profile.avatar_media_id`，
-         * 且双方已建立好友关系（`relation.status='established'`）且双向无屏蔽（`relation_block`）时放行；
-         * 解除好友、拉黑或更换头像后立即失效，陌生人仍同形 OCH-3001 拒绝。
+         * 好友个人主页媒体派生读取判定（CHG-033 / CHG-034）：仅当该媒体是某账号当前公开资料
+         * `account_profile.avatar_media_id` 或 `cover_media_id`，且双方已建立好友关系（`relation.status='established'`）
+         * 且双向无屏蔽（`relation_block`）时放行；解除好友、拉黑或更换头像/封面后立即失效，陌生人仍同形 OCH-3001 拒绝。
          */
         fun readableAsFriendAvatar(db: SqliteDatabase, mediaId: String, accountId: String): Boolean {
             db.connection.prepareStatement(
@@ -454,7 +454,7 @@ class MediaService(
                     "JOIN relation r ON r.status = 'established' AND (" +
                     "(r.account_a_id = ? AND r.account_b_id = ap.account_id) OR " +
                     "(r.account_b_id = ? AND r.account_a_id = ap.account_id)) " +
-                    "WHERE ap.avatar_media_id = ? " +
+                    "WHERE (ap.avatar_media_id = ? OR ap.cover_media_id = ?) " +
                     "AND NOT EXISTS (SELECT 1 FROM relation_block b WHERE " +
                     "(b.blocker_account_id = ? AND b.blocked_account_id = ap.account_id) OR " +
                     "(b.blocker_account_id = ap.account_id AND b.blocked_account_id = ?)) " +
@@ -463,8 +463,9 @@ class MediaService(
                 statement.setString(1, accountId)
                 statement.setString(2, accountId)
                 statement.setString(3, mediaId)
-                statement.setString(4, accountId)
+                statement.setString(4, mediaId)
                 statement.setString(5, accountId)
+                statement.setString(6, accountId)
                 statement.executeQuery().use { rs -> return rs.next() }
             }
         }

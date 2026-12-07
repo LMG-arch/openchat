@@ -95,6 +95,7 @@ HTTP 接口，因此不修改 `contracts/`（路由白名单仍为空，元信�
 | display_name | TEXT | NOT NULL，length > 0 |
 | avatar_media_id | TEXT | 可空 |
 | signature / bio | TEXT | 可空 |
+| cover_media_id / gender / birthday / region / occupation / website / tags_json | TEXT | 可空；M038 追加，分别存储个人主页背景封面媒体 ID、性别枚举、出生日期 YYYY-MM-DD、所在地、职业、外链与兴趣标签 JSON 数组 |
 | profile_version | INTEGER | >= 1；单调递增（一致性判断） |
 | source | TEXT | CHECK ∈ {app, agent, web, admin}（FR-ACC-013） |
 | credential_id | TEXT | 可空；变更时使用的凭证 ID |

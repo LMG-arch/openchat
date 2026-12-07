@@ -21,6 +21,9 @@ import {
   linkifyEscapedText,
   renderSafeRichText,
   formatFileSize,
+  formatGenderLabel,
+  deriveAgeAndZodiac,
+  sanitizeExternalUrl,
 } from '/console/app/ux.js'
 
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
@@ -99,6 +102,9 @@ const state = {
   deletionConfirmation: null,
   profile: null,
   accountStatus: null,
+  profileTab: 'moments',
+  myHomeMoments: [],
+  settingsTab: 'account',
   lastSentRequest: null,
   momentUploadIds: [],
   mediaUrls: {},
@@ -401,6 +407,9 @@ function resetSessionWorkspaceState() {
   state.deletionConfirmation = null
   state.profile = null
   state.accountStatus = null
+  state.profileTab = 'moments'
+  state.myHomeMoments = []
+  state.settingsTab = 'account'
   state.lastSentRequest = null
   state.momentUploadIds = []
   state.pollFailCount = 0
@@ -1097,6 +1106,23 @@ async function refreshNavData(nav) {
       state.momentNextCursor = momPage?.meta?.next_cursor || null
       state.momentDraft = draft || null
       markMomentsActivitySeen(state.moments)
+    } else if (nav === 'profile') {
+      const [profile, status, relList, myMomPage] = await Promise.all([
+        desktopApi.getProfile(acc.access_token),
+        desktopApi.getAccountStatus(acc.access_token),
+        desktopApi.listRelations(acc.access_token),
+        desktopApi.listAccountMoments(acc.access_token, acc.account_id, { limit: 20 }).catch(() => null),
+      ])
+      state.profile = profile
+      state.accountStatus = status
+      state.relations = relList?.items || []
+      state.myHomeMoments = myMomPage?.data?.items || []
+      if (profile?.display_name || profile?.username || profile?.account_no) {
+        if (profile.display_name) acc.display_name = profile.display_name
+        if (profile.username) acc.username = profile.username
+        if (profile.account_no) acc.account_no = profile.account_no
+        saveAccounts()
+      }
     } else if (nav === 'settings') {
       const [profile, status, blkPage, rptPage, delView, pushPage, credPage] = await Promise.all([
         desktopApi.getProfile(acc.access_token),
@@ -2123,294 +2149,518 @@ function renderMomentsView() {
   `
 }
 
+const SETTINGS_CATEGORIES = [
+  { id: 'account', label: '账号与登录', desc: '登录身份、在线态与多账号管理' },
+  { id: 'appearance', label: '外观与显示', desc: '皮肤风格、深浅主题与字号' },
+  { id: 'notifications', label: '消息与通知', desc: '快捷键、提示音与推送通道' },
+  { id: 'privacy', label: '隐私与安全', desc: '锁屏 PIN、屏蔽、举报与注销' },
+  { id: 'agent', label: '开放接口与 Agent', desc: 'Agent 接入凭证签发与吊销' },
+  { id: 'advanced', label: '数据与高级', desc: '本地存储、缓存清理与同步检查' },
+]
+
+function buildProfileHeroHtml({
+  accountId,
+  accountNo,
+  displayName,
+  origName = '',
+  username = '',
+  avatarMediaId = '',
+  coverMediaId = '',
+  online = null,
+  gender = null,
+  birthday = null,
+  region = null,
+  occupation = null,
+  website = null,
+  tags = null,
+  signature = null,
+  bio = null,
+  establishedAt = null,
+  localRemark = '',
+  isSelf = false,
+  topRightHtml = '',
+}) {
+  const genderLabel = formatGenderLabel(gender)
+  const birthInfo = deriveAgeAndZodiac(birthday)
+  const safeSite = sanitizeExternalUrl(website)
+  const tagList = Array.isArray(tags) ? tags.filter(Boolean) : []
+  const initial = String(displayName || username || 'O').slice(0, 1).toUpperCase()
+  const onlinePill = online === true
+    ? '<span class="contact-online-pill online">● 在线</span>'
+    : (online === false ? '<span class="contact-online-pill offline">○ 离线</span>' : '')
+  return `
+    <div class="profile-hero-card">
+      <div class="profile-cover-hero" style="${avatarStyleFor(accountId || displayName)}">
+        ${coverMediaId ? `<img class="profile-cover-img" data-media-id="${escapeHtml(coverMediaId)}" alt="主页背景" />` : '<div class="profile-cover-pattern"></div>'}
+        <div class="profile-cover-overlay"></div>
+        ${topRightHtml ? `<div class="profile-cover-actions">${topRightHtml}</div>` : ''}
+      </div>
+      <div class="profile-hero-body">
+        <div class="profile-hero-top">
+          <div class="profile-hero-avatar-wrap">
+            <div class="profile-hero-avatar" style="${avatarStyleFor(accountId || displayName)}">
+              ${avatarMediaId ? `<img data-media-id="${escapeHtml(avatarMediaId)}" alt="${escapeHtml(displayName)}" />` : escapeHtml(initial)}
+            </div>
+            ${online === true ? '<span class="profile-avatar-dot online"></span>' : (online === false ? '<span class="profile-avatar-dot offline"></span>' : '')}
+          </div>
+          <div class="profile-hero-ident">
+            <div class="row-flex" style="gap:8px;flex-wrap:wrap;align-items:center;">
+              <h2 class="profile-hero-name" id="${isSelf ? 'profile-home-display-name' : 'fd-display-name'}">${escapeHtml(displayName || '未命名用户')}</h2>
+              ${onlinePill}
+              ${genderLabel ? `<span class="profile-badge">${escapeHtml(genderLabel)}</span>` : ''}
+              ${birthInfo ? `<span class="profile-badge zodiac" id="${isSelf ? 'profile-home-zodiac' : 'fd-zodiac'}">${birthInfo.age}岁 · ${escapeHtml(birthInfo.zodiac)}</span>` : ''}
+            </div>
+            ${localRemark && origName && localRemark !== origName ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">原昵称：${escapeHtml(origName)}</div>` : ''}
+            <div class="profile-hero-sub">
+              <span>账号 ID：<code class="mono" id="${isSelf ? 'profile-home-account-no' : 'fd-account-no'}">${escapeHtml(accountNo || '')}</code></span>
+              ${username ? `<span>登录账号：<code class="mono">@${escapeHtml(username)}</code></span>` : ''}
+              ${establishedAt ? `<span>成为好友：${escapeHtml(formatDateTimeFull(establishedAt))}</span>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-signature-bar" id="${isSelf ? 'profile-home-signature' : 'fd-signature'}">
+          ${signature ? escapeHtml(signature) : `<span style="color:var(--text-muted);">${isSelf ? '还没有填写个性签名，点击「编辑资料」写一句话介绍自己…' : '这个人很懒，还没有填写签名'}</span>`}
+        </div>
+
+        ${(region || occupation || birthInfo || safeSite) ? `
+          <div class="profile-meta-chips">
+            ${region ? `<span class="profile-meta-chip" id="${isSelf ? 'profile-home-region' : 'fd-region'}">📍 ${escapeHtml(region)}</span>` : ''}
+            ${occupation ? `<span class="profile-meta-chip" id="${isSelf ? 'profile-home-occupation' : 'fd-occupation'}">💼 ${escapeHtml(occupation)}</span>` : ''}
+            ${birthInfo ? `<span class="profile-meta-chip" id="${isSelf ? 'profile-home-birthday' : 'fd-birthday'}">🎂 ${escapeHtml(birthday)} (${escapeHtml(birthInfo.monthDay)})</span>` : ''}
+            ${safeSite ? `<a class="profile-meta-chip link" id="${isSelf ? 'profile-home-website' : 'fd-website'}" href="${escapeHtml(safeSite)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(safeSite)}</a>` : ''}
+          </div>
+        ` : ''}
+
+        ${tagList.length > 0 ? `
+          <div class="profile-tags-row" id="${isSelf ? 'profile-home-tags' : 'fd-tags'}">
+            ${tagList.map((t) => `<span class="profile-tag-chip"># ${escapeHtml(t)}</span>`).join('')}
+          </div>
+        ` : ''}
+
+        ${bio ? `
+          <div class="profile-bio-box" id="${isSelf ? 'profile-home-bio' : 'fd-bio'}">${escapeHtml(bio)}</div>
+        ` : ''}
+      </div>
+    </div>
+  `
+}
+
+function renderProfileHomeView() {
+  const acc = currentAccount()
+  const p = state.profile || {}
+  const st = state.accountStatus?.status || 'online'
+  const myId = acc?.account_id || ''
+  const myNo = shortAccountId(myId, p.account_no)
+  const myName = p.display_name || acc?.display_name || acc?.username || '我'
+  const moments = state.myHomeMoments || []
+  const totalLikes = moments.reduce((sum, m) => sum + Number(m.like_count ?? (Array.isArray(m.likes) ? m.likes.length : 0)), 0)
+  const photoItems = moments.flatMap((m) => (Array.isArray(m.media) ? m.media : []).map((mm) => ({
+    mediaId: mm.media_id,
+    createdAt: m.created_at,
+    content: m.content || '',
+  })))
+
+  const topActions = `
+    <input type="file" id="profile-cover-file-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+    <button type="button" class="btn btn-sm profile-cover-btn" id="btn-home-upload-cover">更换背景</button>
+    <button type="button" class="btn btn-primary btn-sm" id="btn-home-edit-profile">${ICONS.edit} 编辑资料</button>
+    <button type="button" class="btn btn-sm profile-cover-btn" id="btn-home-copy-card">${ICONS.copy} 名片</button>
+  `
+  return `
+    <div class="page-scroll">
+      <div class="page-container">
+        <div class="card" style="padding:0;overflow:hidden;">
+          ${buildProfileHeroHtml({
+            accountId: myId,
+            accountNo: myNo,
+            displayName: myName,
+            username: p.username || acc?.username || '',
+            avatarMediaId: p.avatar_media_id || '',
+            coverMediaId: p.cover_media_id || '',
+            online: st === 'online',
+            gender: p.gender,
+            birthday: p.birthday,
+            region: p.region,
+            occupation: p.occupation,
+            website: p.website,
+            tags: p.tags,
+            signature: p.signature,
+            bio: p.bio,
+            isSelf: true,
+            topRightHtml: topActions,
+          })}
+          <div class="profile-stats-bar">
+            <div class="profile-stat-cell">
+              <strong>${state.relations.length}</strong>
+              <span>好友人数</span>
+            </div>
+            <div class="profile-stat-cell">
+              <strong>${moments.length}</strong>
+              <span>我的动态</span>
+            </div>
+            <div class="profile-stat-cell">
+              <strong>${totalLikes}</strong>
+              <span>累计获赞</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <div class="row-flex">
+              <button type="button" class="btn btn-sm ${state.profileTab !== 'photos' ? 'btn-primary' : ''} btn-profile-tab" data-profile-tab="moments">我的动态 (${moments.length})</button>
+              <button type="button" class="btn btn-sm ${state.profileTab === 'photos' ? 'btn-primary' : ''} btn-profile-tab" data-profile-tab="photos">相册墙 (${photoItems.length})</button>
+            </div>
+            <div class="row-flex">
+              <button type="button" class="btn btn-sm" id="btn-home-refresh">${ICONS.refresh} 刷新主页</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-home-go-moments">去发动态</button>
+            </div>
+          </div>
+
+          ${state.profileTab === 'photos' ? `
+            ${photoItems.length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未发布过带图动态。</div>` : `
+              <div class="profile-photo-wall">
+                ${photoItems.map((ph) => `
+                  <div class="profile-photo-tile">
+                    <img class="mom-img-preview" data-media-id="${escapeHtml(ph.mediaId)}" alt="相册图片" title="${escapeHtml(ph.content || formatTime(ph.createdAt))}" />
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          ` : `
+            ${moments.length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">还没有发布任何动态，点击右上角「去发动态」分享第一条近况吧。</div>` : moments.map((m) => {
+              const likesList = Array.isArray(m.likes) ? m.likes : []
+              const commentsList = Array.isArray(m.comments) ? m.comments : []
+              return `
+                <div class="profile-moment-item">
+                  <div class="row-between" style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">
+                    <span>${escapeHtml(formatDateTimeFull(m.created_at) || formatTime(m.created_at))} · ${m.audience_scope === 'self_only' ? '仅自己可见' : '好友可见'}</span>
+                    <span>❤️ ${Number(m.like_count ?? likesList.length)} · 💬 ${commentsList.length}</span>
+                  </div>
+                  <div style="white-space:pre-wrap;line-height:1.55;">${linkifyEscapedText(escapeHtml(m.content || ''))}</div>
+                  ${Array.isArray(m.media) && m.media.length > 0 ? `
+                    <div class="moment-media-grid">
+                      ${m.media.map((mm) => `<img class="mom-img-preview" data-media-id="${escapeHtml(mm.media_id)}" alt="动态配图" />`).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `
+            }).join('')}
+          `}
+        </div>
+      </div>
+    </div>
+  `
+}
+
 function renderSettingsView() {
   const acc = currentAccount()
   const p = state.profile || {}
   const st = state.accountStatus?.status || 'online'
-  const initial = (p.display_name || acc?.display_name || acc?.username || 'O').slice(0, 1).toUpperCase()
   const hasPin = !!state.prefs.lockPinHash
   const fontSize = resolveEffectiveFontSize()
   const del = state.accountDeletion
-  return `
-    <div class="page-scroll">
-      <div class="page-container">
-        <div class="card">
-          <div class="card-title">个人资料与头像</div>
-          <div class="account-identity-banner" id="settings-account-identity">
-            <div class="row-between" style="gap:8px;flex-wrap:wrap;">
-              <div>
-                <span style="color:var(--text-muted);font-size:12px;">当前登录账号：</span>
-                <strong class="mono" id="settings-login-username">${escapeHtml(p.username || acc?.username || '未知')}</strong>
-              </div>
-              ${(p.username || acc?.username) ? `<button class="btn btn-sm" id="btn-copy-login-username">${ICONS.copy} 复制登录账号</button>` : ''}
-            </div>
-            <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-top:6px;">
-              <div>
-                <span style="color:var(--text-muted);font-size:12px;">账号 ID：</span>
-                <strong class="mono" id="settings-account-no" style="font-size:14px;">${escapeHtml(shortAccountId(acc?.account_id || '', p.account_no))}</strong>
-              </div>
-              <div class="row-flex">
-                <button class="btn btn-sm" id="btn-copy-settings-acc-id">${ICONS.copy} 复制账号 ID</button>
-                <button class="btn btn-sm" id="btn-copy-settings-acc-uuid" title="供开放接口与 Agent API 联调使用">复制 UUID</button>
-              </div>
-            </div>
-          </div>
-          <div class="row-flex" style="margin-bottom:14px;">
-            <div class="avatar-preview-lg" style="${avatarStyleFor(acc?.account_id || p.display_name || acc?.username)}">
-              ${p.avatar_media_id ? `<img data-media-id="${escapeHtml(p.avatar_media_id)}" alt="我的头像" />` : escapeHtml(initial)}
-            </div>
+  const activeTab = SETTINGS_CATEGORIES.some((c) => c.id === state.settingsTab) ? state.settingsTab : 'account'
+
+  let panelHtml = ''
+  if (activeTab === 'account') {
+    panelHtml = `
+      <div class="card">
+        <div class="card-title">
+          <span>账号身份与登录信息</span>
+          <button type="button" class="btn btn-sm" id="btn-go-profile-home">${ICONS.user} 前往个人主页编辑资料</button>
+        </div>
+        <div class="account-identity-banner" id="settings-account-identity">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap;">
             <div>
-              <input type="file" id="avatar-file-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
-              <button class="btn btn-sm" id="btn-upload-avatar">更换自定义头像</button>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">上传后自动关联媒体 ID 并更新左栏头像</div>
+              <span style="color:var(--text-muted);font-size:12px;">当前登录账号：</span>
+              <strong class="mono" id="settings-login-username">${escapeHtml(p.username || acc?.username || '未知')}</strong>
             </div>
+            ${(p.username || acc?.username) ? `<button class="btn btn-sm" id="btn-copy-login-username">${ICONS.copy} 复制登录账号</button>` : ''}
           </div>
-          <div class="form-group">
-            <label for="prof-name">昵称</label>
-            <input id="prof-name" type="text" value="${escapeHtml(p.display_name || acc?.display_name || '')}" />
-          </div>
-          <div class="form-group">
-            <label for="prof-sig">个性签名</label>
-            <input id="prof-sig" type="text" value="${escapeHtml(p.signature || '')}" placeholder="一句话介绍自己" />
-          </div>
-          <div class="form-group">
-            <label for="prof-bio">个人简介</label>
-            <textarea id="prof-bio" rows="2" placeholder="更多说明…">${escapeHtml(p.bio || '')}</textarea>
-          </div>
-          <button class="btn btn-primary" id="btn-save-profile">保存资料</button>
-        </div>
-
-        <div class="card" id="settings-agent-credentials-card">
-          <div class="card-title">
-            <span>Agent 凭证（开放接口接入）</span>
-            <span style="font-size:12px;color:var(--text-muted);">共 ${(state.agentCredentials || []).length} 份（活跃 ${(state.agentCredentials || []).filter((c) => c.status === 'active').length} 份）</span>
-          </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6;">
-            签发独立 Bearer 凭证供外部 AI Agent 通过 <code class="mono">/api/agent/v1/*</code> 控制本账号收发消息、图片、动态与资料（仅含开放能力，永不含管理员权限）。凭证明文仅在签发时展示一次，可随时一键吊销。
-          </div>
-          <div class="row-flex" style="margin-bottom:12px;flex-wrap:wrap;">
-            <span>有效期：</span>
-            <select id="agent-cred-ttl" style="width:auto;">
-              <option value="86400">1 天（86400 秒）</option>
-              <option value="604800">7 天</option>
-              <option value="2592000" selected>30 天（推荐）</option>
-              <option value="7776000">90 天</option>
-              <option value="31536000">365 天</option>
-            </select>
-            <button class="btn btn-primary btn-sm" id="btn-issue-agent-cred">+ 签发新 Agent 凭证</button>
-            <button class="btn btn-sm" id="btn-refresh-agent-creds">${ICONS.refresh} 刷新列表</button>
-          </div>
-          ${state.latestIssuedAgentCredential ? `
-            <div class="issued-token-box" id="issued-agent-token-box">
-              <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-                <strong>新签发 Agent 凭证（仅此一次展示明文，请立即复制）</strong>
-                <div class="row-flex">
-                  <button class="btn btn-primary btn-sm" id="btn-copy-issued-agent-token">${ICONS.copy} 复制令牌</button>
-                  <button class="btn btn-sm" id="btn-hide-issued-agent-token">隐藏明文</button>
-                </div>
-              </div>
-              <div class="issued-token-value mono" id="issued-agent-token-value">${escapeHtml(state.latestIssuedAgentCredential.credential_token)}</div>
-              <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">
-                请求头示例：<code class="mono">Authorization: Bearer &lt;token&gt;</code> + <code class="mono">X-Openchat-Api-Version: v1</code>（凭证 ID：<code class="mono">${escapeHtml(state.latestIssuedAgentCredential.credential?.credential_id || '')}</code>）
-              </div>
-            </div>
-          ` : ''}
-          ${(state.agentCredentials || []).length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未签发 Agent 凭证。点击上方「+ 签发新 Agent 凭证」即可生成。</div>` : (state.agentCredentials || []).map((c) => {
-            const active = c.status === 'active'
-            const statusText = c.status === 'active' ? '活跃' : c.status === 'revoked' ? '已吊销' : c.status === 'disabled' ? '已停用' : '已过期'
-            return `
-              <div class="push-token-row">
-                <div style="min-width:0;">
-                  <div class="row-flex" style="gap:6px;flex-wrap:wrap;">
-                    <span class="status-pill ${active ? '' : 'revoked'}">${escapeHtml(statusText)}</span>
-                    <code class="mono" style="font-size:11px;">${escapeHtml(c.credential_id)}</code>
-                    <span style="font-size:11px;color:var(--text-muted);">权限 ${(c.permission_set || []).length} 项</span>
-                  </div>
-                  <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
-                    签发：${formatTime(c.created_at)} · 到期：${formatTime(c.expires_at)}${c.last_used_at ? ` · 最近使用：${formatTime(c.last_used_at)}` : ' · 尚未使用'}
-                  </div>
-                </div>
-                ${active ? `<button class="btn btn-danger btn-sm btn-revoke-agent-cred" data-cred-id="${escapeHtml(c.credential_id)}">吊销</button>` : ''}
-              </div>
-            `
-          }).join('')}
-        </div>
-
-        <div class="card">
-          <div class="card-title">在线状态、外观与快捷偏好</div>
-          <div class="row-flex" style="margin-bottom:12px;">
-            <span>当前状态：</span>
-            <select id="status-select" style="width:auto;">
-              <option value="online" ${st === 'online' ? 'selected' : ''}>在线 (online)</option>
-              <option value="invisible" ${st === 'invisible' ? 'selected' : ''}>隐身 (invisible)</option>
-              <option value="offline" ${st === 'offline' ? 'selected' : ''}>离线 (offline)</option>
-            </select>
-            <button class="btn btn-sm" id="btn-update-status">应用状态</button>
-          </div>
-          <div class="row-flex" style="margin-bottom:12px;">
-            <span>界面皮肤风格：</span>
-            ${SKIN_OPTIONS.map((sk) => `
-              <button class="btn btn-sm btn-skin ${state.skin === sk.id ? 'btn-primary' : ''}" data-skin="${sk.id}">
-                <span class="skin-dot" style="background:${sk.color};"></span>
-                <span>${escapeHtml(sk.label)}</span>
-              </button>
-            `).join('')}
-          </div>
-          <div class="row-flex" style="margin-bottom:12px;">
-            <span>界面主题与字体：</span>
-            <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? ICONS.sun : ICONS.moon} ${state.theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}</button>
-            <button class="btn btn-sm btn-font-size ${fontSize === 'small' ? 'btn-primary' : ''}" data-font="small">紧凑字号</button>
-            <button class="btn btn-sm btn-font-size ${fontSize === 'normal' ? 'btn-primary' : ''}" data-font="normal">标准字号</button>
-            <button class="btn btn-sm btn-font-size ${fontSize === 'large' ? 'btn-primary' : ''}" data-font="large">大号字号</button>
-          </div>
-          <div class="row-flex" style="margin-bottom:12px;">
-            <span>快捷操作：</span>
-            <button class="btn btn-sm" id="btn-pref-send-mode">发送键：${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}</button>
-            <button class="btn btn-sm" id="btn-pref-notify">桌面通知：${state.prefs.desktopNotify ? '已开启' : '未开启'}</button>
-            <button class="btn btn-sm ${state.prefs.soundEnabled !== false ? 'btn-primary' : ''}" id="btn-pref-sound">${ICONS.volume} 提示音：${state.prefs.soundEnabled !== false ? '已开启' : '静音'}</button>
-            <button class="btn btn-sm" id="btn-test-sound">试听提示音</button>
-            ${getClientConfig().show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>` : ''}
-          </div>
-          <div class="row-flex">
-            <span>安全锁屏 PIN：<strong>${hasPin ? '已设置' : '未设置'}</strong></span>
-            <button class="btn btn-sm" id="btn-set-pin">${hasPin ? '修改/锁定 PIN' : '设置锁屏 PIN'}</button>
-            ${hasPin ? `<button class="btn btn-sm btn-danger" id="btn-clear-pin">清除 PIN</button>` : ''}
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">账号管理与切换</div>
-          <div class="row-flex" style="margin-bottom:12px;flex-wrap:wrap;">
-            ${state.accounts.map((a) => `
-              <button class="btn btn-sm ${a.account_id === acc?.account_id ? 'btn-primary' : ''} btn-switch-acc" data-acc-id="${escapeHtml(a.account_id)}">
-                ${escapeHtml(a.display_name || a.username)}${a.username ? ` (@${escapeHtml(a.username)})` : ''}${a.account_id === acc?.account_id ? ' · 当前' : ''}
-              </button>
-            `).join('')}
-            <button class="btn btn-sm" id="btn-add-another-acc">+ 添加/切换新账号</button>
-            <button class="btn btn-danger btn-sm" id="btn-logout-acc">退出当前账号</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">我的举报记录（${state.reports.length}）</div>
-          ${state.reports.length === 0 ? `<div style="color:var(--text-muted);">暂无提交记录。</div>` : state.reports.map((rp) => `
-            <div class="row-between">
-              <div>
-                <div><strong>${escapeHtml(rp.resource_type)}</strong> · <span class="mono">${escapeHtml(rp.reason_code)}</span> · 状态：<strong>${escapeHtml(rp.report_status)}</strong></div>
-                <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">资源: <code class="mono">${escapeHtml(rp.resource_id)}</code> · ${formatTime(rp.created_at)}</div>
-              </div>
-              ${rp.report_status === 'open' ? `<button class="btn btn-sm btn-danger btn-withdraw-report" data-rpt-id="${escapeHtml(rp.report_id)}">撤回</button>` : ''}
-            </div>
-          `).join('')}
-        </div>
-
-        <div class="card">
-          <div class="card-title">屏蔽名单（${state.blocks.length}）</div>
-          ${state.blocks.length === 0 ? `<div style="color:var(--text-muted);">未屏蔽任何账号。</div>` : state.blocks.map((b) => `
-            <div class="row-between">
-              <code class="mono">${escapeHtml(b.account_id)}</code>
-              <button class="btn btn-sm btn-unblock" data-acc-id="${escapeHtml(b.account_id)}">解除屏蔽</button>
-            </div>
-          `).join('')}
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>账号安全与自助注销</span>
-            <span class="mono">${escapeHtml(del?.status || 'none')}</span>
-          </div>
-          ${del?.irreversible_notice ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">${escapeHtml(del.irreversible_notice)}</div>` : ''}
-          ${del?.status === 'cooling' ? `
-            <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
-              <div><strong>账号正处于注销冷却期</strong> · 冷却截止：${escapeHtml(del.cooldown_ends_at || '')}（剩余约 ${escapeHtml(String(del.remaining_seconds ?? 0))} 秒）</div>
-            </div>
-            <button class="btn btn-primary btn-sm" id="btn-cancel-account-deletion">撤销注销申请</button>
-          ` : (state.deletionConfirmation ? `
-            <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
-              <div><strong>已签发注销确认凭证</strong>（有效至 ${escapeHtml(state.deletionConfirmation.expires_at)}）</div>
-              <div style="font-size:12px;margin-top:6px;">影响范围：${(state.deletionConfirmation.affected_scope || []).map((s) => `<code class="mono">${escapeHtml(s)}</code>`).join(' ')}</div>
+          <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <div>
+              <span style="color:var(--text-muted);font-size:12px;">账号 ID：</span>
+              <strong class="mono" id="settings-account-no" style="font-size:14px;">${escapeHtml(shortAccountId(acc?.account_id || '', p.account_no))}</strong>
             </div>
             <div class="row-flex">
-              <button class="btn btn-danger btn-sm" id="btn-confirm-account-deletion">确认进入注销冷却期</button>
-              <button class="btn btn-sm" id="btn-abort-del-confirm">取消</button>
+              <button class="btn btn-sm" id="btn-copy-settings-acc-id">${ICONS.copy} 复制账号 ID</button>
+              <button class="btn btn-sm" id="btn-copy-settings-acc-uuid" title="供开放接口与 Agent API 联调使用">复制 UUID</button>
             </div>
-          ` : `
-            <button class="btn btn-danger btn-sm" id="btn-start-del-confirm">申请自助注销账号</button>
-          `)}
+          </div>
         </div>
+        <div class="row-flex" style="margin-top:12px;">
+          <span>在线可见状态：</span>
+          <select id="status-select" style="width:auto;">
+            <option value="online" ${st === 'online' ? 'selected' : ''}>在线 (online)</option>
+            <option value="invisible" ${st === 'invisible' ? 'selected' : ''}>隐身 (invisible)</option>
+            <option value="offline" ${st === 'offline' ? 'selected' : ''}>离线 (offline)</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-update-status">应用状态</button>
+        </div>
+      </div>
 
-        <div class="card">
-          <div class="card-title">
-            <span>${ICONS.bell} 推送设备令牌管理（Notification Channels）</span>
-            <span style="font-size:12px;color:var(--text-muted);">已登记 ${(state.pushTokens || []).length} 条</span>
+      <div class="card">
+        <div class="card-title">多账号管理与切换</div>
+        <div class="row-flex" style="margin-bottom:6px;flex-wrap:wrap;">
+          ${state.accounts.map((a) => `
+            <button class="btn btn-sm ${a.account_id === acc?.account_id ? 'btn-primary' : ''} btn-switch-acc" data-acc-id="${escapeHtml(a.account_id)}">
+              ${escapeHtml(a.display_name || a.username)}${a.username ? ` (@${escapeHtml(a.username)})` : ''}${a.account_id === acc?.account_id ? ' · 当前' : ''}
+            </button>
+          `).join('')}
+          <button class="btn btn-sm" id="btn-add-another-acc">+ 添加/切换新账号</button>
+          <button class="btn btn-danger btn-sm" id="btn-logout-acc">退出当前账号</button>
+        </div>
+      </div>
+    `
+  } else if (activeTab === 'appearance') {
+    panelHtml = `
+      <div class="card">
+        <div class="card-title">外观皮肤与排版偏好</div>
+        <div class="row-flex" style="margin-bottom:14px;flex-wrap:wrap;">
+          <span style="min-width:96px;color:var(--text-secondary);">界面皮肤风格：</span>
+          ${SKIN_OPTIONS.map((sk) => `
+            <button class="btn btn-sm btn-skin ${state.skin === sk.id ? 'btn-primary' : ''}" data-skin="${sk.id}">
+              <span class="skin-dot" style="background:${sk.color};"></span>
+              <span>${escapeHtml(sk.label)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="row-flex" style="margin-bottom:14px;flex-wrap:wrap;">
+          <span style="min-width:96px;color:var(--text-secondary);">明暗主题模式：</span>
+          <button class="btn btn-sm" id="btn-toggle-theme">${state.theme === 'dark' ? ICONS.sun : ICONS.moon} ${state.theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}</button>
+        </div>
+        <div class="row-flex" style="flex-wrap:wrap;">
+          <span style="min-width:96px;color:var(--text-secondary);">消息文字字号：</span>
+          <button class="btn btn-sm btn-font-size ${fontSize === 'small' ? 'btn-primary' : ''}" data-font="small">紧凑字号</button>
+          <button class="btn btn-sm btn-font-size ${fontSize === 'normal' ? 'btn-primary' : ''}" data-font="normal">标准字号</button>
+          <button class="btn btn-sm btn-font-size ${fontSize === 'large' ? 'btn-primary' : ''}" data-font="large">大号字号</button>
+        </div>
+      </div>
+    `
+  } else if (activeTab === 'notifications') {
+    panelHtml = `
+      <div class="card">
+        <div class="card-title">发送快捷键与提示音</div>
+        <div class="row-flex" style="flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btn-pref-send-mode">发送键：${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}</button>
+          <button class="btn btn-sm" id="btn-pref-notify">桌面通知：${state.prefs.desktopNotify ? '已开启' : '未开启'}</button>
+          <button class="btn btn-sm ${state.prefs.soundEnabled !== false ? 'btn-primary' : ''}" id="btn-pref-sound">${ICONS.volume} 提示音：${state.prefs.soundEnabled !== false ? '已开启' : '静音'}</button>
+          <button class="btn btn-sm" id="btn-test-sound">试听提示音</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>${ICONS.bell} 推送设备令牌管理（Notification Channels）</span>
+          <span style="font-size:12px;color:var(--text-muted);">已登记 ${(state.pushTokens || []).length} 条</span>
+        </div>
+        <div class="row-flex" style="margin-bottom:10px;flex-wrap:wrap;">
+          <div style="flex:2;min-width:200px;">
+            <input id="push-token-val" type="text" placeholder="输入推送端点令牌（至少 8 位字符）" />
           </div>
-          <div class="row-flex" style="margin-bottom:10px;">
-            <div style="flex:2;min-width:200px;">
-              <input id="push-token-val" type="text" placeholder="输入推送端点令牌（至少 8 位字符）" />
-            </div>
-            <select id="push-token-platform" style="width:auto;">
-              <option value="web">web</option>
-              <option value="android">android</option>
-              <option value="ios">ios</option>
-            </select>
-            <select id="push-token-provider" style="width:auto;">
-              <option value="fcm">fcm</option>
-              <option value="vendor">vendor</option>
-            </select>
-            <button class="btn btn-primary btn-sm" id="btn-register-push-token">登记设备令牌</button>
-          </div>
-          ${(state.pushTokens || []).length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未登记推送令牌（服务端仅存储脱敏行，不回显原始令牌）。</div>` : (state.pushTokens || []).map((tk) => {
-            const revoked = !!tk.revoked_at
-            return `
-              <div class="push-token-row">
-                <div style="min-width:0;">
-                  <div class="row-flex" style="gap:6px;">
-                    <span class="status-pill ${revoked ? 'revoked' : ''}">${revoked ? '已撤销' : '活跃'}</span>
-                    <strong>${escapeHtml(tk.platform)} / ${escapeHtml(tk.provider)}</strong>
-                    <code class="mono" style="font-size:11px;">${escapeHtml(tk.token_id)}</code>
-                  </div>
-                  <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">登记于 ${formatTime(tk.registered_at)}${tk.device_id ? ` · 设备: ${escapeHtml(tk.device_id)}` : ''}</div>
+          <select id="push-token-platform" style="width:auto;">
+            <option value="web">web</option>
+            <option value="android">android</option>
+            <option value="ios">ios</option>
+          </select>
+          <select id="push-token-provider" style="width:auto;">
+            <option value="fcm">fcm</option>
+            <option value="vendor">vendor</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-register-push-token">登记设备令牌</button>
+        </div>
+        ${(state.pushTokens || []).length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未登记推送令牌（服务端仅存储脱敏行，不回显原始令牌）。</div>` : (state.pushTokens || []).map((tk) => {
+          const revoked = !!tk.revoked_at
+          return `
+            <div class="push-token-row">
+              <div style="min-width:0;">
+                <div class="row-flex" style="gap:6px;">
+                  <span class="status-pill ${revoked ? 'revoked' : ''}">${revoked ? '已撤销' : '活跃'}</span>
+                  <strong>${escapeHtml(tk.platform)} / ${escapeHtml(tk.provider)}</strong>
+                  <code class="mono" style="font-size:11px;">${escapeHtml(tk.token_id)}</code>
                 </div>
-                ${!revoked ? `<button class="btn btn-danger btn-sm btn-revoke-push-token" data-token-id="${escapeHtml(tk.token_id)}">撤销</button>` : ''}
+                <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">登记于 ${formatTime(tk.registered_at)}${tk.device_id ? ` · 设备: ${escapeHtml(tk.device_id)}` : ''}</div>
               </div>
-            `
-          }).join('')}
+              ${!revoked ? `<button class="btn btn-danger btn-sm btn-revoke-push-token" data-token-id="${escapeHtml(tk.token_id)}">撤销</button>` : ''}
+            </div>
+          `
+        }).join('')}
+      </div>
+    `
+  } else if (activeTab === 'privacy') {
+    panelHtml = `
+      <div class="card">
+        <div class="card-title">桌面端安全锁屏 PIN</div>
+        <div class="row-flex">
+          <span>锁屏状态：<strong>${hasPin ? '已设置保护密码' : '未设置'}</strong></span>
+          <button class="btn btn-sm" id="btn-set-pin">${hasPin ? '修改/锁定 PIN' : '设置锁屏 PIN'}</button>
+          ${hasPin ? `<button class="btn btn-sm btn-danger" id="btn-clear-pin">清除 PIN</button>` : ''}
         </div>
+      </div>
 
-        <div class="card">
-          <div class="card-title">
-            <span>本地存储、增量同步与快捷键</span>
-            <button class="btn btn-sm" id="btn-shortcuts-help">${ICONS.keyboard} 快捷键速查 (Ctrl+/)</button>
+      <div class="card">
+        <div class="card-title">屏蔽名单（${state.blocks.length}）</div>
+        ${state.blocks.length === 0 ? `<div style="color:var(--text-muted);">未屏蔽任何账号。</div>` : state.blocks.map((b) => `
+          <div class="row-between">
+            <code class="mono">${escapeHtml(shortAccountId(b.account_id))} (${escapeHtml(b.account_id.slice(0, 8))}…)</code>
+            <button class="btn btn-sm btn-unblock" data-acc-id="${escapeHtml(b.account_id)}">解除屏蔽</button>
           </div>
-          <div class="storage-stat-grid">
-            <div class="storage-stat-card">
-              <div class="storage-stat-val">${escapeHtml(formatFileSize(estimateAccountStorageBytes(acc?.account_id)))}</div>
-              <div class="storage-stat-lbl">当前账号本地偏好</div>
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title">我的举报记录（${state.reports.length}）</div>
+        ${state.reports.length === 0 ? `<div style="color:var(--text-muted);">暂无提交记录。</div>` : state.reports.map((rp) => `
+          <div class="row-between">
+            <div>
+              <div><strong>${escapeHtml(rp.resource_type)}</strong> · <span class="mono">${escapeHtml(rp.reason_code)}</span> · 状态：<strong>${escapeHtml(rp.report_status)}</strong></div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">资源: <code class="mono">${escapeHtml(rp.resource_id)}</code> · ${formatTime(rp.created_at)}</div>
             </div>
-            <div class="storage-stat-card">
-              <div class="storage-stat-val">${Object.keys(state.prefs.chatDrafts || {}).length}</div>
-              <div class="storage-stat-lbl">已缓存未发草稿</div>
-            </div>
-            <div class="storage-stat-card">
-              <div class="storage-stat-val">${(state.prefs.favoriteStickers || []).length}</div>
-              <div class="storage-stat-lbl">收藏贴图数量</div>
-            </div>
-            <div class="storage-stat-card">
-              <div class="storage-stat-val">${Object.keys(state.mediaUrls || {}).length}</div>
-              <div class="storage-stat-lbl">内存媒体预览缓存</div>
-            </div>
+            ${rp.report_status === 'open' ? `<button class="btn btn-sm btn-danger btn-withdraw-report" data-rpt-id="${escapeHtml(rp.report_id)}">撤回</button>` : ''}
           </div>
-          ${state.lastSyncInfo ? `
-            <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
-              最新增量同步结果：变更 <strong>${state.lastSyncInfo.count}</strong> 条 · 游标 <code>${escapeHtml(String(state.lastSyncInfo.nextCursor ?? '最新'))}</code>（检查时间：${escapeHtml(state.lastSyncInfo.checkedAt)}）
-            </div>
-          ` : ''}
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>账号安全与自助注销</span>
+          <span class="mono">${escapeHtml(del?.status || 'none')}</span>
+        </div>
+        ${del?.irreversible_notice ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">${escapeHtml(del.irreversible_notice)}</div>` : ''}
+        ${del?.status === 'cooling' ? `
+          <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
+            <div><strong>账号正处于注销冷却期</strong> · 冷却截止：${escapeHtml(del.cooldown_ends_at || '')}（剩余约 ${escapeHtml(String(del.remaining_seconds ?? 0))} 秒）</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-cancel-account-deletion">撤销注销申请</button>
+        ` : (state.deletionConfirmation ? `
+          <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
+            <div><strong>已签发注销确认凭证</strong>（有效至 ${escapeHtml(state.deletionConfirmation.expires_at)}）</div>
+            <div style="font-size:12px;margin-top:6px;">影响范围：${(state.deletionConfirmation.affected_scope || []).map((s) => `<code class="mono">${escapeHtml(s)}</code>`).join(' ')}</div>
+          </div>
           <div class="row-flex">
-            <button class="btn btn-primary btn-sm" id="btn-sync-check">${ICONS.refresh} 执行增量同步检查</button>
-            <button class="btn btn-sm" id="btn-clear-local-drafts">清空未发草稿</button>
-            <button class="btn btn-sm" id="btn-clear-media-cache">清理媒体内存缓存</button>
+            <button class="btn btn-danger btn-sm" id="btn-confirm-account-deletion">确认进入注销冷却期</button>
+            <button class="btn btn-sm" id="btn-abort-del-confirm">取消</button>
+          </div>
+        ` : `
+          <button class="btn btn-danger btn-sm" id="btn-start-del-confirm">申请自助注销账号</button>
+        `)}
+      </div>
+    `
+  } else if (activeTab === 'agent') {
+    panelHtml = `
+      <div class="card" id="settings-agent-credentials-card">
+        <div class="card-title">
+          <span>Agent 凭证（开放接口接入）</span>
+          <span style="font-size:12px;color:var(--text-muted);">共 ${(state.agentCredentials || []).length} 份（活跃 ${(state.agentCredentials || []).filter((c) => c.status === 'active').length} 份）</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6;">
+          签发独立 Bearer 凭证供外部 AI Agent 通过 <code class="mono">/api/agent/v1/*</code> 控制本账号收发消息、图片、动态与资料（仅含开放能力，永不含管理员权限）。凭证明文仅在签发时展示一次，可随时一键吊销。
+        </div>
+        <div class="row-flex" style="margin-bottom:12px;flex-wrap:wrap;">
+          <span>有效期：</span>
+          <select id="agent-cred-ttl" style="width:auto;">
+            <option value="86400">1 天（86400 秒）</option>
+            <option value="604800">7 天</option>
+            <option value="2592000" selected>30 天（推荐）</option>
+            <option value="7776000">90 天</option>
+            <option value="31536000">365 天</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-issue-agent-cred">+ 签发新 Agent 凭证</button>
+          <button class="btn btn-sm" id="btn-refresh-agent-creds">${ICONS.refresh} 刷新列表</button>
+        </div>
+        ${state.latestIssuedAgentCredential ? `
+          <div class="issued-token-box" id="issued-agent-token-box">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <strong>新签发 Agent 凭证（仅此一次展示明文，请立即复制）</strong>
+              <div class="row-flex">
+                <button class="btn btn-primary btn-sm" id="btn-copy-issued-agent-token">${ICONS.copy} 复制令牌</button>
+                <button class="btn btn-sm" id="btn-hide-issued-agent-token">隐藏明文</button>
+              </div>
+            </div>
+            <div class="issued-token-value mono" id="issued-agent-token-value">${escapeHtml(state.latestIssuedAgentCredential.credential_token)}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">
+              请求头示例：<code class="mono">Authorization: Bearer &lt;token&gt;</code> + <code class="mono">X-Openchat-Api-Version: v1</code>（凭证 ID：<code class="mono">${escapeHtml(state.latestIssuedAgentCredential.credential?.credential_id || '')}</code>）
+            </div>
+          </div>
+        ` : ''}
+        ${(state.agentCredentials || []).length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未签发 Agent 凭证。点击上方「+ 签发新 Agent 凭证」即可生成。</div>` : (state.agentCredentials || []).map((c) => {
+          const active = c.status === 'active'
+          const statusText = c.status === 'active' ? '活跃' : c.status === 'revoked' ? '已吊销' : c.status === 'disabled' ? '已停用' : '已过期'
+          return `
+            <div class="push-token-row">
+              <div style="min-width:0;">
+                <div class="row-flex" style="gap:6px;flex-wrap:wrap;">
+                  <span class="status-pill ${active ? '' : 'revoked'}">${escapeHtml(statusText)}</span>
+                  <code class="mono" style="font-size:11px;">${escapeHtml(c.credential_id)}</code>
+                  <span style="font-size:11px;color:var(--text-muted);">权限 ${(c.permission_set || []).length} 项</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
+                  签发：${formatTime(c.created_at)} · 到期：${formatTime(c.expires_at)}${c.last_used_at ? ` · 最近使用：${formatTime(c.last_used_at)}` : ' · 尚未使用'}
+                </div>
+              </div>
+              ${active ? `<button class="btn btn-danger btn-sm btn-revoke-agent-cred" data-cred-id="${escapeHtml(c.credential_id)}">吊销</button>` : ''}
+            </div>
+          `
+        }).join('')}
+      </div>
+    `
+  } else {
+    panelHtml = `
+      <div class="card">
+        <div class="card-title">
+          <span>本地存储、增量同步与高级工具</span>
+          <button class="btn btn-sm" id="btn-shortcuts-help">${ICONS.keyboard} 快捷键速查 (Ctrl+/)</button>
+        </div>
+        <div class="storage-stat-grid">
+          <div class="storage-stat-card">
+            <div class="storage-stat-val">${escapeHtml(formatFileSize(estimateAccountStorageBytes(acc?.account_id)))}</div>
+            <div class="storage-stat-lbl">当前账号本地偏好</div>
+          </div>
+          <div class="storage-stat-card">
+            <div class="storage-stat-val">${Object.keys(state.prefs.chatDrafts || {}).length}</div>
+            <div class="storage-stat-lbl">已缓存未发草稿</div>
+          </div>
+          <div class="storage-stat-card">
+            <div class="storage-stat-val">${(state.prefs.favoriteStickers || []).length}</div>
+            <div class="storage-stat-lbl">收藏贴图数量</div>
+          </div>
+          <div class="storage-stat-card">
+            <div class="storage-stat-val">${Object.keys(state.mediaUrls || {}).length}</div>
+            <div class="storage-stat-lbl">内存媒体预览缓存</div>
           </div>
         </div>
+        ${state.lastSyncInfo ? `
+          <div class="highlight-box" style="margin-top:0;margin-bottom:10px;">
+            最新增量同步结果：变更 <strong>${state.lastSyncInfo.count}</strong> 条 · 游标 <code>${escapeHtml(String(state.lastSyncInfo.nextCursor ?? '最新'))}</code>（检查时间：${escapeHtml(state.lastSyncInfo.checkedAt)}）
+          </div>
+        ` : ''}
+        <div class="row-flex" style="flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btn-sync-check">${ICONS.refresh} 执行增量同步检查</button>
+          <button class="btn btn-sm" id="btn-clear-local-drafts">清空未发草稿</button>
+          <button class="btn btn-sm" id="btn-clear-media-cache">清理媒体内存缓存</button>
+          ${getClientConfig().show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>` : ''}
+        </div>
+      </div>
+    `
+  }
+
+  return `
+    <div class="page-scroll">
+      <div class="settings-layout">
+        <aside class="settings-sidebar" aria-label="设置分类">
+          <div class="settings-sidebar-title">系统设置</div>
+          ${SETTINGS_CATEGORIES.map((cat) => `
+            <button type="button" class="settings-nav-btn ${activeTab === cat.id ? 'active' : ''}" data-settings-tab="${escapeHtml(cat.id)}">
+              <div class="settings-nav-label">${escapeHtml(cat.label)}</div>
+              <div class="settings-nav-desc">${escapeHtml(cat.desc)}</div>
+            </button>
+          `).join('')}
+        </aside>
+        <section class="settings-panel" id="settings-panel-content">
+          ${panelHtml}
+        </section>
       </div>
     </div>
   `
@@ -2437,6 +2687,8 @@ function renderMainWorkspace() {
     innerHtml = renderGroupsView()
   } else if (state.nav === 'moments') {
     innerHtml = renderMomentsView()
+  } else if (state.nav === 'profile') {
+    innerHtml = renderProfileHomeView()
   } else if (state.nav === 'settings') {
     innerHtml = renderSettingsView()
   }
@@ -2520,7 +2772,9 @@ function renderAvatarMenuHtml() {
         </button>
       `).join('')}
       <div class="ctx-divider"></div>
-      <button type="button" class="ctx-item" id="btn-pop-profile">${ICONS.settings} 个人资料与设置</button>
+      <button type="button" class="ctx-item" id="btn-pop-home">${ICONS.user} 我的个人主页</button>
+      <button type="button" class="ctx-item" id="btn-pop-edit-profile">${ICONS.edit} 编辑个人资料</button>
+      <button type="button" class="ctx-item" id="btn-pop-profile">${ICONS.settings} 系统设置</button>
       <button type="button" class="ctx-item" id="btn-pop-lock">${ICONS.lock} 立即锁屏</button>
     </div>
   `
@@ -2578,6 +2832,9 @@ function render() {
               ${state.momentUnreadCount > 0 ? `<span class="rail-badge">${state.momentUnreadCount}</span>` : ''}
             </button>
           ` : ''}
+          <button class="rail-btn ${state.nav === 'profile' ? 'active' : ''}" data-nav="profile">
+            ${ICONS.user}<span>主页</span>
+          </button>
           <div class="rail-spacer"></div>
           <button class="rail-btn" id="btn-rail-theme" title="切换浅色 / 深色模式">
             ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span>${state.theme === 'dark' ? '浅色' : '深色'}</span>
@@ -2644,6 +2901,22 @@ function render() {
         render()
       }
     })
+    const popHome = document.getElementById('btn-pop-home')
+    if (popHome) {
+      popHome.onclick = () => {
+        state.showAvatarMenu = false
+        state.nav = 'profile'
+        refreshNavData('profile')
+      }
+    }
+    const popEditProf = document.getElementById('btn-pop-edit-profile')
+    if (popEditProf) {
+      popEditProf.onclick = () => {
+        state.showAvatarMenu = false
+        render()
+        openEditProfileModal()
+      }
+    }
     const popProf = document.getElementById('btn-pop-profile')
     if (popProf) {
       popProf.onclick = () => {
@@ -2810,6 +3083,309 @@ function bindAuthEvents() {
   }
 }
 
+async function uploadAndApplyProfileImage(file, { asCover = false } = {}) {
+  const acc = currentAccount()
+  if (!acc || !file) return null
+  let targetFile = file
+  if (!asCover) {
+    const cropped = await openAvatarCropperModal(file)
+    if (!cropped) return null
+    targetFile = cropped
+  }
+  try {
+    showToast(asCover ? '正在上传主页背景图…' : '正在上传裁剪头像…', 'info')
+    const uploaded = await desktopApi.uploadImage(acc.access_token, targetFile)
+    const patch = asCover
+      ? { coverMediaId: uploaded.media_id, expectedRowVersion: state.profile?.row_version ?? null }
+      : { avatarMediaId: uploaded.media_id, expectedRowVersion: state.profile?.row_version ?? null }
+    const updated = await desktopApi.updateProfile(acc.access_token, patch)
+    state.profile = updated
+    showToast(asCover ? '个人主页背景已更新' : '头像已更新', 'success')
+    render()
+    return updated
+  } catch (err) {
+    handleError(err, asCover ? '更新背景失败' : '更新头像失败')
+    return null
+  }
+}
+
+function openEditProfileModal() {
+  const acc = currentAccount()
+  if (!acc) return
+  const p = state.profile || {}
+  const initialTags = Array.isArray(p.tags) ? [...p.tags] : []
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const initialBirth = deriveAgeAndZodiac(p.birthday)
+  const initialBirthText = initialBirth
+    ? `${initialBirth.age}岁 · ${initialBirth.zodiac} (${initialBirth.monthDay})`
+    : '未设置出生日期（支持一键清空）'
+
+  openModal(`
+    <div class="edit-profile-modal" id="edit-profile-modal">
+      <div class="row-between" style="margin-bottom:12px;">
+        <h3 style="margin:0;">编辑个人资料</h3>
+        <button type="button" class="btn btn-sm" id="ep-close">✕</button>
+      </div>
+
+      <div class="ep-media-strip">
+        <div class="ep-cover-preview" id="ep-cover-preview" style="${avatarStyleFor(acc.account_id || p.display_name || 'O')}">
+          ${p.cover_media_id ? `<img class="profile-cover-img" data-media-id="${escapeHtml(p.cover_media_id)}" alt="背景预览" />` : '<div class="profile-cover-pattern"></div>'}
+          <div class="ep-cover-actions">
+            <input type="file" id="ep-cover-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+            <button type="button" class="btn btn-sm profile-cover-btn" id="ep-cover-btn">更换背景</button>
+            <button type="button" class="btn btn-sm profile-cover-btn ${p.cover_media_id ? '' : 'hidden'}" id="ep-cover-clear">恢复默认</button>
+          </div>
+        </div>
+        <div class="ep-avatar-row">
+          <div class="avatar-preview-lg" id="ep-avatar-preview" style="${avatarStyleFor(acc.account_id || p.display_name)}">
+            ${p.avatar_media_id ? `<img data-media-id="${escapeHtml(p.avatar_media_id)}" alt="头像预览" />` : escapeHtml(String(p.display_name || acc.username || 'O').slice(0, 1).toUpperCase())}
+          </div>
+          <div>
+            <input type="file" id="ep-avatar-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+            <button type="button" class="btn btn-sm" id="ep-avatar-btn">更换头像（裁剪）</button>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">支持 JPG/PNG/WebP；更换头像或背景后立即生效。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ep-form-grid">
+        <div class="form-group">
+          <label for="prof-name">昵称（1–64 字）</label>
+          <input id="prof-name" type="text" maxlength="64" value="${escapeHtml(p.display_name || '')}" placeholder="显示在对话与主页上的昵称" />
+        </div>
+        <div class="form-group">
+          <label for="prof-gender">性别</label>
+          <select id="prof-gender">
+            <option value="unspecified" ${(!p.gender || p.gender === 'unspecified') ? 'selected' : ''}>保密</option>
+            <option value="male" ${p.gender === 'male' ? 'selected' : ''}>男</option>
+            <option value="female" ${p.gender === 'female' ? 'selected' : ''}>女</option>
+            <option value="other" ${p.gender === 'other' ? 'selected' : ''}>其他</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="prof-birthday">出生日期</label>
+          <div class="row-flex">
+            <input id="prof-birthday" type="date" min="1900-01-01" max="${escapeHtml(todayIso)}" value="${escapeHtml(p.birthday || '')}" style="flex:1;" />
+            <button type="button" class="btn btn-sm" id="ep-birthday-clear">清空</button>
+          </div>
+          <div id="ep-birthday-preview" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${escapeHtml(initialBirthText)}</div>
+        </div>
+        <div class="form-group">
+          <label for="prof-region">所在地</label>
+          <input id="prof-region" type="text" maxlength="64" value="${escapeHtml(p.region || '')}" placeholder="例如：上海 · 浦东" />
+        </div>
+        <div class="form-group">
+          <label for="prof-occupation">职业 / 头衔</label>
+          <input id="prof-occupation" type="text" maxlength="64" value="${escapeHtml(p.occupation || '')}" placeholder="例如：产品设计师 / 研发工程师" />
+        </div>
+        <div class="form-group">
+          <label for="prof-website">个人主页 / 外链</label>
+          <input id="prof-website" type="url" maxlength="256" value="${escapeHtml(p.website || '')}" placeholder="https://example.com" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="ep-tag-input">兴趣标签（最多 6 项）</label>
+        <div class="profile-tags-row" id="ep-tags-list" style="margin-bottom:8px;"></div>
+        <div class="row-flex">
+          <input id="ep-tag-input" type="text" maxlength="20" placeholder="输入标签，例如：摄影、开源、咖啡" style="flex:1;" />
+          <button type="button" class="btn btn-sm" id="ep-tag-add">+ 添加标签</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="prof-sig">个性签名（最多 120 字）</label>
+        <input id="prof-sig" type="text" maxlength="120" value="${escapeHtml(p.signature || '')}" placeholder="一句话描述当前状态或心情" />
+      </div>
+      <div class="form-group">
+        <label for="prof-bio">个人简介（最多 500 字）</label>
+        <textarea id="prof-bio" rows="3" maxlength="500" placeholder="详细介绍你自己…">${escapeHtml(p.bio || '')}</textarea>
+      </div>
+
+      <div class="row-flex" style="justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn" id="ep-cancel">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-save-profile">保存个人资料</button>
+      </div>
+    </div>
+  `, (root) => {
+    hydrateImages()
+    let editTags = [...initialTags]
+
+    const renderTagChips = () => {
+      const box = root.querySelector('#ep-tags-list')
+      if (!box) return
+      if (editTags.length === 0) {
+        box.innerHTML = '<span style="font-size:12px;color:var(--text-muted);">暂未添加兴趣标签</span>'
+        return
+      }
+      box.innerHTML = editTags.map((t, idx) => `
+        <span class="profile-tag-chip ep-tag-editable">
+          <span># ${escapeHtml(t)}</span>
+          <button type="button" class="ep-tag-del" data-idx="${idx}" title="移除标签">×</button>
+        </span>
+      `).join('')
+      box.querySelectorAll('.ep-tag-del').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.getAttribute('data-idx'))
+          if (!Number.isNaN(i)) {
+            editTags.splice(i, 1)
+            renderTagChips()
+          }
+        }
+      })
+    }
+    renderTagChips()
+
+    const tagInput = root.querySelector('#ep-tag-input')
+    const addTag = () => {
+      const val = (tagInput?.value || '').trim()
+      if (!val) return
+      if (editTags.includes(val)) {
+        showToast('该标签已存在', 'info')
+        return
+      }
+      if (editTags.length >= 6) {
+        showToast('兴趣标签最多添加 6 项', 'error')
+        return
+      }
+      editTags.push(val)
+      tagInput.value = ''
+      renderTagChips()
+    }
+    root.querySelector('#ep-tag-add').onclick = addTag
+    tagInput.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        addTag()
+      }
+    }
+
+    const birthInput = root.querySelector('#prof-birthday')
+    const birthPreview = root.querySelector('#ep-birthday-preview')
+    const syncBirthPreview = () => {
+      const val = birthInput.value.trim()
+      const info = deriveAgeAndZodiac(val)
+      birthPreview.textContent = info
+        ? `${info.age}岁 · ${info.zodiac} (${info.monthDay})`
+        : '未设置出生日期（支持一键清空）'
+    }
+    birthInput.onchange = syncBirthPreview
+    root.querySelector('#ep-birthday-clear').onclick = () => {
+      birthInput.value = ''
+      syncBirthPreview()
+    }
+
+    const avatarInput = root.querySelector('#ep-avatar-input')
+    root.querySelector('#ep-avatar-btn').onclick = () => avatarInput.click()
+    avatarInput.onchange = async () => {
+      const f = avatarInput.files?.[0]
+      avatarInput.value = ''
+      if (!f) return
+      const updated = await uploadAndApplyProfileImage(f, { asCover: false })
+      if (updated?.avatar_media_id) {
+        const avBox = root.querySelector('#ep-avatar-preview')
+        if (avBox) {
+          avBox.innerHTML = `<img data-media-id="${escapeHtml(updated.avatar_media_id)}" alt="头像预览" />`
+          hydrateImages()
+        }
+      }
+    }
+
+    const coverInput = root.querySelector('#ep-cover-input')
+    const coverClearBtn = root.querySelector('#ep-cover-clear')
+    const refreshCoverPreview = (coverMediaId) => {
+      const box = root.querySelector('#ep-cover-preview')
+      if (!box) return
+      const existingImg = box.querySelector('.profile-cover-img, .profile-cover-pattern')
+      if (existingImg) existingImg.remove()
+      const el = document.createElement(coverMediaId ? 'img' : 'div')
+      if (coverMediaId) {
+        el.className = 'profile-cover-img'
+        el.setAttribute('data-media-id', coverMediaId)
+        el.alt = '背景预览'
+      } else {
+        el.className = 'profile-cover-pattern'
+      }
+      box.insertBefore(el, box.firstChild)
+      if (coverClearBtn) coverClearBtn.classList.toggle('hidden', !coverMediaId)
+      hydrateImages()
+    }
+    root.querySelector('#ep-cover-btn').onclick = () => coverInput.click()
+    coverInput.onchange = async () => {
+      const f = coverInput.files?.[0]
+      coverInput.value = ''
+      if (!f) return
+      const updated = await uploadAndApplyProfileImage(f, { asCover: true })
+      if (updated) refreshCoverPreview(updated.cover_media_id || '')
+    }
+    if (coverClearBtn) {
+      coverClearBtn.onclick = async () => {
+        try {
+          const updated = await desktopApi.updateProfile(acc.access_token, {
+            coverMediaId: null,
+            expectedRowVersion: state.profile?.row_version ?? null,
+          })
+          state.profile = updated
+          refreshCoverPreview('')
+          showToast('已恢复默认背景封面', 'success')
+          render()
+        } catch (err) {
+          handleError(err, '恢复默认背景失败')
+        }
+      }
+    }
+
+    root.querySelector('#ep-close').onclick = closeModal
+    root.querySelector('#ep-cancel').onclick = closeModal
+    root.querySelector('#btn-save-profile').onclick = async () => {
+      const displayName = root.querySelector('#prof-name').value.trim()
+      const gender = root.querySelector('#prof-gender').value || 'unspecified'
+      const birthdayRaw = root.querySelector('#prof-birthday').value.trim()
+      const regionRaw = root.querySelector('#prof-region').value.trim()
+      const occupationRaw = root.querySelector('#prof-occupation').value.trim()
+      const websiteRaw = root.querySelector('#prof-website').value.trim()
+      const sigRaw = root.querySelector('#prof-sig').value.trim()
+      const bioRaw = root.querySelector('#prof-bio').value.trim()
+      if (!displayName) {
+        showToast('请填写昵称', 'error')
+        return
+      }
+      if (websiteRaw && !/^https?:\/\/\S+$/i.test(websiteRaw)) {
+        showToast('外链须以 http:// 或 https:// 开头', 'error')
+        return
+      }
+      const saveBtn = root.querySelector('#btn-save-profile')
+      saveBtn.disabled = true
+      try {
+        const updated = await desktopApi.updateProfile(acc.access_token, {
+          displayName,
+          gender,
+          birthday: birthdayRaw || null,
+          region: regionRaw || null,
+          occupation: occupationRaw || null,
+          website: websiteRaw || null,
+          tags: editTags,
+          signature: sigRaw || null,
+          bio: bioRaw || null,
+          expectedRowVersion: state.profile?.row_version ?? null,
+        })
+        state.profile = updated
+        if (updated?.display_name) {
+          acc.display_name = updated.display_name
+          saveAccounts()
+        }
+        closeModal()
+        showToast('个人资料已保存', 'success')
+        render()
+      } catch (err) {
+        handleError(err, '保存资料失败')
+      } finally {
+        saveBtn.disabled = false
+      }
+    }
+  })
+}
+
 function openFriendDetailModal(peerId) {
   const acc = currentAccount()
   if (!acc || !peerId) return
@@ -2818,53 +3394,32 @@ function openFriendDetailModal(peerId) {
   const origName = rel?.other_display_name || rel?.remark || displayNameForAccount(peerId)
   const showName = localRemark || origName
   const peerNo = shortAccountId(peerId, rel?.other_account_no)
-  const peerAvatarId = avatarMediaIdForAccount(peerId)
-  const onlineHtml = rel?.other_online
-    ? '<span class="contact-online-pill online">● 在线</span>'
-    : '<span class="contact-online-pill offline">○ 离线</span>'
+  const peerAvatarId = rel?.other_avatar_media_id || avatarMediaIdForAccount(peerId)
   openModal(`
-    <div class="friend-detail-card" id="friend-detail-modal">
-      <div class="row-between" style="margin-bottom:14px;">
-        <h3 style="margin:0;">好友详细信息</h3>
-        <button class="btn btn-sm" id="btn-fd-close">✕</button>
-      </div>
-      <div class="friend-detail-hero">
-        <div class="avatar-preview-lg" style="${avatarStyleFor(peerId)}">
-          ${peerAvatarId ? `<img data-media-id="${escapeHtml(peerAvatarId)}" alt="${escapeHtml(showName)}" />` : escapeHtml(String(showName || 'O').slice(0, 1).toUpperCase())}
-        </div>
-        <div style="min-width:0;flex:1;">
-          <div class="row-flex" style="gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:18px;" id="fd-display-name">${escapeHtml(showName)}</strong>
-            ${onlineHtml}
-          </div>
-          ${localRemark && localRemark !== origName ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">原昵称：${escapeHtml(origName)}</div>` : ''}
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
-            账号 ID：<code class="mono" id="fd-account-no">${escapeHtml(peerNo)}</code>
-            ${rel?.other_username ? `<span style="margin-left:10px;color:var(--text-muted);">登录名：<code class="mono">@${escapeHtml(rel.other_username)}</code></span>` : ''}
-          </div>
-        </div>
-      </div>
-      <div class="friend-detail-grid">
-        <div class="friend-detail-row">
-          <span class="friend-detail-label">本地备注</span>
-          <span class="friend-detail-val">${localRemark ? escapeHtml(localRemark) : '<span style="color:var(--text-muted);">未设置</span>'}</span>
-        </div>
-        <div class="friend-detail-row">
-          <span class="friend-detail-label">个性签名</span>
-          <span class="friend-detail-val" id="fd-signature">${rel?.other_signature ? escapeHtml(rel.other_signature) : '<span style="color:var(--text-muted);">这个人很懒，还没有填写签名</span>'}</span>
-        </div>
-        <div class="friend-detail-row">
-          <span class="friend-detail-label">个人简介</span>
-          <span class="friend-detail-val" id="fd-bio" style="white-space:pre-wrap;">${rel?.other_bio ? escapeHtml(rel.other_bio) : '<span style="color:var(--text-muted);">暂无简介</span>'}</span>
-        </div>
-        ${rel?.established_at ? `
-          <div class="friend-detail-row">
-            <span class="friend-detail-label">成为好友</span>
-            <span class="friend-detail-val">${escapeHtml(formatDateTimeFull(rel.established_at))}</span>
-          </div>
-        ` : ''}
-      </div>
-      <div class="row-flex" style="margin-top:16px;flex-wrap:wrap;justify-content:flex-end;">
+    <div class="friend-detail-card friend-detail-home" id="friend-detail-modal">
+      ${buildProfileHeroHtml({
+        accountId: peerId,
+        accountNo: peerNo,
+        displayName: showName,
+        origName,
+        username: rel?.other_username || '',
+        avatarMediaId: peerAvatarId,
+        coverMediaId: rel?.other_cover_media_id || '',
+        online: rel?.other_online ?? null,
+        gender: rel?.other_gender ?? null,
+        birthday: rel?.other_birthday ?? null,
+        region: rel?.other_region ?? null,
+        occupation: rel?.other_occupation ?? null,
+        website: rel?.other_website ?? null,
+        tags: rel?.other_tags ?? null,
+        signature: rel?.other_signature ?? null,
+        bio: rel?.other_bio ?? null,
+        establishedAt: rel?.established_at ?? null,
+        localRemark,
+        isSelf: false,
+        topRightHtml: '<button type="button" class="btn btn-sm profile-cover-btn" id="btn-fd-close">✕</button>',
+      })}
+      <div class="friend-detail-footer">
         <button class="btn btn-sm" id="btn-fd-copy-id">${ICONS.copy} 复制 ID (${escapeHtml(peerNo)})</button>
         <button class="btn btn-sm" id="btn-fd-remark">${ICONS.edit} 改备注</button>
         <button class="btn btn-sm" id="btn-fd-moments">查看朋友圈</button>
@@ -4790,7 +5345,80 @@ function bindWorkspaceEvents() {
     })
   }
 
+  if (state.nav === 'profile') {
+    document.querySelectorAll('.btn-profile-tab').forEach((btn) => {
+      btn.onclick = () => {
+        state.profileTab = btn.getAttribute('data-profile-tab') || 'moments'
+        render()
+      }
+    })
+    const editProfBtn = document.getElementById('btn-home-edit-profile')
+    if (editProfBtn) editProfBtn.onclick = openEditProfileModal
+    const uploadCoverBtn = document.getElementById('btn-home-upload-cover')
+    const coverInput = document.getElementById('profile-cover-file-input')
+    if (uploadCoverBtn && coverInput) {
+      uploadCoverBtn.onclick = () => coverInput.click()
+      coverInput.onchange = async () => {
+        const file = coverInput.files?.[0]
+        coverInput.value = ''
+        if (file) await uploadAndApplyProfileImage(file, { asCover: true })
+      }
+    }
+    const copyCardBtn = document.getElementById('btn-home-copy-card')
+    if (copyCardBtn) {
+      copyCardBtn.onclick = () => {
+        const p = state.profile || {}
+        const lines = [
+          `昵称：${p.display_name || acc.display_name || ''}`,
+          `账号 ID：${shortAccountId(acc.account_id || '', p.account_no)}`,
+          p.region ? `所在地：${p.region}` : '',
+          p.occupation ? `职业：${p.occupation}` : '',
+          p.signature ? `签名：${p.signature}` : '',
+          p.website ? `主页：${p.website}` : '',
+        ].filter(Boolean)
+        copyText(lines.join('\n'), '个人名片')
+      }
+    }
+    const homeRefreshBtn = document.getElementById('btn-home-refresh')
+    if (homeRefreshBtn) {
+      homeRefreshBtn.onclick = async () => {
+        await refreshNavData('profile')
+        showToast('个人主页已刷新', 'info')
+      }
+    }
+    const goMomentsBtn = document.getElementById('btn-home-go-moments')
+    if (goMomentsBtn) {
+      goMomentsBtn.onclick = () => {
+        state.nav = 'moments'
+        refreshNavData('moments')
+      }
+    }
+    document.querySelectorAll('.mom-img-preview').forEach((img) => {
+      img.onclick = async () => {
+        const mid = img.getAttribute('data-media-id')
+        const url = img.src || (await ensureMediaUrl(mid).catch(() => null))
+        if (url) openImageLightbox(url, '相册大图预览')
+      }
+    })
+  }
+
   if (state.nav === 'settings') {
+    document.querySelectorAll('.settings-nav-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const tabId = btn.getAttribute('data-settings-tab')
+        if (tabId && tabId !== state.settingsTab) {
+          state.settingsTab = tabId
+          render()
+        }
+      }
+    })
+    const goProfileHomeBtn = document.getElementById('btn-go-profile-home')
+    if (goProfileHomeBtn) {
+      goProfileHomeBtn.onclick = () => {
+        state.nav = 'profile'
+        refreshNavData('profile')
+      }
+    }
     const copyLoginUserBtn = document.getElementById('btn-copy-login-username')
     if (copyLoginUserBtn) {
       copyLoginUserBtn.onclick = () => copyText(state.profile?.username || acc.username || '', '登录账号')
@@ -4858,62 +5486,18 @@ function bindWorkspaceEvents() {
       }
     })
 
-    const avatarBtn = document.getElementById('btn-upload-avatar')
-    const avatarInput = document.getElementById('avatar-file-input')
-    if (avatarBtn && avatarInput) {
-      avatarBtn.onclick = () => avatarInput.click()
-      avatarInput.onchange = async () => {
-        const file = avatarInput.files?.[0]
-        avatarInput.value = ''
-        if (!file) return
-        const cropped = await openAvatarCropperModal(file)
-        if (!cropped) return
+    const updateStatusBtn = document.getElementById('btn-update-status')
+    if (updateStatusBtn) {
+      updateStatusBtn.onclick = async () => {
+        const next = document.getElementById('status-select')?.value
+        if (!next) return
         try {
-          showToast('正在上传裁剪头像…', 'info')
-          const uploaded = await desktopApi.uploadImage(acc.access_token, cropped)
-          const updated = await desktopApi.updateProfile(acc.access_token, {
-            avatarMediaId: uploaded.media_id,
-            expectedRowVersion: state.profile?.row_version ?? null,
-          })
-          state.profile = updated
-          showToast('头像已更新', 'success')
+          state.accountStatus = await desktopApi.updateAccountStatus(acc.access_token, next)
+          showToast(`在线状态已切换为 ${next}`, 'success')
           render()
         } catch (err) {
-          handleError(err, '更新头像失败')
+          handleError(err, '切换状态失败')
         }
-      }
-    }
-
-    document.getElementById('btn-save-profile').onclick = async () => {
-      const displayName = document.getElementById('prof-name').value.trim()
-      const signature = document.getElementById('prof-sig').value.trim()
-      const bio = document.getElementById('prof-bio').value.trim()
-      try {
-        const updated = await desktopApi.updateProfile(acc.access_token, {
-          displayName,
-          signature,
-          bio,
-          expectedRowVersion: state.profile?.row_version ?? null,
-        })
-        state.profile = updated
-        if (updated?.display_name) {
-          acc.display_name = updated.display_name
-          saveAccounts()
-        }
-        showToast('资料已保存', 'success')
-        render()
-      } catch (err) {
-        handleError(err, '保存资料失败')
-      }
-    }
-    document.getElementById('btn-update-status').onclick = async () => {
-      const next = document.getElementById('status-select').value
-      try {
-        state.accountStatus = await desktopApi.updateAccountStatus(acc.access_token, next)
-        showToast(`在线状态已切换为 ${next}`, 'success')
-        render()
-      } catch (err) {
-        handleError(err, '切换状态失败')
       }
     }
     document.querySelectorAll('.btn-skin').forEach((btn) => {
@@ -4923,9 +5507,12 @@ function bindWorkspaceEvents() {
         render()
       }
     })
-    document.getElementById('btn-toggle-theme').onclick = () => {
-      applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
-      render()
+    const toggleThemeBtn = document.getElementById('btn-toggle-theme')
+    if (toggleThemeBtn) {
+      toggleThemeBtn.onclick = () => {
+        applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
+        render()
+      }
     }
     document.querySelectorAll('.btn-font-size').forEach((btn) => {
       btn.onclick = () => {
@@ -4934,28 +5521,40 @@ function bindWorkspaceEvents() {
         render()
       }
     })
-    document.getElementById('btn-pref-send-mode').onclick = () => {
-      state.prefs.sendMode = state.prefs.sendMode === 'ctrl_enter' ? 'enter' : 'ctrl_enter'
-      persistPrefs()
-      render()
-    }
-    document.getElementById('btn-pref-notify').onclick = async () => {
-      if (!state.prefs.desktopNotify && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-        await Notification.requestPermission().catch(() => {})
+    const sendModeBtn = document.getElementById('btn-pref-send-mode')
+    if (sendModeBtn) {
+      sendModeBtn.onclick = () => {
+        state.prefs.sendMode = state.prefs.sendMode === 'ctrl_enter' ? 'enter' : 'ctrl_enter'
+        persistPrefs()
+        render()
       }
-      state.prefs.desktopNotify = !state.prefs.desktopNotify
-      persistPrefs()
-      render()
     }
-    document.getElementById('btn-pref-sound').onclick = () => {
-      state.prefs.soundEnabled = state.prefs.soundEnabled === false
-      persistPrefs()
-      if (state.prefs.soundEnabled) playNotificationChime()
-      render()
+    const notifyBtn = document.getElementById('btn-pref-notify')
+    if (notifyBtn) {
+      notifyBtn.onclick = async () => {
+        if (!state.prefs.desktopNotify && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          await Notification.requestPermission().catch(() => {})
+        }
+        state.prefs.desktopNotify = !state.prefs.desktopNotify
+        persistPrefs()
+        render()
+      }
     }
-    document.getElementById('btn-test-sound').onclick = () => {
-      playNotificationChime()
-      showToast('已播放消息提示音', 'info')
+    const soundBtn = document.getElementById('btn-pref-sound')
+    if (soundBtn) {
+      soundBtn.onclick = () => {
+        state.prefs.soundEnabled = state.prefs.soundEnabled === false
+        persistPrefs()
+        if (state.prefs.soundEnabled) playNotificationChime()
+        render()
+      }
+    }
+    const testSoundBtn = document.getElementById('btn-test-sound')
+    if (testSoundBtn) {
+      testSoundBtn.onclick = () => {
+        playNotificationChime()
+        showToast('已播放消息提示音', 'info')
+      }
     }
 
     const regPushBtn = document.getElementById('btn-register-push-token')
@@ -5030,7 +5629,8 @@ function bindWorkspaceEvents() {
         render()
       }
     }
-    document.getElementById('btn-set-pin').onclick = () => triggerPinLockFlow()
+    const setPinBtn = document.getElementById('btn-set-pin')
+    if (setPinBtn) setPinBtn.onclick = () => triggerPinLockFlow()
     const clearPinBtn = document.getElementById('btn-clear-pin')
     if (clearPinBtn) {
       clearPinBtn.onclick = () => {
@@ -5117,24 +5717,30 @@ function bindWorkspaceEvents() {
         render()
       }
     })
-    document.getElementById('btn-add-another-acc').onclick = () => {
-      stopPolling()
-      resetSessionWorkspaceState()
-      state.authTab = 'login'
-      state.activeAccountId = ''
-      render()
+    const addAccBtn = document.getElementById('btn-add-another-acc')
+    if (addAccBtn) {
+      addAccBtn.onclick = () => {
+        stopPolling()
+        resetSessionWorkspaceState()
+        state.authTab = 'login'
+        state.activeAccountId = ''
+        render()
+      }
     }
-    document.getElementById('btn-logout-acc').onclick = () => {
-      stopPolling()
-      resetSessionWorkspaceState()
-      state.authTab = 'login'
-      state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
-      state.activeAccountId = state.accounts[0]?.account_id || ''
-      state.prefs = loadUserPrefs(state.activeAccountId)
-      applySkin(resolveEffectiveSkin(), false)
-      applyFontSize(resolveEffectiveFontSize(), false)
-      saveAccounts()
-      render()
+    const logoutAccBtn = document.getElementById('btn-logout-acc')
+    if (logoutAccBtn) {
+      logoutAccBtn.onclick = () => {
+        stopPolling()
+        resetSessionWorkspaceState()
+        state.authTab = 'login'
+        state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
+        state.activeAccountId = state.accounts[0]?.account_id || ''
+        state.prefs = loadUserPrefs(state.activeAccountId)
+        applySkin(resolveEffectiveSkin(), false)
+        applyFontSize(resolveEffectiveFontSize(), false)
+        saveAccounts()
+        render()
+      }
     }
     document.querySelectorAll('.btn-unblock').forEach((btn) => {
       btn.onclick = async () => {

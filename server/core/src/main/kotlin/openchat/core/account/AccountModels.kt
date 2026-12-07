@@ -74,7 +74,20 @@ data class AccountProfile(
     val createdAt: String,
     val updatedAt: String,
     val rowVersion: Long,
+    val coverMediaId: String? = null,
+    val gender: String? = null,
+    val birthday: String? = null,
+    val region: String? = null,
+    val occupation: String? = null,
+    val website: String? = null,
+    val tags: List<String>? = null,
 )
+
+/** 资料字段增量补丁：区分「未传（保持原值）」与「显式设为某值 / null 清空」。 */
+sealed class ProfileFieldPatch<out T> {
+    data object Unchanged : ProfileFieldPatch<Nothing>()
+    data class Set<T>(val value: T?) : ProfileFieldPatch<T>()
+}
 
 data class AccountPresence(
     val accountId: String,

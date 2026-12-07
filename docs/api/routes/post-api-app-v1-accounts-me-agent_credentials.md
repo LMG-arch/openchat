@@ -16,7 +16,7 @@
 | 12 | 限流与超时 | 经速率保护（CFG-31）；接口超时 CFG-15 |
 | 13 | 事件副作用 | 无业务事件（凭证元数据落 `agent_credential` 表） |
 | 14 | 删除 / 撤回语义 | 吊销见 DELETE 条目；吊销后已产生业务结果不回滚 |
-| 15 | 审计 | 经标准写管线落 `api_request` 脱密审计行（不记录明文 token） |
+| 15 | 审计 | 记录审计行（经标准写管线落 `api_request` 脱密记录，不记录明文 token） |
 | 16 | 契约测试编号 | CT-04（登记编号）：`AgentCredentialRoutesTest`；路由实现 `server/jvm/.../AgentCredentialRoutes.kt` |
 | 17 | 兼容策略 | `IssueAgentCredentialRequest` 新增可选字段走 additive 登记；`IssuedAgentCredentialView` 字段只增不改不删 |
 | 18 | 对应 CLI 命令 | `credential issue`（routes.allowlist cli 登记） |

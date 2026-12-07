@@ -6793,3 +6793,19 @@
      - 左栏 `#rail-user-label` 优先展示昵称，不再展示登录账号；
      - 新增 `shortAccountId`、`avatarMediaIdForAccount`、`openFriendDetailModal`、`openDirectChatWithPeer` 与 `dispatchChatPayload`：全界面账号 ID 改为展示 `01`/`02` 递增短号（设置页保留次要「复制 UUID」供开放接口开发），好友列表支持真实头像、在线态与点击弹出完整资料卡，点击「发消息」直接跳转对话页（含从未聊过天的新好友直跳新建私聊页并支持文字/图片/语音/常用语首条直发建会话）。
 - **验证**：前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 与最新 `openchat-server.jar` 构建通过；扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18113` 隔离服实测全绿（`railUser="E2E甲"`、`settingsAccountNo="01"`、`contactsMyNo="01"`、`fdAccountNo="02"`、`fdSig="乙的个性签名"`、`fdBio="乙的个人简介"`、`modalHiddenOnDirectJump=true`、`directJumpTitle="E2E丙"`、`directFirstMsgRendered=true`）。
+
+## D-A-555：个人主页与系统设置彻底分离、社交资料 7 字段扩展与好友封面主页（CHG-034 / M038，2026-12-07）
+
+- **用户诉求与架构裁决**：
+  1. 将「个人资料」与「设置」彻底分开：新增独立社交型「个人主页」（支持自定义背景封面图、出生日期/自动计算年龄与星座、性别、所在地、职业、外链、兴趣标签、个性签名、个人简介、个人动态流与相册墙）；
+  2. 「设置」页面重构为纯粹展示与管理系统/偏好设置的 6 分类中心，不再嵌入个人资料编辑表单；
+  3. 好友详情弹窗同步复用封面式主页设计，展现好友完整社交名片；
+  4. 采纳正统平滑追加 SQLite 迁移 `M038`（同步 `docs/compatibility-0.1.0.md`、`docs/upgrade-and-backup-guide.md` 与持久化基线至 38），严格维持 `0.1.0` 零破坏契约与 UUID v7 底层主键红线。
+- **决定与实施**：
+  1. **契约先行增量 `CHG-034` & 迁移 `M038`**（pure additive，版本维持 `0.1.0`，183 生成物 / 151 路由 / 189 schema def / 95 additive / 0 breaking）：在 `contracts/schemas/account.schema.json` 新增 `Gender` 枚举，在 `AccountProfileView` 与 `UpdateAccountProfileRequest` 各追加 7 个可选字段（`cover_media_id` / `gender` / `birthday` / `region` / `occupation` / `website` / `tags`）；在 `contracts/schemas/relation.schema.json` 的 `RelationView` 追加对应 `other_*` 字段；新增 `server/persistence-sqlite/src/main/resources/migrations/M038_account_profile_social_fields.sql`（SHA-256 登记入 `MANIFEST.txt`）并同步 `docs/data/schema.md`、`docs/privacy-exemptions.json`（行 145）及持久化基线测试（`38` 项，`71 / 71 PASSED`）。
+  2. **后端扩展与先红后绿**（`server/core`、`server/jvm`）：`AccountModels.kt` / `AccountProfileService.kt` 新增 `ProfileFieldPatch<T>` 区分未传与显式 `null` 清空，对出生日期（`1900-01-01` 至当日 UTC）、外链协议（仅 `http://`/`https://`）及兴趣标签（去重与最多 6 项）执行严格校验（异常映射 `422 OCH-1007`）；`MediaService.readableAsFriendAvatar` 扩展放行已建好友的 `avatar_media_id` 与 `cover_media_id`（陌生人仍同形 `403 OCH-3001`）；`AccountProfileRoutes.kt`、`RelationRoutes.kt` 完整接线。`ProfileSocialFieldsTest.kt` 先红转绿，15 项定向/关联后端测试及全模块 JVM 测试全 PASSED。
+  3. **桌面客户端独立个人主页、编辑弹窗与六分类纯设置页**（`web/console/public/app/{ux.js,api.js,app.js,app.css}`）：
+     - `ux.js` 导出 `ICONS.user`、`formatGenderLabel`、`deriveAgeAndZodiac`（年龄/星座自动推导）与 `sanitizeExternalUrl`（外链安全净化）；
+     - `app.js` / `app.css` 新增左栏「主页」与头像弹出菜单「我的个人主页」入口、共享 `buildProfileHeroHtml`、独立 `renderProfileHomeView`（封面背景英雄区/统计条/我的动态/相册墙）、`openEditProfileModal`（封面更换与恢复默认、裁剪头像上传、动态标签增删、出生日期清空等）及覆盖好友详情封面主页的 `openFriendDetailModal`；
+     - `renderSettingsView` 重构为 6 分类侧栏导航（账号与登录 / 外观与显示 / 消息与通知 / 隐私与安全 / 开放接口与 Agent / 数据与高级），彻底剥离资料编辑表单，并对 `bindWorkspaceEvents()` 设置面板事件全面判空以兼容分栏切换。
+- **验证**：前端 `npm test` **12 / 12 PASS**、`npm run lint`（AST/security 8 规则清零）、`vite build` 与最新 `openchat-server.jar` 构建成功；全量 JVM 模块测试（`:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test`）`BUILD SUCCESSFUL`；同步清理 `docs/privacy-exemptions.json` 失效豁免行 154、将 `docs/api/index.md` 与 `test_openapi_operation_id_unique_guard.py` 基线对齐至 `151`、规范 3 份 `*agent_credentials*.md` 第 10/15 项审计/幂等措辞、修正 `docs/agent-bot-guide.md` 客户端示例变量前缀（`BOT_*`）与 `OCH-1006` 状态码（`415`）；隔离 `18114` 服务实测新版 `e2e-desktop-cdp.mjs` 全绿通过（`ok=true`、`settingsProfileFormRemoved=true`、`homeZodiac="27岁 · 射手座"`、`homeRegion="📍 上海"`、`homeOccupation="💼 研发"`、`homeTags="# 摄影"`、`peerZodiac="27岁 · 射手座"`、`peerRegion="📍 上海"`、`agentStatus=200` → `401`、`scrollBefore=360` → `360`、`xssBlocked=true`）；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` 752 代码文件 + 前端 AST lint 清零、`CK-13` 1156 文件零命中、`CK-14` OK）。

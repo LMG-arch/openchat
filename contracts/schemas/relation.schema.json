@@ -244,6 +244,93 @@
           ],
           "description": "对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分）"
         },
+        "other_cover_media_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方个人主页背景封面图媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选详情字段）"
+        },
+        "other_gender": {
+          "anyOf": [
+            {
+              "$ref": "account.schema.json#/$defs/Gender"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方性别（纯可选好友详情字段）"
+        },
+        "other_birthday": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方出生日期（YYYY-MM-DD，纯可选好友详情字段）"
+        },
+        "other_region": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方所在地 / 城市（纯可选好友详情字段）"
+        },
+        "other_occupation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方职业 / 头衔（纯可选好友详情字段）"
+        },
+        "other_website": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方个人主页链接（纯可选好友详情字段）"
+        },
+        "other_tags": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方兴趣标签列表（纯可选好友详情字段）"
+        },
         "status": {
           "$ref": "#/$defs/RelationStatus",
           "description": "关系状态"

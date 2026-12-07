@@ -6,6 +6,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import openchat.contracts.ApiVersions
 import openchat.contracts.error.OchErrorCode
+import openchat.contracts.model.Gender as ContractGender
 import openchat.contracts.model.Meta
 import openchat.contracts.model.RelationList
 import openchat.contracts.model.RelationRequestCreateRequest
@@ -184,6 +185,15 @@ private fun Route.relationV1(
                         otherSignature = profile?.signature,
                         otherBio = profile?.bio,
                         otherOnline = runCatching { profiles.publicOnlineOf(otherId) }.getOrNull(),
+                        otherCoverMediaId = profile?.coverMediaId,
+                        otherGender = profile?.gender?.let { g ->
+                            ContractGender.entries.firstOrNull { it.name.lowercase() == g }
+                        },
+                        otherBirthday = profile?.birthday,
+                        otherRegion = profile?.region,
+                        otherOccupation = profile?.occupation,
+                        otherWebsite = profile?.website,
+                        otherTags = profile?.tags,
                         status = ContractRelationStatus.ESTABLISHED,
                         remark = runCatching { relations.remarkFor(caller.accountId, otherId) }.getOrNull(),
                         establishedAt = relation.establishedAt,

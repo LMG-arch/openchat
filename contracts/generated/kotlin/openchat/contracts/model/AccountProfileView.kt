@@ -32,6 +32,27 @@ data class AccountProfileView(
     /** 简介 */
     @SerialName("bio")
     val bio: String? = null,
+    /** 个人主页背景封面图媒体 ID；只能引用本人自有且 available 的图片（否则同形 OCH-3001，显式传 null 恢复默认背景） */
+    @SerialName("cover_media_id")
+    val coverMediaId: String? = null,
+    /** 性别（可选社交资料） */
+    @SerialName("gender")
+    val gender: Gender? = null,
+    /** 出生日期（YYYY-MM-DD，可选社交资料） */
+    @SerialName("birthday")
+    val birthday: String? = null,
+    /** 所在地 / 城市（可选社交资料） */
+    @SerialName("region")
+    val region: String? = null,
+    /** 职业 / 头衔 / 领域（可选社交资料） */
+    @SerialName("occupation")
+    val occupation: String? = null,
+    /** 个人主页或外链（仅允许 http:// 或 https://，可选社交资料） */
+    @SerialName("website")
+    val website: String? = null,
+    /** 兴趣标签列表（去重最多 6 个，单个 1~16 字，可选社交资料） */
+    @SerialName("tags")
+    val tags: List<String>? = null,
     /** 资料版本号，每次成功修改自增（用于可追溯与乐观并发参考） */
     @SerialName("profile_version")
     val profileVersion: Long,
