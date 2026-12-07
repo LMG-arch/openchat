@@ -110,6 +110,11 @@ test('loadUserPrefs / saveUserPrefs 按账号严格隔离并做边界夹紧与�
       favoriteStickers: [{ media_id: 'm1' }, { invalid: true }],
       quickReplies: Array.from({ length: 30 }, (_, i) => `qr-${i}`),
       contactRemarks: { 'acc-bob': '老王' },
+      seenMomentActivity: {
+        initialized: true,
+        likeKeys: ['m1:acc-bob', 'm1:acc-bob', 123],
+        commentIds: ['c1', 'c2', null],
+      },
     })
 
     const alice = loadUserPrefs('acc-alice')
@@ -128,6 +133,9 @@ test('loadUserPrefs / saveUserPrefs 按账号严格隔离并做边界夹紧与�
     assert.deepEqual(alice.favoriteStickers, [{ media_id: 'm1' }])
     assert.equal(alice.quickReplies.length, 20)
     assert.equal(alice.contactRemarks['acc-bob'], '老王')
+    assert.equal(alice.seenMomentActivity.initialized, true)
+    assert.deepEqual(alice.seenMomentActivity.likeKeys, ['m1:acc-bob'])
+    assert.deepEqual(alice.seenMomentActivity.commentIds, ['c1', 'c2'])
 
     // Bob 必须与 Alice 完全隔离
     assert.deepEqual(bob.pinnedConvs, [])
@@ -135,6 +143,7 @@ test('loadUserPrefs / saveUserPrefs 按账号严格隔离并做边界夹紧与�
     assert.deepEqual(bob.contactRemarks, {})
     assert.equal(bob.sendMode, 'enter')
     assert.equal(bob.listWidth, 292)
+    assert.equal(bob.seenMomentActivity, null)
 
     // 越界宽度与非法枚举降级为默认值
     saveUserPrefs('acc-edge', { listWidth: 9999, skin: 'hacker', fontSize: 'giant' })

@@ -223,6 +223,8 @@ class MomentInteractionService(
             statement.executeQuery().use { rs -> rs.next() }
         }
 
+    fun displayNameOf(accountId: String): String? = moments.displayNameOf(accountId)
+
     fun commentById(commentId: String): MomentComment? =
         db.connection.prepareStatement("SELECT * FROM moment_comment WHERE comment_id = ?").use { statement ->
             statement.setString(1, commentId)

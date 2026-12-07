@@ -76,6 +76,29 @@
           "description": "动态图片引用段（仅图片动态在场，按 position 升序）；纯文字动态省略"
         },
         "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
+        "author_display_name": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "动态作者展示名（CHG-032 纯可选前向兼容字段）"
+        },
+        "like_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前点赞总数（CHG-032 纯可选前向兼容字段，直接来自持久化 moment_like 表）"
+        },
+        "liked_by_me": {
+          "type": "boolean",
+          "description": "当前请求者本人是否已赞本条动态（CHG-032 纯可选前向兼容字段）"
+        },
+        "likes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MomentLikerView" },
+          "description": "持久化点赞人清单（按点赞时间升序，CHG-032 纯可选前向兼容字段）"
+        },
+        "comments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MomentCommentView" },
+          "description": "持久化未删除活跃评论清单（按发表时间升序，CHG-032 纯可选前向兼容字段）"
+        },
         "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
         "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
       }
@@ -100,6 +123,16 @@
           "$ref": "common.schema.json#/$defs/UuidV7",
           "description": "目标动态 ID"
         }
+      }
+    },
+    "MomentLikerView": {
+      "type": "object",
+      "description": "动态点赞人视图（CHG-032）：随 MomentView 下发持久化点赞人信息，不含任何私密凭证",
+      "required": ["account_id", "created_at"],
+      "properties": {
+        "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "display_name": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
       }
     },
     "MomentLikeView": {
@@ -136,6 +169,10 @@
         "comment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
         "moment_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
         "author_account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
+        "author_display_name": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "评论作者展示名（CHG-032 纯可选前向兼容字段）"
+        },
         "content": { "type": "string" },
         "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Source" }, { "type": "null" }] },
         "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },

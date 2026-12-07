@@ -612,6 +612,91 @@ class MomentService(
         rowVersion = rs.getLong("row_version"),
     )
 
+    /** 读取账号展示名（来自持久化 account_profile，CHG-032）。 */
+    fun displayNameOf(accountId: String): String? =
+        db.connection.prepareStatement(
+            "SELECT display_name FROM account_profile WHERE account_id = ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) rs.getString("display_name") else null
+            }
+        }
+
+    /** 持久化点赞人清单（按点赞时间升序，附展示名，CHG-032）。 */
+    fun likesFor(momentId: String): List<MomentLikerRecord> =
+        db.connection.prepareStatement(
+            "SELECT l.account_id, p.display_name, l.created_at " +
+                "FROM moment_like l " +
+                "LEFT JOIN account_profile p ON p.account_id = l.account_id " +
+                "WHERE l.moment_id = ? " +
+                "ORDER BY l.created_at ASC, l.account_id ASC",
+        ).use { statement ->
+            statement.setString(1, momentId)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<MomentLikerRecord>()
+                while (rs.next()) {
+                    out.add(
+                        MomentLikerRecord(
+                            accountId = rs.getString("account_id"),
+                            displayName = rs.getString("display_name"),
+                            createdAt = rs.getString("created_at"),
+                        ),
+                    )
+                }
+                out
+            }
+        }
+
+    /** 持久化未删除活跃评论清单（按发表时间升序，附作者展示名，CHG-032）。 */
+    fun activeCommentsFor(momentId: String, limit: Int = 200): List<MomentCommentRecord> =
+        db.connection.prepareStatement(
+            "SELECT c.comment_id, c.moment_id, c.author_account_id, p.display_name, " +
+                "c.content, c.source, c.created_at, c.updated_at " +
+                "FROM moment_comment c " +
+                "LEFT JOIN account_profile p ON p.account_id = c.author_account_id " +
+                "WHERE c.moment_id = ? AND c.status = 'active' " +
+                "ORDER BY c.created_at ASC, c.comment_id ASC LIMIT ?",
+        ).use { statement ->
+            statement.setString(1, momentId)
+            statement.setInt(2, limit)
+            statement.executeQuery().use { rs ->
+                val out = mutableListOf<MomentCommentRecord>()
+                while (rs.next()) {
+                    out.add(
+                        MomentCommentRecord(
+                            commentId = rs.getString("comment_id"),
+                            momentId = rs.getString("moment_id"),
+                            authorAccountId = rs.getString("author_account_id"),
+                            authorDisplayName = rs.getString("display_name"),
+                            content = rs.getString("content"),
+                            source = sourceFromWire(rs.getString("source")),
+                            createdAt = rs.getString("created_at"),
+                            updatedAt = rs.getString("updated_at"),
+                        ),
+                    )
+                }
+                out
+            }
+        }
+
+    data class MomentLikerRecord(
+        val accountId: String,
+        val displayName: String?,
+        val createdAt: String,
+    )
+
+    data class MomentCommentRecord(
+        val commentId: String,
+        val momentId: String,
+        val authorAccountId: String,
+        val authorDisplayName: String?,
+        val content: String,
+        val source: Source,
+        val createdAt: String,
+        val updatedAt: String,
+    )
+
     companion object {
         /** source 列 wire → 枚举（MediaService.sourceEnumName 同口径）。 */
         fun sourceFromWire(wire: String): Source = when (wire) {

@@ -4,6 +4,21 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-07（动态视图持久化点赞人清单、本人已赞态与活跃评论返回，D-A-553）
+
+- **变更 ID**：CHG-032
+- **日期**：2026-12-07
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-553）
+- **影响 FG / CT**：FG-13 / FG-14；CT-13 / CT-14 / CT-21（空间动态流、动态详情、个人空间、点赞与评论持久化展示）
+- **变更内容**：
+  - `contracts/schemas/moment.schema.json`：新增 `MomentLikerView`（`account_id` / 可选 `display_name` / `created_at`）；在 `MomentCommentView` 追加可选 `author_display_name`；在 `MomentView` 追加 5 个**纯可选字段**（`author_display_name`、`like_count`、`liked_by_me`、`likes`、`comments`），全部未进入 `required`。
+  - 零新增路由、零新增错误码、零数据库迁移（直接复用既有的 `moment_like`、`moment_comment` 与 `account_profile` 表）。
+- **缺陷描述**：此前 `moment_like` 与 `moment_comment` 虽已在 SQLite 永久持久化，但 `MomentView` 未向客户端下发点赞人清单、本人已赞状态与评论列表，导致前端只能暂存内存变量，刷新或切换账号后点赞与评论即消失且无法看到他人点赞人名与实时提示。
+- **是否破坏性**：否（pure additive：所有新字段均未进入既有模型的 `required`，旧客户端按 `ignoreUnknownKeys` 零感知兼容，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：同步 `docs/compatibility-0.1.0.md` 1.1 节清单，新增 `MomentInteractionPersistenceTest` 先红后绿判据，并升级桌面端朋友圈持久化渲染、防回顶滚动与点赞/评论实时提醒。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-553 记录。
+
 ## [0.1.0] - 2026-12-07（账号资料登录名补齐与 App 端 Agent 凭证自助签发/管理面，D-A-552）
 
 - **变更 ID**：CHG-031

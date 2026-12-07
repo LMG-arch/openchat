@@ -43,6 +43,7 @@ const DEFAULT_PREFS = {
   favoriteStickers: [],
   quickReplies: [...DEFAULT_QUICK_REPLIES],
   contactRemarks: {},
+  seenMomentActivity: null,
 }
 
 export function loadUserPrefs(accountId) {
@@ -55,6 +56,7 @@ export function loadUserPrefs(accountId) {
     favoriteStickers: [],
     quickReplies: [...DEFAULT_QUICK_REPLIES],
     contactRemarks: {},
+    seenMomentActivity: null,
   })
   if (!accountId) return mkDefault()
   try {
@@ -81,6 +83,17 @@ export function loadUserPrefs(accountId) {
         ? parsed.quickReplies.map((q) => String(q)).filter(Boolean).slice(0, 20)
         : [...DEFAULT_QUICK_REPLIES],
       contactRemarks: parsed.contactRemarks && typeof parsed.contactRemarks === 'object' ? parsed.contactRemarks : {},
+      seenMomentActivity: parsed.seenMomentActivity && typeof parsed.seenMomentActivity === 'object'
+        ? {
+            initialized: !!parsed.seenMomentActivity.initialized,
+            likeKeys: Array.isArray(parsed.seenMomentActivity.likeKeys)
+              ? [...new Set(parsed.seenMomentActivity.likeKeys.filter((k) => typeof k === 'string' && k))].slice(-400)
+              : [],
+            commentIds: Array.isArray(parsed.seenMomentActivity.commentIds)
+              ? [...new Set(parsed.seenMomentActivity.commentIds.filter((c) => typeof c === 'string' && c))].slice(-400)
+              : [],
+          }
+        : null,
     }
   } catch {
     return mkDefault()

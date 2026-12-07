@@ -214,6 +214,105 @@ async function main() {
           'X-Openchat-Api-Version': 'v1',
         },
       })
+
+      // 朋友圈全闭环实测（D-A-553）：他人点赞/评论提醒+红点、点赞人展示、点赞防跳顶、刷新与切号切回持久保留
+      const postedMoments = []
+      for (let i = 1; i <= 6; i++) {
+        const m = await desktopApi.publishMoment(t1, {
+          content: 'E2E动态第' + i + '条 ' + '内容填充用于撑出滚动条 '.repeat(6),
+        })
+        postedMoments.push(m)
+      }
+      const latestMomentId = postedMoments[postedMoments.length - 1].moment_id
+      const lowerMomentId = postedMoments[0].moment_id
+
+      // 等待至少一轮后台轮询把 6 条动态写入基准（此时仍停留在设置页，尚未切到朋友圈）
+      await new Promise((r) => setTimeout(r, 4000))
+
+      // 由好友 u2（E2E乙）给最新动态点赞并发表评论
+      await desktopApi.likeMoment(t2, latestMomentId)
+      const bCommentText = 'E2E乙的持久化评论_' + '${suffix}'
+      await desktopApi.commentMoment(t2, { momentId: latestMomentId, content: bCommentText })
+
+      // 等待后台 3.5 秒轮询检测到他人点赞与评论并点亮左栏朋友圈红点
+      let badgeBeforeEnter = ''
+      for (let i = 0; i < 60; i++) {
+        const b = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')
+        if (b && Number(b.textContent.trim()) >= 2) {
+          badgeBeforeEnter = b.textContent.trim()
+          break
+        }
+        await new Promise((r) => setTimeout(r, 150))
+      }
+
+      // 进入朋友圈，验证红点清零、点赞人名单与持久化评论完整展示
+      document.querySelector('.rail-btn[data-nav="moments"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.moment-likes-bar')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const badgeAfterEnter = document.querySelector('.rail-btn[data-nav="moments"] .rail-badge')?.textContent?.trim() || ''
+      const firstLikesBarText = document.querySelector('.moment-likes-bar')?.textContent?.trim() || ''
+      const momentsPageText = document.querySelector('.page-scroll')?.textContent || ''
+
+      // 向下滚动朋友圈后，点击靠下动态的点赞按钮，验证 .page-scroll.scrollTop 不跳回顶部
+      const scroller = document.querySelector('.page-scroll')
+      let scrollBefore = 0
+      let scrollAfter = 0
+      if (scroller) {
+        scroller.scrollTop = Math.min(360, Math.max(200, scroller.scrollHeight - scroller.clientHeight))
+        scrollBefore = scroller.scrollTop
+      }
+      const lowerLikeBtn = document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')
+      const lowerLikeBtnFound = Boolean(lowerLikeBtn)
+      lowerLikeBtn?.click()
+      for (let i = 0; i < 40; i++) {
+        const btnNow = document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')
+        if (btnNow && btnNow.textContent.includes('已赞')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const lowerBtnRightAfterClick = document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')?.textContent?.trim() || ''
+      scrollAfter = document.querySelector('.page-scroll')?.scrollTop || 0
+
+      // 切换账号登录 u2 后再切回 u1（真实验证切号再切回点赞与评论永不丢失）
+      document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('btn-add-another-acc')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.getElementById('btn-add-another-acc')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('f-user')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.getElementById('f-user').value = 'e2eb_${suffix}'
+      document.getElementById('f-pass').value = 'password123'
+      document.getElementById('auth-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'e2eb_${suffix}') break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      // 从 u2 设置页切回 u1
+      document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.btn-switch-acc[data-acc-id="' + u1.account_id + '"]')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.querySelector('.btn-switch-acc[data-acc-id="' + u1.account_id + '"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'e2ea_${suffix}') break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.querySelector('.rail-btn[data-nav="moments"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const lowerBtnAfterSwitch = document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')?.textContent?.trim() || ''
+      const allLikesTextAfterSwitch = Array.from(document.querySelectorAll('.moment-likes-bar')).map((el) => el.textContent.trim()).join(' | ')
+      const momentsTextAfterSwitch = document.querySelector('.page-scroll')?.textContent || ''
+
       return {
         msgId: msg.message_id,
         scripts,
@@ -225,6 +324,17 @@ async function main() {
         issuedTokenLen: issuedToken.length,
         agentStatus,
         afterRevokeStatus: afterRevokeRes.status,
+        badgeBeforeEnter,
+        badgeAfterEnter,
+        firstLikesBarText,
+        hasCommentOnMoments: momentsPageText.includes(bCommentText),
+        lowerLikeBtnFound,
+        lowerBtnRightAfterClick,
+        scrollBefore,
+        scrollAfter,
+        lowerBtnAfterSwitch,
+        allLikesTextAfterSwitch,
+        hasCommentAfterSwitch: momentsTextAfterSwitch.includes(bCommentText),
       }
     })()`)
 
@@ -237,6 +347,17 @@ async function main() {
     assert.ok(verdict.issuedTokenLen >= 16, '设置页点击签发必须展示一次性 Agent 凭证明文')
     assert.equal(verdict.agentStatus, 200, '设置页签发的 Agent 凭证必须可立即调用 /api/agent/v1/*')
     assert.equal(verdict.afterRevokeStatus, 401, '设置页点击吊销后 Agent 凭证必须立即失效')
+    assert.ok(Number(verdict.badgeBeforeEnter) >= 2, `他人点赞与评论后左栏朋友圈必须出现未读红点(>=2)，实际：${verdict.badgeBeforeEnter}`)
+    assert.equal(verdict.badgeAfterEnter, '', '进入朋友圈后未读红点必须清零')
+    assert.ok(verdict.firstLikesBarText.includes('E2E乙'), `动态下方点赞栏必须显示点赞人 E2E乙，实际：${verdict.firstLikesBarText}`)
+    assert.equal(verdict.hasCommentOnMoments, true, '动态下方必须展示持久化的评论正文')
+    assert.equal(verdict.lowerLikeBtnFound, true, '必须真实定位并点击下方动态的点赞按钮')
+    assert.ok(verdict.lowerBtnRightAfterClick.includes('已赞'), `点赞后按钮必须切换为已赞，实际：${verdict.lowerBtnRightAfterClick}`)
+    assert.ok(verdict.scrollBefore >= 100, `测试前提：朋友圈滚动条应已下滚(>=100)，实际：${verdict.scrollBefore}`)
+    assert.ok(verdict.scrollAfter >= 80, `点赞后朋友圈页面不得跳回最顶部，scrollBefore=${verdict.scrollBefore} scrollAfter=${verdict.scrollAfter}`)
+    assert.ok(verdict.lowerBtnAfterSwitch.includes('已赞'), `切号再切回后点赞状态必须持久保留，实际：${verdict.lowerBtnAfterSwitch}`)
+    assert.ok(verdict.allLikesTextAfterSwitch.includes('E2E甲') && verdict.allLikesTextAfterSwitch.includes('E2E乙'), `切号再切回后点赞人列表必须持久保留，实际：${verdict.allLikesTextAfterSwitch}`)
+    assert.equal(verdict.hasCommentAfterSwitch, true, '切号再切回后评论必须持久保留')
 
     const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
     assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)

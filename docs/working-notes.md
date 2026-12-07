@@ -14472,3 +14472,8 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **交付物**：`CHG-031` 契约/181 生成物/3 份 18 项接口文档/`credential` CLI 族 + `AccountProfileService.usernameOf` + `AgentCredentialRoutes.kt` + 桌面端全界面登录账号展示与设置页「Agent 凭证（开放接口接入）」签发/复制/列表/一键吊销 UI + 最新 `openchat-server.jar`。
 - **验证**：`AgentCredentialRoutesTest` + `AccountProfileTest` 9/9 PASSED、`npm test` 11/11、`npm run lint` 清零、`18111` 隔离服 Edge CDP 实测 `E2E_EXIT=0`（签发 43 位明文令牌调用 Agent 面 `200` → 吊销即 `401`）。
+
+### D-A-553 朋友圈持久化、点赞人展示、防跳顶、互动提醒与全仓持久化核查（CHG-032，2026-12-07）
+
+- **交付物**：`CHG-032` 契约增量（182 生成物 / 64 additive / 0 breaking）+ `MomentService`/`MomentRoutes`/`MomentInteractionRoutes` 持久化点赞人/评论下发 + `MomentInteractionPersistenceTest` + 桌面端移除易失内存状态、新增 `.moment-likes-bar`、`.page-scroll` 保位防回顶、他人点赞/评论 3.5 秒轮询提示与左栏红点、`seenMomentActivity` 按账号持久化与 `DISMISSED_ANN_KEY` 公告持久化 + 扩展 `e2e-desktop-cdp.mjs` 双账号全闭环回归。
+- **验证**：`:server:core:test` + `:server:jvm:test` `BUILD SUCCESSFUL`；前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 与最新 `openchat-server.jar` 构建通过；`18112` 隔离服双账号 Edge CDP 实测全绿（`scrollBefore=360` → `scrollAfter=360`、`badgeBeforeEnter="2"` → `""`、切号切回点赞人 `E2E甲`/`E2E乙` 与评论 100% 持久保留）。

@@ -18,6 +18,9 @@ data class MomentCommentView(
     val momentId: String,
     @SerialName("author_account_id")
     val authorAccountId: String,
+    /** 评论作者展示名（CHG-032 纯可选前向兼容字段） */
+    @SerialName("author_display_name")
+    val authorDisplayName: String? = null,
     @SerialName("content")
     val content: String,
     @SerialName("source")

@@ -28,6 +28,21 @@ data class MomentView(
     val media: List<MomentMediaRefView> = emptyList(),
     @SerialName("source")
     val source: Source? = null,
+    /** 动态作者展示名（CHG-032 纯可选前向兼容字段） */
+    @SerialName("author_display_name")
+    val authorDisplayName: String? = null,
+    /** 当前点赞总数（CHG-032 纯可选前向兼容字段，直接来自持久化 moment_like 表） */
+    @SerialName("like_count")
+    val likeCount: Long? = null,
+    /** 当前请求者本人是否已赞本条动态（CHG-032 纯可选前向兼容字段） */
+    @SerialName("liked_by_me")
+    val likedByMe: Boolean? = null,
+    /** 持久化点赞人清单（按点赞时间升序，CHG-032 纯可选前向兼容字段） */
+    @SerialName("likes")
+    val likes: List<MomentLikerView> = emptyList(),
+    /** 持久化未删除活跃评论清单（按发表时间升序，CHG-032 纯可选前向兼容字段） */
+    @SerialName("comments")
+    val comments: List<MomentCommentView> = emptyList(),
     @SerialName("created_at")
     val createdAt: String,
     @SerialName("updated_at")

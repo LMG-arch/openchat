@@ -1421,6 +1421,7 @@
 | comment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | moment_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | author_account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| author_display_name | 否 | string \| null | 评论作者展示名（CHG-032 纯可选前向兼容字段） |
 | content | 是 | string |  |
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
@@ -1470,6 +1471,16 @@
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
+## MomentLikerView
+
+`moment.schema.json#/$defs/MomentLikerView` — 动态点赞人视图（CHG-032）：随 MomentView 下发持久化点赞人信息，不含任何私密凭证
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| display_name | 否 | string \| null |  |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
 ## MomentListPage
 
 `moment.schema.json#/$defs/MomentListPage` — 动态列表页（FR-MOM-004 动态流 / FR-MOM-005 个人空间，发布时间倒序）：keyset 游标分页，游标与 hasMore / nextCursor 在统一封装 meta 段返回（手册 2.2）。动态流为请求者按受众快照授权可见的全部账号动态（不含无权限条目）；个人空间为指定账号的动态（逐条对请求者鉴权，无权限条目不返回）
@@ -1516,6 +1527,11 @@
 | audience_version | 是 | integer | 最新受众快照版本（FR-MOM-014）：修改受众每次递增，历史快照行永不删除可追溯；服务端始终按本版本快照逐次鉴权（H18） |
 | media | 否 | array | 动态图片引用段（仅图片动态在场，按 position 升序）；纯文字动态省略 |
 | source | 否 | common.schema.json#/$defs/Source \| null |  |
+| author_display_name | 否 | string \| null | 动态作者展示名（CHG-032 纯可选前向兼容字段） |
+| like_count | 否 | integer | 当前点赞总数（CHG-032 纯可选前向兼容字段，直接来自持久化 moment_like 表） |
+| liked_by_me | 否 | boolean | 当前请求者本人是否已赞本条动态（CHG-032 纯可选前向兼容字段） |
+| likes | 否 | array | 持久化点赞人清单（按点赞时间升序，CHG-032 纯可选前向兼容字段） |
+| comments | 否 | array | 持久化未删除活跃评论清单（按发表时间升序，CHG-032 纯可选前向兼容字段） |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
