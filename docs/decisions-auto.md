@@ -6853,3 +6853,20 @@
   - 重建 `dist` 并打包最新 `openchat-server.jar` 后，全量 `:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test` `BUILD SUCCESSFUL`；
   - 扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18116`（服 A）↔ `18117`（服 B）隔离双服执行跨端口真实 Edge CDP E2E 全绿：`ok=true`、`xssBlocked=true`、`remoteSavedCount=0`、`remoteAuthConsoleHref="http://127.0.0.1:18117/console/"`、`remoteRailUser="远端星友"`、`remoteRailConsoleHref="http://127.0.0.1:18117/console/"`、`backLocalRailUser="E2E甲"`、`backLocalConsoleHref="/console/"`、`consoleBackHref="/console/app/"`、`returnedUser="E2E甲"`（两台隔离服均已优雅停机并清理临时目录）；
   - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **757** 代码文件 + 前端 AST lint 清零、`CK-13` **1160** 文件零命中、`CK-14` OK）。
+
+## D-A-558：优化手机端底栏拥挤并根治公网穿透 HTTP 502 僵死问题（零契约/零迁移，2026-12-07）
+
+- **用户现场反馈与实证根因**：
+  1. **手机端底部任务栏太拥挤**：`web/console/public/app/app.css` 的 `@media (max-width: 768px)` 未隐藏 D-A-557 新增的 `#btn-rail-switch-server` 与 `#btn-rail-open-console`，导致 360px 窄屏底栏一行挤下 8 个按钮；同时发现 `.mobile-only-btn` 默认规则写在媒体查询之后造成 CSS 层叠覆盖；原生安卓 `OpenchatRoot.kt` 并排按钮文案偏长易折行。
+  2. **serveo 公网穿透登录报 `HTTP 502（）`**：现场穿透日志实证 `serveo.net` 匿名免费隧道每 10 分钟输出 `Port forwarding for ... expired`（旧域名立即变成 `HTTP 502`），且 `ssh.exe` 继续挂死约 2 分钟才断开；`deploy/windows/start-tunnel.ps1` ① 仅凭 PID 与 `tunnel.json` 跳过重复启动而未实测 HTTP 探活旧公网 URL，把已过期 502 地址继续打给用户；② 未识别 `expired` 日志且无 90 秒心跳；③ `auto` 模式下从备选 `serveo` 断开后 `$providerIndex` 永不回切首选高稳定通道；客户端 `ApiClient.kt` 与 `api.js` 对无 JSON 体的 502 也只展示原始状态码。
+- **决定与实施（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. **穿透脚本防腐与快速重建**（`deploy/windows/start-tunnel.ps1`）：新增 `Test-PublicUrlAlive` 与 `Test-TunnelLineExpired`；复用已有守护进程前必探活 `/api/server/v1/metadata` 返回 200，失效则自动停止旧守护并重建；Worker 遇到 `expired` 日志或每 90 秒探活连续 2 次失败即清 URL 并主动终止重建，且在 `auto` 模式下重置 `$providerIndex = 0` 回切首选通道；保持 UTF-8 BOM。
+  2. **手机端底栏瘦身与 502 中文提示**：
+     - `web/console/public/app/{app.css,app.js,api.js}`：将 `.mobile-only-btn { display: none; }` 置于媒体查询之前并严格在 `@media (max-width: 768px)` 生效显示，底栏仅保留 6 项主导航（隐藏 `#btn-rail-switch-server`/`#btn-rail-open-console`，底栏高度压至 `51px`、零换行零溢出），并在聊天顶栏补充 `#btn-mobile-switch-server`；`api.js` 对 502/503/504 无体错误返回中文穿透失效提示；
+     - `client/android/.../{ApiClient.kt,OpenchatRoot.kt}`：`errorFrom` 对无体 502/503/504 返回中文穿透失效指引并标 `retryable = true`；精简并排按钮文案（`"切换模式"`/`"手机服务器"`/`"切换服务器"`/`"运行模式"`）同时严守既有 `ServerHostPresentationWiringTest` 静态约束。
+- **验证**：
+  - `tests/unit/test_windows_quickstart_scripts.py` 先红 2 FAIL → 转绿 **8 / 8 OK**（含全 `.ps1` UTF-8 BOM 与 PS 5.1 语法校验）；
+  - `web/console` 先红后绿：`npm test` **16 / 16 PASS**、`npm run lint`（AST/security 8 规则清零）、`vite build` 通过；
+  - 安卓端：`GatewayErrorHintTest` 先红 1 FAIL → 独立局部 Android 子 shell 运行 `:server:android:testDebugUnitTest`、`:client:android:testDebugUnitTest`（437/437 全过含 `GatewayErrorHintTest`）与 `:app:android:assembleDebug` 全部 `BUILD SUCCESSFUL`；
+  - 重打包 `openchat-server.jar` 并于 `18118` 隔离实例运行扩展后的 `web/console/tests/e2e-desktop-cdp.mjs`（`360×780` 移动视口实测）全绿：`ok=true`、`mobileVerdict={"railHeight":51,"visibleRailCount":6,"maxBtnOverflow":0,"wrappedBtn":false,"switchRailHidden":true,"consoleRailHidden":true,"mobileTopVisible":true,"mobileModalOpened":true}`；
+  - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1015 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **757** 代码文件 + 前端 AST lint 清零、`CK-13` **1161** 文件零命中、`CK-14` OK）。

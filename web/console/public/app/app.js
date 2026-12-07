@@ -1376,6 +1376,7 @@ function renderChatListPane() {
           ${acc ? `<div class="pane-account-meta" id="pane-current-account" title="当前登录账号">${escapeHtml(state.profile?.display_name || acc.display_name || acc.username || '当前用户')}${acc.username ? ` · @${escapeHtml(acc.username)}` : ''}</div>` : ''}
         </div>
         <div class="row-flex">
+          <button class="btn btn-icon mobile-only-btn" id="btn-mobile-switch-server" title="切换服务器 / 控制中心">${ICONS.server}</button>
           <button class="btn btn-primary btn-sm" id="btn-new-dm">${ICONS.plus} 私聊</button>
           <button class="btn btn-icon" id="btn-quick-plus" title="快捷菜单（建群 / 加好友 / 搜索）">${ICONS.plus}</button>
         </div>
@@ -4501,6 +4502,8 @@ function bindWorkspaceEvents() {
   if (!acc) return
 
   if (state.nav === 'chats') {
+    const mobileSwitchSrv = document.getElementById('btn-mobile-switch-server')
+    if (mobileSwitchSrv) mobileSwitchSrv.onclick = () => openServerSwitcherModal()
     const newDm = document.getElementById('btn-new-dm')
     if (newDm) newDm.onclick = () => openStartDirectModal()
     const welcomeDm = document.getElementById('btn-welcome-dm')

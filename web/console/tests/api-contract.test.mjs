@@ -243,3 +243,27 @@ test('setServerBaseUrl 与 probeServerMetadata 正确路由至指定服务器地
   }
   assert.equal(getServerBaseUrl(), '')
 })
+
+test('502/503/504 网关异常且无星语错误体时返回可理解中文提示', async () => {
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 502,
+    async text() {
+      return ''
+    },
+  })
+  try {
+    await assert.rejects(
+      () => desktopApi.getMetadata(),
+      (err) => {
+        assert.equal(err.status, 502)
+        assert.match(err.message, /HTTP 502/)
+        assert.match(err.message, /穿透/)
+        return true
+      },
+    )
+  } finally {
+    globalThis.fetch = origFetch
+  }
+})
