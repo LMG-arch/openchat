@@ -159,6 +159,55 @@ Write-Output ("PRIV_DAYS=" + $map['OCH_LOG_PRIVACY_RETENTION_DAYS'])
         for flag in ("-Dfile.encoding=UTF-8", "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8"):
             self.assertIn(flag, ps_text, f"start-local.ps1 应向 java.exe 传递 {flag}，避免 Windows 重定向日志中文乱码")
 
+    def test_start_tunnel_probes_public_url_before_reusing_existing_process(self) -> None:
+        start_tunnel = DEPLOY_WIN_DIR / "start-tunnel.ps1"
+        ps_text = start_tunnel.read_text(encoding="utf-8-sig")
+        self.assertIn("function Test-PublicUrlAlive", ps_text, "start-tunnel.ps1 必须定义 Test-PublicUrlAlive 真实探活公网 URL")
+        reuse_idx = ps_text.find("if (Test-Path -LiteralPath $TunnelPidFile)")
+        self.assertGreater(reuse_idx, 0)
+        reuse_block = ps_text[reuse_idx : reuse_idx + 2200]
+        self.assertIn(
+            "Test-PublicUrlAlive",
+            reuse_block,
+            "复用已运行公网隧道前必须调用 Test-PublicUrlAlive 确认未变成 502，失效时自动重启刷新地址",
+        )
+        self.assertIn(
+            "stop-tunnel.ps1",
+            reuse_block,
+            "公网地址探活失效时必须先停止旧僵死守护进程再新建隧道",
+        )
+
+    def test_start_tunnel_detects_expired_forwarding_and_recovers_primary_provider(self) -> None:
+        start_tunnel = DEPLOY_WIN_DIR / "start-tunnel.ps1"
+        ps_text = start_tunnel.read_text(encoding="utf-8-sig")
+        self.assertIn("function Test-TunnelLineExpired", ps_text, "start-tunnel.ps1 必须识别 serveo 端口转发过期信号并立即重连")
+        self.assertIn("expiredForwarding", ps_text)
+        worker_idx = ps_text.find("if ($Worker)")
+        self.assertGreater(worker_idx, 0)
+        worker_block = ps_text[worker_idx:]
+        self.assertRegex(
+            worker_block,
+            r"\$providerIndex\s*=\s*0",
+            "auto 模式下备用通道断开/过期重连时必须回切首选通道 ($providerIndex = 0)，避免永久锁死在 serveo",
+        )
+        if os.name == "nt":
+            probe = f"""
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('{start_tunnel}', [ref]$null, [ref]$null)
+$fn = $ast.Find({{ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-TunnelLineExpired' }}, $true)
+if (-not $fn) {{ Write-Error 'missing Test-TunnelLineExpired'; exit 2 }}
+Invoke-Expression $fn.Extent.Text
+$a = Test-TunnelLineExpired -Line 'Port forwarding for 9b0acc6675e6f248-82-26-72-158.serveousercontent.com expired'
+$b = Test-TunnelLineExpired -Line 'Forwarding HTTP traffic from https://ok.serveousercontent.com'
+Write-Output "EXPIRED=$a;NORMAL=$b"
+"""
+            res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", probe],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, f"Test-TunnelLineExpired 调用失败：\n{res.stdout}\n{res.stderr}")
+            self.assertIn("EXPIRED=True;NORMAL=False", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

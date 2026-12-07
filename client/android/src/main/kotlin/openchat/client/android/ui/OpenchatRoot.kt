@@ -141,12 +141,12 @@ private fun ServerSelectionScreen(vm: AppViewModel, state: AppState) {
                     OutlinedButton(
                         onClick = { vm.go(AppScreen.ModeSelection) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("切换运行模式") }
+                    ) { Text("切换模式") }
                     if (state.runModePlan.startsLocalServer || state.localServerRunning) {
                         OutlinedButton(
                             onClick = { vm.go(AppScreen.ServerHost) },
                             modifier = Modifier.weight(1f),
-                        ) { Text("手机服务器管理") }
+                        ) { Text("手机服务器") }
                     }
                 }
                 if (state.runModePlan.loopbackBaseUrl != null || state.localServerRunning) {
@@ -314,12 +314,12 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
                     OutlinedButton(
                         onClick = { vm.go(AppScreen.ServerSelection) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("切换 / 添加服务器") }
+                    ) { Text("切换服务器") }
                     if (state.runModePlan.startsLocalServer || state.localServerRunning) {
                         OutlinedButton(
                             onClick = { vm.go(AppScreen.ServerHost) },
                             modifier = Modifier.weight(1f),
-                        ) { Text("手机服务器管理") }
+                        ) { Text("手机服务器") }
                     }
                 }
             }
@@ -588,11 +588,11 @@ private fun AccountSwitchScreen(vm: AppViewModel, state: AppState) {
                     Button(
                         onClick = { vm.go(AppScreen.ServerSelection) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("切换 / 添加服务器") }
+                    ) { Text("切换服务器") }
                     OutlinedButton(
                         onClick = { vm.go(AppScreen.ModeSelection) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("运行模式 / 手机服") }
+                    ) { Text("运行模式") }
                 }
                 if (state.runModePlan.startsLocalServer || state.localServerRunning) {
                     OutlinedButton(

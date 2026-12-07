@@ -688,10 +688,66 @@ async function main() {
       multiServerResult = { ...multiVerdict, consoleBackHref, returnedUser }
     }
 
+    // 验证 360×780 安卓手机窄屏视口：底栏精简为 <= 6 项、不拥挤换行、服务端切服入口在聊天顶栏可用
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360,
+      height: 780,
+      deviceScaleFactor: 2,
+      mobile: true,
+    })
+    await new Promise((r) => setTimeout(r, 250))
+    const mobileVerdict = await cdp.evalJs(`(async () => {
+      document.querySelector('.rail-btn[data-nav="chats"]')?.click()
+      for (let i = 0; i < 30; i++) {
+        if (document.getElementById('btn-mobile-switch-server')) break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const rail = document.querySelector('.nav-rail')
+      const railRect = rail?.getBoundingClientRect()
+      const allRailBtns = Array.from(document.querySelectorAll('.nav-rail .rail-btn'))
+      const visibleRailBtns = allRailBtns.filter((el) => getComputedStyle(el).display !== 'none')
+      const maxBtnOverflow = visibleRailBtns.reduce((acc, el) => Math.max(acc, el.scrollWidth - el.clientWidth), 0)
+      const wrappedBtn = visibleRailBtns.some((el) => {
+        const span = el.querySelector('span:not(.rail-badge)')
+        return span ? span.getBoundingClientRect().height > 20 : false
+      })
+      const switchRailHidden = getComputedStyle(document.getElementById('btn-rail-switch-server')).display === 'none'
+      const consoleRailHidden = getComputedStyle(document.getElementById('btn-rail-open-console')).display === 'none'
+      const mobileTopBtn = document.getElementById('btn-mobile-switch-server')
+      const mobileTopVisible = mobileTopBtn ? getComputedStyle(mobileTopBtn).display !== 'none' : false
+      mobileTopBtn?.click()
+      for (let i = 0; i < 30; i++) {
+        if (document.getElementById('srv-url-input')) break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const mobileModalOpened = Boolean(document.getElementById('srv-url-input'))
+      document.getElementById('btn-srv-modal-close')?.click()
+      return {
+        railHeight: Math.round(railRect?.height || 0),
+        visibleRailCount: visibleRailBtns.length,
+        maxBtnOverflow,
+        wrappedBtn,
+        switchRailHidden,
+        consoleRailHidden,
+        mobileTopVisible,
+        mobileModalOpened,
+      }
+    })()`)
+    await cdp.send('Emulation.clearDeviceMetricsOverride')
+
+    assert.ok(mobileVerdict.visibleRailCount <= 6, `手机底栏可见按钮数应 <= 6，实际：${mobileVerdict.visibleRailCount}`)
+    assert.ok(mobileVerdict.railHeight > 0 && mobileVerdict.railHeight <= 68, `手机底栏高度应 <= 68px，实际：${mobileVerdict.railHeight}`)
+    assert.ok(mobileVerdict.maxBtnOverflow <= 1, `手机底栏按钮文字不得水平溢出，maxOverflow=${mobileVerdict.maxBtnOverflow}`)
+    assert.equal(mobileVerdict.wrappedBtn, false, '手机底栏按钮文字不得折行拥挤')
+    assert.equal(mobileVerdict.switchRailHidden, true, '桌面端左栏「服务器」按钮在手机端必须隐藏以免拥挤')
+    assert.equal(mobileVerdict.consoleRailHidden, true, '桌面端左栏「控制台」按钮在手机端必须隐藏以免拥挤')
+    assert.equal(mobileVerdict.mobileTopVisible, true, '手机端会话顶栏切服入口按钮必须可见')
+    assert.equal(mobileVerdict.mobileModalOpened, true, '手机端点击顶栏切服按钮必须打开切换服务器弹窗')
+
     const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
     assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)
 
-    console.log(JSON.stringify({ ok: true, url: appUrl, secondUrl: opts.secondUrl || null, ...verdict, multiServerResult, xssBlocked: true }))
+    console.log(JSON.stringify({ ok: true, url: appUrl, secondUrl: opts.secondUrl || null, ...verdict, multiServerResult, mobileVerdict, xssBlocked: true }))
   } finally {
     try { ws?.close() } catch {}
     try { proc.kill() } catch {}

@@ -75,6 +75,28 @@ function Test-LocalMetadataAlive {
     }
 }
 
+function Test-PublicUrlAlive {
+    param(
+        [string]$PublicUrl,
+        [int]$TimeoutSec = 6
+    )
+    if ([string]::IsNullOrWhiteSpace($PublicUrl)) { return $false }
+    $target = $PublicUrl.TrimEnd('/') + "/api/server/v1/metadata"
+    try {
+        $req = Invoke-WebRequest -Uri $target `
+            -Method Get -Headers @{ "X-Openchat-Api-Version" = "v1" } -TimeoutSec $TimeoutSec -UseBasicParsing
+        return ($req.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
+function Test-TunnelLineExpired {
+    param([string]$Line)
+    if ([string]::IsNullOrWhiteSpace($Line)) { return $false }
+    return ($Line -match '(?i)port forwarding.*expired|tunnel.*expired|forwarding failed')
+}
+
 function Write-TunnelJson {
     param(
         [string]$StatePath,
@@ -311,6 +333,9 @@ if ($Worker) {
             $foundUrl = ""
             $connectDeadline = (Get-Date).AddSeconds(14)
             $timedOutConnecting = $false
+            $expiredForwarding = $false
+            $lastHealthCheck = Get-Date
+            $consecutiveHealthFailures = 0
 
             while ($true) {
                 $didWork = $false
@@ -318,11 +343,21 @@ if ($Worker) {
                     $line = $outTask.Result
                     if ($null -ne $line) {
                         Log-Worker $line $false
+                        if ($foundUrl -and (Test-TunnelLineExpired -Line $line)) {
+                            $expiredForwarding = $true
+                            Log-Worker "检测到公网转发已过期，立即主动重建隧道：$line" $true
+                            Write-TunnelJson -StatePath $TunnelStateFile -Status "reconnecting" -Provider $provider `
+                                -PublicUrl "" -WorkerPid $PID -ChildPid $proc.Id -LocalPort $EffectivePort -LastError "公网转发已过期"
+                            try { $proc.Kill() } catch { }
+                            break
+                        }
                         if (-not $foundUrl) {
                             $u = Extract-ProviderPublicUrl -Provider $provider -Line $line
                             if ($u) {
                                 $foundUrl = $u
                                 $backoff = 3
+                                $lastHealthCheck = Get-Date
+                                $consecutiveHealthFailures = 0
                                 Log-Worker "已获取公网穿透地址：$foundUrl"
                                 Write-TunnelJson -StatePath $TunnelStateFile -Status "connected" -Provider $provider `
                                     -PublicUrl $foundUrl -WorkerPid $PID -ChildPid $proc.Id -LocalPort $EffectivePort
@@ -336,11 +371,21 @@ if ($Worker) {
                     $line = $errTask.Result
                     if ($null -ne $line) {
                         Log-Worker $line $true
+                        if ($foundUrl -and (Test-TunnelLineExpired -Line $line)) {
+                            $expiredForwarding = $true
+                            Log-Worker "检测到公网转发已过期，立即主动重建隧道：$line" $true
+                            Write-TunnelJson -StatePath $TunnelStateFile -Status "reconnecting" -Provider $provider `
+                                -PublicUrl "" -WorkerPid $PID -ChildPid $proc.Id -LocalPort $EffectivePort -LastError "公网转发已过期"
+                            try { $proc.Kill() } catch { }
+                            break
+                        }
                         if (-not $foundUrl) {
                             $u = Extract-ProviderPublicUrl -Provider $provider -Line $line
                             if ($u) {
                                 $foundUrl = $u
                                 $backoff = 3
+                                $lastHealthCheck = Get-Date
+                                $consecutiveHealthFailures = 0
                                 Log-Worker "已获取公网穿透地址：$foundUrl"
                                 Write-TunnelJson -StatePath $TunnelStateFile -Status "connected" -Provider $provider `
                                     -PublicUrl $foundUrl -WorkerPid $PID -ChildPid $proc.Id -LocalPort $EffectivePort
@@ -348,6 +393,23 @@ if ($Worker) {
                         }
                         $errTask = $proc.StandardError.ReadLineAsync()
                         $didWork = $true
+                    }
+                }
+
+                if ($foundUrl -and ((Get-Date) - $lastHealthCheck).TotalSeconds -ge 90) {
+                    $lastHealthCheck = Get-Date
+                    if (Test-PublicUrlAlive -PublicUrl $foundUrl -TimeoutSec 6) {
+                        $consecutiveHealthFailures = 0
+                    } else {
+                        $consecutiveHealthFailures += 1
+                        if ($consecutiveHealthFailures -ge 2) {
+                            $expiredForwarding = $true
+                            Log-Worker "公网地址连续 2 次健康探活失败（可能 HTTP 502），立即主动重建隧道：$foundUrl" $true
+                            Write-TunnelJson -StatePath $TunnelStateFile -Status "reconnecting" -Provider $provider `
+                                -PublicUrl "" -WorkerPid $PID -ChildPid $proc.Id -LocalPort $EffectivePort -LastError "公网探活失败"
+                            try { $proc.Kill() } catch { }
+                            break
+                        }
                     }
                 }
 
@@ -369,15 +431,20 @@ if ($Worker) {
                 }
             }
 
-            if ($timedOutConnecting -or (-not $foundUrl -and $Mode -eq "auto" -and $providerOrder.Count -gt 1)) {
+            if ($timedOutConnecting -or (-not $foundUrl -and -not $expiredForwarding -and $Mode -eq "auto" -and $providerOrder.Count -gt 1)) {
                 $providerIndex += 1
                 Start-Sleep -Milliseconds 600
                 continue
             }
 
-            Log-Worker "穿透子进程已断开（ExitCode=$($proc.ExitCode)），$backoff 秒后重连..." $true
+            if ($Mode -eq "auto" -and $providerOrder.Count -gt 1 -and ($expiredForwarding -or $foundUrl)) {
+                $providerIndex = 0
+                $backoff = 2
+            }
+
+            Log-Worker "穿透子进程已断开（ExitCode=$($proc.ExitCode)，expired=$expiredForwarding），$backoff 秒后重连..." $true
             Write-TunnelJson -StatePath $TunnelStateFile -Status "reconnecting" -Provider $provider `
-                -PublicUrl "" -WorkerPid $PID -ChildPid 0 -LocalPort $EffectivePort -LastError "ExitCode=$($proc.ExitCode)"
+                -PublicUrl "" -WorkerPid $PID -ChildPid 0 -LocalPort $EffectivePort -LastError $(if ($expiredForwarding) { "公网转发已过期" } else { "ExitCode=$($proc.ExitCode)" })
             Start-Sleep -Seconds $backoff
             if ($backoff -eq 3) { $backoff = 5 } elseif ($backoff -eq 5) { $backoff = 10 }
         }
@@ -406,6 +473,9 @@ function Show-TunnelBanner {
     Write-Host "  守护 PID / 隧道子进程    : $($StateObj.worker_pid) / $($StateObj.child_pid)"
     Write-Host "  运行日志                 : $TunnelOutLog"
     Write-Host "  停止公网穿透             : 双击 stop-openchat-tunnel.bat（stop-openchat-pc.bat 也会自动联动停止）"
+    if ($StateObj.provider -eq "serveo") {
+        Write-Host "  稳定性提醒               : serveo 免费域名约 10 分钟轮换（过期会报 HTTP 502）；同 Wi-Fi 建议优先填局域网地址，过期可双击 start-openchat-tunnel.bat 刷新。" -ForegroundColor Yellow
+    }
     Write-Host "==========================================================" -ForegroundColor Cyan
 }
 
@@ -417,12 +487,19 @@ if (Test-Path -LiteralPath $TunnelPidFile) {
         if ($procInfo -and $procInfo.CommandLine -match "start-tunnel\.ps1") {
             $state = Read-TunnelJson -StatePath $TunnelStateFile
             if ($state -and $state.status -eq "connected" -and $state.public_url) {
-                Write-Host "[openchat-tunnel] 检测到公网穿透已在运行 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
-                Show-TunnelBanner -StateObj $state
-                if ((-not $NoPause) -and [Environment]::UserInteractive) {
-                    Read-Host "按 Enter 键关闭窗口（公网隧道将继续在后台运行）" | Out-Null
+                if (Test-PublicUrlAlive -PublicUrl $state.public_url -TimeoutSec 6) {
+                    Write-Host "[openchat-tunnel] 检测到公网穿透已在运行且连通正常 (PID=$existingPid)，跳过重复启动。" -ForegroundColor Yellow
+                    Show-TunnelBanner -StateObj $state
+                    if ((-not $NoPause) -and [Environment]::UserInteractive) {
+                        Read-Host "按 Enter 键关闭窗口（公网隧道将继续在后台运行）" | Out-Null
+                    }
+                    exit 0
                 }
-                exit 0
+                Write-Host "[openchat-tunnel] 检测到旧公网地址 $($state.public_url) 已失效（如 HTTP 502），正在自动重启并刷新地址..." -ForegroundColor Yellow
+                $stopTunnelScript = Join-Path $PSScriptRoot "stop-tunnel.ps1"
+                if (Test-Path -LiteralPath $stopTunnelScript) {
+                    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stopTunnelScript -RunDir $RunDir -NoPause
+                }
             }
         }
     }

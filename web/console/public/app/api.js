@@ -95,10 +95,13 @@ async function rawRequest(path, { method = 'GET', token = null, body = undefined
 
   if (!res.ok) {
     const errObj = parsed && parsed.error ? parsed.error : null
+    const gatewayHint = !errObj && (res.status === 502 || res.status === 503 || res.status === 504)
+      ? `网关暂时无法连接目标服务器（HTTP ${res.status}，若是公网穿透地址可能已过期，请在电脑端重新获取最新地址或改用局域网地址）`
+      : ''
     throw new ApiError(
       res.status,
       errObj?.code || `HTTP-${res.status}`,
-      errObj?.message || text || `请求失败 (${res.status})`,
+      errObj?.message || gatewayHint || text || `请求失败 (${res.status})`,
       errObj?.retry_after_seconds ?? null,
     )
   }

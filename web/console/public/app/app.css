@@ -1927,6 +1927,10 @@ mark.hl {
   color: var(--text-muted);
 }
 
+.mobile-only-btn {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .desktop-shell {
     flex-direction: column-reverse;
@@ -1936,23 +1940,46 @@ mark.hl {
     height: auto;
     flex-direction: row;
     justify-content: space-around;
-    padding: 6px 8px;
-    gap: 4px;
+    padding: 4px 4px max(4px, env(safe-area-inset-bottom, 4px));
+    gap: 2px;
     flex-shrink: 0;
     border-right: none;
     border-top: 1px solid var(--border);
   }
   .rail-avatar-wrap,
   .rail-spacer,
+  #btn-rail-switch-server,
+  #btn-rail-open-console,
   #btn-rail-theme,
   #btn-rail-lock {
     display: none;
   }
   .rail-btn {
     width: auto;
+    min-width: 0;
     flex: 1;
-    padding: 5px 4px;
-    font-size: 11px;
+    padding: 5px 2px;
+    gap: 2px;
+    font-size: 10.5px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .rail-btn .och-icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .rail-badge {
+    top: 1px;
+    right: 4px;
+    min-width: 15px;
+    height: 15px;
+    font-size: 9.5px;
+    padding: 0 3px;
+  }
+  .mobile-only-btn {
+    display: inline-flex;
   }
   .content-area {
     flex: 1;

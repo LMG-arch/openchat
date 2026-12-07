@@ -764,17 +764,24 @@ class OpenchatApiClient(
         val status = response.status
         val raw = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
         val body = ApiEnvelope.errorBody(raw, json, ErrorBody.serializer())
-        val message = body?.message ?: "HTTP ${status.value}"
+        val isGatewayError = body == null && status.value in setOf(502, 503, 504)
+        val message = when {
+            body != null -> body.message
+            isGatewayError ->
+                "HTTP ${status.value}：网关无法连接服务器（公网穿透地址可能已过期，请刷新穿透地址或改用同一 Wi-Fi 局域网地址）"
+            else -> "HTTP ${status.value}"
+        }
         val code = body?.code
+        val retryable = body?.retryable ?: isGatewayError
         return when (status.value) {
             401 -> ApiFailure.Unauthorized(message, code)
             403 -> ApiFailure.Forbidden(message, code)
             409 -> if (code == VERSION_GATE_CODE) {
                 ApiFailure.VersionIncompatible(message, code)
             } else {
-                ApiFailure.Server(status.value, code.orEmpty(), message, body?.retryable ?: false)
+                ApiFailure.Server(status.value, code.orEmpty(), message, retryable)
             }
-            else -> ApiFailure.Server(status.value, code.orEmpty(), message, body?.retryable ?: false)
+            else -> ApiFailure.Server(status.value, code.orEmpty(), message, retryable)
         }
     }
 
