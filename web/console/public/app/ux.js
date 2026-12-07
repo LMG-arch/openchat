@@ -467,6 +467,8 @@ export const ICONS = {
   bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 15),
   edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>', 14),
   user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', 21),
+  server: svg('<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/>', 20),
+  console: svg('<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>', 20),
 }
 
 export function formatGenderLabel(gender) {
@@ -854,4 +856,107 @@ export function openAvatarCropperModal(file) {
     }
     img.src = objectUrl
   })
+}
+
+export const LOCAL_SERVER_KEY = 'local'
+const SERVERS_STORAGE_KEY = 'openchat.desktop.servers.v1'
+
+/**
+ * 规范化星语服务器基址，仅允许 http/https 协议，剔除多余路径/参数/尾部斜杠。
+ */
+export function normalizeServerUrl(raw) {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  let candidate = trimmed
+  if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+    if (!/^https?:\/\//i.test(candidate)) return ''
+  } else {
+    candidate = `http://${candidate}`
+  }
+  try {
+    const u = new URL(candidate)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    if (!u.hostname || u.username || u.password) return ''
+    return `${u.protocol}//${u.host}`
+  } catch {
+    return ''
+  }
+}
+
+function defaultLocalServerEntry(customName = '') {
+  return {
+    key: LOCAL_SERVER_KEY,
+    name: (typeof customName === 'string' && customName.trim()) || '当前托管服务器',
+    baseUrl: '',
+    isDefault: true,
+  }
+}
+
+export function loadSavedServers() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(SERVERS_STORAGE_KEY) : null
+    if (!raw) return [defaultLocalServerEntry()]
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return [defaultLocalServerEntry()]
+    return normalizeServerList(parsed)
+  } catch {
+    return [defaultLocalServerEntry()]
+  }
+}
+
+function normalizeServerList(list) {
+  let localEntry = defaultLocalServerEntry()
+  const remotes = []
+  const seen = new Set()
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== 'object') continue
+    if (item.key === LOCAL_SERVER_KEY || item.baseUrl === '') {
+      if (item.key === LOCAL_SERVER_KEY && typeof item.name === 'string' && item.name.trim()) {
+        localEntry = defaultLocalServerEntry(item.name)
+      }
+      continue
+    }
+    const baseUrl = normalizeServerUrl(item.baseUrl || item.key || '')
+    if (!baseUrl || seen.has(baseUrl)) continue
+    seen.add(baseUrl)
+    const cleanName = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : baseUrl
+    remotes.push({
+      key: baseUrl,
+      name: cleanName,
+      baseUrl,
+      isDefault: false,
+      serverId: typeof item.serverId === 'string' ? item.serverId : '',
+    })
+  }
+  return [localEntry, ...remotes]
+}
+
+export function saveSavedServers(list) {
+  const normalized = normalizeServerList(list)
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SERVERS_STORAGE_KEY, JSON.stringify(normalized))
+    }
+  } catch {
+    // 忽略浏览器存储容量异常
+  }
+  return normalized
+}
+
+export function filterAccountsByServer(accounts, serverKey = LOCAL_SERVER_KEY) {
+  const target = serverKey || LOCAL_SERVER_KEY
+  if (!Array.isArray(accounts)) return []
+  return accounts.filter((a) => a && ((a.server_key || LOCAL_SERVER_KEY) === target))
+}
+
+export function serverScopedPrefsKey(accountId, serverKey = LOCAL_SERVER_KEY) {
+  if (!accountId) return ''
+  const key = serverKey || LOCAL_SERVER_KEY
+  return key === LOCAL_SERVER_KEY ? String(accountId) : `${key}::${accountId}`
+}
+
+export function buildServerConsoleUrl(baseUrl = '') {
+  const norm = normalizeServerUrl(baseUrl)
+  return norm ? `${norm}/console/` : '/console/'
 }

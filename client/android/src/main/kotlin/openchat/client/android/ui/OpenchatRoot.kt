@@ -84,7 +84,7 @@ fun OpenchatRoot(container: AppContainer) {
     val state by vm.state.collectAsStateWithLifecycle()
 
     BackHandler(
-        enabled = state.screen != AppScreen.ModeSelection && state.screen != AppScreen.ServerSelection,
+        enabled = state.screen != AppScreen.ModeSelection,
     ) { vm.back() }
 
     when (state.screen) {
@@ -114,6 +114,15 @@ fun OpenchatRoot(container: AppContainer) {
 
 // ------------------------------------------------------------------ server selection
 
+private fun currentActiveServer(state: AppState): ServerProfile? {
+    val list = (state.servers as? UiState.Content)?.value.orEmpty()
+    val sid = state.activeAccount?.key?.serverId
+    if (sid != null) {
+        list.firstOrNull { it.serverId == sid }?.let { return it }
+    }
+    return state.selectedServer
+}
+
 @Composable
 private fun ServerSelectionScreen(vm: AppViewModel, state: AppState) {
     var baseUrl by rememberSaveable { mutableStateOf("") }
@@ -121,6 +130,37 @@ private fun ServerSelectionScreen(vm: AppViewModel, state: AppState) {
     val busy = state.serverAction is UiState.Loading
 
     PageColumn(title = "星语 · 选择服务器") {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val runningText = if (state.localServerRunning) "（手机服务器运行中）" else ""
+                Text(
+                    "当前运行模式：${state.runModePlan.mode.label}$runningText",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { vm.go(AppScreen.ModeSelection) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("切换运行模式") }
+                    if (state.runModePlan.startsLocalServer || state.localServerRunning) {
+                        OutlinedButton(
+                            onClick = { vm.go(AppScreen.ServerHost) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("手机服务器管理") }
+                    }
+                }
+                if (state.runModePlan.loopbackBaseUrl != null || state.localServerRunning) {
+                    val loopbackUrl = state.runModePlan.loopbackBaseUrl ?: LoopbackEndpoint().baseUrl
+                    OutlinedButton(
+                        onClick = {
+                            baseUrl = loopbackUrl
+                            if (displayName.isBlank()) displayName = "手机内置服务器"
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("一键填入本机服务器 ($loopbackUrl)") }
+                }
+            }
+        }
         OutlinedTextField(
             value = baseUrl,
             onValueChange = { baseUrl = it },
@@ -245,7 +285,44 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         if (active == null) {
             Text("当前没有激活账号")
             Button(onClick = { vm.go(AppScreen.Auth) }) { Text("去登录") }
+            OutlinedButton(
+                onClick = { vm.go(AppScreen.ServerSelection) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("选择 / 切换服务器") }
+            OutlinedButton(
+                onClick = { vm.go(AppScreen.ModeSelection) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("切换运行模式 / 手机服务器") }
             return@PageColumn
+        }
+        val activeSrv = currentActiveServer(state)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "当前服务器：${activeSrv?.displayName ?: active.key.serverId}",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (activeSrv != null) {
+                    Text(activeSrv.baseUrl, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "运行模式：${state.runModePlan.mode.label}" +
+                        if (state.localServerRunning) " · 手机服务器运行中" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { vm.go(AppScreen.ServerSelection) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("切换 / 添加服务器") }
+                    if (state.runModePlan.startsLocalServer || state.localServerRunning) {
+                        OutlinedButton(
+                            onClick = { vm.go(AppScreen.ServerHost) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("手机服务器管理") }
+                    }
+                }
+            }
         }
         Text("当前账号：${active.displayName}", style = MaterialTheme.typography.titleMedium)
         Text(active.key.accountId, style = MaterialTheme.typography.bodySmall)
@@ -497,6 +574,34 @@ private fun RelationRow(relation: RelationView) {
 private fun AccountSwitchScreen(vm: AppViewModel, state: AppState) {
     PageColumn(title = "切换服务器 / 账号") {
         MessageBanner(state.actionMessage)
+        val activeSrv = currentActiveServer(state)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "当前服务器：${activeSrv?.displayName ?: "未选择服务器"}",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (activeSrv != null) {
+                    Text(activeSrv.baseUrl, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { vm.go(AppScreen.ServerSelection) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("切换 / 添加服务器") }
+                    OutlinedButton(
+                        onClick = { vm.go(AppScreen.ModeSelection) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("运行模式 / 手机服") }
+                }
+                if (state.runModePlan.startsLocalServer || state.localServerRunning) {
+                    OutlinedButton(
+                        onClick = { vm.go(AppScreen.ServerHost) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("手机服务器管理") }
+                }
+            }
+        }
         Text("已登录账号", style = MaterialTheme.typography.titleMedium)
         if (state.accounts.isEmpty()) {
             Text("还没有登录过账号")
@@ -1423,10 +1528,16 @@ private fun ServerHostScreen(vm: AppViewModel, state: AppState) {
             ) { Text("停止手机服务器") }
         }
         if (plan.clientEnabled) {
+            if (state.activeAccount != null) {
+                Button(
+                    onClick = { vm.go(AppScreen.Home) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("返回聊天首页") }
+            }
             OutlinedButton(
                 onClick = { vm.go(AppScreen.ServerSelection) },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("进入客户端") }
+            ) { Text(if (state.activeAccount != null) "选择 / 切换服务器" else "进入客户端") }
         }
         OutlinedButton(
             onClick = { vm.go(AppScreen.ModeSelection) },

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { desktopApi, newUuidV7 } from '../public/app/api.js'
+import { desktopApi, getServerBaseUrl, newUuidV7, setServerBaseUrl } from '../public/app/api.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ALLOWLIST_PATH = path.resolve(__dirname, '../../../contracts/routes.allowlist.yaml')
@@ -47,6 +47,7 @@ const TOKEN = 'test-access-token'
 
 const METHOD_INVOCATIONS = {
   getMetadata: () => desktopApi.getMetadata(),
+  probeServerMetadata: () => desktopApi.probeServerMetadata('http://127.0.0.1:18117'),
   register: () => desktopApi.register({ displayName: 'Alice', username: 'alice', password: 'password123' }),
   login: () => desktopApi.login({ username: 'alice', password: 'password123' }),
   getProfile: () => desktopApi.getProfile(TOKEN),
@@ -175,7 +176,9 @@ test('desktopApi 全部方法与 contracts/routes.allowlist.yaml 逐条匹配且
       assert.ok(emitted.length >= 1, `方法 desktopApi.${name} 未发出任何请求`)
 
       for (const req of emitted) {
-        const pathname = req.url.split('?')[0]
+        const pathname = req.url.startsWith('http://') || req.url.startsWith('https://')
+          ? new URL(req.url).pathname
+          : req.url.split('?')[0]
         const matched = matchAllowlistRoute(appAndServerRoutes, req.method, pathname)
         assert.ok(
           matched,
@@ -211,4 +214,32 @@ test('desktopApi 全部方法与 contracts/routes.allowlist.yaml 逐条匹配且
     .map((r) => `${r.method} ${r.path}`)
     .filter((k) => !hitKeys.has(k))
   assert.deepEqual(missing, [], `以下已登记 App/Server 路由未被 desktopApi 覆盖：${missing.join(', ')}`)
+})
+
+test('setServerBaseUrl 与 probeServerMetadata 正确路由至指定服务器地址且不污染默认状态', async () => {
+  const seenUrls = []
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    seenUrls.push(String(url))
+    return {
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({ data: { display_name: '远端星语服' }, meta: {}, error: null })
+      },
+    }
+  }
+  try {
+    setServerBaseUrl('http://127.0.0.1:18117/')
+    assert.equal(getServerBaseUrl(), 'http://127.0.0.1:18117')
+    await desktopApi.getMetadata()
+    assert.equal(seenUrls[0], 'http://127.0.0.1:18117/api/server/v1/metadata')
+
+    await desktopApi.probeServerMetadata('http://192.168.1.9:17650/console/app/')
+    assert.equal(seenUrls[1], 'http://192.168.1.9:17650/api/server/v1/metadata')
+  } finally {
+    setServerBaseUrl('')
+    globalThis.fetch = origFetch
+  }
+  assert.equal(getServerBaseUrl(), '')
 })

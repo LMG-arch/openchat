@@ -1,12 +1,20 @@
 package openchat.server.android.runtime
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
+import io.ktor.server.request.httpMethod
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import java.net.URI
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -75,7 +83,8 @@ class MetadataServerModule(
     private val baseUrl: () -> String = { ServerMetadataRuntime.baseUrl },
 ) : ServerModule {
 
-    override fun install(application: io.ktor.server.application.Application) {
+    override fun install(application: Application) {
+        application.installAndroidOpenchatCors()
         application.routing {
             route(ApiVersions.SERVER_V1) {
                 get("/metadata") {
@@ -189,4 +198,50 @@ private suspend fun ApplicationCall.respondError(
         },
     )
     respondText(body, ContentType.Application.Json, HttpStatusCode.fromValue(code.httpStatus))
+}
+
+private const val ANDROID_ALLOWED_CORS_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+private const val ANDROID_ALLOWED_CORS_HEADERS =
+    "Authorization, Content-Type, X-Openchat-Api-Version, X-Openchat-Request-Id, X-Openchat-Idempotency-Key, X-Openchat-Client"
+private const val ANDROID_EXPOSED_CORS_HEADERS = "X-Openchat-Request-Id, X-Openchat-Api-Version"
+
+/**
+ * 校验浏览器请求手机内置服务器时的 CORS `Origin` 头（仅允许合法 `http://` / `https://` 源）。
+ */
+internal fun isAllowedAndroidCorsOrigin(origin: String?): Boolean {
+    if (origin.isNullOrBlank()) return false
+    if (origin.any { it == '\r' || it == '\n' || it.isWhitespace() }) return false
+    val uri = runCatching { URI(origin) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase() ?: return false
+    if (scheme != "http" && scheme != "https") return false
+    if (uri.host.isNullOrBlank()) return false
+    if (uri.rawUserInfo != null) return false
+    if (!uri.rawPath.isNullOrEmpty()) return false
+    if (uri.rawQuery != null || uri.rawFragment != null) return false
+    return true
+}
+
+/**
+ * 为手机内置服务器安装零依赖 CORS 支持，允许桌面端通过局域网地址探测并连接手机服务器。
+ */
+internal fun Application.installAndroidOpenchatCors() {
+    intercept(ApplicationCallPipeline.Plugins) {
+        val origin = call.request.headers[HttpHeaders.Origin]?.trim()
+        if (isAllowedAndroidCorsOrigin(origin) && call.response.headers[HttpHeaders.AccessControlAllowOrigin] == null) {
+            call.response.headers.append(HttpHeaders.AccessControlAllowOrigin, origin!!, safeOnly = false)
+            call.response.headers.append(HttpHeaders.Vary, HttpHeaders.Origin, safeOnly = false)
+            call.response.headers.append(HttpHeaders.AccessControlAllowMethods, ANDROID_ALLOWED_CORS_METHODS, safeOnly = false)
+            call.response.headers.append(HttpHeaders.AccessControlAllowHeaders, ANDROID_ALLOWED_CORS_HEADERS, safeOnly = false)
+            call.response.headers.append(HttpHeaders.AccessControlExposeHeaders, ANDROID_EXPOSED_CORS_HEADERS, safeOnly = false)
+            call.response.headers.append(HttpHeaders.AccessControlMaxAge, "600", safeOnly = false)
+        }
+        if (call.request.httpMethod == HttpMethod.Options) {
+            if (!call.response.isCommitted) {
+                call.respond(HttpStatusCode.NoContent)
+            }
+            finish()
+            return@intercept
+        }
+        proceed()
+    }
 }

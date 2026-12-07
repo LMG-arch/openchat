@@ -6829,3 +6829,27 @@
   - 后端 `:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test`（含新增 Agent 11 字段用例）全量 `BUILD SUCCESSFUL` 并重新打包 `openchat-server.jar`；
   - 扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18115` 隔离服实测全绿：`ok=true`、`agentPatchStatus=200`（`agentPatchedRegion="杭州"`、`agentPatchedTag="自动测试"`）、`badgeBeforeEnter="2"`、`titleBeforeEnter="(2) openchat-local"`、`bannerOnEnter` 常驻展示 `E2E乙`、点已读后 `badgeAfterMarkRead=""`、取消点赞等待 1.2s 再重赞后 `bannerAfterRelike` 再次弹出 `❤️ E2E乙 赞了你的动态`、`inboxHasActor=true`、`badgeAfterInboxMark=""`、0 页面异常；
   - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` 752 代码文件 + 前端 AST lint 清零、`CK-13` 1156 文件零命中、`CK-14` OK）。
+
+## D-A-557：桌面端 / Web 控制中心 / 安卓端双向切换与多服务器跨域互通（零契约/零迁移，2026-12-07）
+
+- **用户诉求与断点实核**：
+  1. **桌面端 ↔ 服务器控制中心互切 + 跨服务器直连**：原有桌面端（`/console/app/`）固定请求相对路径 `/api/...` 且未按服务器隔离账号与偏好；JVM 与 Android 内置服务端也缺少 CORS 响应头与 `OPTIONS` 预检支持，浏览器跨域连接手机服务器或局域网另一星语实例会被同源策略拦截；同时 Web 控制中心（`/console/`）缺少同窗口平滑切回桌面端的入口。
+  2. **安卓端客户端 ↔ 手机服务器 / 服务器列表切换断点**：① `BackHandler` 拦截了 `ServerSelection` 的返回操作导致无法直接返回 `ModeSelection`；② `ServerSelectionScreen` 与 `AccountSwitchScreen` 缺少运行模式 / 手机服务器管理入口与一键回环地址填充；③ `HomeScreen` 未展示当前所连服务器信息与直达服务器列表 / 手机服务器管理的快捷按钮，`ServerHostScreen` 在组合模式已登录状态下点「进入客户端」绕路去服务器列表而非直接回聊天首页。
+- **决定与实施（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. **服务端零外部依赖 CORS 跨域互通**：
+     - JVM 服务端新增 `server/jvm/src/main/kotlin/openchat/server/CorsPlugin.kt`（`isAllowedCorsOrigin` 仅允许无凭证、无路径参数的合法 `http://` / `https://` Origin + `Vary: Origin`，并在进入路由前响应 `OPTIONS 204` 放行全部 `X-Openchat-*`、`Authorization` 与 `Content-Type` 头），并在 `Main.kt` 的 `buildOpenchatServer` 安装；
+     - Android 内置服务器在 `server/android/src/main/kotlin/openchat/server/android/runtime/MetadataServerModule.kt` 同步安装同款零依赖 CORS（`installAndroidOpenchatCors()`），支持桌面端跨域探测及直连手机端内置服务器。
+  2. **桌面端多服务器管理、账号/偏好按服隔离与双向互切**：
+     - `web/console/public/app/ux.js`：新增 `ICONS.server`/`ICONS.console` 与 `normalizeServerUrl`、`loadSavedServers`、`saveSavedServers`、`filterAccountsByServer`、`serverScopedPrefsKey`（老数据默认归属 `local` 无损兼容）、`buildServerConsoleUrl`；
+     - `web/console/public/app/api.js`：导出 `getServerBaseUrl` / `setServerBaseUrl` / `resolveApiUrl`，全量接口与媒体流加载支持动态切换基址，新增 `desktopApi.probeServerMetadata(baseUrl)`（与 `api-contract.test.mjs` 封闭白名单一致）；
+     - `web/console/public/app/{app.js,app.css}`：新增 `openServerSwitcherModal()`（列表切换 / 探活添加 / 移除服务器）与 `switchActiveServer()`（自动停止旧轮询、释放媒体 Blob、拉取新服配置、按 `SERVER_ACTIVE_MAP_KEY` 精准恢复各服离开前最后活跃的账号或停留在干净登录页），并在登录页 `.server-pill`、左栏底部（`#btn-rail-switch-server` / `#btn-rail-open-console`）、头像快捷菜单与设置页提供服务器切换及当前服务器控制中心入口；
+     - `web/console/src/App.vue`：侧栏保留「新标签打开桌面端 ↗」并新增醒目同窗口「切换到星语桌面端」（`.quick-app-primary`），实现桌面端与服务器控制中心同窗口双向互切。
+  3. **安卓端全链路切换入口补齐**：
+     - `client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt`：在严格保留 `ServerHostPresentationWiringTest` 静态事实调用约束（`serverHostFactsFor` 1 处、`serverRunStatusFor` 2 处）的前提下，放开 `BackHandler` 从 `ServerSelection` 返回 `ModeSelection`，在 `ServerSelectionScreen` 增加模式摘要与「切换运行模式」/「手机服务器管理」/「一键填入本机服务器（`127.0.0.1:17650`）」按钮，在 `HomeScreen` 与 `AccountSwitchScreen` 展示当前服务器卡片及模式/服务器切换入口，并在 `ServerHostScreen` 已登录组合模式下提供「返回聊天首页」主按钮。
+- **验证**：
+  - 服务端 CORS 先红后绿：`CorsCrossServerTest`（4/4 PASSED）与 `AndroidMetadataCorsTest`（2/2 PASSED）；
+  - 前端多服测试先红后绿：`npm test` **15 / 15 PASS**、`npm run lint`（AST/security 8 规则清零）、`vite build` 通过；
+  - 安卓端：`ServerAndModeNavigationTest` 先红（Wiring 断言失败）后绿（3/3 PASSED），独立局部 Android 子 shell 运行 `:server:android:testDebugUnitTest`（136/136 PASSED）、`:client:android:testDebugUnitTest`（全过）与 `:app:android:assembleDebug` 全部 `BUILD SUCCESSFUL`；
+  - 重建 `dist` 并打包最新 `openchat-server.jar` 后，全量 `:server:persistence-sqlite:test`、`:server:core:test`、`:server:jvm:test` `BUILD SUCCESSFUL`；
+  - 扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18116`（服 A）↔ `18117`（服 B）隔离双服执行跨端口真实 Edge CDP E2E 全绿：`ok=true`、`xssBlocked=true`、`remoteSavedCount=0`、`remoteAuthConsoleHref="http://127.0.0.1:18117/console/"`、`remoteRailUser="远端星友"`、`remoteRailConsoleHref="http://127.0.0.1:18117/console/"`、`backLocalRailUser="E2E甲"`、`backLocalConsoleHref="/console/"`、`consoleBackHref="/console/app/"`、`returnedUser="E2E甲"`（两台隔离服均已优雅停机并清理临时目录）；
+  - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **757** 代码文件 + 前端 AST lint 清零、`CK-13` **1160** 文件零命中、`CK-14` OK）。

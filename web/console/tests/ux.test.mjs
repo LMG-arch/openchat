@@ -4,20 +4,27 @@ import assert from 'node:assert/strict'
 import {
   EMOJI_GROUPS,
   ICONS,
+  LOCAL_SERVER_KEY,
   avatarStyleFor,
   buildMomentLikeKey,
+  buildServerConsoleUrl,
   collectMomentActivityAlerts,
   deriveAgeAndZodiac,
   encodePcmToWav,
   estimateAccountStorageBytes,
+  filterAccountsByServer,
   formatDateDivider,
   formatFileSize,
   formatGenderLabel,
   hashPin,
+  loadSavedServers,
   loadUserPrefs,
+  normalizeServerUrl,
   parseWavDurationMs,
   sanitizeExternalUrl,
+  saveSavedServers,
   saveUserPrefs,
+  serverScopedPrefsKey,
 } from '../public/app/ux.js'
 
 function createMemoryStorage() {
@@ -287,4 +294,61 @@ test('collectMomentActivityAlerts 覆盖新赞告警、取消后重赞再提醒�
   assert.equal(afterRelike.unreadAlerts.length, 1, '取消点赞后重新点赞必须再次产生未读提醒')
   assert.equal(afterRelike.unreadAlerts[0].type, 'like')
   assert.equal(afterRelike.unreadAlerts[0].actorName, '小李')
+})
+
+test('多服务器地址规范化、列表持久化、账号与偏好按服务器严格隔离', () => {
+  assert.equal(LOCAL_SERVER_KEY, 'local')
+  assert.equal(normalizeServerUrl('http://127.0.0.1:18117/'), 'http://127.0.0.1:18117')
+  assert.equal(normalizeServerUrl('192.168.1.8:17650/console/app/'), 'http://192.168.1.8:17650')
+  assert.equal(normalizeServerUrl('https://chat.example.com:8443/console/'), 'https://chat.example.com:8443')
+  assert.equal(normalizeServerUrl('javascript:alert(1)'), '')
+  assert.equal(normalizeServerUrl('file:///etc/passwd'), '')
+  assert.equal(normalizeServerUrl(''), '')
+
+  assert.equal(buildServerConsoleUrl(''), '/console/')
+  assert.equal(buildServerConsoleUrl('http://127.0.0.1:18117/'), 'http://127.0.0.1:18117/console/')
+
+  const mem = createMemoryStorage()
+  const prevStorage = globalThis.localStorage
+  globalThis.localStorage = mem
+  try {
+    const initial = loadSavedServers()
+    assert.equal(initial.length, 1)
+    assert.equal(initial[0].key, 'local')
+    assert.equal(initial[0].baseUrl, '')
+
+    const saved = saveSavedServers([
+      { key: 'http://127.0.0.1:18117', name: '二号测试服', baseUrl: 'http://127.0.0.1:18117/' },
+      { key: 'http://127.0.0.1:18117', name: '重复项', baseUrl: 'http://127.0.0.1:18117' },
+      { key: 'bad', name: '非法协议', baseUrl: 'javascript:alert(1)' },
+    ])
+    assert.equal(saved[0].key, 'local')
+    assert.equal(saved.length, 2)
+    assert.equal(saved[1].baseUrl, 'http://127.0.0.1:18117')
+
+    const reloaded = loadSavedServers()
+    assert.equal(reloaded.length, 2)
+    assert.equal(reloaded[1].name, '二号测试服')
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prevStorage
+  }
+
+  const mixedAccounts = [
+    { account_id: 'acc-legacy', username: 'legacy' }, // 老数据缺省 server_key 应归属 local
+    { account_id: 'acc-local', username: 'alice', server_key: 'local' },
+    { account_id: 'acc-remote', username: 'bob', server_key: 'http://127.0.0.1:18117' },
+  ]
+  assert.deepEqual(
+    filterAccountsByServer(mixedAccounts, 'local').map((a) => a.account_id),
+    ['acc-legacy', 'acc-local'],
+  )
+  assert.deepEqual(
+    filterAccountsByServer(mixedAccounts, 'http://127.0.0.1:18117').map((a) => a.account_id),
+    ['acc-remote'],
+  )
+
+  assert.equal(serverScopedPrefsKey('acc-1', 'local'), 'acc-1')
+  assert.equal(serverScopedPrefsKey('acc-1', 'http://127.0.0.1:18117'), 'http://127.0.0.1:18117::acc-1')
+  assert.equal(serverScopedPrefsKey('', 'local'), '')
 })
