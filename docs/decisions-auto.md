@@ -6870,3 +6870,23 @@
   - 安卓端：`GatewayErrorHintTest` 先红 1 FAIL → 独立局部 Android 子 shell 运行 `:server:android:testDebugUnitTest`、`:client:android:testDebugUnitTest`（437/437 全过含 `GatewayErrorHintTest`）与 `:app:android:assembleDebug` 全部 `BUILD SUCCESSFUL`；
   - 重打包 `openchat-server.jar` 并于 `18118` 隔离实例运行扩展后的 `web/console/tests/e2e-desktop-cdp.mjs`（`360×780` 移动视口实测）全绿：`ok=true`、`mobileVerdict={"railHeight":51,"visibleRailCount":6,"maxBtnOverflow":0,"wrappedBtn":false,"switchRailHidden":true,"consoleRailHidden":true,"mobileTopVisible":true,"mobileModalOpened":true}`；
   - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1015 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **757** 代码文件 + 前端 AST lint 清零、`CK-13` **1161** 文件零命中、`CK-14` OK）。
+
+## D-A-559：修复安卓端添加公网地址后登录报无网络并加固穿透热轮换与抗限速探测（零契约/零迁移，2026-12-07）
+
+- **用户现场反馈与实证根因**：
+  1. **安卓端添加公网地址后登录报「当前无网络/网络不可用」**：服务端通过 `start-local.ps1` 启动时 `OCH_SERVER_BASE_URL` 为 `http://127.0.0.1:18080`，`GET /api/server/v1/metadata` 返回 `meta.base_url = "http://127.0.0.1:18080"`；`AppViewModel.addServer` 在用公网或局域网地址探活成功后，误用 `meta.baseUrl.ifBlank { baseUrl }` 反手将已保存的 `ServerProfile.baseUrl` 覆写回 `http://127.0.0.1:18080`，且 `AuthScreen` 未展示当前服务器 URL，`AndroidManifest.xml` 未开启 `android:usesCleartextTraffic="true"`。后续点击登录直接打向手机本机 `127.0.0.1:18080` 触发 `ConnectException` 并映射为 `UiState.Offline`。
+  2. **公网穿透地址自动失效与限速误杀**：本机无 `cloudflared` 时 `start-tunnel.ps1` 自动选用 `nokey@localhost.run`（免费匿名通道周期强制轮换域名且高峰期限速严重，日志实证 1 分钟延迟 21 秒）。旧版 `Test-PublicUrlAlive` 单次 `6s` 无重试易在限速下误判失效强杀重建，且 Worker 在获得首个 `$foundUrl` 后不再识别后续热轮换域名，未对 `localhost.run` 展示周期轮换与限速提醒。
+- **决定与实施（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. **安卓端保留实测可达基址与明文/诊断加固**：
+     - `client/android/src/main/kotlin/openchat/client/android/ui/AppViewModel.kt`：新增 `normalizeServerBaseUrl`（去空白/尾斜杠并裁剪误粘贴的 `/console/app`、`/console` 后缀），`addServer` 始终保留客户端探活成功的 `normalizedBaseUrl`（绝不以 `meta.baseUrl` 覆写）；
+     - `client/android/src/main/kotlin/openchat/client/android/data/ApiClient.kt`：新增 `formatNetworkFailure` 携带目标 `baseUrl`、底层异常链详情及针对回环拒绝/超时的中文排查指引；
+     - `client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt`：`AuthScreen` 在服务器名下方展示 `server.baseUrl`（严格保持 `ServerHostPresentationWiringTest` 静态约束）；
+     - `client/android/src/main/AndroidManifest.xml` 与 `app/android/src/main/AndroidManifest.xml`：在 `<application>` 启用 `android:usesCleartextTraffic="true"`。
+  2. **Windows 公网穿透脚本抗限速与热轮换加固**（`deploy/windows/start-tunnel.ps1`）：
+     - `Test-PublicUrlAlive` 默认超时放宽至 `12` 秒并支持 `Retries = 2`（间隔 `1.5s` 重试），避免免费通道限速误杀；
+     - Worker 读取 stdout/stderr 收敛为单一循环，持续提取新公网地址并在 `$u -ne $foundUrl` 时热更新 `tunnel.json` 与重设健康检查基线；
+     - `Show-TunnelBanner` 补充 `localhost.run` 稳定性提醒（建议同 Wi-Fi 优先填局域网地址，长期稳定外网建议配置 `cloudflared` 或自建 `relay`）；保持 UTF-8 BOM。
+- **验证**：
+  - 先红后绿：`ServerRecordGuardTest`（+2 项）、`GatewayErrorHintTest`（+1 项）先红 3 FAIL → 转绿；`tests/unit/test_windows_quickstart_scripts.py`（+1 项）先红 1 FAIL → 转绿 **9 / 9 OK**（含全 `.ps1` UTF-8 BOM 与 PS 5.1 语法校验）；
+  - 独立局部 Android 子 shell 运行 `:server:android:testDebugUnitTest`（**136 / 0**）、`:client:android:testDebugUnitTest`（**440 / 0**）、`:app:android:testDebugUnitTest` 与 `:app:android:clean :app:android:assembleDebug` 全部 `BUILD SUCCESSFUL`；新 APK（`20,350,182` 字节，SHA-256 `96833C3446D969CE2D782ACB864B15C83423744C1F7724CBD72D21CDD4D56508`）通过 `apksigner verify` 与 `aapt2 dump badging`；
+  - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1016 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **755** 代码文件 + 前端 AST lint 清零、`CK-13` **1161** 文件零命中、`CK-14` OK）。

@@ -53,4 +53,23 @@ class GatewayErrorHintTest {
             srvErr.message shouldContain "穿透"
         }
     }
+
+    @Test
+    fun `连接本机回环未监听端口失败时在 Network 错误中附带目标地址与中文连接指引`(): Unit = runBlocking {
+        val closedPort = ServerSocket(0).use { it.localPort }
+        val client = OpenchatApiClient(HttpClient(CIO))
+        val result = client.login(
+            baseUrl = "http://127.0.0.1:$closedPort",
+            request = HumanLoginRequest(
+                username = "alice",
+                password = "password123",
+                deviceId = "01950000-0000-7000-8000-000000000001",
+            ),
+        )
+        val failure = result.shouldBeInstanceOf<ApiResult.Failure>()
+        val netErr = failure.error.shouldBeInstanceOf<ApiFailure.Network>()
+        netErr.message shouldContain "127.0.0.1:$closedPort"
+        netErr.message shouldContain "无法连接"
+        netErr.message shouldContain "公网穿透"
+    }
 }

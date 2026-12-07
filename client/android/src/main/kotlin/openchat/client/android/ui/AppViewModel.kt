@@ -1032,16 +1032,19 @@ class AppViewModel(
             _state.update { it.copy(serverAction = UiState.Offline("当前无网络，无法连接服务器")) }
             return
         }
+        val normalizedBaseUrl = normalizeServerBaseUrl(baseUrl)
         val checkToken = ++serverCheckToken
         _state.update { it.copy(serverAction = UiState.Loading) }
         scope.launch {
-            when (val result = serverChecks.checkServer(baseUrl)) {
+            when (val result = serverChecks.checkServer(normalizedBaseUrl)) {
                 is ApiResult.Success -> {
                     val meta: ServerMetadata = result.value
                     val profile = ServerProfile(
                         serverId = meta.serverId,
                         displayName = displayName.ifBlank { meta.displayName },
-                        baseUrl = meta.baseUrl.ifBlank { baseUrl },
+                        // 必须保留客户端实测可达的地址（如公网穿透或局域网 IP），
+                        // 不可用服务端自报的 127.0.0.1 默认值反手覆盖（D-A-559）。
+                        baseUrl = normalizedBaseUrl.ifBlank { normalizeServerBaseUrl(meta.baseUrl) },
                     )
                     registry.addServer(profile)
                     refreshServers()
@@ -4630,4 +4633,13 @@ class AppViewModel(
         /** In-memory voice clip cache bound (D-A-343, NIT-5). */
         const val VOICE_CLIP_CACHE_LIMIT = 20
     }
+}
+
+internal fun normalizeServerBaseUrl(raw: String): String {
+    var s = raw.trim().trimEnd('/')
+    when {
+        s.endsWith("/console/app") -> s = s.removeSuffix("/console/app").trimEnd('/')
+        s.endsWith("/console") -> s = s.removeSuffix("/console").trimEnd('/')
+    }
+    return s
 }

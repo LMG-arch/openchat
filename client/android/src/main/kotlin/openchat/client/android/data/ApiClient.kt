@@ -306,7 +306,7 @@ class OpenchatApiClient(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            return ApiResult.Failure(ApiFailure.Network(failure.message ?: "network unavailable"))
+            return ApiResult.Failure(ApiFailure.Network(formatNetworkFailure(baseUrl, failure)))
         }
         if (response.status.isSuccess()) {
             return try {
@@ -738,7 +738,7 @@ class OpenchatApiClient(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            return ApiResult.Failure(ApiFailure.Network(failure.message ?: "network unavailable"))
+            return ApiResult.Failure(ApiFailure.Network(formatNetworkFailure(baseUrl, failure)))
         }
 
         if (response.status.isSuccess()) {
@@ -786,6 +786,32 @@ class OpenchatApiClient(
     }
 
     private fun join(baseUrl: String, path: String): String = baseUrl.trimEnd('/') + path
+
+    internal fun formatNetworkFailure(baseUrl: String, failure: Throwable): String {
+        val cleanBase = baseUrl.trim().trimEnd('/').ifEmpty { "(未知地址)" }
+        val chain = generateSequence(failure) { it.cause }.take(6).toList()
+        val rawDetail = chain.firstNotNullOfOrNull { it.message?.takeIf(String::isNotBlank) }
+            ?: failure::class.simpleName
+            ?: "network unavailable"
+        val lowerDetail = rawDetail.lowercase()
+        val isLoopback = cleanBase.contains("://127.0.0.1") || cleanBase.contains("://localhost")
+        val isRefused = chain.any { it is java.net.ConnectException } ||
+            lowerDetail.contains("refused") ||
+            lowerDetail.contains("econnrefused")
+        val isTimeout = chain.any {
+            it is java.net.SocketTimeoutException ||
+                (it::class.simpleName?.contains("Timeout", ignoreCase = true) == true)
+        } || lowerDetail.contains("timed out") || lowerDetail.contains("timeout")
+
+        return when {
+            isLoopback && isRefused ->
+                "无法连接 $cleanBase（$rawDetail；若为电脑服务器，请改填公网穿透地址或同一 Wi-Fi 局域网地址）"
+            isTimeout ->
+                "连接 $cleanBase 超时（$rawDetail；公网免费通道可能限速或已失效，请重试或改用局域网地址）"
+            else ->
+                "无法连接 $cleanBase（$rawDetail）"
+        }
+    }
 
     companion object {
         const val CONTRACT_VERSION = "0.1.0"
