@@ -16,6 +16,7 @@
 |---|---|---|---|
 | account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | display_name | 是 | string | 展示名（非空白，空白即 OCH-1007） |
+| username | 否 | string \| null | 登录用户名（人类账号返回注册登录名，AI 账号无登录用户名则为 null；纯可选前向兼容字段） |
 | avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067） |
 | signature | 否 | string \| null | 个性签名 |
 | bio | 否 | string \| null | 简介 |
@@ -36,6 +37,56 @@
 | visible | 是 | boolean | 对外是否显示为在线（FR-STS-002 在线可见性派生：只有 online 为 true；offline 与 invisible 对外均为 false 且不可区分） |
 | source | 是 | common.schema.json#/$defs/Source | 本次状态变更的真实调用来源（FR-STS-001「记录来源」；CFG-34 关闭时字段可空） |
 | changed_at | 是 | common.schema.json#/$defs/Timestamp | 状态变更生效时间（服务端时间，客户端不得自述） |
+
+## AgentCredentialList
+
+`account.schema.json#/$defs/AgentCredentialList` — 当前账号名下的全部 Agent 凭证脱密清单（按创建时间升序）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| items | 是 | array |  |
+
+## AgentCredentialStatus
+
+`account.schema.json#/$defs/AgentCredentialStatus` — Agent 凭证当前生命周期状态（revoked 优先于 disabled 与 expired）
+
+枚举值：active、disabled、revoked、expired
+
+## AgentCredentialView
+
+`account.schema.json#/$defs/AgentCredentialView` — 当前账号名下的 Agent 凭证脱密视图（FR-ACC-012 / FR-ACC-014 / SEC-019）：不含明文令牌与哈希摘要，仅展示元数据、状态与最近使用时间
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| credential_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| status | 是 | #/$defs/AgentCredentialStatus |  |
+| permission_set | 是 | array | 该凭证被授予的开放能力权限集合（永不含管理员能力，H08） |
+| source | 是 | common.schema.json#/$defs/Source |  |
+| expires_at | 是 | common.schema.json#/$defs/Timestamp | 凭证到期时间（规格 11 要求每份凭证必须有过期时间） |
+| last_used_at | 否 | common.schema.json#/$defs/Timestamp \| null | 最近一次凭本令牌通过校验的时间（从未调用则为 null） |
+| disabled_at | 否 | common.schema.json#/$defs/Timestamp \| null | 停用时间（未停用为 null） |
+| revoked_at | 否 | common.schema.json#/$defs/Timestamp \| null | 吊销时间（未吊销为 null） |
+| created_at | 是 | common.schema.json#/$defs/Timestamp |  |
+| updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
+
+## IssueAgentCredentialRequest
+
+`account.schema.json#/$defs/IssueAgentCredentialRequest` — 为当前登录账号签发新 Agent 凭证请求（FR-ACC-012 / 规格 11）：有效期必须显式指定（60 秒至 365 天），不得签发永不过期凭证
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| ttl_seconds | 是 | integer | 凭证有效期秒数（60 秒至 31536000 秒 / 365 天） |
+| permission_set | 否 | array | 可选自定义权限子集；缺省授予标准默认开放接口权限集（严禁含管理员能力，H08） |
+
+## IssuedAgentCredentialView
+
+`account.schema.json#/$defs/IssuedAgentCredentialView` — 新签发的 Agent 凭证响应：credential_token 明文仅在本次响应出现一次，服务端只保存 SHA-256 哈希（H23）
+
+| 字段 | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| credential | 是 | #/$defs/AgentCredentialView |  |
+| credential_token | 是 | string | 一次性明文 Bearer Token（后续列表接口永不再返回） |
 
 ## PresenceState
 

@@ -14466,4 +14466,9 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 ### D-A-551 一键启动脚本全面巡检与修复交接（2026-12-06）
 
 - **修复内容**：`deploy/windows/start-local.ps1` 新增旧 `openchat.env` 自动补缺（`Sync-EnvFileDefaults`）、端口存活分支 `$jarMtime` 热重启检测与 `java.exe` UTF-8 日志编码参数；`deploy/windows/install-service.ps1` 补齐 UTF-8 BOM 消除 PowerShell 5.1 语法报错；新增 `tests/unit/test_windows_quickstart_scripts.py`（6/6 PASS）。
-- **端到端验证**：隔离目录模拟旧版缺 4 项 `openchat.env` 实测 `start-openchat-pc.bat` 自动补齐并健康启动（200 OK）、二次启动幂等跳过、`view-openchat-logs.bat` UTF-8 中文零乱码、`stop-openchat-pc.bat` 优雅停机全过。
+- **端到端验证**：隔离目录模拟旧版缺 4 项 `openchat.env` 实测 `start-openchat-pc.bat` 自动补齐并健康启动（200 OK）、二次启动幂等跳过、`view-openchat-logs.bat` UTF-8 中文零乱码、`stop-openchat-pc.bat` 优雅停机全过；以 `1097a0d` 经 `--no-ff` 合回 `develop`，合并提交 **`eb54c72`**。
+
+### D-A-552 桌面端登录账号展示修复与设置页 Agent 凭证管理（CHG-031，2026-12-07）
+
+- **交付物**：`CHG-031` 契约/181 生成物/3 份 18 项接口文档/`credential` CLI 族 + `AccountProfileService.usernameOf` + `AgentCredentialRoutes.kt` + 桌面端全界面登录账号展示与设置页「Agent 凭证（开放接口接入）」签发/复制/列表/一键吊销 UI + 最新 `openchat-server.jar`。
+- **验证**：`AgentCredentialRoutesTest` + `AccountProfileTest` 9/9 PASSED、`npm test` 11/11、`npm run lint` 清零、`18111` 隔离服 Edge CDP 实测 `E2E_EXIT=0`（签发 43 位明文令牌调用 Agent 面 `200` → 吊销即 `401`）。

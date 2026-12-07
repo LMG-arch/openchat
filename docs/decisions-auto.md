@@ -6744,4 +6744,18 @@
   3. 补齐 `start-local.ps1` 端口存活分支的 `$jarMtime` 热重启判断；
   4. 为 `start-local.ps1` 启动 `java.exe` 增加 `-Dfile.encoding=UTF-8` / `-Dsun.stdout.encoding=UTF-8` / `-Dsun.stderr.encoding=UTF-8`；
   5. 新增 `tests/unit/test_windows_quickstart_scripts.py`（6 项守卫，动态解析 `OchRuntimeConfig.kt` 全部必填变量防止未来再次漂移）。
-- **验证**：先红 **3 FAILED / 5** → 修复后 **6 / 6 PASS**；`DeploymentMatrixTest` **5 / 5 PASSED**；隔离目录真实端到端运行 `start-openchat-pc.bat`（模拟旧 env 缺 4 项自动补齐 + 200 探活 + 幂等跳过 + `view-openchat-logs.bat` UTF-8 中文零乱码 `UTF8_CHINESE_OK=True` + `stop-openchat-pc.bat` 优雅停机）全通。
+- **验证**：先红 **3 FAILED / 5** → 修复后 **6 / 6 PASS**；`DeploymentMatrixTest` **5 / 5 PASSED**；隔离目录真实端到端运行 `start-openchat-pc.bat`（模拟旧 env 缺 4 项自动补齐 + 200 探活 + 幂等跳过 + `view-openchat-logs.bat` UTF-8 中文零乱码 `UTF8_CHINESE_OK=True` + `stop-openchat-pc.bat` 优雅停机）全通。功能提交 `1097a0d`，经 `--no-ff` 合回 `develop` 提交 **`eb54c72`**。
+
+## D-A-552：修复桌面端不显示登录账号，并按 CHG-031 补齐设置页 Agent 凭证管理（2026-12-07）
+
+- **背景与实核**：
+  1. 桌面端登录后左栏头像菜单、消息会话顶栏、通讯录身份名片、设置页资料卡与账号切换列表均未展示登录用户名 `username`，且 `AccountProfileView` 响应缺少可选 `username` 回填字段；
+  2. 服务端域层 `AgentCredentialService` 虽已完备，但此前未登记面向当前登录账号设备会话的 HTTP 凭证管理路由，导致桌面端设置页无法为外部 AI Agent 签发或吊销凭证。
+- **契约与实现（CHG-031，pure additive，版本维持 `0.1.0`）**：
+  1. **契约、文档与 CLI**：在 `contracts/schemas/account.schema.json` 为 `AccountProfileView` 追加可选 `username`（不入 `required`），新增 `AgentCredentialStatus` / `AgentCredentialView` / `AgentCredentialList` / `IssueAgentCredentialRequest` / `IssuedAgentCredentialView`；在 `routes.allowlist.yaml` 与 `openchat.app.v1.yaml` 登记 3 条仅设备会话（`auth: session`）可达的 App 面路由（`GET/POST /api/app/v1/accounts/me/agent_credentials`、`DELETE /api/app/v1/accounts/me/agent_credentials/{credential_id}`）；生成 181 个字节复现产物（151 条白名单路由、57 additive / 0 breaking）；补齐 3 份 18 项接口文档、`docs/compatibility-0.1.0.md` 1.1 节清单及 `credential list/issue/revoke` CLI 命令族（`PENDING_CLI_FAMILIES` 清零）；
+  2. **服务端**：`AccountProfileService.usernameOf` 查 `password_credential` 并在 `AccountProfileRoutes` 回填 `username`；新增 `AgentCredentialRoutes.kt` 挂载至 `Main.kt`（严格 `CallerKind.DEVICE_SESSION` 校验，Agent 凭证调 App 签发面返 `401 OCH-2001`；越权吊销他人凭证与不存在同形 `403 OCH-3001`；单号上限与非法 TTL 返 `422 OCH-1007`；吊销即时触发失效总线）；
+  3. **桌面客户端（`web/console/public/app/`）**：`loadInitialWorkspace` / `refreshNavData` 自动同步 `profile.username`；在左栏头像下与头像弹出菜单、消息列表顶栏、通讯录身份名片、设置页个人资料卡（附复制按钮）与多账号切换列表全面展示登录账号；在设置页新增「Agent 凭证（开放接口接入）」卡片，支持按有效期签发、一次性明文展示与一键复制、列表脱密查看及一键吊销。
+- **验证**：
+  - 后端：`AgentCredentialRoutesTest` 先红 2/2 → 与 `AccountProfileTest` 共 **9 / 9 PASSED**；
+  - 前端：`npm test` **11 / 11 PASS**（69 个 `desktopApi` 方法 100% 校验覆盖 64/64 App 路由）、`npm run lint`（3 文件 8 规则清零）、`vite build` + `gradle :server:jvm:jar`（已确认内嵌新 UI）；
+  - 真浏览器 E2E：隔离 `18111` 实例运行 `web/console/tests/e2e-desktop-cdp.mjs`（实测登录后左栏/消息顶栏/设置页均显示准确 `username`、点击签发生成 43 位明文令牌调用 `/api/agent/v1/accounts/me/profile` 返回 `200`、点击吊销后立刻返回 `401`、XSS 零触发、页面异常 0），**`E2E_EXIT=0`**。

@@ -2021,6 +2021,118 @@ paths:
         "429": { $ref: "#/components/responses/capacity" }
         "503": { $ref: "#/components/responses/platform" }
         "409": { $ref: "#/components/responses/conflict" }
+  /api/app/v1/accounts/me/agent_credentials:
+    get:
+      operationId: listAgentCredentials
+      tags: [account]
+      summary: 列出当前账号名下全部 Agent 凭证（CHG-031 / FG-04 / CT-04）
+      description: >-
+        返回当前设备会话所属账号的全部 Agent 凭证脱密元数据清单（不含明文令牌与哈希摘要，含状态、权限集、
+        过期时间与最近使用时间，SEC-019）。路径不带 account_id，禁止水平越权；仅设备会话可达。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/client"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 AgentCredentialList）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AgentCredentialList"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+    post:
+      operationId: issueAgentCredential
+      tags: [account]
+      summary: 为当前账号签发新 Agent 凭证（CHG-031 / FG-04 / CT-04）
+      description: >-
+        仅设备会话可达。校验单号凭证上限（CFG-30）、账号非封禁非注销及权限集合不含管理员能力（H08），
+        签发独立 Agent 凭证并在本次响应一次性返回明文 credential_token（服务端仅存 SHA-256 哈希，H23）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/account.schema.json#/$defs/IssueAgentCredentialRequest"
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载 IssuedAgentCredentialView，含一次性明文令牌）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/IssuedAgentCredentialView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
+  /api/app/v1/accounts/me/agent_credentials/{credential_id}:
+    delete:
+      operationId: revokeAgentCredential
+      tags: [account]
+      summary: 吊销当前账号名下的指定 Agent 凭证（CHG-031 / FG-04 / CT-04）
+      description: >-
+        仅设备会话可达。吊销本人账号下的指定 Agent 凭证（幂等），立刻通过失效总线断开对应 WebSocket
+        连接并停止 Webhook 投递（H07）；他人凭证与不存在同形 OCH-3001（不暴露资源存在性）。
+      security:
+        - deviceSession: []
+      parameters:
+        - $ref: "#/components/parameters/apiVersion"
+        - $ref: "#/components/parameters/requestId"
+        - $ref: "#/components/parameters/idempotencyKey"
+        - $ref: "#/components/parameters/client"
+        - name: credential_id
+          in: path
+          required: true
+          schema:
+            $ref: "../schemas/common.schema.json#/$defs/UuidV7"
+          description: 要吊销的 Agent 凭证 ID
+      responses:
+        "200":
+          description: 成功（统一三段封装，data 承载吊销后的 AgentCredentialView）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "../schemas/envelope.schema.json#/$defs/ResponseEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "../schemas/account.schema.json#/$defs/AgentCredentialView"
+        "400": { $ref: "#/components/responses/badRequest" }
+        "401": { $ref: "#/components/responses/unauthorized" }
+        "403": { $ref: "#/components/responses/forbidden" }
+        "409": { $ref: "#/components/responses/conflict" }
+        "422": { $ref: "#/components/responses/badRequest" }
+        "429": { $ref: "#/components/responses/capacity" }
+        "503": { $ref: "#/components/responses/platform" }
   /api/app/v1/accounts/deletion/confirmation:
     post:
       operationId: issueDeletionConfirmation

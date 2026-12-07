@@ -572,6 +572,26 @@ export const desktopApi = {
       token,
     })
   },
+  listAgentCredentials(token) {
+    return rawRequest('/api/app/v1/accounts/me/agent_credentials', { token })
+  },
+  issueAgentCredential(token, { ttlSeconds = 2592000, permissionSet = null } = {}) {
+    const body = { ttl_seconds: Number(ttlSeconds) }
+    if (Array.isArray(permissionSet) && permissionSet.length > 0) {
+      body.permission_set = permissionSet
+    }
+    return rawRequest('/api/app/v1/accounts/me/agent_credentials', {
+      method: 'POST',
+      token,
+      body,
+    })
+  },
+  revokeAgentCredential(token, credentialId) {
+    return rawRequest(`/api/app/v1/accounts/me/agent_credentials/${encodeURIComponent(credentialId)}`, {
+      method: 'DELETE',
+      token,
+    })
+  },
 }
 
 async function prepareImageFile(file) {

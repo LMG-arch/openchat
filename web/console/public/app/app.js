@@ -88,6 +88,8 @@ const state = {
   blocks: [],
   reports: [],
   pushTokens: [],
+  agentCredentials: [],
+  latestIssuedAgentCredential: null,
   lastSyncInfo: null,
   accountDeletion: null,
   deletionConfirmation: null,
@@ -385,6 +387,8 @@ function resetSessionWorkspaceState() {
   state.blocks = []
   state.reports = []
   state.pushTokens = []
+  state.agentCredentials = []
+  state.latestIssuedAgentCredential = null
   state.lastSyncInfo = null
   state.accountDeletion = null
   state.deletionConfirmation = null
@@ -716,8 +720,9 @@ async function loadInitialWorkspace() {
     state.relationRequests = reqPage?.items || []
     state.conversations = convPage?.items || []
     state.groups = groupPage?.items || []
-    if (profile?.display_name) {
-      acc.display_name = profile.display_name
+    if (profile?.display_name || profile?.username) {
+      if (profile.display_name) acc.display_name = profile.display_name
+      if (profile.username) acc.username = profile.username
       saveAccounts()
     }
     if (!state.selectedConvId && state.conversations.length > 0) {
@@ -834,20 +839,27 @@ async function refreshNavData(nav) {
       state.momentNextCursor = momPage?.meta?.next_cursor || null
       state.momentDraft = draft || null
     } else if (nav === 'settings') {
-      const [profile, status, blkPage, rptPage, delView, pushPage] = await Promise.all([
+      const [profile, status, blkPage, rptPage, delView, pushPage, credPage] = await Promise.all([
         desktopApi.getProfile(acc.access_token),
         desktopApi.getAccountStatus(acc.access_token),
         desktopApi.listBlocks(acc.access_token),
         desktopApi.listReports(acc.access_token).catch(() => ({ items: [] })),
         desktopApi.getAccountDeletion(acc.access_token).catch(() => null),
         desktopApi.listPushTokens(acc.access_token).catch(() => ({ items: [] })),
+        desktopApi.listAgentCredentials(acc.access_token).catch(() => ({ items: [] })),
       ])
       state.profile = profile
+      if (profile?.display_name || profile?.username) {
+        if (profile.display_name) acc.display_name = profile.display_name
+        if (profile.username) acc.username = profile.username
+        saveAccounts()
+      }
       state.accountStatus = status
       state.blocks = blkPage?.items || []
       state.reports = rptPage?.items || []
       state.accountDeletion = delView || null
       state.pushTokens = pushPage?.items || []
+      state.agentCredentials = credPage?.items || []
     }
   } catch (err) {
     handleError(err, '刷新数据失败')
@@ -954,7 +966,10 @@ function renderChatListPane() {
   return `
     <div class="list-pane" id="chat-list-pane" style="width:${listWidth}px;">
       <div class="pane-header">
-        <h2 class="pane-title">消息会话</h2>
+        <div>
+          <h2 class="pane-title">消息会话</h2>
+          ${acc ? `<div class="pane-account-meta" id="pane-current-account" title="当前登录账号">${escapeHtml(state.profile?.display_name || acc.display_name || acc.username || '当前用户')}${acc.username ? ` · @${escapeHtml(acc.username)}` : ''}</div>` : ''}
+        </div>
         <div class="row-flex">
           <button class="btn btn-primary btn-sm" id="btn-new-dm">${ICONS.plus} 私聊</button>
           <button class="btn btn-icon" id="btn-quick-plus" title="快捷菜单（建群 / 加好友 / 搜索）">${ICONS.plus}</button>
@@ -1339,6 +1354,7 @@ function renderContactsView() {
             ${renderAvatarHtml({ seed: myId, label: state.profile?.display_name || acc?.display_name || acc?.username, mediaId: state.profile?.avatar_media_id || '' })}
             <div>
               <div>昵称：<strong>${escapeHtml(state.profile?.display_name || acc?.display_name || '')}</strong></div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">登录账号：<code class="mono">${escapeHtml(state.profile?.username || acc?.username || '未设置')}</code></div>
               <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">账号 ID：<code class="mono">${escapeHtml(myId)}</code></div>
             </div>
           </div>
@@ -1739,6 +1755,22 @@ function renderSettingsView() {
       <div class="page-container">
         <div class="card">
           <div class="card-title">个人资料与头像</div>
+          <div class="account-identity-banner" id="settings-account-identity">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+              <div>
+                <span style="color:var(--text-muted);font-size:12px;">当前登录账号：</span>
+                <strong class="mono" id="settings-login-username">${escapeHtml(p.username || acc?.username || '未知')}</strong>
+              </div>
+              ${(p.username || acc?.username) ? `<button class="btn btn-sm" id="btn-copy-login-username">${ICONS.copy} 复制登录账号</button>` : ''}
+            </div>
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-top:6px;">
+              <div>
+                <span style="color:var(--text-muted);font-size:12px;">账号 ID：</span>
+                <code class="mono" style="font-size:12px;">${escapeHtml(acc?.account_id || '')}</code>
+              </div>
+              <button class="btn btn-sm" id="btn-copy-settings-acc-id">${ICONS.copy} 复制账号 ID</button>
+            </div>
+          </div>
           <div class="row-flex" style="margin-bottom:14px;">
             <div class="avatar-preview-lg" style="${avatarStyleFor(acc?.account_id || p.display_name || acc?.username)}">
               ${p.avatar_media_id ? `<img data-media-id="${escapeHtml(p.avatar_media_id)}" alt="我的头像" />` : escapeHtml(initial)}
@@ -1762,6 +1794,62 @@ function renderSettingsView() {
             <textarea id="prof-bio" rows="2" placeholder="更多说明…">${escapeHtml(p.bio || '')}</textarea>
           </div>
           <button class="btn btn-primary" id="btn-save-profile">保存资料</button>
+        </div>
+
+        <div class="card" id="settings-agent-credentials-card">
+          <div class="card-title">
+            <span>Agent 凭证（开放接口接入）</span>
+            <span style="font-size:12px;color:var(--text-muted);">共 ${(state.agentCredentials || []).length} 份（活跃 ${(state.agentCredentials || []).filter((c) => c.status === 'active').length} 份）</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6;">
+            签发独立 Bearer 凭证供外部 AI Agent 通过 <code class="mono">/api/agent/v1/*</code> 控制本账号收发消息、图片、动态与资料（仅含开放能力，永不含管理员权限）。凭证明文仅在签发时展示一次，可随时一键吊销。
+          </div>
+          <div class="row-flex" style="margin-bottom:12px;flex-wrap:wrap;">
+            <span>有效期：</span>
+            <select id="agent-cred-ttl" style="width:auto;">
+              <option value="86400">1 天（86400 秒）</option>
+              <option value="604800">7 天</option>
+              <option value="2592000" selected>30 天（推荐）</option>
+              <option value="7776000">90 天</option>
+              <option value="31536000">365 天</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="btn-issue-agent-cred">+ 签发新 Agent 凭证</button>
+            <button class="btn btn-sm" id="btn-refresh-agent-creds">${ICONS.refresh} 刷新列表</button>
+          </div>
+          ${state.latestIssuedAgentCredential ? `
+            <div class="issued-token-box" id="issued-agent-token-box">
+              <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong>新签发 Agent 凭证（仅此一次展示明文，请立即复制）</strong>
+                <div class="row-flex">
+                  <button class="btn btn-primary btn-sm" id="btn-copy-issued-agent-token">${ICONS.copy} 复制令牌</button>
+                  <button class="btn btn-sm" id="btn-hide-issued-agent-token">隐藏明文</button>
+                </div>
+              </div>
+              <div class="issued-token-value mono" id="issued-agent-token-value">${escapeHtml(state.latestIssuedAgentCredential.credential_token)}</div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">
+                请求头示例：<code class="mono">Authorization: Bearer &lt;token&gt;</code> + <code class="mono">X-Openchat-Api-Version: v1</code>（凭证 ID：<code class="mono">${escapeHtml(state.latestIssuedAgentCredential.credential?.credential_id || '')}</code>）
+              </div>
+            </div>
+          ` : ''}
+          ${(state.agentCredentials || []).length === 0 ? `<div style="color:var(--text-muted);font-size:13px;">暂未签发 Agent 凭证。点击上方「+ 签发新 Agent 凭证」即可生成。</div>` : (state.agentCredentials || []).map((c) => {
+            const active = c.status === 'active'
+            const statusText = c.status === 'active' ? '活跃' : c.status === 'revoked' ? '已吊销' : c.status === 'disabled' ? '已停用' : '已过期'
+            return `
+              <div class="push-token-row">
+                <div style="min-width:0;">
+                  <div class="row-flex" style="gap:6px;flex-wrap:wrap;">
+                    <span class="status-pill ${active ? '' : 'revoked'}">${escapeHtml(statusText)}</span>
+                    <code class="mono" style="font-size:11px;">${escapeHtml(c.credential_id)}</code>
+                    <span style="font-size:11px;color:var(--text-muted);">权限 ${(c.permission_set || []).length} 项</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
+                    签发：${formatTime(c.created_at)} · 到期：${formatTime(c.expires_at)}${c.last_used_at ? ` · 最近使用：${formatTime(c.last_used_at)}` : ' · 尚未使用'}
+                  </div>
+                </div>
+                ${active ? `<button class="btn btn-danger btn-sm btn-revoke-agent-cred" data-cred-id="${escapeHtml(c.credential_id)}">吊销</button>` : ''}
+              </div>
+            `
+          }).join('')}
         </div>
 
         <div class="card">
@@ -1808,10 +1896,10 @@ function renderSettingsView() {
 
         <div class="card">
           <div class="card-title">账号管理与切换</div>
-          <div class="row-flex" style="margin-bottom:12px;">
+          <div class="row-flex" style="margin-bottom:12px;flex-wrap:wrap;">
             ${state.accounts.map((a) => `
               <button class="btn btn-sm ${a.account_id === acc?.account_id ? 'btn-primary' : ''} btn-switch-acc" data-acc-id="${escapeHtml(a.account_id)}">
-                ${escapeHtml(a.display_name || a.username)}
+                ${escapeHtml(a.display_name || a.username)}${a.username ? ` (@${escapeHtml(a.username)})` : ''}${a.account_id === acc?.account_id ? ' · 当前' : ''}
               </button>
             `).join('')}
             <button class="btn btn-sm" id="btn-add-another-acc">+ 添加/切换新账号</button>
@@ -2010,9 +2098,18 @@ function renderLockOverlay() {
 
 function renderAvatarMenuHtml() {
   if (!state.showAvatarMenu) return ''
+  const acc = currentAccount()
+  const p = state.profile || {}
   const st = state.accountStatus?.status || 'online'
+  const loginUser = p.username || acc?.username || ''
   return `
     <div class="rail-pop-menu" id="rail-pop-menu">
+      <div class="rail-pop-account" id="rail-pop-account">
+        <div style="font-weight:700;font-size:13px;">${escapeHtml(p.display_name || acc?.display_name || loginUser || '已登录用户')}</div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">登录账号：<code class="mono">${escapeHtml(loginUser || '未知')}</code></div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-all;">ID: <code class="mono">${escapeHtml((acc?.account_id || '').slice(0, 13))}…</code></div>
+      </div>
+      <div class="ctx-divider"></div>
       <div style="font-size:12px;color:var(--text-muted);padding:4px 8px;">快捷状态切换</div>
       <button type="button" class="ctx-item btn-quick-status" data-status="online">${st === 'online' ? '✓ ' : ''}🟢 在线</button>
       <button type="button" class="ctx-item btn-quick-status" data-status="invisible">${st === 'invisible' ? '✓ ' : ''}🟣 隐身</button>
@@ -2056,10 +2153,11 @@ function render() {
       <div class="desktop-shell">
         <nav class="nav-rail">
           <div class="rail-avatar-wrap">
-            <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(acc.username)}">
+            <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(`${state.profile?.display_name || acc.display_name || ''} (@${state.profile?.username || acc.username || ''})`)}">
               ${avatarId ? `<img data-media-id="${escapeHtml(avatarId)}" alt="头像" />` : escapeHtml(initial)}
             </div>
             <span class="status-dot ${escapeHtml(st)}"></span>
+            <div class="rail-user-label" id="rail-user-label" title="${escapeHtml(state.profile?.username || acc.username || '')}">${escapeHtml(state.profile?.username || acc.username || state.profile?.display_name || acc.display_name || '')}</div>
           </div>
           <button class="rail-btn ${state.nav === 'chats' ? 'active' : ''}" data-nav="chats">
             ${ICONS.chat}<span>消息</span>
@@ -4155,6 +4253,69 @@ function bindWorkspaceEvents() {
   }
 
   if (state.nav === 'settings') {
+    const copyLoginUserBtn = document.getElementById('btn-copy-login-username')
+    if (copyLoginUserBtn) {
+      copyLoginUserBtn.onclick = () => copyText(state.profile?.username || acc.username || '', '登录账号')
+    }
+    const copySettingsAccIdBtn = document.getElementById('btn-copy-settings-acc-id')
+    if (copySettingsAccIdBtn) {
+      copySettingsAccIdBtn.onclick = () => copyText(acc.account_id || '', '账号 ID')
+    }
+    const issueCredBtn = document.getElementById('btn-issue-agent-cred')
+    if (issueCredBtn) {
+      issueCredBtn.onclick = async () => {
+        const ttlEl = document.getElementById('agent-cred-ttl')
+        const ttlSeconds = Number(ttlEl?.value || 2592000)
+        issueCredBtn.disabled = true
+        try {
+          const issued = await desktopApi.issueAgentCredential(acc.access_token, { ttlSeconds })
+          state.latestIssuedAgentCredential = issued
+          showToast('Agent 凭证已签发，请立即复制明文令牌', 'success')
+          const credPage = await desktopApi.listAgentCredentials(acc.access_token).catch(() => null)
+          if (credPage?.items) state.agentCredentials = credPage.items
+          render()
+        } catch (err) {
+          handleError(err, '签发 Agent 凭证失败')
+        } finally {
+          issueCredBtn.disabled = false
+        }
+      }
+    }
+    const refreshCredsBtn = document.getElementById('btn-refresh-agent-creds')
+    if (refreshCredsBtn) {
+      refreshCredsBtn.onclick = async () => {
+        await refreshNavData('settings')
+        showToast('Agent 凭证列表已刷新', 'info')
+      }
+    }
+    const copyIssuedBtn = document.getElementById('btn-copy-issued-agent-token')
+    if (copyIssuedBtn && state.latestIssuedAgentCredential?.credential_token) {
+      copyIssuedBtn.onclick = () => copyText(state.latestIssuedAgentCredential.credential_token, 'Agent 凭证令牌')
+    }
+    const hideIssuedBtn = document.getElementById('btn-hide-issued-agent-token')
+    if (hideIssuedBtn) {
+      hideIssuedBtn.onclick = () => {
+        state.latestIssuedAgentCredential = null
+        render()
+      }
+    }
+    document.querySelectorAll('.btn-revoke-agent-cred').forEach((btn) => {
+      btn.onclick = async () => {
+        const credId = btn.getAttribute('data-cred-id')
+        if (!credId) return
+        try {
+          await desktopApi.revokeAgentCredential(acc.access_token, credId)
+          if (state.latestIssuedAgentCredential?.credential?.credential_id === credId) {
+            state.latestIssuedAgentCredential = null
+          }
+          showToast('Agent 凭证已吊销并立即失效', 'success')
+          await refreshNavData('settings')
+        } catch (err) {
+          handleError(err, '吊销 Agent 凭证失败')
+        }
+      }
+    })
+
     const avatarBtn = document.getElementById('btn-upload-avatar')
     const avatarInput = document.getElementById('avatar-file-input')
     if (avatarBtn && avatarInput) {

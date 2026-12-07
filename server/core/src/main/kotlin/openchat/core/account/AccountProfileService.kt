@@ -46,6 +46,17 @@ class AccountProfileService(private val db: SqliteDatabase) {
         }
     }
 
+    /** 读取账号对应的登录用户名（人类账号返回注册登录名，AI 账号无密码凭证返回 null，CHG-031）。 */
+    fun usernameOf(accountId: String): String? =
+        db.connection.prepareStatement(
+            "SELECT username FROM password_credential WHERE account_id = ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) rs.getString("username") else null
+            }
+        }
+
     /**
      * 更新资料（全字段替换，未提供的字段按请求语义处理由 API 层决定）。
      * [expectedRowVersion] 非空时执行乐观并发校验：不匹配即 [ProfileVersionConflictException]。

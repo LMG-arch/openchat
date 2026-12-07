@@ -117,6 +117,9 @@ const METHOD_INVOCATIONS = {
   listPushTokens: () => desktopApi.listPushTokens(TOKEN),
   registerPushToken: () => desktopApi.registerPushToken(TOKEN, { pushToken: 'tok-xyz' }),
   revokePushToken: () => desktopApi.revokePushToken(TOKEN, UUID),
+  listAgentCredentials: () => desktopApi.listAgentCredentials(TOKEN),
+  issueAgentCredential: () => desktopApi.issueAgentCredential(TOKEN, { ttlSeconds: 86400 }),
+  revokeAgentCredential: () => desktopApi.revokeAgentCredential(TOKEN, UUID),
 }
 
 test('newUuidV7 符合 RFC 9562 UUID v7 规范', () => {

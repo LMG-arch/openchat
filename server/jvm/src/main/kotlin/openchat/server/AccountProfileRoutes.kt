@@ -74,7 +74,7 @@ private fun Route.accountProfileV1(
                 cursorCodec = OpaqueCursorCodec("account-profile".toByteArray()),
                 resultSerializer = AccountProfileView.serializer(),
             ) { caller, _ ->
-                profiles.byId(caller.accountId).toView() to { this }
+                profiles.byId(caller.accountId).toView(profiles.usernameOf(caller.accountId)) to { this }
             }
         }
 
@@ -121,7 +121,7 @@ private fun Route.accountProfileV1(
                         traceId = context.requestId,
                         now = context.now,
                     )
-                    updated.toView()
+                    updated.toView(profiles.usernameOf(context.caller.accountId))
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -144,9 +144,10 @@ private fun requireOwnedAvailableImage(media: MediaService, mediaId: String, acc
 }
 
 /** 领域资料 → 契约视图。 */
-private fun AccountProfile.toView(): AccountProfileView = AccountProfileView(
+private fun AccountProfile.toView(username: String? = null): AccountProfileView = AccountProfileView(
     accountId = accountId,
     displayName = displayName,
+    username = username,
     avatarMediaId = avatarMediaId,
     signature = signature,
     bio = bio,

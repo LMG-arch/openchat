@@ -9,8 +9,8 @@
   "counts": {
     "error_codes": 41,
     "event_types": 66,
-    "routes": 148,
-    "schema_defs": 182
+    "routes": 151,
+    "schema_defs": 187
   },
   "event_contract_version": 1,
   "prefixes": [
@@ -1650,6 +1650,39 @@
       "notes": "撤销自身账号的一个推送令牌（Agent 入口，与 App 入口同一实现）",
       "path": "/api/agent/v1/accounts/me/push_tokens/{token_id}",
       "surface": "agent"
+    },
+    {
+      "auth": "session",
+      "cli": "credential list",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": false,
+      "method": "GET",
+      "notes": "列出当前登录账号名下全部 Agent 凭证脱密清单（不含明文与哈希，含状态与最近使用时间，SEC-019）",
+      "path": "/api/app/v1/accounts/me/agent_credentials",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "credential issue",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "POST",
+      "notes": "为当前登录账号签发新 Agent 凭证（仅本次响应返回一次性明文 credential_token，校验 CFG-30 单号上限与 H08 零管理员权限）",
+      "path": "/api/app/v1/accounts/me/agent_credentials",
+      "surface": "app"
+    },
+    {
+      "auth": "session",
+      "cli": "credential revoke",
+      "ct": "CT-04",
+      "fg": "FG-04",
+      "idempotent": true,
+      "method": "DELETE",
+      "notes": "吊销当前登录账号名下的指定 Agent 凭证（幂等，立刻广播失效断 WS / 停 Webhook，他人凭证与不存在同形 OCH-3001）",
+      "path": "/api/app/v1/accounts/me/agent_credentials/{credential_id}",
+      "surface": "app"
     }
   ],
   "version": 1

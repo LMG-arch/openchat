@@ -675,6 +675,14 @@ fun buildOpenchatServer(
                 authResolver = agentAuthResolver,
                 tokens = pushTokens,
             )
+            // CHG-031（D-A-552）：账号本人经 App 设备会话管理名下 Agent 凭证（仅 session 可达）
+            agentCredentialAppV1(
+                pipeline = writePipeline,
+                rateLimiter = rateLimiter,
+                authResolver = authResolver,
+                credentials = agentCredentials,
+                maxPerAccount = config.credentialMaxPerAccount,
+            )
             // 账号自助注销双面接口（T-P6-07 / FR-STS-003 / FR-STS-004 / H15 / CT-21）：
             // 4 条能力 × App / Agent 同一实现（accountDeletionV1），路径不带 account_id（SEC-012）。
             accountDeletionAppV1(

@@ -4,6 +4,21 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-07（账号资料登录名补齐与 App 端 Agent 凭证自助签发/管理面，D-A-552）
+
+- **变更 ID**：CHG-031
+- **日期**：2026-12-07
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-552）
+- **影响 FG / CT**：FG-04；CT-04（账号资料、Agent 凭证清单、签发与吊销）
+- **变更内容**：
+  - `contracts/schemas/account.schema.json`：在 `AccountProfileView` 追加可选字段 `username`（不入 `required`，保持向前兼容）；新增 `AgentCredentialStatus`、`AgentCredentialView`、`AgentCredentialList`、`IssueAgentCredentialRequest`、`IssuedAgentCredentialView`。
+  - `contracts/routes.allowlist.yaml`、`openchat.app.v1.yaml`：按 FG-04 登记 3 条仅设备会话（`auth: session`）可达的 App 面凭证管理路由（`GET /api/app/v1/accounts/me/agent_credentials`、`POST /api/app/v1/accounts/me/agent_credentials`、`DELETE /api/app/v1/accounts/me/agent_credentials/{credential_id}`，对应 CLI `credential list` / `credential issue` / `credential revoke`）。
+- **缺陷描述**：此前 `AccountProfileView` 不返回登录用户名导致桌面端登录态缺失登录账号展示；同时 `AgentCredentialService` 域层能力虽已完备，但缺少面向账号本人的 HTTP 签发/查询/吊销路由与设置页入口，普通用户无法在桌面端为外部 AI Agent 签发或吊销绑定凭证。
+- **是否破坏性**：否（pure additive：所有新字段均未进入既有模型的 `required`，新路径全归当前登录账号设备会话面，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：新增 3 份 `docs/api/routes/*.md`，同步 `docs/api/index.md`、`docs/compatibility-0.1.0.md` 与 `credential` CLI 命令族（清偿最后一个待办命令族），新增 `AgentCredentialRoutesTest` 并升级桌面端账号展示与设置页 Agent 凭证管理 UI。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-552 记录。
+
 ## [0.1.0] - 2026-12-06（控制中心二期：7日趋势图表、群组全景、强制下线、邀请码管理与精细前端控制，D-A-543）
 
 - **变更 ID**：CHG-030
