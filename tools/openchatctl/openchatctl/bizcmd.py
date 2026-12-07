@@ -164,6 +164,8 @@ _OPTIONS: dict[str, tuple[str, str]] = {
     "--issue": ("issue", "switch"),
     "--max-uses": ("max_uses", "value"),
     "--ttl-seconds": ("ttl_seconds", "value"),
+    "--credential-id": ("credential_id", "value"),
+    "--permission": ("permission", "list"),
 }
 
 
@@ -668,6 +670,39 @@ def _build_account_push_token(parsed: dict) -> Request | None:
             idempotent=True,
         )
     return Request(method="GET", path=base)
+
+
+def _build_credential_list(parsed: dict) -> Request | None:
+    return Request(method="GET", path="/api/app/v1/accounts/me/agent_credentials")
+
+
+def _build_credential_issue(parsed: dict) -> Request | None:
+    raw_ttl = parsed.get("ttl_seconds")
+    if raw_ttl is None or not str(raw_ttl).isdigit() or int(raw_ttl) < 60:
+        print(f"openchatctl credential issue: --ttl-seconds 必须为 >= 60 的整数: {raw_ttl}", file=sys.stderr)
+        return None
+    body: dict = {"ttl_seconds": int(raw_ttl)}
+    perms = parsed.get("permission")
+    if perms:
+        body["permission_set"] = list(perms)
+    return Request(
+        method="POST",
+        path="/api/app/v1/accounts/me/agent_credentials",
+        body=body,
+        idempotent=True,
+    )
+
+
+def _build_credential_revoke(parsed: dict) -> Request | None:
+    cid = parsed.get("credential_id")
+    if not cid:
+        print("openchatctl credential revoke: 需要 --credential-id <credential_id>", file=sys.stderr)
+        return None
+    return Request(
+        method="DELETE",
+        path=f"/api/app/v1/accounts/me/agent_credentials/{_quote(cid)}",
+        idempotent=True,
+    )
 
 
 def _build_account_deletion(parsed: dict) -> Request | None:
@@ -1461,6 +1496,24 @@ SPECS: dict[str, Command] = {
         options=_COMMON | _DUAL_SURFACE | {"confirmation", "start", "cancel",
                                            "confirmation_token", "idempotency_key"},
         build=_build_account_deletion,
+    ),
+    # ---- credential 族（CHG-031）：设备会话自助管理 Agent 凭证 ----
+    "credential list": Command(
+        name="credential list", surface="app",
+        options=_COMMON,
+        build=_build_credential_list,
+    ),
+    "credential issue": Command(
+        name="credential issue", surface="app",
+        options=_COMMON | {"ttl_seconds", "permission", "idempotency_key"},
+        build=_build_credential_issue,
+        required=("ttl_seconds",),
+    ),
+    "credential revoke": Command(
+        name="credential revoke", surface="app",
+        options=_COMMON | {"credential_id", "idempotency_key"},
+        build=_build_credential_revoke,
+        required=("credential_id",),
     ),
     # ---- relation 族：申请 / 接受 / 列表 ----
     "relation request": Command(

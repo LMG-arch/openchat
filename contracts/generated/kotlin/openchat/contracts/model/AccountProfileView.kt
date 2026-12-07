@@ -17,6 +17,9 @@ data class AccountProfileView(
     /** 展示名（非空白，空白即 OCH-1007） */
     @SerialName("display_name")
     val displayName: String,
+    /** 登录用户名（人类账号返回注册登录名，AI 账号无登录用户名则为 null；纯可选前向兼容字段） */
+    @SerialName("username")
+    val username: String? = null,
     /** 头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067） */
     @SerialName("avatar_media_id")
     val avatarMediaId: String? = null,

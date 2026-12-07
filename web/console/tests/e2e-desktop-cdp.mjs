@@ -164,9 +164,9 @@ async function main() {
       const u2 = await desktopApi.register({ displayName: 'E2E乙', username: 'e2eb_${suffix}', password: 'password123' })
       const t1 = u1.device_session.access_token
       const t2 = u2.device_session.access_token
-      const req = await desktopApi.sendRelationRequest(t1, { recipientAccountId: u2.account.account_id, message: 'e2e' })
+      const req = await desktopApi.sendRelationRequest(t1, { recipientAccountId: u2.account_id, message: 'e2e' })
       await desktopApi.acceptRelationRequest(t2, req.request_id)
-      const msg = await desktopApi.sendDirectMessage(t1, { toAccountId: u2.account.account_id, content: ${JSON.stringify(xssPayload)} })
+      const msg = await desktopApi.sendDirectMessage(t1, { toAccountId: u2.account_id, content: ${JSON.stringify(xssPayload)} })
 
       const box = document.createElement('div')
       box.innerHTML = renderSafeRichText(msg.content)
@@ -175,17 +175,73 @@ async function main() {
       const scripts = box.querySelectorAll('script, img, svg, iframe').length
       const triggered = Boolean(window.__xssTriggered)
       box.remove()
-      return { msgId: msg.message_id, scripts, triggered }
+
+      // 真实通过桌面 UI 登录并验证登录账号展示与设置页 Agent 凭证签发/调用/吊销闭环
+      document.getElementById('f-user').value = 'e2ea_${suffix}'
+      document.getElementById('f-pass').value = 'password123'
+      document.getElementById('auth-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('rail-user-label')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const railUser = document.getElementById('rail-user-label')?.textContent?.trim() || ''
+      const paneAcc = document.getElementById('pane-current-account')?.textContent?.trim() || ''
+
+      document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('btn-issue-agent-cred')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const settingsUser = document.getElementById('settings-login-username')?.textContent?.trim() || ''
+      document.getElementById('btn-issue-agent-cred')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('issued-agent-token-value')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const issuedToken = document.getElementById('issued-agent-token-value')?.textContent?.trim() || ''
+      const agentRes = await fetch('/api/agent/v1/accounts/me/profile', {
+        headers: {
+          Authorization: 'Bearer ' + issuedToken,
+          'X-Openchat-Api-Version': 'v1',
+        },
+      })
+      const agentStatus = agentRes.status
+      document.querySelector('.btn-revoke-agent-cred')?.click()
+      await new Promise((r) => setTimeout(r, 600))
+      const afterRevokeRes = await fetch('/api/agent/v1/accounts/me/profile', {
+        headers: {
+          Authorization: 'Bearer ' + issuedToken,
+          'X-Openchat-Api-Version': 'v1',
+        },
+      })
+      return {
+        msgId: msg.message_id,
+        scripts,
+        triggered,
+        expectedUser: 'e2ea_${suffix}',
+        railUser,
+        paneAcc,
+        settingsUser,
+        issuedTokenLen: issuedToken.length,
+        agentStatus,
+        afterRevokeStatus: afterRevokeRes.status,
+      }
     })()`)
 
     assert.ok(verdict.msgId, '端到端发送消息失败')
     assert.equal(verdict.scripts, 0, '真实浏览器 DOM 中不得产生 script/img/svg/iframe 节点')
     assert.equal(verdict.triggered, false, '真实浏览器中不得触发 XSS 脚本执行')
+    assert.equal(verdict.railUser, verdict.expectedUser, '左栏头像下方必须显示当前登录用户名')
+    assert.ok(verdict.paneAcc.includes(verdict.expectedUser), '消息列表顶栏必须显示当前登录用户名')
+    assert.equal(verdict.settingsUser, verdict.expectedUser, '设置页必须显示当前登录用户名')
+    assert.ok(verdict.issuedTokenLen >= 16, '设置页点击签发必须展示一次性 Agent 凭证明文')
+    assert.equal(verdict.agentStatus, 200, '设置页签发的 Agent 凭证必须可立即调用 /api/agent/v1/*')
+    assert.equal(verdict.afterRevokeStatus, 401, '设置页点击吊销后 Agent 凭证必须立即失效')
 
     const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
     assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)
 
-    console.log(JSON.stringify({ ok: true, url: appUrl, messageId: verdict.msgId, xssBlocked: true }))
+    console.log(JSON.stringify({ ok: true, url: appUrl, ...verdict, xssBlocked: true }))
   } finally {
     try { ws?.close() } catch {}
     try { proc.kill() } catch {}

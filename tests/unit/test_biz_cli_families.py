@@ -296,6 +296,9 @@ CASES: dict[str, list[tuple[str, list[str], int]]] = {
         "--server-id", "srv-1", "--idempotency-key", IDEMPOTENCY], 1)],
     "relay endpoint show": [("show", [], 1)],
     "relay deregister": [("deregister", ["--idempotency-key", IDEMPOTENCY], 1)],
+    "credential list": [("list", [], 1)],
+    "credential issue": [("issue", ["--ttl-seconds", "86400", "--idempotency-key", IDEMPOTENCY], 1)],
+    "credential revoke": [("revoke", ["--credential-id", PUSH_ID, "--idempotency-key", IDEMPOTENCY], 1)],
 }
 
 
@@ -322,7 +325,7 @@ class RegistryCoverageTest(unittest.TestCase):
     def test_the_ten_delivered_families_are_all_present(self):
         families = {name.split(" ")[0] for name in CASES}
         self.assertEqual({
-            "auth", "agent", "account", "relation", "group", "media", "moment",
+            "auth", "agent", "account", "credential", "relation", "group", "media", "moment",
             "moderation", "admin", "relay",
         }, families)
 

@@ -1416,3 +1416,34 @@ routes:
     idempotent: true
     auth: agent_credential
     notes: 撤销自身账号的一个推送令牌（Agent 入口，与 App 入口同一实现）
+
+  # CHG-031（D-A-552）：账号本人经 App 设备会话管理名下 Agent 凭证（FR-ACC-012 / FR-ACC-014 / SEC-019 / H05-H08）。
+  # 严格限定仅设备会话（auth: session）可达，禁止 Agent 凭证自我无限签发或互相吊销；
+  # 路径不带 account_id，天然杜绝水平越权；明文令牌只在签发响应返回一次，服务端只存 SHA-256 哈希（H23）。
+  - method: GET
+    path: /api/app/v1/accounts/me/agent_credentials
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: credential list
+    idempotent: false
+    auth: session
+    notes: 列出当前登录账号名下全部 Agent 凭证脱密清单（不含明文与哈希，含状态与最近使用时间，SEC-019）
+  - method: POST
+    path: /api/app/v1/accounts/me/agent_credentials
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: credential issue
+    idempotent: true
+    auth: session
+    notes: 为当前登录账号签发新 Agent 凭证（仅本次响应返回一次性明文 credential_token，校验 CFG-30 单号上限与 H08 零管理员权限）
+  - method: DELETE
+    path: /api/app/v1/accounts/me/agent_credentials/{credential_id}
+    surface: app
+    fg: FG-04
+    ct: CT-04
+    cli: credential revoke
+    idempotent: true
+    auth: session
+    notes: 吊销当前登录账号名下的指定 Agent 凭证（幂等，立刻广播失效断 WS / 停 Webhook，他人凭证与不存在同形 OCH-3001）

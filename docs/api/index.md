@@ -100,6 +100,16 @@ WebSocket 实时通道 `/ws/agent/v1` 不在 OpenAPI 路径内，其握手 / 心
 登记明确 `OCH-4001` 拒绝而不静默迁移归属。撤销保留行可追溯（`revoked_at` 非空），零新增事件、零新增错误码
 （KI-011 清偿，D-A-203）。
 
+### Agent 凭证自助管理（FG-04 / CT-04 / CHG-031）
+
+| 动作 | App 面（仅设备会话） |
+|---|---|
+| 列出自身 Agent 凭证 | [GET /accounts/me/agent_credentials](routes/get-api-app-v1-accounts-me-agent_credentials.md) |
+| 签发新 Agent 凭证 | [POST /accounts/me/agent_credentials](routes/post-api-app-v1-accounts-me-agent_credentials.md) |
+| 吊销指定 Agent 凭证 | [DELETE /accounts/me/agent_credentials/{credential_id}](routes/delete-api-app-v1-accounts-me-agent_credentials-credential_id.md) |
+
+严格限定仅设备会话（`auth: session`）可达，禁止 Agent 凭证自我签发或越权吊销他人凭证（SEC-019 / H05—H08）。明文令牌仅在签发响应返回一次，服务端只保存 SHA-256 哈希；吊销后立刻广播失效事件断开 WebSocket 并停止 Webhook（H07）。
+
 ### 账号状态（FG-05 / CT-05 / CT-21）
 
 | 动作 | App 面 | Agent 面 |

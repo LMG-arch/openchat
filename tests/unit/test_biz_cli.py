@@ -476,14 +476,17 @@ class CliWiringCheckTest(unittest.TestCase):
         self.assertIn("conversation unsupported_subcommand", problems[0])
 
     def test_pending_families_are_reported_not_failed(self):
-        # KI-014 清偿后 11 族全部实现，只剩 credential 族仍无 allowlist 行：
-        # 待实现族的语义保留（未来新增行仍「报告而非失败」），判据不删除
-        pending, problems = ck_checks.check_cli_wiring(
-            self._baseline("credential issue"))
-        self.assertEqual({"credential issue"}, pending)
+        # CHG-031 后 credential 族也已清偿实现，所有已登记族均已交付；
+        # 仍通过 patch 验证「待实现族报告而非失败」语义未被破坏
+        from unittest import mock
+        with mock.patch.object(ck_checks, "PENDING_CLI_FAMILIES", frozenset({"future_family"})):
+            pending, problems = ck_checks.check_cli_wiring(
+                self._baseline("future_family probe"))
+        self.assertEqual({"future_family probe"}, pending)
         self.assertEqual([], problems)
         self.assertNotIn("group", ck_checks.PENDING_CLI_FAMILIES)
         self.assertNotIn("moment", ck_checks.PENDING_CLI_FAMILIES)
+        self.assertNotIn("credential", ck_checks.PENDING_CLI_FAMILIES)
 
     def test_unknown_family_is_a_failure_not_silently_ignored(self):
         pending, problems = ck_checks.check_cli_wiring(self._baseline("teleport beam"))

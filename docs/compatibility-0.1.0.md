@@ -41,8 +41,9 @@
 | **CHG-028** | 2026-12-05 | +2（135 → 137） | `RelationRequestList`；`RelationRequestView` 追加可选 `requester_display_name` / `recipient_display_name` | 145 | App / Agent 双面对等查询待处理好友申请列表（`GET /api/{app,agent}/v1/relations/requests`） |
 | **CHG-029** | 2026-12-06 | +5（137 → 142） | `ClientDisplayConfig`（挂为 `ServerMetadata` 可选 `client_config`）与 `admin-control.schema.json` 11 个管理面模型 | 160 | 服务器全景控制中心一期（仪表盘、前端展示实时控制、脱密账号概览、审计日志，仅 `/api/admin/v1` 管理员令牌可达） |
 | **CHG-030** | 2026-12-06 | +6（142 → 148） | `ClientFontSize`、`ClientDisplayConfig` +10 可选控制项、`AdminDailyTrendPoint`（`daily_trends` 可选）及群组/会话强制下线/邀请码管理模型 | 176 | 服务器控制中心二期深化（7 日趋势、群组全景、账号会话与凭证强管、邀请码签发吊销及 10 项精细前端实时控制） |
+| **CHG-031** | 2026-12-07 | +3（148 → 151） | `AccountProfileView` 追加可选 `username`；新增 `AgentCredentialStatus`、`AgentCredentialView`、`AgentCredentialList`、`IssueAgentCredentialRequest`、`IssuedAgentCredentialView` | 181 | 账号资料登录名补齐与 App 端设备会话自助管理名下 Agent 凭证（列表/签发/一键吊销，`credential` CLI 命令族清偿） |
 
-- **当前实测规模**：白名单路由 **148** 条、共享 Schema Def **182** 个、契约生成物 **176** 个、错误码 **41** 个（零新增）、事件类型 **66** 类（零新增）；`CK-12 contract diff` 报告 48 项 additive 增量、0 破坏性变更。
+- **当前实测规模**：白名单路由 **151** 条、共享 Schema Def **187** 个、契约生成物 **181** 个、错误码 **41** 个（零新增）、事件类型 **66** 类（零新增）；`CK-12 contract diff` 报告 57 项 additive 增量、0 破坏性变更。
 - **防漂移守卫**：`tests/unit/test_final_release_docs.py` 的 `test_post_baseline_additive_changes_are_disclosed` 机械核对 `contracts/CHANGELOG.md` 中自 `CHG-028` 起全部基线后变更必须登记于本节。
 
 ## 2. 数据与备份兼容
