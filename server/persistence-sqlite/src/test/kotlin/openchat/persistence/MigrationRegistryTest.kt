@@ -14,8 +14,8 @@ class MigrationRegistryTest {
     @Test
     fun `embedded registry holds thirty-five contiguous migrations with hex checksums`() {
         val registry = MigrationRegistry.embedded()
-        registry.migrations shouldHaveSize 37
-        registry.latestVersion shouldBeEqual 37
+        registry.migrations shouldHaveSize 38
+        registry.latestVersion shouldBeEqual 38
         registry.migrations.forEachIndexed { index, migration ->
             migration.version shouldBeEqual index + 1
             migration.checksum shouldMatch Regex("^[0-9a-f]{64}$")

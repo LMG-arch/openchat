@@ -11,7 +11,7 @@
 | 契约版本 | 0.1.0 | `contracts/version.yaml` |
 | 事件契约版本 | 1 | `contracts/version.yaml` |
 | API 主版本 | v1（`/api/app/v1`、`/api/agent/v1`） | 路径与 `X-Openchat-Api-Version` 头 |
-| 数据库迁移版本 | 37（M001—M037 连续） | `server/persistence-sqlite/src/main/resources/migrations/MANIFEST.txt` |
+| 数据库迁移版本 | 38（M001—M038 连续） | `server/persistence-sqlite/src/main/resources/migrations/MANIFEST.txt` |
 | 备份包格式版本 | 1 | `server/backup/.../BackupModels.kt`（`FORMAT_VERSION`） |
 | 中继控制面版本 | 0.1.0 | `relay/server/.../RelayControlPlane.kt` |
 | Android 客户端 | 缺席（B-002，见 `docs/known-issues.md` KI-001） | 无发布物 |
@@ -44,15 +44,16 @@
 | **CHG-031** | 2026-12-07 | +3（148 → 151） | `AccountProfileView` 追加可选 `username`；新增 `AgentCredentialStatus`、`AgentCredentialView`、`AgentCredentialList`、`IssueAgentCredentialRequest`、`IssuedAgentCredentialView` | 181 | 账号资料登录名补齐与 App 端设备会话自助管理名下 Agent 凭证（列表/签发/一键吊销，`credential` CLI 命令族清偿） |
 | **CHG-032** | 2026-12-07 | 0（151 → 151） | 新增 `MomentLikerView`；`MomentView` 追加可选 `author_display_name` / `like_count` / `liked_by_me` / `likes` / `comments`；`MomentCommentView` 追加可选 `author_display_name` | 182 | 空间动态流/详情/个人空间直接下发持久化点赞人清单、本人已赞态与未删除活跃评论列表，解决切号/刷新丢失互动与缺少点赞人显示问题 |
 | **CHG-033** | 2026-12-07 | 0（151 → 151） | `AccountProfileView` / `AdminAccountSummary` 追加可选 `account_no`；`RelationRequestView` 追加可选 `requester_account_no` / `recipient_account_no`；`RelationView` 追加可选 `other_account_no` / `other_username` / `other_avatar_media_id` / `other_signature` / `other_bio` / `other_online` | 182 | 补齐从 `01` 递增的账号展示短号（底层主键仍为 UUID v7）与好友完整资料详情视图，支撑桌面端短号展示、好友详情查看与直跳对话 |
+| **CHG-034** | 2026-12-07 | 0（151 → 151） | 新增 `Gender` 枚举；`AccountProfileView` / `UpdateAccountProfileRequest` / `RelationView` 追加可选个人主页背景与社交资料 7 字段（`cover_media_id` / `gender` / `birthday` / `region` / `occupation` / `website` / `tags` 及 `other_*`） | 183 | 支撑个人主页与设置页彻底解耦、主页背景封面图与出生日期/性别/地区/职业/标签/网站持久化及好友主页完整展示 |
 
-- **当前实测规模**：白名单路由 **151** 条、共享 Schema Def **188** 个、契约生成物 **182** 个、错误码 **41** 个（零新增）、事件类型 **66** 类（零新增）；`CK-12 contract diff` 报告 73 项 additive 增量、0 破坏性变更。
+- **当前实测规模**：白名单路由 **151** 条、共享 Schema Def **189** 个、契约生成物 **183** 个、错误码 **41** 个（零新增）、事件类型 **66** 类（零新增）；`CK-12 contract diff` 报告 95 项 additive 增量、0 破坏性变更。
 - **防漂移守卫**：`tests/unit/test_final_release_docs.py` 的 `test_post_baseline_additive_changes_are_disclosed` 机械核对 `contracts/CHANGELOG.md` 中自 `CHG-028` 起全部基线后变更必须登记于本节。
 
 ## 2. 数据与备份兼容
 
 | 场景 | 规则 | 失败行为 |
 |---|---|---|
-| 旧库 + 新程序 | 启动时由 `MigrationRegistry` 单调前进迁移（M001—M037，清单 sha256 校验） | 迁移失败整体回滚并拒绝启动（`OCH-7002`），不留半迁移状态 |
+| 旧库 + 新程序 | 启动时由 `MigrationRegistry` 单调前进迁移（M001—M038，清单 sha256 校验） | 迁移失败整体回滚并拒绝启动（`OCH-7002`），不留半迁移状态 |
 | 新库 + 旧程序（降级运行） | **禁止** | 启动即拒绝，提示升级程序 |
 | 备份包 `schema_version` 低于程序 | 允许；恢复后打开时自动前进迁移 | — |
 | 备份包 `schema_version` 高于程序 | **拒绝**，提示先升级程序 | 数据根零改动 |

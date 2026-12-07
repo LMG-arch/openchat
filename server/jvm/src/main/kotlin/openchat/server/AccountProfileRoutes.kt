@@ -1,16 +1,23 @@
 package openchat.server
 
+import io.ktor.server.request.receiveText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.route
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import openchat.contracts.ApiVersions
+import openchat.contracts.OpenchatJson
 import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.AccountProfileView
+import openchat.contracts.model.Gender as ContractGender
 import openchat.contracts.model.Source as ContractSource
 import openchat.contracts.model.UpdateAccountProfileRequest
 import openchat.core.account.AccountProfile
 import openchat.core.account.AccountProfileService
+import openchat.core.account.ProfileFieldPatch
 import openchat.core.infra.CallerAuthResolver
 import openchat.core.infra.RateLimiter
 import openchat.core.infra.WritePipeline
@@ -84,31 +91,67 @@ private fun Route.accountProfileV1(
         // ---- PATCH /accounts/me/profile：更新自身资料 ----
         patch("/accounts/me/profile") {
             try {
-                val body = parseJsonBody(call, UpdateAccountProfileRequest.serializer())
+                val rawText = try {
+                    call.receiveText()
+                } catch (_: Exception) {
+                    throw RouteInputException("请求体缺失或不可读", OchErrorCode.OCH_1001)
+                }
+                if (rawText.isBlank()) {
+                    throw RouteInputException("请求体缺失（必填 JSON 对象）", OchErrorCode.OCH_1001)
+                }
+                val (body, rawObj) = try {
+                    OpenchatJson.decodeFromString(UpdateAccountProfileRequest.serializer(), rawText) to
+                        OpenchatJson.parseToJsonElement(rawText).jsonObject
+                } catch (exc: SerializationException) {
+                    throw RouteInputException("请求体 JSON 字段或格式非法: ${exc.message}", OchErrorCode.OCH_1007)
+                } catch (exc: IllegalArgumentException) {
+                    throw RouteInputException("请求体必须为 JSON 对象: ${exc.message}", OchErrorCode.OCH_1007)
+                }
+
+                fun <T> patchIfPresent(key: String, value: T?): ProfileFieldPatch<T> =
+                    if (rawObj.containsKey(key)) ProfileFieldPatch.Set(value) else ProfileFieldPatch.Unchanged
+
                 call.executeStandardWrite(
                     pipeline = pipeline,
                     rateLimiter = rateLimiter,
                     endpoint = "PATCH $apiPath/accounts/me/profile",
                     pathVersion = PROFILE_API_VERSION,
-                    paramFields = buildList {
-                        add("display_name")
-                        add("avatar_media_id")
-                        add("signature")
-                        add("bio")
-                        add("expected_row_version")
-                    },
+                    paramFields = listOf(
+                        "display_name",
+                        "avatar_media_id",
+                        "signature",
+                        "bio",
+                        "cover_media_id",
+                        "gender",
+                        "birthday",
+                        "region",
+                        "occupation",
+                        "website",
+                        "tags",
+                        "expected_row_version",
+                    ),
                     paramsDigestSeed = "profile:" + listOf(
                         body.displayName ?: "\u0000",
-                        body.avatarMediaId ?: "\u0000",
-                        body.signature ?: "\u0000",
-                        body.bio ?: "\u0000",
+                        if (rawObj.containsKey("avatar_media_id")) body.avatarMediaId ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("signature")) body.signature ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("bio")) body.bio ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("cover_media_id")) body.coverMediaId ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("gender")) body.gender?.name ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("birthday")) body.birthday ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("region")) body.region ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("occupation")) body.occupation ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("website")) body.website ?: "<null>" else "\u0000",
+                        if (rawObj.containsKey("tags")) body.tags?.joinToString(",") ?: "<null>" else "\u0000",
                         body.expectedRowVersion?.toString() ?: "\u0000",
                     ).joinToString("|"),
                     resultSerializer = AccountProfileView.serializer(),
                 ) { context ->
-                    // 头像引用守卫（同形拒绝不暴露存在性）：必须本人自有 + 已受理 + 图片
+                    // 头像与封面图引用守卫（同形拒绝不暴露存在性）：必须本人自有 + 已受理 + 图片
                     body.avatarMediaId?.let { mediaId ->
                         requireOwnedAvailableImage(media, mediaId, context.caller.accountId)
+                    }
+                    body.coverMediaId?.let { coverId ->
+                        requireOwnedAvailableImage(media, coverId, context.caller.accountId)
                     }
                     val updated = profiles.updateInWrite(
                         connection = context.connection,
@@ -123,6 +166,16 @@ private fun Route.accountProfileV1(
                         writeServerSeq = context.serverSeq,
                         traceId = context.requestId,
                         now = context.now,
+                        avatarPatch = patchIfPresent("avatar_media_id", body.avatarMediaId),
+                        signaturePatch = patchIfPresent("signature", body.signature),
+                        bioPatch = patchIfPresent("bio", body.bio),
+                        coverMediaPatch = patchIfPresent("cover_media_id", body.coverMediaId),
+                        genderPatch = patchIfPresent("gender", body.gender?.name?.lowercase()),
+                        birthdayPatch = patchIfPresent("birthday", body.birthday),
+                        regionPatch = patchIfPresent("region", body.region),
+                        occupationPatch = patchIfPresent("occupation", body.occupation),
+                        websitePatch = patchIfPresent("website", body.website),
+                        tagsPatch = patchIfPresent("tags", body.tags),
                     )
                     updated.toView(
                         username = profiles.usernameOf(context.caller.accountId),
@@ -161,6 +214,13 @@ private fun AccountProfile.toView(
     avatarMediaId = avatarMediaId,
     signature = signature,
     bio = bio,
+    coverMediaId = coverMediaId,
+    gender = gender?.let { raw -> ContractGender.entries.firstOrNull { it.name.lowercase() == raw } },
+    birthday = birthday,
+    region = region,
+    occupation = occupation,
+    website = website,
+    tags = tags,
     profileVersion = profileVersion,
     source = ContractSource.entries.firstOrNull { it.name.lowercase() == source }
         ?: throw RouteInputException("source 取值非法（契约登记枚举）: $source", OchErrorCode.OCH_1007),

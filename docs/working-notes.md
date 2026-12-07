@@ -14482,3 +14482,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **交付物**：`CHG-033` 契约增量（182 生成物 / 73 additive / 0 breaking）+ `AccountProfileService` 递增短号（`01` 起，基于 SQLite `account.rowid` 零迁移，底层主键维持 UUID v7）与 `publicOnlineOf` + `MediaService.readableAsFriendAvatar` + `RelationRoutes` 短号加好友与完整好友详情下发 + `FriendDetailAndAccountNoTest` + 桌面端左栏头像下显示昵称、全界面短号、好友详情资料弹窗与通讯录直跳对话页 + 最新 `openchat-server.jar`。
 - **验证**：后端 25/25 PASSED；前端 `npm test` 11/11、`npm run lint` 清零、`vite build` 通过；`18113` 隔离服三账号 Edge CDP 实测全绿（`railUser="E2E甲"`、`settingsAccountNo="01"`、`fdAccountNo="02"`、`modalHiddenOnDirectJump=true`、`directJumpTitle="E2E丙"`、`directFirstMsgRendered=true`）。
+
+### D-A-555 个人主页与系统设置分离、社交资料扩展与好友封面主页（CHG-034 / M038，2026-12-07）
+
+- **交付物**：
+  - `CHG-034` 契约增量（`account.schema.json`、`relation.schema.json`，183 生成物 / 151 路由 / 189 schema def / 95 additive / 0 breaking）+ `M038_account_profile_social_fields.sql`（升级基线至 `38`，同步 `docs/compatibility-0.1.0.md`、`docs/upgrade-and-backup-guide.md`、`docs/data/schema.md` 与 `docs/privacy-exemptions.json`）；
+  - 后端 `AccountProfileService`（`ProfileFieldPatch<T>` 与日期/外链/标签校验、`OCH-1007`）、`MediaService.readableAsFriendAvatar`（头像与封面扩展）、`AccountProfileRoutes`、`RelationRoutes` 与 `ProfileSocialFieldsTest`；
+  - 桌面端 `web/console/public/app/{ux.js,api.js,app.js,app.css}` 新增独立社交型「个人主页」（封面英雄区、出生日期与自动年龄/星座、兴趣标签、相册墙、个人动态流）、编辑资料弹窗（含封面上传与恢复默认）、封面式好友主页弹窗复用，以及重构后的 6 分类纯「设置」中心（彻底移除资料表单与事件判空保护）；
+  - 重新打包最新 `openchat-server.jar` 并更新 `web/console/tests/{ux.test.mjs,xss.test.mjs,e2e-desktop-cdp.mjs}`。
+- **验证与交接**：前端 `npm test` 12/12、`npm run lint`（8 AST/安全规则清零）、`vite build` 通过；全量 JVM 模块测试（`:server:persistence-sqlite:test` 71/71、`:server:core:test`、`:server:jvm:test`）`BUILD SUCCESSFUL`；同步清零失效豁免行 154 及历史接口文档/机器人指南 7 项守卫债务（`docs/api/index.md` 与操作基线对齐 `151`、3 份 `*agent_credentials*.md` 第 10/15 项文案规范、`docs/agent-bot-guide.md` 改用 `BOT_*` 示例变量并修正 `OCH-1006` 为 `415`）；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、`CK-08` 752 文件 + 前端 AST lint、`CK-13` 1156 文件零命中）；`18114` 隔离服真实 Edge CDP 实测全绿（`settingsProfileFormRemoved=true`、`homeZodiac="27岁 · 射手座"`、`peerZodiac="27岁 · 射手座"`、`ok=true`）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

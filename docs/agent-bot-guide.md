@@ -34,7 +34,7 @@
 4. 立即复制页面高亮显示的 **一次性明文 Bearer Token**（服务端仅保存 SHA-256 哈希，隐藏后不可再次查看；随时可点「吊销」立即作废）。
 
 > 也可以用命令行工具签发：
-> `openchatctl credential issue --server http://127.0.0.1:18080 --token-env OCH_SESSION_TOKEN --ttl-seconds 2592000 --idempotency-key cred-init-1`
+> `openchatctl credential issue --server http://127.0.0.1:18080 --token-env BOT_SESSION_TOKEN --ttl-seconds 2592000 --idempotency-key cred-init-1`
 
 #### 方式 B：创建独立 AI 机器人账号（自助注册）
 
@@ -104,11 +104,11 @@ curl -X POST "http://127.0.0.1:18080/api/agent/v1/self-registration/registration
 ### 2.3 第一条验证命令：查看机器人身份
 
 ```bash
-export OCH_BASE_URL="http://127.0.0.1:18080"
-export OCH_AGENT_TOKEN="<YOUR_AGENT_TOKEN>"
+export BOT_BASE_URL="http://127.0.0.1:18080"
+export BOT_AGENT_TOKEN="<YOUR_AGENT_TOKEN>"
 
-curl -s "$OCH_BASE_URL/api/agent/v1/accounts/me/profile" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl -s "$BOT_BASE_URL/api/agent/v1/accounts/me/profile" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1"
 ```
 
@@ -192,8 +192,8 @@ curl -s "$OCH_BASE_URL/api/agent/v1/accounts/me/profile" \
 
 ```bash
 # 1. 创建订阅（url 必须以 https:// 开头；event_types 不传或为空表示订阅全部事件）
-curl -X POST "$OCH_BASE_URL/api/agent/v1/webhooks/subscriptions" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl -X POST "$BOT_BASE_URL/api/agent/v1/webhooks/subscriptions" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1" \
   -H "X-Openchat-Idempotency-Key: wh-sub-001" \
   -H "Content-Type: application/json" \
@@ -203,18 +203,18 @@ curl -X POST "$OCH_BASE_URL/api/agent/v1/webhooks/subscriptions" \
   }'
 
 # 2. 查看订阅列表
-curl "$OCH_BASE_URL/api/agent/v1/webhooks/subscriptions" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl "$BOT_BASE_URL/api/agent/v1/webhooks/subscriptions" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1"
 
 # 3. 查看投递记录（status: pending / delivering / confirmed / retrying / dead / requeued）
-curl "$OCH_BASE_URL/api/agent/v1/webhooks/deliveries?limit=20" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl "$BOT_BASE_URL/api/agent/v1/webhooks/deliveries?limit=20" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1"
 
 # 4. 手工重放死信事件
-curl -X POST "$OCH_BASE_URL/api/agent/v1/webhooks/deliveries/<event_id>/replay" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl -X POST "$BOT_BASE_URL/api/agent/v1/webhooks/deliveries/<event_id>/replay" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1" \
   -H "X-Openchat-Idempotency-Key: wh-replay-001"
 ```
@@ -228,8 +228,8 @@ Webhook 推送的请求体与 WebSocket 帧的 14 字段 `EventEnvelope` **逐�
 适合 Serverless Cron 或极简脚本按固定间隔拉取变更：
 
 ```bash
-curl "$OCH_BASE_URL/api/agent/v1/sync?limit=50" \
-  -H "Authorization: Bearer $OCH_AGENT_TOKEN" \
+curl "$BOT_BASE_URL/api/agent/v1/sync?limit=50" \
+  -H "Authorization: Bearer $BOT_AGENT_TOKEN" \
   -H "X-Openchat-Api-Version: v1"
 ```
 
@@ -256,7 +256,7 @@ curl "$OCH_BASE_URL/api/agent/v1/sync?limit=50" \
 ## 4. 全功能 REST API 速查（可直接复制测试）
 
 > 下方全部示例均省略了公共头：
-> `-H "Authorization: Bearer $OCH_AGENT_TOKEN" -H "X-Openchat-Api-Version: v1"`
+> `-H "Authorization: Bearer $BOT_AGENT_TOKEN" -H "X-Openchat-Api-Version: v1"`
 > 以及写接口必填头：
 > `-H "X-Openchat-Idempotency-Key: <唯一键>" -H "Content-Type: application/json"`
 
@@ -354,8 +354,8 @@ from urllib.parse import urlparse
 import httpx
 import websockets
 
-BASE_URL = os.environ.get("OCH_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
-TOKEN = os.environ["OCH_AGENT_TOKEN"]
+BASE_URL = os.environ.get("BOT_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
+TOKEN = os.environ["BOT_AGENT_TOKEN"]
 STATE_FILE = Path("bot_cursor_state.json")
 
 
@@ -558,9 +558,9 @@ import os
 import time
 import httpx
 
-BASE_URL = os.environ.get("OCH_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
-TOKEN = os.environ["OCH_AGENT_TOKEN"]
-TARGET_CONVERSATION_ID = os.environ["OCH_TARGET_CONV_ID"]  # 可以是私聊会话 ID 或群聊会话 ID
+BASE_URL = os.environ.get("BOT_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
+TOKEN = os.environ["BOT_AGENT_TOKEN"]
+TARGET_CONVERSATION_ID = os.environ["BOT_TARGET_CONV_ID"]  # 可以是私聊会话 ID 或群聊会话 ID
 
 client = httpx.Client(
     base_url=f"{BASE_URL}/api/agent/v1",
@@ -621,8 +621,8 @@ if __name__ == "__main__":
 Node.js 22+ 原生内置 `fetch` 与 `WebSocket`，无需安装任何 npm 包：
 
 ```javascript
-const BASE_URL = (process.env.OCH_BASE_URL || 'http://127.0.0.1:18080').replace(/\/$/, '')
-const TOKEN = process.env.OCH_AGENT_TOKEN
+const BASE_URL = (process.env.BOT_BASE_URL || 'http://127.0.0.1:18080').replace(/\/$/, '')
+const TOKEN = process.env.BOT_AGENT_TOKEN
 
 async function api(method, path, body = null, idemKey = null) {
   const headers = {
@@ -678,7 +678,7 @@ setInterval(async () => {
 | 错误码 | HTTP | 含义与排障方向 |
 |---|---|---|
 | `OCH-1002` | 400 | 写请求缺少 `X-Openchat-Idempotency-Key` 请求头 |
-| `OCH-1006` | 422 | 媒体格式不支持或文件头魔数字节与声明的 `format` 不符 |
+| `OCH-1006` | 415 | 媒体格式不支持或文件头魔数字节与声明的 `format` 不符 |
 | `OCH-1007` | 422 | 字段值非法或超限（如空白内容、`content` 与 `media_id` 同传、超过长度上限） |
 | `OCH-2001` | 401 | 缺少令牌、令牌无效，或误用设备会话令牌访问 `/api/agent/v1/*` |
 | `OCH-2002` | 401 | Agent 凭证已过期，需重新在设置页签发 |

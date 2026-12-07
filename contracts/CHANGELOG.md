@@ -4,6 +4,22 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-07（个人资料扩展字段与主页封面媒体、好友主页详情视图，D-A-555）
+
+- **变更 ID**：CHG-034
+- **日期**：2026-12-07
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-555）
+- **影响 FG / CT**：FG-04 / FG-07；CT-04 / CT-07 / CT-21（个人资料、个人主页、好友主页详情视图）
+- **变更内容**：
+  - `contracts/schemas/account.schema.json`：新增 `Gender` 枚举（`unspecified` / `male` / `female` / `other`）；在 `AccountProfileView` 与 `UpdateAccountProfileRequest` 同步追加 7 个**纯可选字段**（`cover_media_id`、`gender`、`birthday`、`region`、`occupation`、`website`、`tags`），均不进 `required`。
+  - `contracts/schemas/relation.schema.json`：在 `RelationView` 追加 7 个纯可选好友详情字段（`other_cover_media_id`、`other_gender`、`other_birthday`、`other_region`、`other_occupation`、`other_website`、`other_tags`）。
+  - 数据库平滑追加迁移 `M038_account_profile_social_fields.sql`（纯新增可空列，零破坏既有 M001—M037）。
+- **缺陷描述**：此前个人资料字段较少且直接混在设置页，缺少主页背景图、性别、出生日期、地区、职业、个人网站与兴趣标签等常见社交主页信息，也无独立「个人主页」入口与纯粹分区的系统「设置」中心。
+- **是否破坏性**：否（pure additive：所有新字段均未进入 `required`，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：同步 `docs/compatibility-0.1.0.md` 1.1 节清单，新增后端 `ProfileSocialFieldsTest` 先红后绿判据与前端个人主页/设置分离重构测试。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-555 记录。
+
 ## [0.1.0] - 2026-12-07（递增账号短编号 account_no 与好友完整资料视图补齐，D-A-554）
 
 - **变更 ID**：CHG-033

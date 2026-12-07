@@ -10,7 +10,7 @@
     "error_codes": 41,
     "event_types": 66,
     "routes": 151,
-    "schema_defs": 188
+    "schema_defs": 189
   },
   "event_contract_version": 1,
   "prefixes": [

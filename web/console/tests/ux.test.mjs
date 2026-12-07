@@ -5,13 +5,16 @@ import {
   EMOJI_GROUPS,
   ICONS,
   avatarStyleFor,
+  deriveAgeAndZodiac,
   encodePcmToWav,
   estimateAccountStorageBytes,
   formatDateDivider,
   formatFileSize,
+  formatGenderLabel,
   hashPin,
   loadUserPrefs,
   parseWavDurationMs,
+  sanitizeExternalUrl,
   saveUserPrefs,
 } from '../public/app/ux.js'
 
@@ -184,4 +187,32 @@ test('avatarStyleFor / formatFileSize / formatDateDivider 边界行为安全稳�
   const invalid = formatDateDivider('<img src=x onerror=alert(1)>')
   assert.ok(!invalid.includes('NaN'), `非法日期不得产出 NaN，实际：${invalid}`)
   assert.ok(!invalid.includes('<'), `非法日期不得透出原始 HTML 标签，实际：${invalid}`)
+})
+
+test('deriveAgeAndZodiac / formatGenderLabel / sanitizeExternalUrl 校验生日边界与外链协议', () => {
+  assert.equal(formatGenderLabel('male'), '男')
+  assert.equal(formatGenderLabel('female'), '女')
+  assert.equal(formatGenderLabel('other'), '其他')
+  assert.equal(formatGenderLabel('unspecified'), '')
+  assert.equal(formatGenderLabel(null), '')
+
+  const refNow = new Date(Date.UTC(2026, 11, 7)) // 2026-12-07
+  assert.deepEqual(deriveAgeAndZodiac('1999-12-07', refNow), {
+    age: 27,
+    zodiac: '射手座',
+    monthDay: '12月07日',
+  })
+  assert.deepEqual(deriveAgeAndZodiac('1999-12-08', refNow), {
+    age: 26,
+    zodiac: '射手座',
+    monthDay: '12月08日',
+  })
+  assert.equal(deriveAgeAndZodiac('2001-02-29', refNow), null) // 非闰年 2/29
+  assert.equal(deriveAgeAndZodiac('2099-01-01', refNow), null) // 未来日期
+  assert.equal(deriveAgeAndZodiac('<script>', refNow), null)
+
+  assert.equal(sanitizeExternalUrl('javascript:alert(1)'), '')
+  assert.equal(sanitizeExternalUrl('data:text/html,hi'), '')
+  assert.equal(sanitizeExternalUrl('ftp://example.com'), '')
+  assert.equal(sanitizeExternalUrl('https://openchat.example/home'), 'https://openchat.example/home')
 })

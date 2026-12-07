@@ -465,6 +465,65 @@ export const ICONS = {
   star: svg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 14),
   bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 15),
   edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>', 14),
+  user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', 21),
+}
+
+export function formatGenderLabel(gender) {
+  if (gender === 'male') return '男'
+  if (gender === 'female') return '女'
+  if (gender === 'other') return '其他'
+  return ''
+}
+
+export function deriveAgeAndZodiac(birthday, now = new Date()) {
+  if (!birthday || typeof birthday !== 'string') return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday.trim())
+  if (!m) return null
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const day = Number(m[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() + 1 !== month || dt.getUTCDate() !== day) {
+    return null
+  }
+  const refYear = now.getUTCFullYear()
+  const refMonth = now.getUTCMonth() + 1
+  const refDay = now.getUTCDate()
+  let age = refYear - year
+  if (refMonth < month || (refMonth === month && refDay < day)) {
+    age -= 1
+  }
+  if (!Number.isFinite(age) || age < 0 || age > 150) return null
+  const boundaries = [
+    [1, 20, '水瓶座'], [2, 19, '双鱼座'], [3, 21, '白羊座'], [4, 20, '金牛座'],
+    [5, 21, '双子座'], [6, 22, '巨蟹座'], [7, 23, '狮子座'], [8, 23, '处女座'],
+    [9, 23, '天秤座'], [10, 24, '天蝎座'], [11, 23, '射手座'], [12, 22, '摩羯座'],
+  ]
+  let zodiac = '摩羯座'
+  for (let i = 0; i < boundaries.length; i++) {
+    const [bm, bd, zName] = boundaries[i]
+    const next = boundaries[(i + 1) % 12]
+    if ((month === bm && day >= bd) || (month === next[0] && day < next[1])) {
+      zodiac = zName
+      break
+    }
+  }
+  const monthDay = `${String(month).padStart(2, '0')}月${String(day).padStart(2, '0')}日`
+  return { age, zodiac, monthDay }
+}
+
+export function sanitizeExternalUrl(raw) {
+  if (!raw || typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!/^https?:\/\//i.test(trimmed)) return ''
+  try {
+    const u = new URL(trimmed)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    return u.href
+  } catch {
+    return ''
+  }
 }
 
 export function playNotificationChime() {

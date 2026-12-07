@@ -23,6 +23,16 @@
       ],
       "description": "可经本接口设置的目标状态（FR-STS-001）。注销中（deactivating）由注销状态机驱动（T-P6-07），不在此列"
     },
+    "Gender": {
+      "type": "string",
+      "enum": [
+        "unspecified",
+        "male",
+        "female",
+        "other"
+      ],
+      "description": "性别（可选社交资料）"
+    },
     "AccountStatusView": {
       "type": "object",
       "description": "账号状态视图（FR-STS-001：状态变更必须生成事件并记录来源）",
@@ -149,6 +159,93 @@
             }
           ]
         },
+        "cover_media_id": {
+          "description": "个人主页背景封面图媒体 ID；只能引用本人自有且 available 的图片（否则同形 OCH-3001，显式传 null 恢复默认背景）",
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gender": {
+          "description": "性别（可选社交资料）",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gender"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "birthday": {
+          "description": "出生日期（YYYY-MM-DD，可选社交资料）",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "所在地 / 城市（可选社交资料）",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "occupation": {
+          "description": "职业 / 头衔 / 领域（可选社交资料）",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "website": {
+          "description": "个人主页或外链（仅允许 http:// 或 https://，可选社交资料）",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tags": {
+          "description": "兴趣标签列表（去重最多 6 个，单个 1~16 字，可选社交资料）",
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "profile_version": {
           "type": "integer",
           "minimum": 0,
@@ -208,6 +305,93 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cover_media_id": {
+          "description": "个人主页背景封面图媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001；显式传 null 恢复默认",
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gender": {
+          "description": "性别（可选社交资料）",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gender"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "birthday": {
+          "description": "出生日期（YYYY-MM-DD，禁止未来日期或早于 1900-01-01，非法 OCH-1007）",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "所在地 / 城市",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "occupation": {
+          "description": "职业 / 头衔",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "website": {
+          "description": "个人主页链接（仅允许 http:// 或 https://，非法 OCH-1007）",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tags": {
+          "description": "兴趣标签列表（最多 6 个，单个 1~16 字）",
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              }
             },
             {
               "type": "null"

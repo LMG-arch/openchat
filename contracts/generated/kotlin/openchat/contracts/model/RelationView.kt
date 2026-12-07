@@ -39,6 +39,27 @@ data class RelationView(
     /** 对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分） */
     @SerialName("other_online")
     val otherOnline: Boolean? = null,
+    /** 对方个人主页背景封面图媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选详情字段） */
+    @SerialName("other_cover_media_id")
+    val otherCoverMediaId: String? = null,
+    /** 对方性别（纯可选好友详情字段） */
+    @SerialName("other_gender")
+    val otherGender: Gender? = null,
+    /** 对方出生日期（YYYY-MM-DD，纯可选好友详情字段） */
+    @SerialName("other_birthday")
+    val otherBirthday: String? = null,
+    /** 对方所在地 / 城市（纯可选好友详情字段） */
+    @SerialName("other_region")
+    val otherRegion: String? = null,
+    /** 对方职业 / 头衔（纯可选好友详情字段） */
+    @SerialName("other_occupation")
+    val otherOccupation: String? = null,
+    /** 对方个人主页链接（纯可选好友详情字段） */
+    @SerialName("other_website")
+    val otherWebsite: String? = null,
+    /** 对方兴趣标签列表（纯可选好友详情字段） */
+    @SerialName("other_tags")
+    val otherTags: List<String>? = null,
     /** 关系状态 */
     @SerialName("status")
     val status: RelationStatus,

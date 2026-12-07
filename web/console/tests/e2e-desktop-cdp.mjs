@@ -197,11 +197,17 @@ async function main() {
 
       document.querySelector('.rail-btn[data-nav="settings"]')?.click()
       for (let i = 0; i < 40; i++) {
+        if (document.getElementById('settings-login-username')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const settingsProfileFormRemoved = !document.getElementById('btn-save-profile') && !document.getElementById('prof-name')
+      const settingsUser = document.getElementById('settings-login-username')?.textContent?.trim() || ''
+      const settingsAccountNo = document.getElementById('settings-account-no')?.textContent?.trim() || ''
+      document.querySelector('.settings-nav-btn[data-settings-tab="agent"]')?.click()
+      for (let i = 0; i < 40; i++) {
         if (document.getElementById('btn-issue-agent-cred')) break
         await new Promise((r) => setTimeout(r, 100))
       }
-      const settingsUser = document.getElementById('settings-login-username')?.textContent?.trim() || ''
-      const settingsAccountNo = document.getElementById('settings-account-no')?.textContent?.trim() || ''
       document.getElementById('btn-issue-agent-cred')?.click()
       for (let i = 0; i < 40; i++) {
         if (document.getElementById('issued-agent-token-value')) break
@@ -324,8 +330,49 @@ async function main() {
       }
       const directFirstMsgRendered = document.getElementById('chat-scroll')?.textContent?.includes(firstDirectText) || false
 
-      // 切换账号登录 u2 后再切回 u1（真实验证切号再切回点赞与评论永不丢失）
+      // D-A-555 实测：进入独立个人主页 -> 编辑社交资料（性别/生日星座/所在地/职业/外链/标签）-> 保存展示
+      document.querySelector('.rail-btn[data-nav="profile"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('btn-home-edit-profile')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.getElementById('btn-home-edit-profile')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('edit-profile-modal')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const setFieldVal = (id, v) => {
+        const el = document.getElementById(id)
+        if (el) {
+          el.value = v
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      }
+      setFieldVal('prof-gender', 'female')
+      setFieldVal('prof-birthday', '1999-12-07')
+      setFieldVal('prof-region', '上海')
+      setFieldVal('prof-occupation', '研发')
+      setFieldVal('prof-website', 'https://openchat.example.com')
+      setFieldVal('ep-tag-input', '摄影')
+      document.getElementById('ep-tag-add')?.click()
+      document.getElementById('btn-save-profile')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('modal-root')?.classList.contains('hidden') && document.getElementById('profile-home-zodiac')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const homeZodiac = document.getElementById('profile-home-zodiac')?.textContent?.trim() || ''
+      const homeRegion = document.getElementById('profile-home-region')?.textContent?.trim() || ''
+      const homeOccupation = document.getElementById('profile-home-occupation')?.textContent?.trim() || ''
+      const homeTags = document.getElementById('profile-home-tags')?.textContent?.trim() || ''
+      const homeWebsite = document.getElementById('profile-home-website')?.getAttribute('href') || ''
+
+      // 切换账号登录 u2 后验证好友封面式主页可完整展示 u1 社交资料，再切回 u1 验证点赞评论持久保留
       document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.settings-nav-btn[data-settings-tab="account"]')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.querySelector('.settings-nav-btn[data-settings-tab="account"]')?.click()
       for (let i = 0; i < 40; i++) {
         if (document.getElementById('btn-add-another-acc')) break
         await new Promise((r) => setTimeout(r, 100))
@@ -342,8 +389,32 @@ async function main() {
         if (document.getElementById('rail-user-label')?.textContent?.trim() === 'E2E乙') break
         await new Promise((r) => setTimeout(r, 100))
       }
+      // u2 在通讯录查看 u1 的封面式好友详情，验证社交资料跨账号真实同步展示
+      document.querySelector('.rail-btn[data-nav="contacts"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.btn-friend-detail[data-peer-id="' + u1.account_id + '"]')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.querySelector('.btn-friend-detail[data-peer-id="' + u1.account_id + '"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('friend-detail-modal')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const peerZodiac = document.getElementById('fd-zodiac')?.textContent?.trim() || ''
+      const peerRegion = document.getElementById('fd-region')?.textContent?.trim() || ''
+      const peerOccupation = document.getElementById('fd-occupation')?.textContent?.trim() || ''
+      const peerTags = document.getElementById('fd-tags')?.textContent?.trim() || ''
+      const peerWebsite = document.getElementById('fd-website')?.getAttribute('href') || ''
+      document.getElementById('btn-fd-close')?.click()
+      await new Promise((r) => setTimeout(r, 120))
+
       // 从 u2 设置页切回 u1
       document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.querySelector('.settings-nav-btn[data-settings-tab="account"]')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      document.querySelector('.settings-nav-btn[data-settings-tab="account"]')?.click()
       for (let i = 0; i < 40; i++) {
         if (document.querySelector('.btn-switch-acc[data-acc-id="' + u1.account_id + '"]')) break
         await new Promise((r) => setTimeout(r, 100))
@@ -369,12 +440,23 @@ async function main() {
         expectedUser: 'e2ea_${suffix}',
         railUser,
         paneAcc,
+        settingsProfileFormRemoved,
         settingsUser,
         settingsAccountNo,
         contactsMyNo,
         fdAccountNo,
         fdSig,
         fdBio,
+        homeZodiac,
+        homeRegion,
+        homeOccupation,
+        homeTags,
+        homeWebsite,
+        peerZodiac,
+        peerRegion,
+        peerOccupation,
+        peerTags,
+        peerWebsite,
         modalHiddenOnDirectJump,
         directJumpTitle,
         directFirstMsgRendered,
@@ -400,12 +482,23 @@ async function main() {
     assert.equal(verdict.triggered, false, '真实浏览器中不得触发 XSS 脚本执行')
     assert.equal(verdict.railUser, 'E2E甲', `左栏头像下方必须显示当前账号昵称 E2E甲 而非登录账号，实际：${verdict.railUser}`)
     assert.ok(verdict.paneAcc.includes(verdict.expectedUser), '消息列表顶栏必须显示当前登录用户名')
+    assert.equal(verdict.settingsProfileFormRemoved, true, '设置页不得再嵌入个人资料表单（必须与个人主页彻底分离）')
     assert.equal(verdict.settingsUser, verdict.expectedUser, '设置页必须显示当前登录用户名')
     assert.match(verdict.settingsAccountNo, /^\d{2,}$/, `设置页账号 ID 必须为从 01 递增的短编号，实际：${verdict.settingsAccountNo}`)
     assert.equal(verdict.contactsMyNo, verdict.settingsAccountNo, '通讯录名片与设置页账号短编号必须一致')
     assert.match(verdict.fdAccountNo, /^\d{2,}$/, `好友详情弹窗必须展示对方递增短编号，实际：${verdict.fdAccountNo}`)
     assert.equal(verdict.fdSig, '乙的个性签名', `好友详情必须展示对方个性签名，实际：${verdict.fdSig}`)
     assert.equal(verdict.fdBio, '乙的个人简介', `好友详情必须展示对方个人简介，实际：${verdict.fdBio}`)
+    assert.ok(verdict.homeZodiac.includes('射手座'), `个人主页必须展示自动计算的星座 射手座，实际：${verdict.homeZodiac}`)
+    assert.ok(verdict.homeRegion.includes('上海'), `个人主页必须展示所在地 上海，实际：${verdict.homeRegion}`)
+    assert.ok(verdict.homeOccupation.includes('研发'), `个人主页必须展示职业 研发，实际：${verdict.homeOccupation}`)
+    assert.ok(verdict.homeTags.includes('摄影'), `个人主页必须展示兴趣标签 摄影，实际：${verdict.homeTags}`)
+    assert.ok(verdict.homeWebsite.startsWith('https://openchat.example.com'), `个人主页外链必须正确展示，实际：${verdict.homeWebsite}`)
+    assert.ok(verdict.peerZodiac.includes('射手座'), `好友详情封面主页必须展示对方星座 射手座，实际：${verdict.peerZodiac}`)
+    assert.ok(verdict.peerRegion.includes('上海'), `好友详情封面主页必须展示对方所在地 上海，实际：${verdict.peerRegion}`)
+    assert.ok(verdict.peerOccupation.includes('研发'), `好友详情封面主页必须展示对方职业 研发，实际：${verdict.peerOccupation}`)
+    assert.ok(verdict.peerTags.includes('摄影'), `好友详情封面主页必须展示对方标签 摄影，实际：${verdict.peerTags}`)
+    assert.ok(verdict.peerWebsite.startsWith('https://openchat.example.com'), `好友详情封面主页必须展示对方外链，实际：${verdict.peerWebsite}`)
     assert.equal(verdict.modalHiddenOnDirectJump, true, '通讯录点击发消息不得弹窗，必须直接跳转到对话页')
     assert.ok(verdict.directJumpTitle.includes('E2E丙'), `通讯录点发消息后对话页标题必须为对方昵称 E2E丙，实际：${verdict.directJumpTitle}`)
     assert.equal(verdict.directFirstMsgRendered, true, '直跳新建私聊页后发送首条消息必须自动建会话并展示')

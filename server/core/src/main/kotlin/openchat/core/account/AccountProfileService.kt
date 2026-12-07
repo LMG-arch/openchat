@@ -1,5 +1,7 @@
 package openchat.core.account
 
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import openchat.contracts.OpenchatJson
 import openchat.contracts.event.EventType
 import openchat.contracts.model.Source
@@ -8,6 +10,8 @@ import openchat.core.infra.wire
 import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import java.sql.SQLException
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * 账号资料领域服务（规格 11：仅账号自身可改；每次变更记录 source）。
@@ -22,8 +26,9 @@ class AccountProfileService(private val db: SqliteDatabase) {
 
     fun byId(accountId: String): AccountProfile {
         db.connection.prepareStatement(
-            "SELECT account_id, display_name, avatar_media_id, signature, bio, profile_version, " +
-                "source, credential_id, created_at, updated_at, row_version " +
+            "SELECT account_id, display_name, avatar_media_id, signature, bio, " +
+                "cover_media_id, gender, birthday, region, occupation, website, tags_json, " +
+                "profile_version, source, credential_id, created_at, updated_at, row_version " +
                 "FROM account_profile WHERE account_id = ?",
         ).use { statement ->
             statement.setString(1, accountId)
@@ -41,6 +46,13 @@ class AccountProfileService(private val db: SqliteDatabase) {
                     createdAt = rs.getString("created_at"),
                     updatedAt = rs.getString("updated_at"),
                     rowVersion = rs.getLong("row_version"),
+                    coverMediaId = rs.getString("cover_media_id"),
+                    gender = rs.getString("gender"),
+                    birthday = rs.getString("birthday"),
+                    region = rs.getString("region"),
+                    occupation = rs.getString("occupation"),
+                    website = rs.getString("website"),
+                    tags = decodeTagsJson(rs.getString("tags_json")),
                 )
             }
         }
@@ -97,9 +109,85 @@ class AccountProfileService(private val db: SqliteDatabase) {
 
     companion object {
         private val SHORT_NO_REGEX = Regex("^\\d{1,12}$")
+        private val ALLOWED_GENDERS = setOf("unspecified", "male", "female", "other")
+        private val MIN_BIRTHDAY = LocalDate.of(1900, 1, 1)
+        private val TAG_LIST_SERIALIZER = ListSerializer(String.serializer())
 
         fun formatAccountNo(seq: Long): String = seq.toString().padStart(2, '0')
     }
+
+    private fun decodeTagsJson(raw: String?): List<String>? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { OpenchatJson.decodeFromString(TAG_LIST_SERIALIZER, raw) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun normalizeBoundedText(raw: String?, fieldName: String, maxLen: Int): String? {
+        if (raw == null) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.length > maxLen) {
+            throw AccountFieldException("$fieldName 长度不能超过 $maxLen 个字符（OCH-1007）")
+        }
+        return trimmed
+    }
+
+    private fun normalizeGender(raw: String?): String? {
+        if (raw == null) return null
+        val trimmed = raw.trim().lowercase()
+        if (trimmed.isEmpty()) return null
+        if (trimmed !in ALLOWED_GENDERS) {
+            throw AccountFieldException("gender 取值非法（OCH-1007）: $raw")
+        }
+        return trimmed
+    }
+
+    private fun normalizeBirthday(raw: String?): String? {
+        if (raw == null) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val parsed = runCatching { LocalDate.parse(trimmed) }.getOrElse {
+            throw AccountFieldException("birthday 日期格式或日历日非法（OCH-1007）: $raw")
+        }
+        val today = LocalDate.now(ZoneOffset.UTC)
+        if (parsed.isBefore(MIN_BIRTHDAY) || parsed.isAfter(today)) {
+            throw AccountFieldException("birthday 超出合理出生日期范围（OCH-1007）: $raw")
+        }
+        return parsed.toString()
+    }
+
+    private fun normalizeWebsite(raw: String?): String? {
+        val clean = normalizeBoundedText(raw, "website", 200) ?: return null
+        val lower = clean.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            throw AccountFieldException("website 仅允许 http:// 或 https:// 协议（OCH-1007）")
+        }
+        return clean
+    }
+
+    private fun normalizeTags(raw: List<String>?): List<String>? {
+        if (raw == null) return null
+        val deduped = linkedSetOf<String>()
+        for (item in raw) {
+            val clean = item.trim()
+            if (clean.isEmpty()) continue
+            if (clean.length > 16) {
+                throw AccountFieldException("tags 单项长度不能超过 16 个字符（OCH-1007）")
+            }
+            deduped.add(clean)
+            if (deduped.size > 6) {
+                throw AccountFieldException("tags 最多允许 6 个兴趣标签（OCH-1007）")
+            }
+        }
+        return deduped.toList().takeIf { it.isNotEmpty() }
+    }
+
+    private fun <T> resolvePatch(patch: ProfileFieldPatch<T>, legacyValue: T?, currentValue: T?): T? =
+        when (patch) {
+            is ProfileFieldPatch.Set -> patch.value
+            ProfileFieldPatch.Unchanged -> legacyValue ?: currentValue
+        }
 
     /**
      * 更新资料（全字段替换，未提供的字段按请求语义处理由 API 层决定）。
@@ -177,6 +265,16 @@ class AccountProfileService(private val db: SqliteDatabase) {
         writeServerSeq: Long,
         traceId: String,
         now: String,
+        avatarPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        signaturePatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        bioPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        coverMediaPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        genderPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        birthdayPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        regionPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        occupationPatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        websitePatch: ProfileFieldPatch<String> = ProfileFieldPatch.Unchanged,
+        tagsPatch: ProfileFieldPatch<List<String>> = ProfileFieldPatch.Unchanged,
     ): AccountProfile {
         displayName?.let { if (it.isBlank()) throw AccountFieldException("display_name 不能为空（OCH-1007）") }
         val current = byId(accountId)
@@ -184,20 +282,58 @@ class AccountProfileService(private val db: SqliteDatabase) {
             throw ProfileVersionConflictException(
                 "资料并发冲突：期望 row_version=$expectedRowVersion，实际=${current.rowVersion}")
         }
+        val nextAvatar = resolvePatch(avatarPatch, avatarMediaId, current.avatarMediaId)
+        val nextSignature = resolvePatch(signaturePatch, signature, current.signature)
+        val nextBio = resolvePatch(bioPatch, bio, current.bio)
+        val nextCover = resolvePatch(coverMediaPatch, null, current.coverMediaId)
+        val nextGender = when (genderPatch) {
+            is ProfileFieldPatch.Set -> normalizeGender(genderPatch.value)
+            ProfileFieldPatch.Unchanged -> current.gender
+        }
+        val nextBirthday = when (birthdayPatch) {
+            is ProfileFieldPatch.Set -> normalizeBirthday(birthdayPatch.value)
+            ProfileFieldPatch.Unchanged -> current.birthday
+        }
+        val nextRegion = when (regionPatch) {
+            is ProfileFieldPatch.Set -> normalizeBoundedText(regionPatch.value, "region", 64)
+            ProfileFieldPatch.Unchanged -> current.region
+        }
+        val nextOccupation = when (occupationPatch) {
+            is ProfileFieldPatch.Set -> normalizeBoundedText(occupationPatch.value, "occupation", 64)
+            ProfileFieldPatch.Unchanged -> current.occupation
+        }
+        val nextWebsite = when (websitePatch) {
+            is ProfileFieldPatch.Set -> normalizeWebsite(websitePatch.value)
+            ProfileFieldPatch.Unchanged -> current.website
+        }
+        val nextTags = when (tagsPatch) {
+            is ProfileFieldPatch.Set -> normalizeTags(tagsPatch.value)
+            ProfileFieldPatch.Unchanged -> current.tags
+        }
+        val nextTagsJson = nextTags?.let { OpenchatJson.encodeToString(TAG_LIST_SERIALIZER, it) }
+
         connection.prepareStatement(
             "UPDATE account_profile SET " +
                 "display_name = ?, avatar_media_id = ?, signature = ?, bio = ?, " +
+                "cover_media_id = ?, gender = ?, birthday = ?, region = ?, occupation = ?, website = ?, tags_json = ?, " +
                 "profile_version = profile_version + 1, source = ?, credential_id = ?, " +
                 "updated_at = ?, row_version = row_version + 1 WHERE account_id = ?",
         ).use { statement ->
             statement.setString(1, displayName ?: current.displayName)
-            statement.setString(2, avatarMediaId ?: current.avatarMediaId)
-            statement.setString(3, signature ?: current.signature)
-            statement.setString(4, bio ?: current.bio)
-            statement.setString(5, source.wire())
-            statement.setString(6, credentialId)
-            statement.setString(7, now)
-            statement.setString(8, accountId)
+            statement.setString(2, nextAvatar)
+            statement.setString(3, nextSignature)
+            statement.setString(4, nextBio)
+            statement.setString(5, nextCover)
+            statement.setString(6, nextGender)
+            statement.setString(7, nextBirthday)
+            statement.setString(8, nextRegion)
+            statement.setString(9, nextOccupation)
+            statement.setString(10, nextWebsite)
+            statement.setString(11, nextTagsJson)
+            statement.setString(12, source.wire())
+            statement.setString(13, credentialId)
+            statement.setString(14, now)
+            statement.setString(15, accountId)
             statement.executeUpdate()
         }
         val updated = byId(accountId)

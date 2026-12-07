@@ -74,6 +74,11 @@ test('XSS 专项：escapeHtml 与 renderSafeRichText 防御消息正文/群公�
     // 4. 链接预览文本
     const previewHtml = `<div class="msg-preview">${ux.renderSafeRichText(`查看链接 ${payload} 详情`)}</div>`
     assertNoExecutableMarkup(previewHtml, `link-preview:${payload}`)
+
+    // 5. 个人主页与好友详情社交资料字段（地区 / 职业 / 标签 / 签名 / 简介 / 个人网站）
+    const safeUrl = ux.sanitizeExternalUrl(payload)
+    const socialHtml = `<div class="profile-bio"><span>${ux.escapeHtml(payload)}</span>${safeUrl ? `<a href="${ux.escapeHtml(safeUrl)}" rel="noopener noreferrer">外链</a>` : ''}</div>`
+    assertNoExecutableMarkup(socialHtml, `social-profile:${payload}`)
   }
 })
 

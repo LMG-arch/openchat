@@ -24,6 +24,27 @@ data class UpdateAccountProfileRequest(
     /** 简介 */
     @SerialName("bio")
     val bio: String? = null,
+    /** 个人主页背景封面图媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001；显式传 null 恢复默认 */
+    @SerialName("cover_media_id")
+    val coverMediaId: String? = null,
+    /** 性别（可选社交资料） */
+    @SerialName("gender")
+    val gender: Gender? = null,
+    /** 出生日期（YYYY-MM-DD，禁止未来日期或早于 1900-01-01，非法 OCH-1007） */
+    @SerialName("birthday")
+    val birthday: String? = null,
+    /** 所在地 / 城市 */
+    @SerialName("region")
+    val region: String? = null,
+    /** 职业 / 头衔 */
+    @SerialName("occupation")
+    val occupation: String? = null,
+    /** 个人主页链接（仅允许 http:// 或 https://，非法 OCH-1007） */
+    @SerialName("website")
+    val website: String? = null,
+    /** 兴趣标签列表（最多 6 个，单个 1~16 字） */
+    @SerialName("tags")
+    val tags: List<String>? = null,
     /** 可选乐观并发校验：与当前 row_version 不一致即 OCH-4001（并发状态冲突），不覆盖他人写入 */
     @SerialName("expected_row_version")
     val expectedRowVersion: Long? = null

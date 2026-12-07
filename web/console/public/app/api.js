@@ -125,12 +125,32 @@ export const desktopApi = {
   getProfile(token) {
     return rawRequest('/api/app/v1/accounts/me/profile', { token })
   },
-  updateProfile(token, { displayName, avatarMediaId, signature, bio, expectedRowVersion }) {
+  updateProfile(token, {
+    displayName,
+    avatarMediaId,
+    coverMediaId,
+    signature,
+    bio,
+    gender,
+    birthday,
+    region,
+    occupation,
+    website,
+    tags,
+    expectedRowVersion,
+  }) {
     const payload = {}
     if (displayName !== undefined) payload.display_name = displayName
     if (avatarMediaId !== undefined) payload.avatar_media_id = avatarMediaId
+    if (coverMediaId !== undefined) payload.cover_media_id = coverMediaId
     if (signature !== undefined) payload.signature = signature
     if (bio !== undefined) payload.bio = bio
+    if (gender !== undefined) payload.gender = gender
+    if (birthday !== undefined) payload.birthday = birthday
+    if (region !== undefined) payload.region = region
+    if (occupation !== undefined) payload.occupation = occupation
+    if (website !== undefined) payload.website = website
+    if (tags !== undefined) payload.tags = tags
     if (expectedRowVersion !== undefined && expectedRowVersion !== null) {
       payload.expected_row_version = expectedRowVersion
     }

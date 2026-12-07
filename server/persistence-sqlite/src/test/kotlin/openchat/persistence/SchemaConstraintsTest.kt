@@ -71,6 +71,7 @@ class SchemaConstraintsTest {
                 "account_id", "display_name", "avatar_media_id", "signature", "bio",
                 "profile_version", "source", "credential_id",
                 "created_at", "updated_at", "row_version",
+                "cover_media_id", "gender", "birthday", "region", "occupation", "website", "tags_json",
             )
             columnsOf(db, "account_presence") shouldContainExactlyInAnyOrder listOf(
                 "account_id", "presence_state", "source", "credential_id",

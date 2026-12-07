@@ -21,6 +21,13 @@
 | avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067） |
 | signature | 否 | string \| null | 个性签名 |
 | bio | 否 | string \| null | 简介 |
+| cover_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 个人主页背景封面图媒体 ID；只能引用本人自有且 available 的图片（否则同形 OCH-3001，显式传 null 恢复默认背景） |
+| gender | 否 | #/$defs/Gender \| null | 性别（可选社交资料） |
+| birthday | 否 | string \| null | 出生日期（YYYY-MM-DD，可选社交资料） |
+| region | 否 | string \| null | 所在地 / 城市（可选社交资料） |
+| occupation | 否 | string \| null | 职业 / 头衔 / 领域（可选社交资料） |
+| website | 否 | string \| null | 个人主页或外链（仅允许 http:// 或 https://，可选社交资料） |
+| tags | 否 | array \| null | 兴趣标签列表（去重最多 6 个，单个 1~16 字，可选社交资料） |
 | profile_version | 是 | integer | 资料版本号，每次成功修改自增（用于可追溯与乐观并发参考） |
 | source | 是 | common.schema.json#/$defs/Source | 最近一次资料写入的真实调用来源（CFG-34 关闭时字段可空，审计仍写） |
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
@@ -71,6 +78,12 @@
 | created_at | 是 | common.schema.json#/$defs/Timestamp |  |
 | updated_at | 是 | common.schema.json#/$defs/Timestamp |  |
 
+## Gender
+
+`account.schema.json#/$defs/Gender` — 性别（可选社交资料）
+
+枚举值：unspecified、male、female、other
+
 ## IssueAgentCredentialRequest
 
 `account.schema.json#/$defs/IssueAgentCredentialRequest` — 为当前登录账号签发新 Agent 凭证请求（FR-ACC-012 / 规格 11）：有效期必须显式指定（60 秒至 365 天），不得签发永不过期凭证
@@ -111,6 +124,13 @@
 | avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001（不暴露资源是否存在） |
 | signature | 否 | string \| null | 个性签名 |
 | bio | 否 | string \| null | 简介 |
+| cover_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 个人主页背景封面图媒体 ID；必须是本人自有且 available 的图片，否则同形 OCH-3001；显式传 null 恢复默认 |
+| gender | 否 | #/$defs/Gender \| null | 性别（可选社交资料） |
+| birthday | 否 | string \| null | 出生日期（YYYY-MM-DD，禁止未来日期或早于 1900-01-01，非法 OCH-1007） |
+| region | 否 | string \| null | 所在地 / 城市 |
+| occupation | 否 | string \| null | 职业 / 头衔 |
+| website | 否 | string \| null | 个人主页链接（仅允许 http:// 或 https://，非法 OCH-1007） |
+| tags | 否 | array \| null | 兴趣标签列表（最多 6 个，单个 1~16 字） |
 | expected_row_version | 否 | integer | 可选乐观并发校验：与当前 row_version 不一致即 OCH-4001（并发状态冲突），不覆盖他人写入 |
 
 ## UpdateAccountStatusRequest
@@ -1653,6 +1673,13 @@
 | other_signature | 否 | string \| null | 对方个性签名（纯可选好友详情字段） |
 | other_bio | 否 | string \| null | 对方个人简介（纯可选好友详情字段） |
 | other_online | 否 | boolean \| null | 对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分） |
+| other_cover_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 对方个人主页背景封面图媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选详情字段） |
+| other_gender | 否 | account.schema.json#/$defs/Gender \| null | 对方性别（纯可选好友详情字段） |
+| other_birthday | 否 | string \| null | 对方出生日期（YYYY-MM-DD，纯可选好友详情字段） |
+| other_region | 否 | string \| null | 对方所在地 / 城市（纯可选好友详情字段） |
+| other_occupation | 否 | string \| null | 对方职业 / 头衔（纯可选好友详情字段） |
+| other_website | 否 | string \| null | 对方个人主页链接（纯可选好友详情字段） |
+| other_tags | 否 | array \| null | 对方兴趣标签列表（纯可选好友详情字段） |
 | status | 是 | #/$defs/RelationStatus | 关系状态 |
 | remark | 否 | string \| null | 本人对对方的本地备注（仅本人可见，绝不写进公开资料） |
 | established_at | 是 | common.schema.json#/$defs/Timestamp | 关系建立时刻（服务端时间） |
