@@ -57,6 +57,50 @@ class AccountProfileService(private val db: SqliteDatabase) {
             }
         }
 
+    /** 读取从 "01" 开始按创建顺序递增的账号展示短号（基于 SQLite account.rowid，底层主键仍为 UUID v7，CHG-033）。 */
+    fun accountNoOf(accountId: String): String? =
+        db.connection.prepareStatement(
+            "SELECT rowid FROM account WHERE account_id = ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) formatAccountNo(rs.getLong(1)) else null
+            }
+        }
+
+    /** 将纯数字账号短号（如 "01" / "1" / "02"）反查为本服真实 UUID v7；非纯数字或不存在返回 null。 */
+    fun resolveAccountIdByNo(rawAccountNo: String): String? {
+        val trimmed = rawAccountNo.trim()
+        if (!SHORT_NO_REGEX.matches(trimmed)) return null
+        val seq = trimmed.toLongOrNull() ?: return null
+        if (seq <= 0L) return null
+        return db.connection.prepareStatement(
+            "SELECT account_id FROM account WHERE rowid = ?",
+        ).use { statement ->
+            statement.setLong(1, seq)
+            statement.executeQuery().use { rs ->
+                if (rs.next()) rs.getString(1) else null
+            }
+        }
+    }
+
+    /** 对外可见在线态（严格遵守 FR-STS-002：仅 online 返回 true，offline 与 invisible 均返回 false 且不可区分）。 */
+    fun publicOnlineOf(accountId: String): Boolean =
+        db.connection.prepareStatement(
+            "SELECT presence_state FROM account_presence WHERE account_id = ?",
+        ).use { statement ->
+            statement.setString(1, accountId)
+            statement.executeQuery().use { rs ->
+                rs.next() && rs.getString(1) == "online"
+            }
+        }
+
+    companion object {
+        private val SHORT_NO_REGEX = Regex("^\\d{1,12}$")
+
+        fun formatAccountNo(seq: Long): String = seq.toString().padStart(2, '0')
+    }
+
     /**
      * 更新资料（全字段替换，未提供的字段按请求语义处理由 API 层决定）。
      * [expectedRowVersion] 非空时执行乐观并发校验：不匹配即 [ProfileVersionConflictException]。

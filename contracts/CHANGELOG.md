@@ -4,6 +4,23 @@
 每条记录必须包含：变更 ID、日期、关联任务 ID、影响的功能编号 FG 与 CT 编号、变更前 / 后契约
 片段描述、是否破坏性、版本处理、用户裁决结论、文档与测试同步情况、提交标识。
 
+## [0.1.0] - 2026-12-07（递增账号短编号 account_no 与好友完整资料视图补齐，D-A-554）
+
+- **变更 ID**：CHG-033
+- **日期**：2026-12-07
+- **关联任务 ID**：T-P8-08（终态维护，additive 契约补齐，D-A-554）
+- **影响 FG / CT**：FG-04 / FG-07 / FG-18；CT-04 / CT-07 / CT-18 / CT-21（账号资料、好友列表详情与好友申请短号展示）
+- **变更内容**：
+  - `contracts/schemas/account.schema.json`：在 `AccountProfileView` 追加纯可选 `account_no`（从 `01` 按创建顺序递增的展示短号，底层全局不可变主键仍严格维持 UUID v7）。
+  - `contracts/schemas/relation.schema.json`：在 `RelationRequestView` 追加可选 `requester_account_no`、`recipient_account_no`；在 `RelationView` 追加 6 个纯可选好友详情字段（`other_account_no`、`other_username`、`other_avatar_media_id`、`other_signature`、`other_bio`、`other_online`，其中 `other_online` 严格遵守 FR-STS-002 仅 `online` 为 `true`、`offline` 与 `invisible` 不可区分）。
+  - `contracts/schemas/admin-control.schema.json`：在 `AdminAccountSummary` 追加纯可选 `account_no`。
+  - 零新增路由、零新增错误码、零数据库迁移（短编号直接由既有 `account` 表 SQLite 单调 `rowid` 格式化提供，现有账号无缝生效）。
+- **缺陷描述**：此前桌面端随处展示 36 位 UUID 体验冗长且好友页缺少签名/简介/头像/在线状态等详细信息；补齐纯可选短号与好友详情字段后，前端可直接展示 `01`/`02` 短号、支持短号添加好友，并呈现完整好友资料面板。
+- **是否破坏性**：否（pure additive：所有新字段均未进入 `required`，契约版本维持 `0.1.0`）。
+- **版本处理**：契约版本维持 `0.1.0`；`SOURCE_DATE_EPOCH=1794832176` 重新生成并经 `contract check` 与 `contract diff` 验证。
+- **文档与测试同步**：同步 `docs/compatibility-0.1.0.md` 1.1 节清单，新增后端先红后绿测试 `FriendDetailAndAccountNoTest`，并升级桌面端左栏头像下显示昵称、全界面 `01` 递增短号、好友详情查看与通讯录直跳对话页体验。
+- **提交标识**：见 `docs/01-progress.md` 的 D-A-554 记录。
+
 ## [0.1.0] - 2026-12-07（动态视图持久化点赞人清单、本人已赞态与活跃评论返回，D-A-553）
 
 - **变更 ID**：CHG-032

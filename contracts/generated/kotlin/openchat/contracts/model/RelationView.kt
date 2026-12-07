@@ -21,6 +21,24 @@ data class RelationView(
     /** 对方显示名（公开资料字段） */
     @SerialName("other_display_name")
     val otherDisplayName: String? = null,
+    /** 对方递增账号短编号（从 01 开始，纯可选展示字段） */
+    @SerialName("other_account_no")
+    val otherAccountNo: String? = null,
+    /** 对方登录用户名（人类账号返回注册登录名，AI 账号为 null，纯可选展示字段） */
+    @SerialName("other_username")
+    val otherUsername: String? = null,
+    /** 对方头像媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选展示字段） */
+    @SerialName("other_avatar_media_id")
+    val otherAvatarMediaId: String? = null,
+    /** 对方个性签名（纯可选好友详情字段） */
+    @SerialName("other_signature")
+    val otherSignature: String? = null,
+    /** 对方个人简介（纯可选好友详情字段） */
+    @SerialName("other_bio")
+    val otherBio: String? = null,
+    /** 对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分） */
+    @SerialName("other_online")
+    val otherOnline: Boolean? = null,
     /** 关系状态 */
     @SerialName("status")
     val status: RelationStatus,

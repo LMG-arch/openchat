@@ -162,10 +162,18 @@ async function main() {
       const { renderSafeRichText } = await import('/console/app/ux.js')
       const u1 = await desktopApi.register({ displayName: 'E2E甲', username: 'e2ea_${suffix}', password: 'password123' })
       const u2 = await desktopApi.register({ displayName: 'E2E乙', username: 'e2eb_${suffix}', password: 'password123' })
+      const u3 = await desktopApi.register({ displayName: 'E2E丙', username: 'e2ec_${suffix}', password: 'password123' })
       const t1 = u1.device_session.access_token
       const t2 = u2.device_session.access_token
+      const t3 = u3.device_session.access_token
+      await desktopApi.updateProfile(t2, { signature: '乙的个性签名', bio: '乙的个人简介' })
+      await desktopApi.updateAccountStatus(t2, 'online')
       const req = await desktopApi.sendRelationRequest(t1, { recipientAccountId: u2.account_id, message: 'e2e' })
       await desktopApi.acceptRelationRequest(t2, req.request_id)
+      // 用递增短号添加 u3 为好友（且暂不发任何消息，用于实测通讯录点发消息直跳新建私聊页）
+      const p3 = await desktopApi.getProfile(t3)
+      const req3 = await desktopApi.sendRelationRequest(t1, { recipientAccountId: p3.account_no, message: 'short-no' })
+      await desktopApi.acceptRelationRequest(t3, req3.request_id)
       const msg = await desktopApi.sendDirectMessage(t1, { toAccountId: u2.account_id, content: ${JSON.stringify(xssPayload)} })
 
       const box = document.createElement('div')
@@ -193,6 +201,7 @@ async function main() {
         await new Promise((r) => setTimeout(r, 100))
       }
       const settingsUser = document.getElementById('settings-login-username')?.textContent?.trim() || ''
+      const settingsAccountNo = document.getElementById('settings-account-no')?.textContent?.trim() || ''
       document.getElementById('btn-issue-agent-cred')?.click()
       for (let i = 0; i < 40; i++) {
         if (document.getElementById('issued-agent-token-value')) break
@@ -275,6 +284,46 @@ async function main() {
       const lowerBtnRightAfterClick = document.querySelector('.btn-toggle-like[data-mom-id="' + lowerMomentId + '"]')?.textContent?.trim() || ''
       scrollAfter = document.querySelector('.page-scroll')?.scrollTop || 0
 
+      // D-A-554 实测：通讯录短号、好友完整详情、以及通讯录点发消息直跳对话页（含从未聊过天的新好友）
+      document.querySelector('.rail-btn[data-nav="contacts"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('contacts-my-account-no')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const contactsMyNo = document.getElementById('contacts-my-account-no')?.textContent?.trim() || ''
+      // 打开 u2 的好友详细信息
+      document.querySelector('.btn-friend-detail[data-peer-id="' + u2.account_id + '"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('friend-detail-modal')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const fdAccountNo = document.getElementById('fd-account-no')?.textContent?.trim() || ''
+      const fdSig = document.getElementById('fd-signature')?.textContent?.trim() || ''
+      const fdBio = document.getElementById('fd-bio')?.textContent?.trim() || ''
+      document.getElementById('btn-fd-close')?.click()
+      await new Promise((r) => setTimeout(r, 120))
+
+      // 对从未发过消息的新好友 u3（E2E丙）直接点击「发消息」：不得弹弹窗，必须直接跳对话页面并可首条直发
+      document.querySelector('.btn-dm-friend[data-peer-id="' + u3.account_id + '"]')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('chat-pane-title')?.textContent?.includes('E2E丙')) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const modalHiddenOnDirectJump = document.getElementById('modal-root')?.classList.contains('hidden') ?? false
+      const directJumpTitle = document.getElementById('chat-pane-title')?.textContent?.trim() || ''
+      const firstDirectText = '直跳新会话首条消息_' + '${suffix}'
+      const chatInputEl = document.getElementById('chat-input')
+      if (chatInputEl) {
+        chatInputEl.value = firstDirectText
+        chatInputEl.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      document.getElementById('btn-send-msg')?.click()
+      for (let i = 0; i < 40; i++) {
+        if (document.getElementById('chat-scroll')?.textContent?.includes(firstDirectText)) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const directFirstMsgRendered = document.getElementById('chat-scroll')?.textContent?.includes(firstDirectText) || false
+
       // 切换账号登录 u2 后再切回 u1（真实验证切号再切回点赞与评论永不丢失）
       document.querySelector('.rail-btn[data-nav="settings"]')?.click()
       for (let i = 0; i < 40; i++) {
@@ -290,7 +339,7 @@ async function main() {
       document.getElementById('f-pass').value = 'password123'
       document.getElementById('auth-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
       for (let i = 0; i < 40; i++) {
-        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'e2eb_${suffix}') break
+        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'E2E乙') break
         await new Promise((r) => setTimeout(r, 100))
       }
       // 从 u2 设置页切回 u1
@@ -301,7 +350,7 @@ async function main() {
       }
       document.querySelector('.btn-switch-acc[data-acc-id="' + u1.account_id + '"]')?.click()
       for (let i = 0; i < 40; i++) {
-        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'e2ea_${suffix}') break
+        if (document.getElementById('rail-user-label')?.textContent?.trim() === 'E2E甲') break
         await new Promise((r) => setTimeout(r, 100))
       }
       document.querySelector('.rail-btn[data-nav="moments"]')?.click()
@@ -321,6 +370,14 @@ async function main() {
         railUser,
         paneAcc,
         settingsUser,
+        settingsAccountNo,
+        contactsMyNo,
+        fdAccountNo,
+        fdSig,
+        fdBio,
+        modalHiddenOnDirectJump,
+        directJumpTitle,
+        directFirstMsgRendered,
         issuedTokenLen: issuedToken.length,
         agentStatus,
         afterRevokeStatus: afterRevokeRes.status,
@@ -341,9 +398,17 @@ async function main() {
     assert.ok(verdict.msgId, '端到端发送消息失败')
     assert.equal(verdict.scripts, 0, '真实浏览器 DOM 中不得产生 script/img/svg/iframe 节点')
     assert.equal(verdict.triggered, false, '真实浏览器中不得触发 XSS 脚本执行')
-    assert.equal(verdict.railUser, verdict.expectedUser, '左栏头像下方必须显示当前登录用户名')
+    assert.equal(verdict.railUser, 'E2E甲', `左栏头像下方必须显示当前账号昵称 E2E甲 而非登录账号，实际：${verdict.railUser}`)
     assert.ok(verdict.paneAcc.includes(verdict.expectedUser), '消息列表顶栏必须显示当前登录用户名')
     assert.equal(verdict.settingsUser, verdict.expectedUser, '设置页必须显示当前登录用户名')
+    assert.match(verdict.settingsAccountNo, /^\d{2,}$/, `设置页账号 ID 必须为从 01 递增的短编号，实际：${verdict.settingsAccountNo}`)
+    assert.equal(verdict.contactsMyNo, verdict.settingsAccountNo, '通讯录名片与设置页账号短编号必须一致')
+    assert.match(verdict.fdAccountNo, /^\d{2,}$/, `好友详情弹窗必须展示对方递增短编号，实际：${verdict.fdAccountNo}`)
+    assert.equal(verdict.fdSig, '乙的个性签名', `好友详情必须展示对方个性签名，实际：${verdict.fdSig}`)
+    assert.equal(verdict.fdBio, '乙的个人简介', `好友详情必须展示对方个人简介，实际：${verdict.fdBio}`)
+    assert.equal(verdict.modalHiddenOnDirectJump, true, '通讯录点击发消息不得弹窗，必须直接跳转到对话页')
+    assert.ok(verdict.directJumpTitle.includes('E2E丙'), `通讯录点发消息后对话页标题必须为对方昵称 E2E丙，实际：${verdict.directJumpTitle}`)
+    assert.equal(verdict.directFirstMsgRendered, true, '直跳新建私聊页后发送首条消息必须自动建会话并展示')
     assert.ok(verdict.issuedTokenLen >= 16, '设置页点击签发必须展示一次性 Agent 凭证明文')
     assert.equal(verdict.agentStatus, 200, '设置页签发的 Agent 凭证必须可立即调用 /api/agent/v1/*')
     assert.equal(verdict.afterRevokeStatus, 401, '设置页点击吊销后 Agent 凭证必须立即失效')

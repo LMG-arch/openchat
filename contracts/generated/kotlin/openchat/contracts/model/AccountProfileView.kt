@@ -14,6 +14,9 @@ import kotlinx.serialization.SerialName
 data class AccountProfileView(
     @SerialName("account_id")
     val accountId: String,
+    /** 人类可读递增账号短编号（从 01 开始按账号创建顺序分配，仅用于界面展示与便捷查找，底层主键仍为 UUID v7；纯可选前向兼容字段） */
+    @SerialName("account_no")
+    val accountNo: String? = null,
     /** 展示名（非空白，空白即 OCH-1007） */
     @SerialName("display_name")
     val displayName: String,

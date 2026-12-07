@@ -91,10 +91,13 @@ private fun Route.relationV1(
                     paramsDigestSeed = "recipient=${body.recipientAccountId};message=${body.message ?: ""}",
                     resultSerializer = RelationRequestView.serializer(),
                 ) { context ->
+                    // 若客户端传入从 01 开始的递增短号，解析为本服真实 UUID v7；未命中时保持原值交由领域层按既有口径拒绝
+                    val resolvedRecipientRef = profiles.resolveAccountIdByNo(body.recipientAccountId)
+                        ?: body.recipientAccountId
                     // 幂等键取自管线（同一键重放返回同一申请；同键异参 OCH-4001）
                     val created = requests.send(
                         requesterRef = context.caller.accountId,
-                        recipientRef = body.recipientAccountId,
+                        recipientRef = resolvedRecipientRef,
                         idempotencyKey = context.idempotencyKey ?: "",
                         message = body.message,
                         now = context.now,
@@ -175,6 +178,12 @@ private fun Route.relationV1(
                         accountId = caller.accountId,
                         otherAccountId = otherId,
                         otherDisplayName = profile?.displayName,
+                        otherAccountNo = runCatching { profiles.accountNoOf(otherId) }.getOrNull(),
+                        otherUsername = runCatching { profiles.usernameOf(otherId) }.getOrNull(),
+                        otherAvatarMediaId = profile?.avatarMediaId,
+                        otherSignature = profile?.signature,
+                        otherBio = profile?.bio,
+                        otherOnline = runCatching { profiles.publicOnlineOf(otherId) }.getOrNull(),
                         status = ContractRelationStatus.ESTABLISHED,
                         remark = runCatching { relations.remarkFor(caller.accountId, otherId) }.getOrNull(),
                         establishedAt = relation.establishedAt,
@@ -214,6 +223,8 @@ private fun RelationRequest.toView(profiles: AccountProfileService): RelationReq
         message = message,
         requesterDisplayName = reqProfile?.displayName,
         recipientDisplayName = recProfile?.displayName,
+        requesterAccountNo = runCatching { profiles.accountNoOf(requesterAccountId) }.getOrNull(),
+        recipientAccountNo = runCatching { profiles.accountNoOf(recipientAccountId) }.getOrNull(),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

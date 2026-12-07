@@ -113,6 +113,32 @@
           ],
           "description": "接收方显示名（可选补充视图字段）"
         },
+        "requester_account_no": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "发起方递增账号短编号（从 01 开始，纯可选展示字段）"
+        },
+        "recipient_account_no": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "接收方递增账号短编号（从 01 开始，纯可选展示字段）"
+        },
         "created_at": {
           "$ref": "common.schema.json#/$defs/Timestamp",
           "description": "创建时刻（服务端时间）"
@@ -147,6 +173,76 @@
           "minLength": 1,
           "maxLength": 64,
           "description": "对方显示名（公开资料字段）"
+        },
+        "other_account_no": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方递增账号短编号（从 01 开始，纯可选展示字段）"
+        },
+        "other_username": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方登录用户名（人类账号返回注册登录名，AI 账号为 null，纯可选展示字段）"
+        },
+        "other_avatar_media_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/UuidV7"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方头像媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选展示字段）"
+        },
+        "other_signature": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方个性签名（纯可选好友详情字段）"
+        },
+        "other_bio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方个人简介（纯可选好友详情字段）"
+        },
+        "other_online": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分）"
         },
         "status": {
           "$ref": "#/$defs/RelationStatus",
