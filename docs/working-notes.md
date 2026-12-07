@@ -14499,3 +14499,11 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `server/jvm/.../ProfileSocialFieldsTest.kt`、`tools/openchatctl/.../bizcmd.py`、`tests/unit/test_biz_cli_families.py`、`docs/agent-bot-guide.md`：补齐 Agent 11 项全字段/媒体/`null` 清空回归用例、CLI 扩展与接入说明；
   - `web/console/tests/{ux.test.mjs,e2e-desktop-cdp.mjs}` & 重新打包最新 `openchat-server.jar`。
 - **验证与交接**：前端先红后绿 `npm test` 13/13、`npm run lint` 8 规则清零、`vite build` 通过；`test_biz_cli_families.py` 14/14 OK；全量 JVM 模块测试 `BUILD SUCCESSFUL`；`18115` 隔离服真实 Edge CDP 实测全绿（`ok=true`、`agentPatchStatus=200`、`bannerOnEnter` / `badgeAfterMarkRead=""` / 取消重赞 `bannerAfterRelike` 再次弹出 / `inboxHasActor=true` / `badgeAfterInboxMark=""`）；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、`CK-08` 752 文件 + 前端 AST lint、`CK-13` 1156 文件零命中）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-557 桌面端 / Web 控制中心 / 安卓端双向切换与多服务器跨域互通（零契约/零迁移，2026-12-07）
+
+- **交付物**：
+  - 服务端 CORS：`server/jvm/.../CorsPlugin.kt` + `Main.kt` 接入 + `CorsCrossServerTest.kt`；`server/android/.../MetadataServerModule.kt` 同步安装 CORS + `AndroidMetadataCorsTest.kt`；
+  - 桌面端与 Web 控制中心：`web/console/public/app/{ux.js,api.js,app.js,app.css}` 实现多服务器列表/探活切换、按服务器隔离账号及偏好并按服记忆最后活跃账号、登录页/左栏/头像菜单/设置页四处切换服务器与动态控制中心入口；`web/console/src/App.vue` 新增同窗口「切换到星语桌面端」；同步更新 `web/console/tests/{ux.test.mjs,api-contract.test.mjs,e2e-desktop-cdp.mjs}` 与最新 `openchat-server.jar`；
+  - 安卓端：`client/android/.../OpenchatRoot.kt` 放开 `BackHandler` 并在 `ServerSelectionScreen` / `HomeScreen` / `AccountSwitchScreen` / `ServerHostScreen` 补齐运行模式、手机服务器管理、一键填入本机回环服务器与已登录回首页切换入口，新增 `ServerAndModeNavigationTest.kt`。
+- **验证与交接**：JVM CORS 4/4 PASSED；Android 全单测（`:server:android` 136/136 + `:client:android` 含 `ServerAndModeNavigationTest` 3/3）及 `:app:android:assembleDebug` `BUILD SUCCESSFUL`；前端 `npm test` 15/15、`npm run lint` 清零、`vite build` 通过；全量 JVM 模块测试 `BUILD SUCCESSFUL`；`18116` ↔ `18117` 隔离双服跨端口 Edge CDP E2E 全绿（`ok=true`、`remoteSavedCount=0`、`remoteRailUser="远端星友"`、`backLocalRailUser="E2E甲"`、`returnedUser="E2E甲"`）；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1013 / 0**、CT **23 / 0**、`CK-08` 757 文件 + 前端 AST lint、`CK-13` 1160 文件零命中）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。

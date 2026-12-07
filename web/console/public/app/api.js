@@ -1,6 +1,22 @@
 // openchat desktop web client API helper (all routes strictly aligned to routes.allowlist.yaml)
+import { normalizeServerUrl } from './ux.js'
 
 const API_VERSION = 'v1'
+let currentServerBaseUrl = ''
+
+export function getServerBaseUrl() {
+  return currentServerBaseUrl
+}
+
+export function setServerBaseUrl(url) {
+  currentServerBaseUrl = normalizeServerUrl(url || '')
+  return currentServerBaseUrl
+}
+
+export function resolveApiUrl(path, overrideBaseUrl = currentServerBaseUrl) {
+  const base = overrideBaseUrl ? normalizeServerUrl(overrideBaseUrl) : ''
+  return base ? `${base}${path}` : path
+}
 
 export function newUuidV7() {
   const bytes = new Uint8Array(16)
@@ -38,7 +54,7 @@ export class ApiError extends Error {
   }
 }
 
-async function rawRequest(path, { method = 'GET', token = null, body = undefined, rawBody = undefined, contentType = 'application/json; charset=utf-8', idempotencyKey = null, includeMeta = false } = {}) {
+async function rawRequest(path, { method = 'GET', token = null, body = undefined, rawBody = undefined, contentType = 'application/json; charset=utf-8', idempotencyKey = null, includeMeta = false, baseUrl = undefined } = {}) {
   const headers = {
     'X-Openchat-Api-Version': API_VERSION,
     'X-Openchat-Request-Id': newUuidV7(),
@@ -60,10 +76,11 @@ async function rawRequest(path, { method = 'GET', token = null, body = undefined
   }
 
   let res
+  const targetUrl = resolveApiUrl(path, baseUrl === undefined ? currentServerBaseUrl : baseUrl)
   try {
-    res = await fetch(path, init)
+    res = await fetch(targetUrl, init)
   } catch (err) {
-    throw new ApiError(0, 'NETWORK', `无法连接到本地服务器：${err?.message || '网络异常'}`)
+    throw new ApiError(0, 'NETWORK', `无法连接到服务器：${err?.message || '网络异常'}`)
   }
 
   const text = await res.text()
@@ -100,6 +117,10 @@ async function rawRequest(path, { method = 'GET', token = null, body = undefined
 export const desktopApi = {
   getMetadata() {
     return rawRequest('/api/server/v1/metadata')
+  },
+  probeServerMetadata(baseUrl) {
+    const clean = normalizeServerUrl(baseUrl || '')
+    return rawRequest('/api/server/v1/metadata', { baseUrl: clean })
   },
   register({ displayName, username, password, deviceId = 'pc-desktop-app' }) {
     return rawRequest('/api/app/v1/auth/registrations', {
@@ -382,7 +403,7 @@ export const desktopApi = {
     })
   },
   async fetchMediaBlobUrl(token, mediaId) {
-    const res = await fetch(`/api/app/v1/media/${encodeURIComponent(mediaId)}/content`, {
+    const res = await fetch(resolveApiUrl(`/api/app/v1/media/${encodeURIComponent(mediaId)}/content`), {
       method: 'GET',
       headers: {
         'X-Openchat-Api-Version': API_VERSION,

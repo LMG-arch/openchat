@@ -1,9 +1,16 @@
-import { desktopApi } from '/console/app/api.js'
+import { desktopApi, setServerBaseUrl } from '/console/app/api.js'
 import {
   EMOJI_GROUPS,
   ICONS,
+  LOCAL_SERVER_KEY,
   loadUserPrefs,
   saveUserPrefs,
+  normalizeServerUrl,
+  loadSavedServers,
+  saveSavedServers,
+  filterAccountsByServer,
+  serverScopedPrefsKey,
+  buildServerConsoleUrl,
   avatarStyleFor,
   hashPin,
   parseWavDurationMs,
@@ -29,9 +36,18 @@ import {
 
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
 const ACTIVE_KEY = 'openchat.desktop.active_id'
+const SERVER_ACTIVE_MAP_KEY = 'openchat.desktop.server_active_accounts.v1'
+const SERVERS_KEY = 'openchat.desktop.servers.v1'
+const ACTIVE_SERVER_KEY = 'openchat.desktop.active_server'
 const THEME_KEY = 'openchat.desktop.theme'
 const SKIN_KEY = 'openchat.desktop.skin'
 const DISMISSED_ANN_KEY = 'openchat.desktop.dismissed_announcement'
+
+const initialSavedServers = loadSavedServers()
+const storedActiveServerKey = localStorage.getItem(ACTIVE_SERVER_KEY) || LOCAL_SERVER_KEY
+const initialServerObj = initialSavedServers.find((s) => s.key === storedActiveServerKey) || initialSavedServers[0]
+const initialServerKey = initialServerObj?.key || LOCAL_SERVER_KEY
+setServerBaseUrl(initialServerObj?.baseUrl || '')
 
 const SKIN_OPTIONS = [
   { id: 'emerald', label: '翡翠青', color: '#13987f' },
@@ -41,13 +57,15 @@ const SKIN_OPTIONS = [
 
 const state = {
   metadata: null,
+  servers: initialSavedServers,
+  activeServerKey: initialServerKey,
   dismissedAnnouncement: localStorage.getItem(DISMISSED_ANN_KEY) || '',
   pollMetaTick: 0,
   accounts: loadAccounts(),
   activeAccountId: localStorage.getItem(ACTIVE_KEY) || '',
   theme: localStorage.getItem(THEME_KEY) || 'light',
   skin: localStorage.getItem(SKIN_KEY) || 'emerald',
-  prefs: loadUserPrefs(localStorage.getItem(ACTIVE_KEY) || ''),
+  prefs: loadUserPrefs(serverScopedPrefsKey(localStorage.getItem(ACTIVE_KEY) || '', initialServerKey)),
   authTab: 'login',
   nav: 'chats',
   conversations: [],
@@ -239,28 +257,87 @@ function loadAccounts() {
   }
 }
 
+function loadServerActiveMap() {
+  try {
+    const raw = localStorage.getItem(SERVER_ACTIVE_MAP_KEY)
+    const obj = raw ? JSON.parse(raw) : {}
+    return obj && typeof obj === 'object' ? obj : {}
+  } catch {
+    return {}
+  }
+}
+
+function getActiveAccountIdForServer(serverKey) {
+  const map = loadServerActiveMap()
+  const key = serverKey || LOCAL_SERVER_KEY
+  return typeof map[key] === 'string' ? map[key] : ''
+}
+
 function saveAccounts() {
   localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.accounts))
+  const srvKey = activeServer().key
+  const map = loadServerActiveMap()
   if (state.activeAccountId) {
     localStorage.setItem(ACTIVE_KEY, state.activeAccountId)
+    if (activeServerAccounts().some((a) => a.account_id === state.activeAccountId)) {
+      map[srvKey] = state.activeAccountId
+      localStorage.setItem(SERVER_ACTIVE_MAP_KEY, JSON.stringify(map))
+    }
   } else {
     localStorage.removeItem(ACTIVE_KEY)
+    delete map[srvKey]
+    localStorage.setItem(SERVER_ACTIVE_MAP_KEY, JSON.stringify(map))
   }
+}
+
+function activeServer() {
+  return state.servers.find((s) => s.key === state.activeServerKey) || state.servers[0] || {
+    key: LOCAL_SERVER_KEY,
+    name: '当前托管服务器',
+    baseUrl: '',
+    isDefault: true,
+  }
+}
+
+function activeServerDisplayAddress(srv = activeServer()) {
+  if (!srv || srv.key === LOCAL_SERVER_KEY || !srv.baseUrl) {
+    return typeof window !== 'undefined' && window.location ? window.location.origin : '当前访问地址'
+  }
+  return srv.baseUrl
+}
+
+function activeServerAccounts() {
+  return filterAccountsByServer(state.accounts, activeServer().key)
+}
+
+function currentPrefsKey(accountId) {
+  return serverScopedPrefsKey(accountId, activeServer().key)
+}
+
+function revokeAllMediaUrls() {
+  Object.values(state.mediaUrls || {}).forEach((u) => {
+    try { URL.revokeObjectURL(u) } catch {}
+  })
+  state.mediaUrls = {}
 }
 
 function currentAccount() {
-  return state.accounts.find((a) => a.account_id === state.activeAccountId) || null
+  return activeServerAccounts().find((a) => a.account_id === state.activeAccountId) || null
 }
 
 function upsertAccount(entry) {
-  const idx = state.accounts.findIndex((a) => a.account_id === entry.account_id)
+  const srvKey = activeServer().key
+  const scopedEntry = { ...entry, server_key: srvKey }
+  const idx = state.accounts.findIndex(
+    (a) => (a.server_key || LOCAL_SERVER_KEY) === srvKey && a.account_id === scopedEntry.account_id,
+  )
   if (idx >= 0) {
-    state.accounts[idx] = { ...state.accounts[idx], ...entry }
+    state.accounts[idx] = { ...state.accounts[idx], ...scopedEntry }
   } else {
-    state.accounts.unshift(entry)
+    state.accounts.unshift(scopedEntry)
   }
-  state.activeAccountId = entry.account_id
-  state.prefs = loadUserPrefs(entry.account_id)
+  state.activeAccountId = scopedEntry.account_id
+  state.prefs = loadUserPrefs(currentPrefsKey(scopedEntry.account_id))
   applySkin(resolveEffectiveSkin(), false)
   applyFontSize(resolveEffectiveFontSize(), false)
   saveAccounts()
@@ -268,7 +345,7 @@ function upsertAccount(entry) {
 
 function persistPrefs() {
   const acc = currentAccount()
-  if (acc) saveUserPrefs(acc.account_id, state.prefs)
+  if (acc) saveUserPrefs(currentPrefsKey(acc.account_id), state.prefs)
 }
 
 function applyTheme(theme, persist = false) {
@@ -429,9 +506,12 @@ function handleError(err, fallback = '操作失败') {
   if (err && (err.code === 'OCH-2001' || err.code === 'OCH-2002' || err.code === 'OCH-2003' || err.code === 'OCH-2004')) {
     const acc = currentAccount()
     if (acc) {
-      state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
-      state.activeAccountId = state.accounts[0]?.account_id || ''
-      state.prefs = loadUserPrefs(state.activeAccountId)
+      const srvKey = activeServer().key
+      state.accounts = state.accounts.filter(
+        (a) => !((a.server_key || LOCAL_SERVER_KEY) === srvKey && a.account_id === acc.account_id),
+      )
+      state.activeAccountId = activeServerAccounts()[0]?.account_id || ''
+      state.prefs = loadUserPrefs(currentPrefsKey(state.activeAccountId))
       applySkin(resolveEffectiveSkin(), false)
       applyFontSize(resolveEffectiveFontSize(), false)
       saveAccounts()
@@ -981,7 +1061,7 @@ function renderPreservingFocus() {
 async function loadInitialWorkspace() {
   const acc = currentAccount()
   if (!acc) return
-  state.prefs = loadUserPrefs(acc.account_id)
+  state.prefs = loadUserPrefs(currentPrefsKey(acc.account_id))
   applySkin(resolveEffectiveSkin(), false)
   applyFontSize(resolveEffectiveFontSize(), false)
   try {
@@ -1184,11 +1264,16 @@ async function refreshNavData(nav) {
 function renderAuthScreen() {
   const meta = state.metadata
   const cfg = getClientConfig()
-  const savedHtml = state.accounts.length > 0 ? `
+  const srv = activeServer()
+  const srvDisplayName = meta?.display_name || srv.name || '本机服务端'
+  const srvAddr = activeServerDisplayAddress(srv)
+  const consoleUrl = buildServerConsoleUrl(srv.baseUrl)
+  const scopedAccounts = activeServerAccounts()
+  const savedHtml = scopedAccounts.length > 0 ? `
     <div style="margin-bottom:16px;">
-      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">已保存的本机账号（点击直接进入）：</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">该服务器已保存的账号（点击直接进入）：</div>
       <div class="row-flex">
-        ${state.accounts.map((a) => `
+        ${scopedAccounts.map((a) => `
           <button class="btn btn-sm saved-acc-btn" data-acc-id="${escapeHtml(a.account_id)}">
             ${escapeHtml(a.display_name || a.username)} (@${escapeHtml(a.username)})
           </button>
@@ -1214,9 +1299,15 @@ function renderAuthScreen() {
             </button>
           </div>
 
-          <div class="server-pill">
-            <span>服务器：<strong>${escapeHtml(meta?.display_name || '本机服务端')}</strong></span>
-            ${cfg.show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600;">管理审核台 →</a>` : ''}
+          <div class="server-pill" id="auth-server-pill">
+            <div style="min-width:0;">
+              <div>服务器：<strong>${escapeHtml(srvDisplayName)}</strong></div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-all;">${escapeHtml(srvAddr)}</div>
+            </div>
+            <div class="row-flex" style="gap:6px;flex-shrink:0;">
+              <button type="button" class="btn btn-sm" id="btn-auth-switch-server">${ICONS.server} 切换服务器</button>
+              ${cfg.show_console_entry ? `<a href="${escapeHtml(consoleUrl)}" id="btn-auth-open-console" class="btn btn-sm" style="color:var(--accent);text-decoration:none;font-weight:600;">控制中心 →</a>` : ''}
+            </div>
           </div>
 
         ${savedHtml}
@@ -2453,10 +2544,29 @@ function renderSettingsView() {
         </div>
       </div>
 
+      <div class="card" id="settings-server-card">
+        <div class="card-title">
+          <span>当前服务器与控制中心互切</span>
+          <span class="server-badge ${activeServer().key === LOCAL_SERVER_KEY ? 'local' : 'remote'}">${activeServer().key === LOCAL_SERVER_KEY ? '本机默认' : '远程/跨端'}</span>
+        </div>
+        <div class="server-summary-box">
+          <div style="font-size:13px;"><strong>${escapeHtml(state.metadata?.display_name || activeServer().name)}</strong></div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">连接地址：<code class="mono">${escapeHtml(activeServerDisplayAddress())}</code></div>
+          ${state.metadata?.server_id ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">服务器标识：<code class="mono">${escapeHtml(state.metadata.server_id)}</code> · 本服已保存 ${activeServerAccounts().length} 个账号</div>` : ''}
+        </div>
+        <div class="row-flex" style="margin-top:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-settings-switch-server">${ICONS.server} 切换 / 添加服务器</button>
+          ${getClientConfig().show_console_entry ? `
+            <a href="${escapeHtml(buildServerConsoleUrl(activeServer().baseUrl))}" class="btn btn-sm" id="btn-settings-open-console" style="text-decoration:none;">${ICONS.console} 切换至服务器控制中心</a>
+            <a href="${escapeHtml(buildServerConsoleUrl(activeServer().baseUrl))}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">新标签打开控制台 ↗</a>
+          ` : ''}
+        </div>
+      </div>
+
       <div class="card">
-        <div class="card-title">多账号管理与切换</div>
+        <div class="card-title">多账号管理与切换（当前服务器）</div>
         <div class="row-flex" style="margin-bottom:6px;flex-wrap:wrap;">
-          ${state.accounts.map((a) => `
+          ${activeServerAccounts().map((a) => `
             <button class="btn btn-sm ${a.account_id === acc?.account_id ? 'btn-primary' : ''} btn-switch-acc" data-acc-id="${escapeHtml(a.account_id)}">
               ${escapeHtml(a.display_name || a.username)}${a.username ? ` (@${escapeHtml(a.username)})` : ''}${a.account_id === acc?.account_id ? ' · 当前' : ''}
             </button>
@@ -2667,7 +2777,7 @@ function renderSettingsView() {
         </div>
         <div class="storage-stat-grid">
           <div class="storage-stat-card">
-            <div class="storage-stat-val">${escapeHtml(formatFileSize(estimateAccountStorageBytes(acc?.account_id)))}</div>
+            <div class="storage-stat-val">${escapeHtml(formatFileSize(estimateAccountStorageBytes(currentPrefsKey(acc?.account_id))))}</div>
             <div class="storage-stat-lbl">当前账号本地偏好</div>
           </div>
           <div class="storage-stat-card">
@@ -2692,7 +2802,7 @@ function renderSettingsView() {
           <button class="btn btn-primary btn-sm" id="btn-sync-check">${ICONS.refresh} 执行增量同步检查</button>
           <button class="btn btn-sm" id="btn-clear-local-drafts">清空未发草稿</button>
           <button class="btn btn-sm" id="btn-clear-media-cache">清理媒体内存缓存</button>
-          ${getClientConfig().show_console_entry ? `<a href="/console/" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>` : ''}
+          ${getClientConfig().show_console_entry ? `<a href="${escapeHtml(buildServerConsoleUrl(activeServer().baseUrl))}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">打开管理与审核控制台</a>` : ''}
         </div>
       </div>
     `
@@ -2808,6 +2918,7 @@ function renderAvatarMenuHtml() {
       <div class="rail-pop-account" id="rail-pop-account">
         <div style="font-weight:700;font-size:13px;">${escapeHtml(p.display_name || acc?.display_name || loginUser || '已登录用户')}</div>
         <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">登录账号：<code class="mono">${escapeHtml(loginUser || '未知')}</code></div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-all;">服务器：<strong>${escapeHtml(state.metadata?.display_name || activeServer().name)}</strong></div>
         <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-all;">ID: <code class="mono">${escapeHtml((acc?.account_id || '').slice(0, 13))}…</code></div>
       </div>
       <div class="ctx-divider"></div>
@@ -2826,6 +2937,7 @@ function renderAvatarMenuHtml() {
       <div class="ctx-divider"></div>
       <button type="button" class="ctx-item" id="btn-pop-home">${ICONS.user} 我的个人主页</button>
       <button type="button" class="ctx-item" id="btn-pop-edit-profile">${ICONS.edit} 编辑个人资料</button>
+      <button type="button" class="ctx-item" id="btn-pop-switch-server">${ICONS.server} 切换星语服务器</button>
       <button type="button" class="ctx-item" id="btn-pop-profile">${ICONS.settings} 系统设置</button>
       <button type="button" class="ctx-item" id="btn-pop-lock">${ICONS.lock} 立即锁屏</button>
     </div>
@@ -2888,6 +3000,14 @@ function render() {
             ${ICONS.user}<span>主页</span>
           </button>
           <div class="rail-spacer"></div>
+          <button class="rail-btn" id="btn-rail-switch-server" title="${escapeHtml(`当前服务器：${state.metadata?.display_name || activeServer().name} (${activeServerDisplayAddress()}) · 点击切换或添加服务器`)}">
+            ${ICONS.server}<span>服务器</span>
+          </button>
+          ${cfg.show_console_entry ? `
+            <a class="rail-btn" id="btn-rail-open-console" href="${escapeHtml(buildServerConsoleUrl(activeServer().baseUrl))}" title="切换至当前服务器控制中心 (${escapeHtml(buildServerConsoleUrl(activeServer().baseUrl))})">
+              ${ICONS.console}<span>控制台</span>
+            </a>
+          ` : ''}
           <button class="rail-btn" id="btn-rail-theme" title="切换浅色 / 深色模式">
             ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span>${state.theme === 'dark' ? '浅色' : '深色'}</span>
           </button>
@@ -2917,6 +3037,7 @@ function render() {
     state.showAvatarMenu = !state.showAvatarMenu
     render()
   }
+  document.getElementById('btn-rail-switch-server').onclick = () => openServerSwitcherModal()
   document.getElementById('btn-rail-theme').onclick = () => {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark', true)
     render()
@@ -2967,6 +3088,14 @@ function render() {
         state.showAvatarMenu = false
         render()
         openEditProfileModal()
+      }
+    }
+    const popSwitchSrv = document.getElementById('btn-pop-switch-server')
+    if (popSwitchSrv) {
+      popSwitchSrv.onclick = () => {
+        state.showAvatarMenu = false
+        render()
+        openServerSwitcherModal()
       }
     }
     const popProf = document.getElementById('btn-pop-profile')
@@ -3043,7 +3172,178 @@ function triggerPinLockFlow() {
   })
 }
 
+async function switchActiveServer(serverKey) {
+  const target = state.servers.find((s) => s.key === serverKey)
+  if (!target) return
+  stopPolling()
+  revokeAllMediaUrls()
+  resetSessionWorkspaceState()
+  state.activeServerKey = target.key
+  localStorage.setItem(ACTIVE_SERVER_KEY, target.key)
+  setServerBaseUrl(target.baseUrl)
+  try {
+    state.metadata = await desktopApi.getMetadata()
+    if (state.metadata?.display_name && (!target.name || target.name === target.baseUrl || target.name === '当前托管服务器')) {
+      state.servers = saveSavedServers(
+        state.servers.map((s) => (s.key === target.key ? { ...s, name: state.metadata.display_name, serverId: state.metadata.server_id || s.serverId || '' } : s)),
+      )
+    }
+  } catch {
+    state.metadata = null
+  }
+  applyServerClientConfig()
+  const scopedList = activeServerAccounts()
+  const rememberedId = getActiveAccountIdForServer(target.key)
+  const nextAcc = scopedList.find((a) => a.account_id === rememberedId) || scopedList[0] || null
+  if (nextAcc) {
+    state.activeAccountId = nextAcc.account_id
+    state.prefs = loadUserPrefs(currentPrefsKey(nextAcc.account_id))
+    applySkin(resolveEffectiveSkin(), false)
+    applyFontSize(resolveEffectiveFontSize(), false)
+    saveAccounts()
+    state.nav = 'chats'
+    closeModal()
+    await loadInitialWorkspace()
+  } else {
+    state.activeAccountId = ''
+    state.prefs = loadUserPrefs('')
+    state.authTab = 'login'
+    applySkin(resolveEffectiveSkin(), false)
+    applyFontSize(resolveEffectiveFontSize(), false)
+    saveAccounts()
+    closeModal()
+  }
+  render()
+  showToast(`已切换至服务器：${state.metadata?.display_name || target.name}`, 'success')
+}
+
+function openServerSwitcherModal() {
+  const cur = activeServer()
+  const consoleUrl = buildServerConsoleUrl(cur.baseUrl)
+  const renderRows = () => state.servers.map((s) => {
+    const isActive = s.key === cur.key
+    const addrText = activeServerDisplayAddress(s)
+    const accCount = filterAccountsByServer(state.accounts, s.key).length
+    const sConsole = buildServerConsoleUrl(s.baseUrl)
+    return `
+      <div class="server-card ${isActive ? 'active' : ''}" data-srv-key="${escapeHtml(s.key)}">
+        <div class="server-card-main">
+          <div class="row-flex" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <strong>${escapeHtml(isActive && state.metadata?.display_name ? state.metadata.display_name : s.name)}</strong>
+            ${s.isDefault ? '<span class="server-badge local">本机默认</span>' : ''}
+            ${isActive ? '<span class="server-badge current">当前连接</span>' : ''}
+          </div>
+          <div class="server-card-url mono">${escapeHtml(addrText)}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">已保存账号：${accCount} 个</div>
+        </div>
+        <div class="row-flex" style="gap:6px;flex-shrink:0;flex-wrap:wrap;">
+          ${isActive ? '' : `<button type="button" class="btn btn-primary btn-sm btn-switch-server" data-srv-key="${escapeHtml(s.key)}">切换连接</button>`}
+          <a href="${escapeHtml(sConsole)}" class="btn btn-sm" style="text-decoration:none;">控制台</a>
+          ${s.isDefault ? '' : `<button type="button" class="btn btn-danger btn-sm btn-remove-server" data-srv-key="${escapeHtml(s.key)}">移除</button>`}
+        </div>
+      </div>
+    `
+  }).join('')
+
+  openModal(`
+    <div style="min-width:0;">
+      <div class="row-between" style="gap:10px;margin-bottom:10px;">
+        <h3 style="margin:0;">星语服务器切换与管理</h3>
+        <button type="button" class="btn btn-sm" id="btn-srv-modal-close">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px;line-height:1.5;">
+        可一键连接手机内置服务器、局域网/公网自建服务器，或同窗口进入当前服务器的控制中心。各服务器账号会话与偏好完全独立保存。
+      </p>
+      <div class="server-list" id="server-switcher-list">${renderRows()}</div>
+      <div class="divider-line" style="margin:14px 0;"></div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px;">添加并连接新服务器</div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label for="srv-url-input">服务器地址（支持局域网或手机服务器地址）</label>
+        <input id="srv-url-input" type="text" placeholder="例如 http://192.168.1.8:17650 或 http://127.0.0.1:18117" />
+      </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label for="srv-name-input">备注名称（可选，留空自动读取服务器名称）</label>
+        <input id="srv-name-input" type="text" placeholder="例如：手机服务器 / 公司实例" />
+      </div>
+      <div id="srv-add-error" style="font-size:12px;color:var(--danger);margin-bottom:8px;display:none;"></div>
+      <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+        <a href="${escapeHtml(consoleUrl)}" class="btn btn-sm" id="btn-modal-goto-console" style="text-decoration:none;">${ICONS.console} 切换至当前服控制中心</a>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-add-server">检测并连接该服务器</button>
+      </div>
+    </div>
+  `, (root) => {
+    root.querySelector('#btn-srv-modal-close').onclick = closeModal
+    const bindListActions = () => {
+      root.querySelectorAll('.btn-switch-server').forEach((btn) => {
+        btn.onclick = async () => {
+          const key = btn.getAttribute('data-srv-key')
+          if (key) await switchActiveServer(key)
+        }
+      })
+      root.querySelectorAll('.btn-remove-server').forEach((btn) => {
+        btn.onclick = async () => {
+          const key = btn.getAttribute('data-srv-key')
+          if (!key || key === LOCAL_SERVER_KEY) return
+          state.servers = saveSavedServers(state.servers.filter((s) => s.key !== key))
+          if (state.activeServerKey === key) {
+            await switchActiveServer(LOCAL_SERVER_KEY)
+            return
+          }
+          const listEl = root.querySelector('#server-switcher-list')
+          if (listEl) {
+            listEl.innerHTML = renderRows()
+            bindListActions()
+          }
+          showToast('已移除服务器记录', 'info')
+        }
+      })
+    }
+    bindListActions()
+
+    const addBtn = root.querySelector('#btn-add-server')
+    const urlInput = root.querySelector('#srv-url-input')
+    const nameInput = root.querySelector('#srv-name-input')
+    const errEl = root.querySelector('#srv-add-error')
+    addBtn.onclick = async () => {
+      const normalized = normalizeServerUrl(urlInput.value)
+      if (!normalized) {
+        errEl.textContent = '请输入合法的 http:// 或 https:// 服务器地址（例如 http://127.0.0.1:18117）'
+        errEl.style.display = 'block'
+        return
+      }
+      errEl.style.display = 'none'
+      addBtn.disabled = true
+      const prevText = addBtn.textContent
+      addBtn.textContent = '正在探测服务器…'
+      try {
+        const meta = await desktopApi.probeServerMetadata(normalized)
+        const customName = nameInput.value.trim()
+        state.servers = saveSavedServers([
+          ...state.servers,
+          {
+            key: normalized,
+            name: customName || meta?.display_name || normalized,
+            baseUrl: normalized,
+            serverId: meta?.server_id || '',
+          },
+        ])
+        await switchActiveServer(normalized)
+      } catch (err) {
+        errEl.textContent = `无法连接该服务器：${err?.message || '请检查地址、端口、网络及目标服务器是否已启动'}`
+        errEl.style.display = 'block'
+      } finally {
+        addBtn.disabled = false
+        addBtn.textContent = prevText
+      }
+    }
+  })
+}
+
 function bindAuthEvents() {
+  const authSwitchSrvBtn = document.getElementById('btn-auth-switch-server')
+  if (authSwitchSrvBtn) {
+    authSwitchSrvBtn.onclick = () => openServerSwitcherModal()
+  }
   const dismissAnnBtn = document.getElementById('btn-dismiss-announcement')
   if (dismissAnnBtn) {
     dismissAnnBtn.onclick = () => {
@@ -3074,7 +3374,7 @@ function bindAuthEvents() {
     btn.onclick = async () => {
       const aid = btn.getAttribute('data-acc-id')
       state.activeAccountId = aid
-      state.prefs = loadUserPrefs(aid)
+      state.prefs = loadUserPrefs(currentPrefsKey(aid))
       applySkin(resolveEffectiveSkin(), false)
       applyFontSize(resolveEffectiveFontSize(), false)
       saveAccounts()
@@ -5561,6 +5861,10 @@ function bindWorkspaceEvents() {
         }
       }
     })
+    const settingsSwitchSrvBtn = document.getElementById('btn-settings-switch-server')
+    if (settingsSwitchSrvBtn) {
+      settingsSwitchSrvBtn.onclick = () => openServerSwitcherModal()
+    }
     const goProfileHomeBtn = document.getElementById('btn-go-profile-home')
     if (goProfileHomeBtn) {
       goProfileHomeBtn.onclick = () => {
@@ -5856,7 +6160,7 @@ function bindWorkspaceEvents() {
         const nextId = btn.getAttribute('data-acc-id')
         if (nextId === state.activeAccountId) return
         state.activeAccountId = nextId
-        state.prefs = loadUserPrefs(nextId)
+        state.prefs = loadUserPrefs(currentPrefsKey(nextId))
         applySkin(resolveEffectiveSkin(), false)
         applyFontSize(resolveEffectiveFontSize(), false)
         saveAccounts()
@@ -5882,9 +6186,12 @@ function bindWorkspaceEvents() {
         stopPolling()
         resetSessionWorkspaceState()
         state.authTab = 'login'
-        state.accounts = state.accounts.filter((a) => a.account_id !== acc.account_id)
-        state.activeAccountId = state.accounts[0]?.account_id || ''
-        state.prefs = loadUserPrefs(state.activeAccountId)
+        const srvKey = activeServer().key
+        state.accounts = state.accounts.filter(
+          (a) => !((a.server_key || LOCAL_SERVER_KEY) === srvKey && a.account_id === acc.account_id),
+        )
+        state.activeAccountId = activeServerAccounts()[0]?.account_id || ''
+        state.prefs = loadUserPrefs(currentPrefsKey(state.activeAccountId))
         applySkin(resolveEffectiveSkin(), false)
         applyFontSize(resolveEffectiveFontSize(), false)
         saveAccounts()

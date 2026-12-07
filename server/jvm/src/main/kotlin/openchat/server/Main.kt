@@ -472,6 +472,7 @@ fun buildOpenchatServer(
             runCatching { privacyRetentionScheduler.shutdownNow() }
             runCatching { wsRegistry.close() }
         }
+        installOpenchatCors()
         installApiRequestTimeout(config.apiRequestTimeoutMs)
         install(WebSockets) {
             pingPeriod = config.wsHeartbeatSeconds.seconds

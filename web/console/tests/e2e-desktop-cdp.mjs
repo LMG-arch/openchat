@@ -19,11 +19,13 @@ import path from 'node:path'
 function parseArgs(argv) {
   const out = {
     url: process.env.OPENCHAT_E2E_URL || 'http://127.0.0.1:18080',
+    secondUrl: process.env.OPENCHAT_E2E_SECOND_URL || '',
     browser: process.env.OPENCHAT_E2E_BROWSER || '',
     cdpPort: Number(process.env.OPENCHAT_E2E_CDP_PORT || 19222),
   }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--url' && argv[i + 1]) out.url = argv[++i]
+    else if (argv[i] === '--second-url' && argv[i + 1]) out.secondUrl = argv[++i]
     else if (argv[i] === '--browser' && argv[i + 1]) out.browser = argv[++i]
     else if (argv[i] === '--cdp-port' && argv[i + 1]) out.cdpPort = Number(argv[++i])
   }
@@ -586,10 +588,110 @@ async function main() {
     assert.ok(verdict.allLikesTextAfterSwitch.includes('E2E甲') && verdict.allLikesTextAfterSwitch.includes('E2E乙'), `切号再切回后点赞人列表必须持久保留，实际：${verdict.allLikesTextAfterSwitch}`)
     assert.equal(verdict.hasCommentAfterSwitch, true, '切号再切回后评论必须持久保留')
 
+    let multiServerResult = null
+    if (opts.secondUrl) {
+      const secondBaseUrl = opts.secondUrl.replace(/\/$/, '')
+      const meta2Res = await fetch(`${secondBaseUrl}/api/server/v1/metadata`, {
+        headers: { 'X-Openchat-Api-Version': 'v1' },
+      })
+      assert.equal(meta2Res.status, 200, `第二台隔离服元数据不可达：HTTP ${meta2Res.status}`)
+
+      const multiVerdict = await cdp.evalJs(`(async () => {
+        document.getElementById('btn-rail-switch-server')?.click()
+        for (let i = 0; i < 40; i++) {
+          if (document.getElementById('srv-url-input')) break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        const urlInput = document.getElementById('srv-url-input')
+        const nameInput = document.getElementById('srv-name-input')
+        urlInput.value = ${JSON.stringify(secondBaseUrl)}
+        nameInput.value = '二号星语服'
+        document.getElementById('btn-add-server')?.click()
+
+        // 切至第二台服后，应进入隔离登录页且不出现第一台服的任何账号
+        for (let i = 0; i < 60; i++) {
+          if (document.getElementById('auth-server-pill') && document.getElementById('tab-register')) break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        const remotePillText = document.getElementById('auth-server-pill')?.textContent?.trim() || ''
+        const remoteSavedCount = document.querySelectorAll('.saved-acc-btn').length
+        const remoteAuthConsoleHref = document.getElementById('btn-auth-open-console')?.getAttribute('href') || ''
+
+        // 在第二台服注册新账号并登录
+        document.getElementById('tab-register')?.click()
+        for (let i = 0; i < 20; i++) {
+          if (document.getElementById('f-display')) break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        document.getElementById('f-display').value = '远端星友'
+        document.getElementById('f-user').value = 'e2eremote_${suffix}'
+        document.getElementById('f-pass').value = 'password123'
+        document.getElementById('auth-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+        for (let i = 0; i < 50; i++) {
+          if (document.getElementById('rail-user-label')?.textContent?.trim() === '远端星友') break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        const remoteRailUser = document.getElementById('rail-user-label')?.textContent?.trim() || ''
+        const remoteRailConsoleHref = document.getElementById('btn-rail-open-console')?.getAttribute('href') || ''
+
+        // 从左栏切回本机默认服，自动恢复 E2E甲 登录会话
+        document.getElementById('btn-rail-switch-server')?.click()
+        for (let i = 0; i < 40; i++) {
+          if (document.querySelector('.btn-switch-server[data-srv-key="local"]')) break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        document.querySelector('.btn-switch-server[data-srv-key="local"]')?.click()
+        for (let i = 0; i < 60; i++) {
+          if (document.getElementById('rail-user-label')?.textContent?.trim() === 'E2E甲') break
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        const backLocalRailUser = document.getElementById('rail-user-label')?.textContent?.trim() || ''
+        const backLocalConsoleHref = document.getElementById('btn-rail-open-console')?.getAttribute('href') || ''
+        return {
+          remotePillText,
+          remoteSavedCount,
+          remoteAuthConsoleHref,
+          remoteRailUser,
+          remoteRailConsoleHref,
+          backLocalRailUser,
+          backLocalConsoleHref,
+        }
+      })()`)
+
+      assert.ok(multiVerdict.remotePillText.includes(secondBaseUrl), `切换后登录页应显示第二台服务器地址，实际：${multiVerdict.remotePillText}`)
+      assert.equal(multiVerdict.remoteSavedCount, 0, '切到新服务器后不得带出旧服务器的已保存账号')
+      assert.equal(multiVerdict.remoteAuthConsoleHref, `${secondBaseUrl}/console/`, '登录页控制中心链接必须指向当前选中的第二台服')
+      assert.equal(multiVerdict.remoteRailUser, '远端星友', `第二台服注册登录后左栏用户名不符，实际：${multiVerdict.remoteRailUser}`)
+      assert.equal(multiVerdict.remoteRailConsoleHref, `${secondBaseUrl}/console/`, '左栏控制台按钮必须随服务器动态指向对应控制中心')
+      assert.equal(multiVerdict.backLocalRailUser, 'E2E甲', '切回本机服务器后应自动恢复原账号会话')
+      assert.equal(multiVerdict.backLocalConsoleHref, '/console/', '切回本机服务器后左栏控制台链接应恢复为 /console/')
+
+      // 验证从桌面端控制中心按钮导航进入 Web 控制中心，再通过同窗口按钮切回桌面端
+      await cdp.send('Page.navigate', { url: `${baseUrl}/console/` })
+      let consoleReady = false
+      for (let i = 0; i < 50; i++) {
+        consoleReady = await cdp.evalJs(`Boolean(document.querySelector('.quick-app-primary'))`)
+        if (consoleReady) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      assert.equal(consoleReady, true, 'Web 控制中心未渲染「切换到星语桌面端」按钮')
+      const consoleBackHref = await cdp.evalJs(`document.querySelector('.quick-app-primary')?.getAttribute('href') || ''`)
+      assert.equal(consoleBackHref, '/console/app/')
+      await cdp.evalJs(`document.querySelector('.quick-app-primary')?.click()`)
+      let returnedUser = ''
+      for (let i = 0; i < 50; i++) {
+        returnedUser = await cdp.evalJs(`document.getElementById('rail-user-label')?.textContent?.trim() || ''`)
+        if (returnedUser === 'E2E甲') break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      assert.equal(returnedUser, 'E2E甲', `从 Web 控制中心切回桌面端后必须恢复会话，实际：${returnedUser}`)
+      multiServerResult = { ...multiVerdict, consoleBackHref, returnedUser }
+    }
+
     const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
     assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)
 
-    console.log(JSON.stringify({ ok: true, url: appUrl, ...verdict, xssBlocked: true }))
+    console.log(JSON.stringify({ ok: true, url: appUrl, secondUrl: opts.secondUrl || null, ...verdict, multiServerResult, xssBlocked: true }))
   } finally {
     try { ws?.close() } catch {}
     try { proc.kill() } catch {}

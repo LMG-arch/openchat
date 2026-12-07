@@ -50,8 +50,11 @@ watch(active, () => {
       </nav>
 
       <div class="sidebar-quick">
+        <a class="quick-app-link quick-app-primary" href="/console/app/">
+          切换到星语桌面端
+        </a>
         <a class="quick-app-link" href="/console/app/" target="_blank" rel="noopener">
-          打开星语桌面端 ↗
+          新标签打开桌面端 ↗
         </a>
       </div>
 
@@ -122,7 +125,7 @@ body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; backgr
 }
 .nav a:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
 .nav a.active { background: #13987f; color: #ffffff; font-weight: 600; box-shadow: 0 2px 8px rgba(19, 152, 127, 0.3); }
-.sidebar-quick { margin-top: 18px; }
+.sidebar-quick { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
 .quick-app-link {
   display: block;
   text-align: center;
@@ -134,6 +137,12 @@ body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; backgr
   text-decoration: none;
   font-size: 13px;
   font-weight: 500;
+}
+.quick-app-link.quick-app-primary {
+  background: rgba(19, 152, 127, 0.34);
+  border-color: rgba(24, 184, 153, 0.72);
+  color: #ffffff;
+  font-weight: 600;
 }
 .quick-app-link:hover { background: rgba(19, 152, 127, 0.32); color: #ffffff; }
 .sidebar-session {
