@@ -153,7 +153,7 @@ private fun Route.momentV1(
                         credentialId = context.caller.credentialRef,
                         now = context.now,
                         traceId = context.requestId,
-                    ).toMomentView(moments, media, sourceTagEnabled)
+                    ).toMomentView(moments, media, sourceTagEnabled, context.caller.accountId)
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -183,7 +183,7 @@ private fun Route.momentV1(
                     caller.accountId, params.limit + 1, beforeCreatedAt, beforeMomentId)
                 val hasMore = fetched.size > params.limit
                 val pageItems = fetched.take(params.limit)
-                MomentListPage(items = pageItems.map { it.toMomentView(moments, media, sourceTagEnabled) }) to {
+                MomentListPage(items = pageItems.map { it.toMomentView(moments, media, sourceTagEnabled, caller.accountId) }) to {
                     copy(
                         cursor = params.rawCursor,
                         hasMore = hasMore,
@@ -219,7 +219,7 @@ private fun Route.momentV1(
                     // 同形 OCH-3002 404，不暴露存在性（FR-MOM-013 / AC-06）
                     moments.requireViewable(caller.accountId, momentId)
                     moments.momentById(momentId)!!
-                        .toMomentView(moments, media, sourceTagEnabled) to { this }
+                        .toMomentView(moments, media, sourceTagEnabled, caller.accountId) to { this }
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -250,7 +250,7 @@ private fun Route.momentV1(
                         accountId, caller.accountId, params.limit + 1, beforeCreatedAt, beforeMomentId)
                     val hasMore = fetched.size > params.limit
                     val pageItems = fetched.take(params.limit)
-                    MomentListPage(items = pageItems.map { it.toMomentView(moments, media, sourceTagEnabled) }) to {
+                    MomentListPage(items = pageItems.map { it.toMomentView(moments, media, sourceTagEnabled, caller.accountId) }) to {
                         copy(
                             cursor = params.rawCursor,
                             hasMore = hasMore,
@@ -296,7 +296,7 @@ private fun Route.momentV1(
                         credentialId = context.caller.credentialRef,
                         now = context.now,
                         traceId = context.requestId,
-                    ).toMomentView(moments, media, sourceTagEnabled)
+                    ).toMomentView(moments, media, sourceTagEnabled, context.caller.accountId)
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -323,7 +323,7 @@ private fun Route.momentV1(
                         credentialId = context.caller.credentialRef,
                         now = context.now,
                         traceId = context.requestId,
-                    ).toMomentView(moments, media, sourceTagEnabled)
+                    ).toMomentView(moments, media, sourceTagEnabled, context.caller.accountId)
                 }
             } catch (exc: Throwable) {
                 call.respondMappedError(exc)
@@ -455,11 +455,12 @@ private fun openchat.contracts.model.MomentAudienceSpec.toDomain(): DomainMoment
         targetAccountIds = targetAccountIds,
     )
 
-/** 动态行 → 契约视图：媒体引用段按 position 升序装配（FR-MOM-009），source 受 CFG-34 门控。 */
+/** 动态行 → 契约视图：装配媒体、持久化点赞人列表、本人已赞态与活跃评论列表（CHG-032）。 */
 private fun Moment.toMomentView(
     moments: MomentService,
     media: MediaService,
     sourceTagEnabled: Boolean,
+    viewerAccountId: String,
 ): MomentView {
     val mediaRefs = moments.mediaIdsFor(momentId).mapIndexed { index, mediaId ->
         val asset = media.byIdOrNull(mediaId)
@@ -478,6 +479,8 @@ private fun Moment.toMomentView(
             )
         }
     }.filterNotNull()
+    val likeRows = moments.likesFor(momentId)
+    val commentRows = moments.activeCommentsFor(momentId)
     return MomentView(
         momentId = momentId,
         authorAccountId = authorAccountId,
@@ -486,6 +489,28 @@ private fun Moment.toMomentView(
         audienceVersion = audienceVersion,
         media = mediaRefs,
         source = if (sourceTagEnabled) source else null,
+        authorDisplayName = moments.displayNameOf(authorAccountId),
+        likeCount = likeRows.size.toLong(),
+        likedByMe = likeRows.any { it.accountId == viewerAccountId },
+        likes = likeRows.map { row ->
+            openchat.contracts.model.MomentLikerView(
+                accountId = row.accountId,
+                displayName = row.displayName,
+                createdAt = row.createdAt,
+            )
+        },
+        comments = commentRows.map { row ->
+            openchat.contracts.model.MomentCommentView(
+                commentId = row.commentId,
+                momentId = row.momentId,
+                authorAccountId = row.authorAccountId,
+                authorDisplayName = row.authorDisplayName,
+                content = row.content,
+                source = if (sourceTagEnabled) row.source else null,
+                createdAt = row.createdAt,
+                updatedAt = row.updatedAt,
+            )
+        },
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

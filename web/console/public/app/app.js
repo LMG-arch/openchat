@@ -27,6 +27,7 @@ const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
 const ACTIVE_KEY = 'openchat.desktop.active_id'
 const THEME_KEY = 'openchat.desktop.theme'
 const SKIN_KEY = 'openchat.desktop.skin'
+const DISMISSED_ANN_KEY = 'openchat.desktop.dismissed_announcement'
 
 const SKIN_OPTIONS = [
   { id: 'emerald', label: '翡翠青', color: '#13987f' },
@@ -36,7 +37,7 @@ const SKIN_OPTIONS = [
 
 const state = {
   metadata: null,
-  dismissedAnnouncement: '',
+  dismissedAnnouncement: localStorage.getItem(DISMISSED_ANN_KEY) || '',
   pollMetaTick: 0,
   accounts: loadAccounts(),
   activeAccountId: localStorage.getItem(ACTIVE_KEY) || '',
@@ -83,8 +84,10 @@ const state = {
   momentScope: 'all_contacts',
   momentSpecIds: [],
   momentDraft: null,
-  likedMoments: {},
-  momentComments: {},
+  momentUnreadCount: 0,
+  momentCommentDrafts: {},
+  pageScrollPositions: {},
+  lastRenderedNav: '',
   blocks: [],
   reports: [],
   pushTokens: [],
@@ -382,8 +385,10 @@ function resetSessionWorkspaceState() {
   state.momentScope = 'all_contacts'
   state.momentSpecIds = []
   state.momentDraft = null
-  state.likedMoments = {}
-  state.momentComments = {}
+  state.momentUnreadCount = 0
+  state.momentCommentDrafts = {}
+  state.pageScrollPositions = {}
+  state.lastRenderedNav = ''
   state.blocks = []
   state.reports = []
   state.pushTokens = []
@@ -569,7 +574,121 @@ function updateRailBadgesInPlace() {
   }
   setBadge('chats', unreadTotal)
   setBadge('contacts', pendingCount)
+  setBadge('moments', state.momentUnreadCount || 0)
   syncWindowTitle()
+}
+
+function resolveMomentActorName(accountId, fallbackName = '') {
+  const remark = (state.prefs?.contactRemarks?.[accountId] || '').trim()
+  if (remark) return remark
+  if (fallbackName && fallbackName.trim()) return fallbackName.trim()
+  return displayNameForAccount(accountId)
+}
+
+function snapshotMomentInteractions(items) {
+  const likeKeys = []
+  const commentIds = []
+  for (const m of items || []) {
+    for (const lk of (Array.isArray(m.likes) ? m.likes : [])) {
+      likeKeys.push(`${m.moment_id}:${lk.account_id}`)
+    }
+    for (const cm of (Array.isArray(m.comments) ? m.comments : [])) {
+      commentIds.push(cm.comment_id)
+    }
+  }
+  return { likeKeys, commentIds }
+}
+
+function markMomentsActivitySeen(items) {
+  const acc = currentAccount()
+  if (!acc) return
+  const prev = state.prefs.seenMomentActivity || { initialized: false, likeKeys: [], commentIds: [] }
+  const snap = snapshotMomentInteractions(items)
+  const mergedLikes = Array.from(new Set([...(prev.likeKeys || []), ...snap.likeKeys])).slice(-400)
+  const mergedCmts = Array.from(new Set([...(prev.commentIds || []), ...snap.commentIds])).slice(-400)
+  state.prefs.seenMomentActivity = { initialized: true, likeKeys: mergedLikes, commentIds: mergedCmts }
+  state.momentUnreadCount = 0
+  persistPrefs()
+  updateRailBadgesInPlace()
+}
+
+function processMomentNotifications(items, { allowNotify = true } = {}) {
+  const acc = currentAccount()
+  if (!acc || !Array.isArray(items)) return { changed: false, newCount: 0 }
+  const prev = state.prefs.seenMomentActivity
+  const snap = snapshotMomentInteractions(items)
+  if (!prev || !prev.initialized) {
+    state.prefs.seenMomentActivity = {
+      initialized: true,
+      likeKeys: snap.likeKeys.slice(-400),
+      commentIds: snap.commentIds.slice(-400),
+    }
+    persistPrefs()
+    return { changed: false, newCount: 0 }
+  }
+  const seenLikeSet = new Set(prev.likeKeys || [])
+  const seenCmtSet = new Set(prev.commentIds || [])
+  const newAlerts = []
+  for (const m of items) {
+    const isMyMoment = m.author_account_id === acc.account_id
+    for (const lk of (Array.isArray(m.likes) ? m.likes : [])) {
+      const key = `${m.moment_id}:${lk.account_id}`
+      if (!seenLikeSet.has(key)) {
+        if (lk.account_id !== acc.account_id && isMyMoment) {
+          const who = resolveMomentActorName(lk.account_id, lk.display_name || '')
+          newAlerts.push({ type: 'like', key, text: `❤️ ${who} 赞了你的动态` })
+        }
+      }
+    }
+    for (const cm of (Array.isArray(m.comments) ? m.comments : [])) {
+      if (!seenCmtSet.has(cm.comment_id)) {
+        if (cm.author_account_id !== acc.account_id && isMyMoment) {
+          const who = resolveMomentActorName(cm.author_account_id, cm.author_display_name || '')
+          const snippet = String(cm.content || '').slice(0, 24)
+          newAlerts.push({ type: 'comment', id: cm.comment_id, text: `💬 ${who} 评论了你的动态：${snippet}` })
+        }
+      }
+    }
+  }
+
+  if (state.nav === 'moments') {
+    markMomentsActivitySeen(items)
+  } else {
+    state.momentUnreadCount = newAlerts.length
+  }
+
+  if (allowNotify && newAlerts.length > 0) {
+    // 记录本次已弹窗提示的 key，避免 3.5 秒轮询反复重复弹窗
+    if (!state._notifiedMomentKeys) state._notifiedMomentKeys = new Set()
+    const freshAlerts = newAlerts.filter((a) => !state._notifiedMomentKeys.has(a.key || a.id))
+    if (freshAlerts.length > 0) {
+      freshAlerts.forEach((a) => state._notifiedMomentKeys.add(a.key || a.id))
+      const topMsg = freshAlerts.length === 1 ? freshAlerts[0].text : `${freshAlerts[0].text} 等 ${freshAlerts.length} 条朋友圈互动`
+      showToast(topMsg, 'info')
+      if (state.prefs.soundEnabled !== false) playNotificationChime()
+      if (state.prefs.desktopNotify) notifyDesktop('朋友圈新互动', topMsg)
+    }
+  }
+  return { changed: newAlerts.length > 0, newCount: newAlerts.length }
+}
+
+function momentsSignature(list) {
+  return (list || []).map((m) => {
+    const likesSig = (Array.isArray(m.likes) ? m.likes : []).map((l) => l.account_id).join(',')
+    const cmtsSig = (Array.isArray(m.comments) ? m.comments : []).map((c) => c.comment_id).join(',')
+    return `${m.moment_id}:${m.audience_scope}:${m.audience_version}:${likesSig}:${cmtsSig}`
+  }).join('|')
+}
+
+function captureCurrentPageScroll() {
+  const sc = document.querySelector('#content-area .page-scroll')
+  if (sc && state.nav) {
+    state.pageScrollPositions[state.nav] = sc.scrollTop
+  }
+  document.querySelectorAll('.mom-comment-input').forEach((el) => {
+    const mid = el.getAttribute('data-mom-id')
+    if (mid) state.momentCommentDrafts[mid] = el.value
+  })
 }
 
 function stopPolling() {
@@ -585,13 +704,26 @@ function startPolling() {
     const acc = currentAccount()
     if (!acc || state.locked) return
     try {
-      const [convPage, reqPage] = await Promise.all([
+      const [convPage, reqPage, momPage] = await Promise.all([
         desktopApi.listConversations(acc.access_token),
         desktopApi.listRelationRequests(acc.access_token),
+        desktopApi.listMomentsPage(acc.access_token, { limit: 20 }).catch(() => null),
       ])
       const wasOffline = state.offline
       state.pollFailCount = 0
       state.offline = false
+
+      let momentsChanged = false
+      if (momPage?.data?.items) {
+        const latestMom = momPage.data.items
+        const latestIds = new Set(latestMom.map((x) => x.moment_id))
+        const olderKept = state.moments.filter((x) => !latestIds.has(x.moment_id))
+        const mergedMom = [...latestMom, ...olderKept]
+        momentsChanged = momentsSignature(mergedMom) !== momentsSignature(state.moments)
+        state.moments = mergedMom
+        processMomentNotifications(latestMom, { allowNotify: true })
+        updateRailBadgesInPlace()
+      }
 
       const prevReqs = state.relationRequests
       const nextReqs = reqPage?.items || []
@@ -654,6 +786,8 @@ function startPolling() {
           state.relations = relList?.items || []
         }
         renderPreservingFocus()
+      } else if (momentsChanged && state.nav === 'moments') {
+        renderPreservingFocus()
       } else if (nextUnread !== prevUnread) {
         renderPreservingFocus()
       }
@@ -706,13 +840,14 @@ async function loadInitialWorkspace() {
   applySkin(resolveEffectiveSkin(), false)
   applyFontSize(resolveEffectiveFontSize(), false)
   try {
-    const [profile, status, relList, reqPage, convPage, groupPage] = await Promise.all([
+    const [profile, status, relList, reqPage, convPage, groupPage, momPage] = await Promise.all([
       desktopApi.getProfile(acc.access_token),
       desktopApi.getAccountStatus(acc.access_token),
       desktopApi.listRelations(acc.access_token),
       desktopApi.listRelationRequests(acc.access_token),
       desktopApi.listConversations(acc.access_token),
       desktopApi.listGroups(acc.access_token),
+      desktopApi.listMomentsPage(acc.access_token, { limit: 20 }).catch(() => null),
     ])
     state.profile = profile
     state.accountStatus = status
@@ -720,6 +855,13 @@ async function loadInitialWorkspace() {
     state.relationRequests = reqPage?.items || []
     state.conversations = convPage?.items || []
     state.groups = groupPage?.items || []
+    state.moments = momPage?.data?.items || []
+    state.momentHasMore = !!momPage?.meta?.has_more
+    state.momentNextCursor = momPage?.meta?.next_cursor || null
+    state._notifiedMomentKeys = new Set()
+    if (momPage?.data?.items) {
+      processMomentNotifications(momPage.data.items, { allowNotify: true })
+    }
     if (profile?.display_name || profile?.username) {
       if (profile.display_name) acc.display_name = profile.display_name
       if (profile.username) acc.username = profile.username
@@ -838,6 +980,7 @@ async function refreshNavData(nav) {
       state.momentHasMore = !!momPage?.meta?.has_more
       state.momentNextCursor = momPage?.meta?.next_cursor || null
       state.momentDraft = draft || null
+      markMomentsActivitySeen(state.moments)
     } else if (nav === 'settings') {
       const [profile, status, blkPage, rptPage, delView, pushPage, credPage] = await Promise.all([
         desktopApi.getProfile(acc.access_token),
@@ -1677,13 +1820,17 @@ function renderMomentsView() {
           </div>
           ${state.moments.length === 0 ? `<div style="color:var(--text-muted);">暂无可见动态。</div>` : state.moments.map((m) => {
             const isAuthor = m.author_account_id === acc?.account_id
-            const liked = !!state.likedMoments[m.moment_id]
-            const comments = state.momentComments[m.moment_id] || []
+            const likes = Array.isArray(m.likes) ? m.likes : []
+            const likeCount = typeof m.like_count === 'number' ? m.like_count : likes.length
+            const liked = typeof m.liked_by_me === 'boolean' ? m.liked_by_me : likes.some((l) => l.account_id === acc?.account_id)
+            const comments = Array.isArray(m.comments) ? m.comments : []
             const scopeLabel = m.audience_scope === 'self_only' ? '仅自己' : (m.audience_scope === 'specified' ? '指定联系人' : '联系人')
-            const authorName = displayNameForAccount(m.author_account_id)
+            const authorName = resolveMomentActorName(m.author_account_id, m.author_display_name || '')
             const authorAvatarId = isAuthor ? (state.profile?.avatar_media_id || '') : ''
+            const likerNames = likes.map((l) => resolveMomentActorName(l.account_id, l.display_name || ''))
+            const commentDraft = state.momentCommentDrafts[m.moment_id] || ''
             return `
-              <div class="card" style="margin-bottom:12px;background:var(--bg-panel);">
+              <div class="card moment-card" data-mom-card-id="${escapeHtml(m.moment_id)}" style="margin-bottom:12px;background:var(--bg-panel);">
                 <div class="item-top" style="margin-bottom:10px;">
                   <div class="row-flex">
                     ${renderAvatarHtml({ seed: m.author_account_id, label: authorName, mediaId: authorAvatarId, size: 'sm' })}
@@ -1709,20 +1856,27 @@ function renderMomentsView() {
                   </div>
                 ` : ''}
                 <div class="row-flex" style="margin-top:10px;">
-                  <button class="btn btn-sm btn-toggle-like" data-mom-id="${escapeHtml(m.moment_id)}">
-                    ${liked ? '已赞（取消）' : '点赞'}
+                  <button class="btn btn-sm ${liked ? 'btn-primary' : ''} btn-toggle-like" data-mom-id="${escapeHtml(m.moment_id)}">
+                    ${liked ? '❤️ 已赞' : '🤍 点赞'}${likeCount > 0 ? ` (${likeCount})` : ''}
                   </button>
                   <button class="btn btn-sm btn-moment-detail" data-mom-id="${escapeHtml(m.moment_id)}">详情</button>
                   <div style="flex:1;min-width:180px;">
-                    <input type="text" class="mom-comment-input" data-mom-id="${escapeHtml(m.moment_id)}" placeholder="写评论…" />
+                    <input type="text" class="mom-comment-input" data-mom-id="${escapeHtml(m.moment_id)}" value="${escapeHtml(commentDraft)}" placeholder="写评论…" />
                   </div>
                   <button class="btn btn-primary btn-sm btn-send-comment" data-mom-id="${escapeHtml(m.moment_id)}">评论</button>
                 </div>
+                ${likerNames.length > 0 ? `
+                  <div class="moment-likes-bar" data-mom-likes-id="${escapeHtml(m.moment_id)}">
+                    <span class="moment-likes-heart">❤️</span>
+                    <span>${likerNames.map((nm) => `<strong>${escapeHtml(nm)}</strong>`).join('、')}</span>
+                    <span style="color:var(--text-muted);font-size:12px;">${likerNames.length > 1 ? `等 ${likerNames.length} 人觉得很赞` : '觉得很赞'}</span>
+                  </div>
+                ` : ''}
                 ${comments.length > 0 ? `
                   <div class="comment-list">
                     ${comments.map((cm) => `
-                      <div class="row-between" style="padding:4px 0;">
-                        <span><strong>${escapeHtml(displayNameForAccount(cm.author_account_id))}</strong>：${escapeHtml(cm.content)}</span>
+                      <div class="row-between" style="padding:4px 0;gap:8px;">
+                        <span><strong>${escapeHtml(resolveMomentActorName(cm.author_account_id, cm.author_display_name || ''))}</strong>：${escapeHtml(cm.content)} <span style="font-size:11px;color:var(--text-muted);margin-left:4px;">${formatTime(cm.created_at)}</span></span>
                         ${cm.author_account_id === acc?.account_id ? `<button class="link-btn btn-del-comment" data-mom-id="${escapeHtml(m.moment_id)}" data-cmt-id="${escapeHtml(cm.comment_id)}">删</button>` : ''}
                       </div>
                     `).join('')}
@@ -2056,9 +2210,22 @@ function renderMainWorkspace() {
   } else if (state.nav === 'settings') {
     innerHtml = renderSettingsView()
   }
+  const sameNav = state.lastRenderedNav === state.nav
+  const savedScrollTop = sameNav ? (state.pageScrollPositions[state.nav] || 0) : 0
   area.innerHTML = offlineHtml ? `<div style="display:flex;flex-direction:column;width:100%;height:100%;"><div style="flex-shrink:0;">${offlineHtml}</div><div style="display:flex;flex:1;min-height:0;">${innerHtml}</div></div>` : innerHtml
+  state.lastRenderedNav = state.nav
   bindWorkspaceEvents()
   hydrateImages()
+  const pageScroll = area.querySelector('.page-scroll')
+  if (pageScroll && sameNav && savedScrollTop > 0) {
+    pageScroll.scrollTop = savedScrollTop
+    requestAnimationFrame(() => {
+      const stillEl = document.querySelector('#content-area .page-scroll')
+      if (stillEl && state.nav === state.lastRenderedNav) {
+        stillEl.scrollTop = savedScrollTop
+      }
+    })
+  }
   const scrollBox = document.getElementById('chat-scroll')
   if (scrollBox) {
     if (state.flashMessageId) {
@@ -2130,6 +2297,7 @@ function renderAvatarMenuHtml() {
 }
 
 function render() {
+  captureCurrentPageScroll()
   const root = document.getElementById('app')
   const acc = currentAccount()
   if (!acc) {
@@ -2177,6 +2345,7 @@ function render() {
           ${cfg.show_moments ? `
             <button class="rail-btn ${state.nav === 'moments' ? 'active' : ''}" data-nav="moments">
               ${ICONS.moments}<span>朋友圈</span>
+              ${state.momentUnreadCount > 0 ? `<span class="rail-badge">${state.momentUnreadCount}</span>` : ''}
             </button>
           ` : ''}
           <div class="rail-spacer"></div>
@@ -2200,6 +2369,7 @@ function render() {
   if (dismissAnnBtn) {
     dismissAnnBtn.onclick = () => {
       state.dismissedAnnouncement = getClientConfig().announcement_text.trim()
+      localStorage.setItem(DISMISSED_ANN_KEY, state.dismissedAnnouncement)
       renderPreservingFocus()
     }
   }
@@ -2323,6 +2493,7 @@ function bindAuthEvents() {
   if (dismissAnnBtn) {
     dismissAnnBtn.onclick = () => {
       state.dismissedAnnouncement = getClientConfig().announcement_text.trim()
+      localStorage.setItem(DISMISSED_ANN_KEY, state.dismissedAnnouncement)
       render()
     }
   }
@@ -2941,12 +3112,15 @@ async function openMomentDetailModal(momentId) {
     const box = root.querySelector('#mom-detail-box')
     try {
       const m = await desktopApi.getMoment(acc.access_token, momentId)
-      const comments = state.momentComments[momentId] || m.comments || []
+      const likes = Array.isArray(m.likes) ? m.likes : []
+      const likerNames = likes.map((l) => resolveMomentActorName(l.account_id, l.display_name || ''))
+      const comments = Array.isArray(m.comments) ? m.comments : []
+      const authorLabel = resolveMomentActorName(m.author_account_id, m.author_display_name || '')
       box.innerHTML = `
         <div class="row-flex" style="margin-bottom:10px;">
-          ${renderAvatarHtml({ seed: m.author_account_id, label: displayNameForAccount(m.author_account_id), size: 'sm' })}
+          ${renderAvatarHtml({ seed: m.author_account_id, label: authorLabel, size: 'sm' })}
           <div>
-            <div><strong>${escapeHtml(displayNameForAccount(m.author_account_id))}</strong></div>
+            <div><strong>${escapeHtml(authorLabel)}</strong></div>
             <div style="font-size:11px;color:var(--text-muted);">${formatTime(m.created_at)} · ID: <code class="mono">${escapeHtml(m.moment_id)}</code></div>
           </div>
         </div>
@@ -2956,9 +3130,16 @@ async function openMomentDetailModal(momentId) {
             ${m.media.map((mm) => `<img class="mom-detail-img" data-media-id="${escapeHtml(mm.media_id)}" alt="动态图片" />`).join('')}
           </div>
         ` : ''}
+        ${likerNames.length > 0 ? `
+          <div class="moment-likes-bar" style="margin-top:10px;">
+            <span class="moment-likes-heart">❤️</span>
+            <span>${likerNames.map((nm) => `<strong>${escapeHtml(nm)}</strong>`).join('、')}</span>
+            <span style="color:var(--text-muted);font-size:12px;">（共 ${likerNames.length} 人点赞）</span>
+          </div>
+        ` : ''}
         <div style="margin-top:12px;font-size:12px;color:var(--text-secondary);">互动评论（${comments.length}）</div>
-        ${comments.length === 0 ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">暂无本机交互评论</div>` : `
-          <div class="comment-list">${comments.map((c) => `<div><strong>${escapeHtml(displayNameForAccount(c.author_account_id))}</strong>：${escapeHtml(c.content)}</div>`).join('')}</div>
+        ${comments.length === 0 ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">暂无评论</div>` : `
+          <div class="comment-list">${comments.map((c) => `<div><strong>${escapeHtml(resolveMomentActorName(c.author_account_id, c.author_display_name || ''))}</strong>：${escapeHtml(c.content)}</div>`).join('')}</div>
         `}
       `
       hydrateImages()
@@ -4192,25 +4373,34 @@ function bindWorkspaceEvents() {
     document.querySelectorAll('.btn-toggle-like').forEach((btn) => {
       btn.onclick = async () => {
         const mid = btn.getAttribute('data-mom-id')
-        const currentlyLiked = !!state.likedMoments[mid]
+        const target = state.moments.find((x) => x.moment_id === mid)
+        if (!target) return
+        const likesArr = Array.isArray(target.likes) ? target.likes : []
+        const currentlyLiked = typeof target.liked_by_me === 'boolean'
+          ? target.liked_by_me
+          : likesArr.some((l) => l.account_id === acc.account_id)
         try {
           if (currentlyLiked) {
             await desktopApi.unlikeMoment(acc.access_token, mid)
-            state.likedMoments[mid] = false
             showToast('已取消点赞', 'info')
           } else {
             try {
               await desktopApi.likeMoment(acc.access_token, mid)
-              state.likedMoments[mid] = true
               showToast('点赞成功', 'success')
             } catch (err) {
               if (err?.code === 'OCH-4001') {
-                state.likedMoments[mid] = true
                 showToast('你已赞过该动态', 'info')
               } else {
                 throw err
               }
             }
+          }
+          // 从服务端拉取该条动态最新持久化快照并原地替换，绝不跳回顶部
+          const fresh = await desktopApi.getMoment(acc.access_token, mid).catch(() => null)
+          if (fresh) {
+            const idx = state.moments.findIndex((x) => x.moment_id === mid)
+            if (idx >= 0) state.moments[idx] = fresh
+            markMomentsActivitySeen(state.moments)
           }
           render()
         } catch (err) {
@@ -4225,10 +4415,15 @@ function bindWorkspaceEvents() {
         const text = input?.value?.trim() || ''
         if (!text) return showToast('请输入评论内容', 'error')
         try {
-          const cm = await desktopApi.commentMoment(acc.access_token, { momentId: mid, content: text })
-          if (!state.momentComments[mid]) state.momentComments[mid] = []
-          state.momentComments[mid].push(cm)
+          await desktopApi.commentMoment(acc.access_token, { momentId: mid, content: text })
           input.value = ''
+          delete state.momentCommentDrafts[mid]
+          const fresh = await desktopApi.getMoment(acc.access_token, mid).catch(() => null)
+          if (fresh) {
+            const idx = state.moments.findIndex((x) => x.moment_id === mid)
+            if (idx >= 0) state.moments[idx] = fresh
+            markMomentsActivitySeen(state.moments)
+          }
           showToast('评论已发表', 'success')
           render()
         } catch (err) {
@@ -4242,7 +4437,12 @@ function bindWorkspaceEvents() {
         const cid = btn.getAttribute('data-cmt-id')
         try {
           await desktopApi.deleteComment(acc.access_token, cid)
-          state.momentComments[mid] = (state.momentComments[mid] || []).filter((c) => c.comment_id !== cid)
+          const fresh = await desktopApi.getMoment(acc.access_token, mid).catch(() => null)
+          if (fresh) {
+            const idx = state.moments.findIndex((x) => x.moment_id === mid)
+            if (idx >= 0) state.moments[idx] = fresh
+            markMomentsActivitySeen(state.moments)
+          }
           showToast('评论已删除', 'success')
           render()
         } catch (err) {

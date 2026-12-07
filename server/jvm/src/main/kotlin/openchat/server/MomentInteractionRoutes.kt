@@ -181,6 +181,7 @@ private fun Route.momentInteractionV1(
                         commentId = comment.commentId,
                         momentId = comment.momentId,
                         authorAccountId = comment.authorAccountId,
+                        authorDisplayName = interactions.displayNameOf(comment.authorAccountId),
                         content = comment.content,
                         source = if (sourceTagEnabled) comment.source else null,
                         createdAt = comment.createdAt,

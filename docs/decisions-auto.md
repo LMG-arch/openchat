@@ -6759,3 +6759,18 @@
   - 后端：`AgentCredentialRoutesTest` 先红 2/2 → 与 `AccountProfileTest` 共 **9 / 9 PASSED**；
   - 前端：`npm test` **11 / 11 PASS**（69 个 `desktopApi` 方法 100% 校验覆盖 64/64 App 路由）、`npm run lint`（3 文件 8 规则清零）、`vite build` + `gradle :server:jvm:jar`（已确认内嵌新 UI）；
   - 真浏览器 E2E：隔离 `18111` 实例运行 `web/console/tests/e2e-desktop-cdp.mjs`（实测登录后左栏/消息顶栏/设置页均显示准确 `username`、点击签发生成 43 位明文令牌调用 `/api/agent/v1/accounts/me/profile` 返回 `200`、点击吊销后立刻返回 `401`、XSS 零触发、页面异常 0），**`E2E_EXIT=0`**。
+
+## D-A-553：朋友圈点赞/评论持久化、点赞人展示、防跳顶与他人互动实时提醒及全仓持久化核查（CHG-032，2026-12-07）
+
+- **问题与根因**：
+  1. `MomentView` 原仅下发动态正文与媒体，未下发服务端 SQLite 已持久化的点赞记录（`moment_like`）与评论记录（`moment_comment`），导致前端只能用内存变量 `state.likedMoments` / `state.momentComments` 暂存，切号再切回或刷新页面后点赞与评论全部消失，且动态下方不显示点赞人名单；
+  2. 桌面端点赞/评论/后台轮询调用 `render()` 时重建 DOM，未保存并恢复 `.page-scroll.scrollTop`，导致朋友圈浏览至下方点赞后自动跳回最顶部；
+  3. 桌面端未监控他人对自己动态的新增点赞/评论事件，导致被点赞或评论时既无红点徽章也无弹窗/声音提示；
+  4. 全仓持久化核查另发现站点公告关闭状态 `state.dismissedAnnouncement` 仅存内存，刷新后反复弹出。
+- **决定与实施**：
+  1. **契约先行增量 `CHG-032`**（pure additive，版本维持 `0.1.0`，零破坏、零数据库迁移）：在 `contracts/schemas/moment.schema.json` 新增 `MomentLikerView`，在 `MomentCommentView` 追加可选 `author_display_name`，在 `MomentView` 追加 5 个纯可选字段（`author_display_name`、`like_count`、`liked_by_me`、`likes`、`comments`）；同步更新 `contracts/CHANGELOG.md`、`docs/compatibility-0.1.0.md` 与 182 个只读生成物（64 additive / 0 breaking）。
+  2. **后端持久化下发**：`MomentService.kt` 新增 `displayNameOf`、`likesFor`、`activeCommentsFor`（联合 `account_profile` 查询展示名）；`MomentRoutes.kt` 统一通过 `toMomentView(moment, viewerAccountId)` 回传持久化赞数/我是否已赞/点赞人列表/有效评论列表；`MomentInteractionRoutes.kt` 在评论创建响应中同步回传 `author_display_name`。新增 `MomentInteractionPersistenceTest.kt`（先红 1/1 FAILED → 全部 `Moment*` 25/25 PASSED）。
+  3. **前端根治与全仓本地持久化补齐**：
+     - `web/console/public/app/ux.js`：按账号隔离的 `prefs` 新增 `seenMomentActivity`（含非字符串过滤与去重），并补齐 `web/console/tests/ux.test.mjs` 先红后绿单测；
+     - `web/console/public/app/app.js` / `app.css`：彻底移除易失内存 `likedMoments`/`momentComments`，以服务端 `MomentView` 为唯一真相源；新增 `.moment-likes-bar` 展示点赞人与持久化评论；在 `render()` 与 `renderMainWorkspace()` 捕获并恢复 `.page-scroll.scrollTop`（含 `requestAnimationFrame` 二次兜底）及未发评论草稿；3.5 秒轮询实时比对他人给「我」动态的新赞/新评并触发 Toast + 提示音/桌面通知 + 左栏「朋友圈」数字红点；公告关闭态落 `localStorage`（`DISMISSED_ANN_KEY`）。
+- **验证**：`:server:core:test` + `:server:jvm:test` 全量 `BUILD SUCCESSFUL`；前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 通过；隔离服（`18112`）双账号真实 Edge CDP 扩展实测（`web/console/tests/e2e-desktop-cdp.mjs`）全绿：`badgeBeforeEnter="2"` → `badgeAfterEnter=""`、`firstLikesBarText` 含 `E2E乙`、`scrollBefore=360` → `scrollAfter=360` 零回顶、切号登录后切回 `lowerBtnAfterSwitch="❤️ 已赞 (1)"` 且点赞人 `E2E甲`/`E2E乙` 与评论 100% 保留。
