@@ -33,6 +33,12 @@ data class RelationRequestView(
     /** 接收方显示名（可选补充视图字段） */
     @SerialName("recipient_display_name")
     val recipientDisplayName: String? = null,
+    /** 发起方递增账号短编号（从 01 开始，纯可选展示字段） */
+    @SerialName("requester_account_no")
+    val requesterAccountNo: String? = null,
+    /** 接收方递增账号短编号（从 01 开始，纯可选展示字段） */
+    @SerialName("recipient_account_no")
+    val recipientAccountNo: String? = null,
     /** 创建时刻（服务端时间） */
     @SerialName("created_at")
     val createdAt: String,

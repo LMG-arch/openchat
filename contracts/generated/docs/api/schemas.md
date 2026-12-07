@@ -15,6 +15,7 @@
 | 字段 | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
+| account_no | 否 | string \| null | 人类可读递增账号短编号（从 01 开始按账号创建顺序分配，仅用于界面展示与便捷查找，底层主键仍为 UUID v7；纯可选前向兼容字段） |
 | display_name | 是 | string | 展示名（非空白，空白即 OCH-1007） |
 | username | 否 | string \| null | 登录用户名（人类账号返回注册登录名，AI 账号无登录用户名则为 null；纯可选前向兼容字段） |
 | avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 头像媒体 ID；只能引用本人自有且 available 的图片（非本人或不可用同形 OCH-3001，D-A-067） |
@@ -198,6 +199,7 @@
 | account_id | 是 | common.schema.json#/$defs/UuidV7 |  |
 | username | 是 | string \| null | 真人登录用户名（AI 账号通常为空） |
 | display_name | 是 | common.schema.json#/$defs/AccountDisplayName |  |
+| account_no | 否 | string \| null | 递增账号短编号（从 01 开始，纯可选展示字段） |
 | actor_type | 是 | #/$defs/AdminActorType |  |
 | status | 是 | #/$defs/AdminAccountStatus |  |
 | register_channel | 是 | auth.schema.json#/$defs/RegisterChannel |  |
@@ -1625,6 +1627,8 @@
 | message | 否 | string \| null | 附言（原文回显） |
 | requester_display_name | 否 | string \| null | 发起方显示名（可选补充视图字段，便于接收方展示通知） |
 | recipient_display_name | 否 | string \| null | 接收方显示名（可选补充视图字段） |
+| requester_account_no | 否 | string \| null | 发起方递增账号短编号（从 01 开始，纯可选展示字段） |
+| recipient_account_no | 否 | string \| null | 接收方递增账号短编号（从 01 开始，纯可选展示字段） |
 | created_at | 是 | common.schema.json#/$defs/Timestamp | 创建时刻（服务端时间） |
 | updated_at | 否 | common.schema.json#/$defs/Timestamp | 最近状态变更时刻（服务端时间） |
 
@@ -1643,6 +1647,12 @@
 | account_id | 是 | common.schema.json#/$defs/UuidV7 | 观察者账号 ID（恒为调用者自身） |
 | other_account_id | 是 | common.schema.json#/$defs/UuidV7 | 对方账号 ID |
 | other_display_name | 否 | string | 对方显示名（公开资料字段） |
+| other_account_no | 否 | string \| null | 对方递增账号短编号（从 01 开始，纯可选展示字段） |
+| other_username | 否 | string \| null | 对方登录用户名（人类账号返回注册登录名，AI 账号为 null，纯可选展示字段） |
+| other_avatar_media_id | 否 | common.schema.json#/$defs/UuidV7 \| null | 对方头像媒体 ID（仅对已建立且未屏蔽的好友可读，纯可选展示字段） |
+| other_signature | 否 | string \| null | 对方个性签名（纯可选好友详情字段） |
+| other_bio | 否 | string \| null | 对方个人简介（纯可选好友详情字段） |
+| other_online | 否 | boolean \| null | 对方当前是否对外可见为在线（严格遵守 FR-STS-002：仅 online 为 true，offline 与 invisible 均为 false 且不可区分） |
 | status | 是 | #/$defs/RelationStatus | 关系状态 |
 | remark | 否 | string \| null | 本人对对方的本地备注（仅本人可见，绝不写进公开资料） |
 | established_at | 是 | common.schema.json#/$defs/Timestamp | 关系建立时刻（服务端时间） |

@@ -14477,3 +14477,8 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 
 - **交付物**：`CHG-032` 契约增量（182 生成物 / 64 additive / 0 breaking）+ `MomentService`/`MomentRoutes`/`MomentInteractionRoutes` 持久化点赞人/评论下发 + `MomentInteractionPersistenceTest` + 桌面端移除易失内存状态、新增 `.moment-likes-bar`、`.page-scroll` 保位防回顶、他人点赞/评论 3.5 秒轮询提示与左栏红点、`seenMomentActivity` 按账号持久化与 `DISMISSED_ANN_KEY` 公告持久化 + 扩展 `e2e-desktop-cdp.mjs` 双账号全闭环回归。
 - **验证**：`:server:core:test` + `:server:jvm:test` `BUILD SUCCESSFUL`；前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 与最新 `openchat-server.jar` 构建通过；`18112` 隔离服双账号 Edge CDP 实测全绿（`scrollBefore=360` → `scrollAfter=360`、`badgeBeforeEnter="2"` → `""`、切号切回点赞人 `E2E甲`/`E2E乙` 与评论 100% 持久保留）。
+
+### D-A-554 递增账号短编号、好友完整详情、通讯录直跳对话与左栏昵称（CHG-033，2026-12-07）
+
+- **交付物**：`CHG-033` 契约增量（182 生成物 / 73 additive / 0 breaking）+ `AccountProfileService` 递增短号（`01` 起，基于 SQLite `account.rowid` 零迁移，底层主键维持 UUID v7）与 `publicOnlineOf` + `MediaService.readableAsFriendAvatar` + `RelationRoutes` 短号加好友与完整好友详情下发 + `FriendDetailAndAccountNoTest` + 桌面端左栏头像下显示昵称、全界面短号、好友详情资料弹窗与通讯录直跳对话页 + 最新 `openchat-server.jar`。
+- **验证**：后端 25/25 PASSED；前端 `npm test` 11/11、`npm run lint` 清零、`vite build` 通过；`18113` 隔离服三账号 Edge CDP 实测全绿（`railUser="E2E甲"`、`settingsAccountNo="01"`、`fdAccountNo="02"`、`modalHiddenOnDirectJump=true`、`directJumpTitle="E2E丙"`、`directFirstMsgRendered=true`）。

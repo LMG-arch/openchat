@@ -19,6 +19,9 @@ data class AdminAccountSummary(
     val username: String?,
     @SerialName("display_name")
     val displayName: String,
+    /** 递增账号短编号（从 01 开始，纯可选展示字段） */
+    @SerialName("account_no")
+    val accountNo: String? = null,
     @SerialName("actor_type")
     val actorType: AdminActorType,
     @SerialName("status")

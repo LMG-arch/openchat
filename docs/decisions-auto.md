@@ -6774,3 +6774,22 @@
      - `web/console/public/app/ux.js`：按账号隔离的 `prefs` 新增 `seenMomentActivity`（含非字符串过滤与去重），并补齐 `web/console/tests/ux.test.mjs` 先红后绿单测；
      - `web/console/public/app/app.js` / `app.css`：彻底移除易失内存 `likedMoments`/`momentComments`，以服务端 `MomentView` 为唯一真相源；新增 `.moment-likes-bar` 展示点赞人与持久化评论；在 `render()` 与 `renderMainWorkspace()` 捕获并恢复 `.page-scroll.scrollTop`（含 `requestAnimationFrame` 二次兜底）及未发评论草稿；3.5 秒轮询实时比对他人给「我」动态的新赞/新评并触发 Toast + 提示音/桌面通知 + 左栏「朋友圈」数字红点；公告关闭态落 `localStorage`（`DISMISSED_ANN_KEY`）。
 - **验证**：`:server:core:test` + `:server:jvm:test` 全量 `BUILD SUCCESSFUL`；前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 通过；隔离服（`18112`）双账号真实 Edge CDP 扩展实测（`web/console/tests/e2e-desktop-cdp.mjs`）全绿：`badgeBeforeEnter="2"` → `badgeAfterEnter=""`、`firstLikesBarText` 含 `E2E乙`、`scrollBefore=360` → `scrollAfter=360` 零回顶、切号登录后切回 `lowerBtnAfterSwitch="❤️ 已赞 (1)"` 且点赞人 `E2E甲`/`E2E乙` 与评论 100% 保留。
+
+## D-A-554：递增账号短编号（01 起）、好友完整详情视图、通讯录直跳对话页与左栏头像下显示昵称（CHG-033，2026-12-07）
+
+- **用户诉求与架构约束**：
+  1. 好友页面需要查看好友完整详细信息（头像、在线状态、签名、简介、登录名、短号与成为好友时间）；
+  2. 通讯录点击「发消息」应直接跳转对话页面（而非弹中间模态框），即使双方尚未建会话也要直接进入对话页并支持首条直发成会话；
+  3. 左上方个人头像下方应显示昵称，不再显示登录账号；
+  4. 账号 ID 在界面中应从 `01` 开始递增展示（不要一大串 36 位 UUID），同时严守《AGENTS.md》「全局不可变 ID 统一 UUID v7」底层规格红线，零数据库迁移、零 CT 破坏。
+- **决定与实施**：
+  1. **契约先行增量 `CHG-033`**（pure additive，版本维持 `0.1.0`，73 additive / 0 breaking，182 生成物字节复现）：在 `AccountProfileView`、`AdminAccountSummary` 追加纯可选 `account_no`；在 `RelationRequestView` 追加可选 `requester_account_no`/`recipient_account_no`；在 `RelationView` 追加可选 `other_account_no`/`other_username`/`other_avatar_media_id`/`other_signature`/`other_bio`/`other_online`。
+  2. **后端零迁移实现**：
+     - `AccountProfileService.kt` 利用 SQLite `account` 表天然单调自增 `rowid` 提供 `accountNoOf`（格式化为 `"01"`/`"02"`…）、`resolveAccountIdByNo`（纯数字短号反查真实 UUID v7）与 `publicOnlineOf`（严格遵守 FR-STS-002：仅 `online` 为 `true`，`offline` 与 `invisible` 不可区分）；
+     - `MediaService.kt` 新增 `readableAsFriendAvatar`，仅当目标媒体是对方当前公开头像、双方为 `established` 好友且无双向屏蔽时放行读取（陌生人继续同形 `403 OCH-3001` 拒绝）；
+     - `AccountProfileRoutes.kt`、`RelationRoutes.kt`、`AdminControlRoutes.kt` 完整接线，支持直接输入短号（如 `02`）发送好友申请。
+     - 新增 `FriendDetailAndAccountNoTest.kt`（先红 1/1 FAILED → 转绿 + 24 项关联测试全 PASSED）。
+  3. **前端桌面端全面升级**（`web/console/public/app/{app.js,app.css}`）：
+     - 左栏 `#rail-user-label` 优先展示昵称，不再展示登录账号；
+     - 新增 `shortAccountId`、`avatarMediaIdForAccount`、`openFriendDetailModal`、`openDirectChatWithPeer` 与 `dispatchChatPayload`：全界面账号 ID 改为展示 `01`/`02` 递增短号（设置页保留次要「复制 UUID」供开放接口开发），好友列表支持真实头像、在线态与点击弹出完整资料卡，点击「发消息」直接跳转对话页（含从未聊过天的新好友直跳新建私聊页并支持文字/图片/语音/常用语首条直发建会话）。
+- **验证**：前端 `npm test` 11/11、`npm run lint` 8 规则清零、`vite build` 与最新 `openchat-server.jar` 构建通过；扩展 `web/console/tests/e2e-desktop-cdp.mjs` 于 `18113` 隔离服实测全绿（`railUser="E2E甲"`、`settingsAccountNo="01"`、`contactsMyNo="01"`、`fdAccountNo="02"`、`fdSig="乙的个性签名"`、`fdBio="乙的个人简介"`、`modalHiddenOnDirectJump=true`、`directJumpTitle="E2E丙"`、`directFirstMsgRendered=true`）。

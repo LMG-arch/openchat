@@ -670,7 +670,8 @@ private fun queryAccountsPage(
             (SELECT COUNT(*) FROM agent_credential ac
              WHERE ac.account_id = a.account_id AND ac.revoked_at IS NULL AND (ac.expires_at IS NULL OR ac.expires_at > ?)) AS active_creds,
             a.created_at,
-            a.updated_at
+            a.updated_at,
+            a.rowid
         FROM account a
         LEFT JOIN account_profile ap ON ap.account_id = a.account_id
         LEFT JOIN password_credential pc ON pc.account_id = a.account_id
@@ -701,6 +702,7 @@ private fun queryAccountsPage(
                             accountId = rs.getString(1),
                             username = rs.getString(2),
                             displayName = rs.getString(3),
+                            accountNo = openchat.core.account.AccountProfileService.formatAccountNo(rs.getLong(13)),
                             actorType = mapActorType(rs.getString(4)),
                             status = mapAccountStatus(rs.getString(5)),
                             registerChannel = mapRegisterChannel(rs.getString(6)),

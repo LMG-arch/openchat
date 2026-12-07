@@ -86,6 +86,19 @@
         "account_id": {
           "$ref": "common.schema.json#/$defs/UuidV7"
         },
+        "account_no": {
+          "description": "人类可读递增账号短编号（从 01 开始按账号创建顺序分配，仅用于界面展示与便捷查找，底层主键仍为 UUID v7；纯可选前向兼容字段）",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "display_name": {
           "type": "string",
           "minLength": 1,

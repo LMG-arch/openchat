@@ -2183,3 +2183,77 @@ mark.hl {
   font-size: 13px;
   flex-shrink: 0;
 }
+
+/* 好友列表在线态、签名摘要与好友详细信息资料弹窗（D-A-554） */
+.contact-row {
+  padding: 10px 4px;
+  gap: 10px;
+}
+.contact-item-clickable {
+  padding: 4px 6px;
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+.contact-item-clickable:hover {
+  background: var(--bg-hover, rgba(19, 152, 127, 0.08));
+}
+.contact-sig-preview {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 360px;
+}
+.contact-online-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.contact-online-pill.online {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+.contact-online-pill.offline {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-muted);
+}
+.friend-detail-card {
+  min-width: 360px;
+  max-width: 480px;
+}
+.friend-detail-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.friend-detail-grid {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.friend-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+}
+.friend-detail-label {
+  width: 72px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.friend-detail-val {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  word-break: break-word;
+}

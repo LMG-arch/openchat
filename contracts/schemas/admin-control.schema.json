@@ -238,6 +238,10 @@
         "account_id": { "$ref": "common.schema.json#/$defs/UuidV7" },
         "username": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }], "description": "真人登录用户名（AI 账号通常为空）" },
         "display_name": { "$ref": "common.schema.json#/$defs/AccountDisplayName" },
+        "account_no": {
+          "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 16 }, { "type": "null" }],
+          "description": "递增账号短编号（从 01 开始，纯可选展示字段）"
+        },
         "actor_type": { "$ref": "#/$defs/AdminActorType" },
         "status": { "$ref": "#/$defs/AdminAccountStatus" },
         "register_channel": { "$ref": "auth.schema.json#/$defs/RegisterChannel" },

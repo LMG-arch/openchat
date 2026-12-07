@@ -49,6 +49,7 @@ const state = {
   conversations: [],
   convFilter: '',
   selectedConvId: '',
+  pendingDirectPeerId: '',
   messages: [],
   msgNextCursor: null,
   msgHasMore: false,
@@ -354,6 +355,7 @@ function resetSessionWorkspaceState() {
   state.conversations = []
   state.convFilter = ''
   state.selectedConvId = ''
+  state.pendingDirectPeerId = ''
   state.messages = []
   state.msgNextCursor = null
   state.msgHasMore = false
@@ -452,8 +454,120 @@ function displayNameForAccount(accountId) {
   const localRemark = state.prefs?.contactRemarks?.[accountId]
   if (localRemark) return localRemark
   const rel = state.relations.find((r) => r.other_account_id === accountId)
-  if (rel) return rel.remark || rel.other_display_name || accountId.slice(0, 8)
-  return accountId.slice(0, 8)
+  if (rel) return rel.remark || rel.other_display_name || shortAccountId(accountId, rel.other_account_no)
+  return shortAccountId(accountId)
+}
+
+function shortAccountId(accountId, explicitNo = null) {
+  if (explicitNo && String(explicitNo).trim()) return String(explicitNo).trim()
+  if (!accountId) return ''
+  const acc = currentAccount()
+  if (acc && acc.account_id === accountId) {
+    if (state.profile?.account_no) return String(state.profile.account_no)
+    if (acc.account_no) return String(acc.account_no)
+  }
+  const rel = state.relations.find((r) => r.other_account_id === accountId)
+  if (rel?.other_account_no) return String(rel.other_account_no)
+  const req = state.relationRequests.find((r) => r.requester_account_id === accountId || r.recipient_account_id === accountId)
+  if (req) {
+    if (req.requester_account_id === accountId && req.requester_account_no) return String(req.requester_account_no)
+    if (req.recipient_account_id === accountId && req.recipient_account_no) return String(req.recipient_account_no)
+  }
+  return String(accountId).slice(0, 8)
+}
+
+function avatarMediaIdForAccount(accountId) {
+  if (!accountId) return ''
+  const acc = currentAccount()
+  if (acc && acc.account_id === accountId) return state.profile?.avatar_media_id || ''
+  const rel = state.relations.find((r) => r.other_account_id === accountId)
+  return rel?.other_avatar_media_id || ''
+}
+
+function formatDateTimeFull(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  } catch {
+    return ''
+  }
+}
+
+async function openDirectChatWithPeer(peerId) {
+  const acc = currentAccount()
+  if (!acc || !peerId) return
+  state.nav = 'chats'
+  state.showAvatarMenu = false
+  state.showChatDrawer = false
+  state.quotingMessage = null
+  state.showEmojiPicker = false
+  state.showQuickReply = false
+  state.multiSelectMode = false
+  state.selectedMsgIds = new Set()
+  // 若本地尚未加载过最新会话列表，先查现有列表；若未命中再静默刷新一次会话列表确认是否已存在私聊
+  let existing = state.conversations.find(
+    (c) => c.type === 'direct' && (c.counterpart_account_id === peerId || c.peer_account_id === peerId),
+  )
+  if (!existing) {
+    try {
+      const convPage = await desktopApi.listConversations(acc.access_token)
+      if (Array.isArray(convPage?.items)) state.conversations = convPage.items
+      existing = state.conversations.find(
+        (c) => c.type === 'direct' && (c.counterpart_account_id === peerId || c.peer_account_id === peerId),
+      )
+    } catch {
+      // 忽略网络抖动，直接按新私聊页打开
+    }
+  }
+  if (existing) {
+    state.pendingDirectPeerId = ''
+    await selectConversation(existing.conversation_id)
+  } else {
+    state.selectedConvId = ''
+    state.pendingDirectPeerId = peerId
+    state.messages = []
+    state.msgHasMore = false
+    state.msgNextCursor = null
+    render()
+  }
+  setTimeout(() => document.getElementById('chat-input')?.focus(), 30)
+}
+
+async function dispatchChatPayload({ content = null, mediaId = null, quotedMessageId = null }) {
+  const acc = currentAccount()
+  if (!acc) return null
+  if (state.selectedConvId) {
+    const payload = {}
+    if (content !== null) payload.content = content
+    if (mediaId !== null) payload.mediaId = mediaId
+    if (quotedMessageId) payload.quotedMessageId = quotedMessageId
+    const sent = await desktopApi.sendConversationMessage(acc.access_token, state.selectedConvId, payload)
+    await selectConversation(state.selectedConvId)
+    return sent
+  }
+  if (state.pendingDirectPeerId) {
+    const peerId = state.pendingDirectPeerId
+    const payload = { toAccountId: peerId }
+    if (content !== null) payload.content = content
+    if (mediaId !== null) payload.mediaId = mediaId
+    const sent = await desktopApi.sendDirectMessage(acc.access_token, payload)
+    state.pendingDirectPeerId = ''
+    const convPage = await desktopApi.listConversations(acc.access_token).catch(() => null)
+    if (Array.isArray(convPage?.items)) state.conversations = convPage.items
+    const nextConvId = sent?.conversation_id
+      || state.conversations.find((c) => c.type === 'direct' && (c.counterpart_account_id === peerId || c.peer_account_id === peerId))?.conversation_id
+      || ''
+    if (nextConvId) {
+      await selectConversation(nextConvId)
+    } else {
+      render()
+    }
+    return sent
+  }
+  return null
 }
 
 function conversationTitle(conv) {
@@ -862,9 +976,10 @@ async function loadInitialWorkspace() {
     if (momPage?.data?.items) {
       processMomentNotifications(momPage.data.items, { allowNotify: true })
     }
-    if (profile?.display_name || profile?.username) {
+    if (profile?.display_name || profile?.username || profile?.account_no) {
       if (profile.display_name) acc.display_name = profile.display_name
       if (profile.username) acc.username = profile.username
+      if (profile.account_no) acc.account_no = profile.account_no
       saveAccounts()
     }
     if (!state.selectedConvId && state.conversations.length > 0) {
@@ -888,6 +1003,7 @@ async function selectConversation(conversationId, doRender = true, limit = 30) {
     state.selectedMsgIds = new Set()
     state.showScrollBottom = false
   }
+  state.pendingDirectPeerId = ''
   state.selectedConvId = conversationId
   try {
     const page = await desktopApi.getConversationMessagesPage(acc.access_token, conversationId, { limit })
@@ -1130,7 +1246,7 @@ function renderChatListPane() {
           const showDraft = draftText && c.conversation_id !== state.selectedConvId
           const title = conversationTitle(c)
           const peerId = c.type === 'group' ? c.conversation_id : (c.counterpart_account_id || c.peer_account_id || c.conversation_id)
-          const avatarMediaId = peerId === acc?.account_id ? (state.profile?.avatar_media_id || '') : (c.peer_avatar_media_id || '')
+          const avatarMediaId = c.type === 'group' ? '' : (c.peer_avatar_media_id || avatarMediaIdForAccount(peerId))
           return `
           <div class="list-item conv-item ${isPinned ? 'pinned' : ''} ${c.conversation_id === state.selectedConvId ? 'active' : ''}" data-conv-id="${escapeHtml(c.conversation_id)}">
             ${renderAvatarHtml({ seed: peerId, label: title, mediaId: avatarMediaId })}
@@ -1193,8 +1309,8 @@ function renderChatDrawer(conv) {
       <div class="drawer-section">
         <div class="drawer-label">名称</div>
         <div><strong>${escapeHtml(conversationTitle(conv))}</strong></div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">会话 ID：<code class="mono">${escapeHtml(conv.conversation_id)}</code></div>
-        ${peerId ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px;">对方 ID：<code class="mono">${escapeHtml(peerId)}</code></div>` : ''}
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">会话 ID：<code class="mono">${escapeHtml(conv.conversation_id.slice(0, 12))}…</code></div>
+        ${peerId ? `<div style="font-size:11px;color:var(--text-muted);margin-top:4px;">对方账号 ID：<code class="mono">${escapeHtml(shortAccountId(peerId))}</code></div>` : ''}
       </div>
       <div class="drawer-section">
         <div class="drawer-label">快捷设置</div>
@@ -1214,6 +1330,7 @@ function renderChatDrawer(conv) {
         <div class="drawer-section">
           <div class="drawer-label">对方空间与关系</div>
           <div class="row-flex">
+            <button class="btn btn-sm" id="btn-drawer-friend-detail" data-acc-id="${escapeHtml(peerId)}">查看资料</button>
             <button class="btn btn-primary btn-sm" id="btn-drawer-user-moments" data-acc-id="${escapeHtml(peerId)}">查看动态空间</button>
             <button class="btn btn-sm" id="btn-drawer-copy-peer" data-acc-id="${escapeHtml(peerId)}">复制账号 ID</button>
           </div>
@@ -1250,6 +1367,95 @@ function renderChatMainPane() {
   const acc = currentAccount()
   const cfg = getClientConfig()
   const conv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
+  if (!conv && state.pendingDirectPeerId) {
+    const peerId = state.pendingDirectPeerId
+    const rel = state.relations.find((r) => r.other_account_id === peerId)
+    const peerName = displayNameForAccount(peerId)
+    const peerNo = shortAccountId(peerId, rel?.other_account_no)
+    const peerAvatarId = avatarMediaIdForAccount(peerId)
+    const draftKey = `peer:${peerId}`
+    const draftVal = state.prefs.chatDrafts?.[draftKey] || ''
+    return `
+      <div class="main-pane" id="chat-main-pane" data-pending-peer-id="${escapeHtml(peerId)}">
+        <div class="pane-header">
+          <div class="row-flex" style="min-width:0;">
+            ${renderAvatarHtml({ seed: peerId, label: peerName, mediaId: peerAvatarId, size: 'sm' })}
+            <div style="min-width:0;">
+              <div class="pane-title" id="chat-pane-title">${escapeHtml(peerName)}</div>
+              <div style="font-size:11px;color:var(--text-muted);">
+                私聊会话 · 账号 ID: <code class="mono">${escapeHtml(peerNo)}</code>${rel?.other_online ? ' · <span style="color:var(--success,#16a34a);">在线</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <div class="row-flex">
+            ${rel ? `<button class="btn btn-sm" id="btn-pending-friend-detail" data-peer-id="${escapeHtml(peerId)}">${ICONS.info} 好友资料</button>` : ''}
+            <button class="btn btn-sm" id="btn-pending-user-moments" data-peer-id="${escapeHtml(peerId)}">看动态</button>
+          </div>
+        </div>
+        <div class="chat-messages" id="chat-scroll">
+          <div class="empty-state" style="padding:48px 20px;">
+            ${renderAvatarHtml({ seed: peerId, label: peerName, mediaId: peerAvatarId })}
+            <div style="margin-top:10px;font-weight:700;color:var(--text-primary);font-size:15px;">${escapeHtml(peerName)}</div>
+            ${rel?.other_signature ? `<div style="margin-top:4px;font-size:12px;color:var(--text-secondary);">${escapeHtml(rel.other_signature)}</div>` : ''}
+            <div style="margin-top:6px;font-size:12px;color:var(--text-muted);">还没有发送过消息，在下方输入第一条消息即可立即开始对话</div>
+          </div>
+        </div>
+        <div class="composer-box" id="composer-drop-zone">
+          ${state.showEmojiPicker ? `
+            <div class="emoji-popover" id="emoji-popover">
+              <div class="emoji-tabs">
+                <button type="button" class="emoji-tab ${state.emojiTab === 'recent' ? 'active' : ''}" data-emoji-tab="recent">最近</button>
+                ${EMOJI_GROUPS.map((g, idx) => `<button type="button" class="emoji-tab ${state.emojiTab === idx ? 'active' : ''}" data-emoji-tab="${idx}">${escapeHtml(g.name)}</button>`).join('')}
+              </div>
+              <div class="emoji-grid">
+                ${(state.emojiTab === 'recent'
+                  ? (state.prefs.recentEmojis || [])
+                  : (EMOJI_GROUPS[Number(state.emojiTab)] || EMOJI_GROUPS[0]).items
+                ).map((em) => `<button type="button" class="emoji-cell" data-emoji="${escapeHtml(em)}">${escapeHtml(em)}</button>`).join('') || `<div style="grid-column:1/-1;padding:10px;text-align:center;font-size:12px;color:var(--text-muted);">暂无最近使用记录</div>`}
+              </div>
+            </div>
+          ` : ''}
+          ${cfg.show_quick_replies && state.showQuickReply ? `
+            <div class="quick-reply-popover" id="quick-reply-popover">
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px;">快捷常用语（点击填入）</div>
+              <div class="quick-reply-list">
+                ${(state.prefs.quickReplies || []).map((qr, qIdx) => `
+                  <div class="quick-reply-row">
+                    <button type="button" class="quick-reply-text btn-pick-quick-reply" data-qr-text="${escapeHtml(qr)}" title="${escapeHtml(qr)}">${escapeHtml(qr)}</button>
+                    <button type="button" class="btn btn-primary btn-sm btn-send-quick-reply" data-qr-text="${escapeHtml(qr)}">直发</button>
+                    <button type="button" class="link-btn btn-del-quick-reply" data-qr-idx="${qIdx}" title="删除">✕</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <div class="composer-toolbar">
+            <button type="button" class="btn btn-sm ${state.showEmojiPicker ? 'btn-primary' : ''}" id="btn-emoji">${ICONS.emoji} 表情</button>
+            ${cfg.show_quick_replies ? `<button type="button" class="btn btn-sm ${state.showQuickReply ? 'btn-primary' : ''}" id="btn-quick-reply">${ICONS.zap} 常用语</button>` : ''}
+            ${cfg.allow_image_upload ? `
+              <input type="file" id="chat-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" />
+              <button type="button" class="btn btn-sm" id="btn-send-image">${ICONS.image} 图片</button>
+            ` : ''}
+            ${cfg.allow_voice_upload ? `
+              <button type="button" class="btn btn-sm ${state.voiceRecorder ? 'btn-danger' : ''}" id="btn-voice-rec">
+                ${state.voiceRecorder ? `⏹ 停止并发送 (${state.voiceRecSeconds}s)` : `${ICONS.mic} 录语音`}
+              </button>
+              <input type="file" id="chat-voice-input" accept="audio/wav,.wav" class="hidden" />
+              <button type="button" class="btn btn-sm" id="btn-voice-file">${ICONS.audioFile} 传WAV</button>
+            ` : ''}
+            <span style="flex:1;"></span>
+            <button type="button" class="link-btn" id="btn-toggle-send-mode" title="点击切换发送快捷键">
+              ${state.prefs.sendMode === 'ctrl_enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'}
+            </button>
+          </div>
+          <div class="composer-input-row">
+            <textarea id="chat-input" placeholder="给 ${escapeHtml(peerName)} 发送消息… 支持粘贴/拖拽图片">${escapeHtml(draftVal)}</textarea>
+            <button class="btn btn-primary" id="btn-send-msg">${ICONS.send} 发送</button>
+          </div>
+        </div>
+      </div>
+    `
+  }
   if (!conv) {
     return `
       <div class="main-pane">
@@ -1288,7 +1494,7 @@ function renderChatMainPane() {
 
     const mine = m.sender_account_id === acc?.account_id
     const senderName = displayNameForAccount(m.sender_account_id)
-    const senderAvatarId = mine ? (state.profile?.avatar_media_id || '') : ''
+    const senderAvatarId = avatarMediaIdForAccount(m.sender_account_id)
     const recalled = m.status === 'recalled'
     const flashed = state.flashMessageId === m.message_id ? 'highlight' : ''
     const checked = state.selectedMsgIds.has(m.message_id) ? 'checked' : ''
@@ -1333,15 +1539,20 @@ function renderChatMainPane() {
   }).join('')
 
   const convTitle = conversationTitle(conv)
-  const convSeed = conv.type === 'group' ? conv.conversation_id : (conv.counterpart_account_id || conv.peer_account_id || conv.conversation_id)
+  const convPeerId = conv.type === 'group' ? '' : (conv.counterpart_account_id || conv.peer_account_id || '')
+  const convSeed = conv.type === 'group' ? conv.conversation_id : (convPeerId || conv.conversation_id)
+  const convAvatarId = conv.type === 'group' ? '' : (conv.peer_avatar_media_id || avatarMediaIdForAccount(convPeerId))
+  const convSubInfo = conv.type === 'group'
+    ? `群组会话`
+    : `私聊会话 · 账号 ID: ${shortAccountId(convPeerId)}`
   return `
     <div class="main-pane" id="chat-main-pane">
       <div class="pane-header">
         <div class="row-flex" style="min-width:0;">
-          ${renderAvatarHtml({ seed: convSeed, label: convTitle, size: 'sm' })}
+          ${renderAvatarHtml({ seed: convSeed, label: convTitle, mediaId: convAvatarId, size: 'sm' })}
           <div style="min-width:0;">
-            <div class="pane-title">${isPinned ? '📌 ' : ''}${escapeHtml(convTitle)} ${isMuted ? '🔕' : ''}</div>
-            <div style="font-size:11px;color:var(--text-muted);">${conv.type === 'group' ? '群组会话' : '私聊会话'} · ID: ${escapeHtml(conv.conversation_id.slice(0, 12))}…</div>
+            <div class="pane-title" id="chat-pane-title">${isPinned ? '📌 ' : ''}${escapeHtml(convTitle)} ${isMuted ? '🔕' : ''}</div>
+            <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(convSubInfo)}</div>
           </div>
         </div>
         <div class="row-flex">
@@ -1480,6 +1691,7 @@ function renderChatMainPane() {
 function renderContactsView() {
   const acc = currentAccount()
   const myId = acc?.account_id || ''
+  const myNo = shortAccountId(myId)
   const incoming = state.relationRequests.filter((r) => r.recipient_account_id === myId)
   const outgoing = state.relationRequests.filter((r) => r.requester_account_id === myId)
   return `
@@ -1489,7 +1701,7 @@ function renderContactsView() {
           <div class="card-title">
             <span>我的身份名片</span>
             <div class="row-flex">
-              <button class="btn btn-sm" id="btn-copy-my-id">${ICONS.copy} 复制账号 ID</button>
+              <button class="btn btn-sm" id="btn-copy-my-id">${ICONS.copy} 复制账号 ID (${escapeHtml(myNo)})</button>
               <button class="btn btn-primary btn-sm" id="btn-copy-invite-card">复制加好友名片</button>
             </div>
           </div>
@@ -1498,7 +1710,7 @@ function renderContactsView() {
             <div>
               <div>昵称：<strong>${escapeHtml(state.profile?.display_name || acc?.display_name || '')}</strong></div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">登录账号：<code class="mono">${escapeHtml(state.profile?.username || acc?.username || '未设置')}</code></div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">账号 ID：<code class="mono">${escapeHtml(myId)}</code></div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">账号 ID：<code class="mono" id="contacts-my-account-no">${escapeHtml(myNo)}</code></div>
             </div>
           </div>
         </div>
@@ -1509,7 +1721,8 @@ function renderContactsView() {
             <button class="btn btn-sm" id="btn-refresh-requests">${ICONS.refresh} 刷新申请</button>
           </div>
           ${incoming.length === 0 ? `<div style="color:var(--text-muted);">暂无待处理的他人好友申请。</div>` : incoming.map((r) => {
-            const reqName = r.requester_display_name || r.requester_account_id.slice(0, 8)
+            const reqName = r.requester_display_name || shortAccountId(r.requester_account_id, r.requester_account_no)
+            const reqNo = shortAccountId(r.requester_account_id, r.requester_account_no)
             return `
             <div class="row-between">
               <div class="row-flex" style="min-width:0;">
@@ -1520,7 +1733,7 @@ function renderContactsView() {
                     <span style="font-size:12px;color:var(--text-muted);margin-left:8px;">${formatTime(r.created_at)}</span>
                   </div>
                   ${r.message ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:3px;">附言：${escapeHtml(r.message)}</div>` : ''}
-                  <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">对方 ID: <code class="mono">${escapeHtml(r.requester_account_id)}</code></div>
+                  <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">对方账号 ID: <code class="mono">${escapeHtml(reqNo)}</code></div>
                 </div>
               </div>
               <button class="btn btn-primary btn-sm btn-quick-accept-req" data-req-id="${escapeHtml(r.request_id)}">同意</button>
@@ -1533,7 +1746,7 @@ function renderContactsView() {
           <div class="card-title">添加好友</div>
           <div class="row-flex">
             <div style="flex:2;min-width:220px;">
-              <input id="rel-target-id" type="text" placeholder="输入对方账号 ID (UUID)" />
+              <input id="rel-target-id" type="text" placeholder="输入对方账号 ID（如 01、02）" />
             </div>
             <div style="flex:2;min-width:180px;">
               <input id="rel-message" type="text" placeholder="验证语（可选）" value="你好，我是${escapeHtml(state.profile?.display_name || acc?.username || '')}" />
@@ -1552,12 +1765,15 @@ function renderContactsView() {
           ${outgoing.length > 0 ? `
             <div style="margin-top:12px;">
               <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:600;">我发出的申请（待对方确认：${outgoing.length}）</div>
-              ${outgoing.map((r) => `
+              ${outgoing.map((r) => {
+                const recNo = shortAccountId(r.recipient_account_id, r.recipient_account_no)
+                return `
                 <div class="row-between" style="padding:6px 0;">
-                  <span>发送给：<strong>${escapeHtml(r.recipient_display_name || r.recipient_account_id.slice(0, 8))}</strong> <code class="mono">${escapeHtml(r.recipient_account_id)}</code></span>
+                  <span>发送给：<strong>${escapeHtml(r.recipient_display_name || recNo)}</strong> · ID <code class="mono">${escapeHtml(recNo)}</code></span>
                   <span style="font-size:12px;color:var(--text-muted);">${formatTime(r.created_at)} · 等待对方同意</span>
                 </div>
-              `).join('')}
+                `
+              }).join('')}
             </div>
           ` : ''}
         </div>
@@ -1576,7 +1792,9 @@ function renderContactsView() {
               if (!kw) return true
               const remark = state.prefs?.contactRemarks?.[r.other_account_id] || ''
               const orig = r.remark || r.other_display_name || ''
-              return remark.toLowerCase().includes(kw) || orig.toLowerCase().includes(kw) || r.other_account_id.toLowerCase().includes(kw)
+              const accNo = String(r.other_account_no || '').toLowerCase()
+              const uname = String(r.other_username || '').toLowerCase()
+              return remark.toLowerCase().includes(kw) || orig.toLowerCase().includes(kw) || accNo.includes(kw) || uname.includes(kw) || r.other_account_id.toLowerCase().includes(kw)
             })
             if (state.relations.length === 0) return '<div style="color:var(--text-muted);">暂无已建立的好友关系。</div>'
             if (filtered.length === 0) return '<div style="color:var(--text-muted);">没有匹配该关键词的好友。</div>'
@@ -1584,20 +1802,29 @@ function renderContactsView() {
               const localRemark = state.prefs?.contactRemarks?.[r.other_account_id] || ''
               const origName = r.remark || r.other_display_name || '联系人'
               const friendName = localRemark || origName
+              const friendNo = shortAccountId(r.other_account_id, r.other_account_no)
+              const onlineTag = r.other_online
+                ? '<span class="contact-online-pill online">在线</span>'
+                : '<span class="contact-online-pill offline">离线</span>'
               return `
-              <div class="row-between">
-                <div class="row-flex" style="min-width:0;">
-                  ${renderAvatarHtml({ seed: r.other_account_id, label: friendName })}
-                  <div>
-                    <div>
+              <div class="row-between contact-row">
+                <div class="row-flex contact-item-clickable btn-friend-detail" data-peer-id="${escapeHtml(r.other_account_id)}" title="点击查看好友详细信息" style="min-width:0;flex:1;cursor:pointer;">
+                  ${renderAvatarHtml({ seed: r.other_account_id, label: friendName, mediaId: r.other_avatar_media_id || '' })}
+                  <div style="min-width:0;">
+                    <div class="row-flex" style="gap:6px;flex-wrap:wrap;">
                       <strong>${escapeHtml(friendName)}</strong>
-                      ${localRemark && localRemark !== origName ? `<span style="font-size:12px;color:var(--text-muted);margin-left:6px;">(${escapeHtml(origName)})</span>` : ''}
+                      ${localRemark && localRemark !== origName ? `<span style="font-size:12px;color:var(--text-muted);">(${escapeHtml(origName)})</span>` : ''}
+                      ${onlineTag}
+                      <span style="font-size:12px;color:var(--text-muted);">ID: <code class="mono">${escapeHtml(friendNo)}</code></span>
                     </div>
-                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">ID: <code class="mono">${escapeHtml(r.other_account_id)}</code></div>
+                    <div class="contact-sig-preview">
+                      ${r.other_signature ? escapeHtml(r.other_signature) : (r.other_bio ? escapeHtml(r.other_bio) : '点击查看好友详细资料')}
+                    </div>
                   </div>
                 </div>
                 <div class="row-flex">
                   <button class="btn btn-primary btn-sm btn-dm-friend" data-peer-id="${escapeHtml(r.other_account_id)}">发消息</button>
+                  <button class="btn btn-sm btn-friend-detail" data-peer-id="${escapeHtml(r.other_account_id)}">${ICONS.info} 详情</button>
                   <button class="btn btn-sm btn-edit-remark" data-peer-id="${escapeHtml(r.other_account_id)}">${ICONS.edit} 备注</button>
                   <button class="btn btn-sm btn-view-user-moments" data-peer-id="${escapeHtml(r.other_account_id)}">看动态</button>
                   <button class="btn btn-sm btn-report-account" data-peer-id="${escapeHtml(r.other_account_id)}">举报</button>
@@ -1920,9 +2147,12 @@ function renderSettingsView() {
             <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-top:6px;">
               <div>
                 <span style="color:var(--text-muted);font-size:12px;">账号 ID：</span>
-                <code class="mono" style="font-size:12px;">${escapeHtml(acc?.account_id || '')}</code>
+                <strong class="mono" id="settings-account-no" style="font-size:14px;">${escapeHtml(shortAccountId(acc?.account_id || '', p.account_no))}</strong>
               </div>
-              <button class="btn btn-sm" id="btn-copy-settings-acc-id">${ICONS.copy} 复制账号 ID</button>
+              <div class="row-flex">
+                <button class="btn btn-sm" id="btn-copy-settings-acc-id">${ICONS.copy} 复制账号 ID</button>
+                <button class="btn btn-sm" id="btn-copy-settings-acc-uuid" title="供开放接口与 Agent API 联调使用">复制 UUID</button>
+              </div>
             </div>
           </div>
           <div class="row-flex" style="margin-bottom:14px;">
@@ -2321,11 +2551,11 @@ function render() {
       <div class="desktop-shell">
         <nav class="nav-rail">
           <div class="rail-avatar-wrap">
-            <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(`${state.profile?.display_name || acc.display_name || ''} (@${state.profile?.username || acc.username || ''})`)}">
+            <div class="rail-avatar" id="rail-avatar" style="${avatarStyleFor(acc.account_id || acc.username)}" title="${escapeHtml(`${state.profile?.display_name || acc.display_name || ''} · ID ${shortAccountId(acc.account_id)}`)}">
               ${avatarId ? `<img data-media-id="${escapeHtml(avatarId)}" alt="头像" />` : escapeHtml(initial)}
             </div>
             <span class="status-dot ${escapeHtml(st)}"></span>
-            <div class="rail-user-label" id="rail-user-label" title="${escapeHtml(state.profile?.username || acc.username || '')}">${escapeHtml(state.profile?.username || acc.username || state.profile?.display_name || acc.display_name || '')}</div>
+            <div class="rail-user-label" id="rail-user-label" title="${escapeHtml(state.profile?.display_name || acc.display_name || '')}">${escapeHtml(state.profile?.display_name || acc.display_name || state.profile?.username || acc.username || '')}</div>
           </div>
           <button class="rail-btn ${state.nav === 'chats' ? 'active' : ''}" data-nav="chats">
             ${ICONS.chat}<span>消息</span>
@@ -2578,6 +2808,102 @@ function bindAuthEvents() {
       submitBtn.disabled = false
     }
   }
+}
+
+function openFriendDetailModal(peerId) {
+  const acc = currentAccount()
+  if (!acc || !peerId) return
+  const rel = state.relations.find((r) => r.other_account_id === peerId)
+  const localRemark = state.prefs?.contactRemarks?.[peerId] || ''
+  const origName = rel?.other_display_name || rel?.remark || displayNameForAccount(peerId)
+  const showName = localRemark || origName
+  const peerNo = shortAccountId(peerId, rel?.other_account_no)
+  const peerAvatarId = avatarMediaIdForAccount(peerId)
+  const onlineHtml = rel?.other_online
+    ? '<span class="contact-online-pill online">● 在线</span>'
+    : '<span class="contact-online-pill offline">○ 离线</span>'
+  openModal(`
+    <div class="friend-detail-card" id="friend-detail-modal">
+      <div class="row-between" style="margin-bottom:14px;">
+        <h3 style="margin:0;">好友详细信息</h3>
+        <button class="btn btn-sm" id="btn-fd-close">✕</button>
+      </div>
+      <div class="friend-detail-hero">
+        <div class="avatar-preview-lg" style="${avatarStyleFor(peerId)}">
+          ${peerAvatarId ? `<img data-media-id="${escapeHtml(peerAvatarId)}" alt="${escapeHtml(showName)}" />` : escapeHtml(String(showName || 'O').slice(0, 1).toUpperCase())}
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div class="row-flex" style="gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:18px;" id="fd-display-name">${escapeHtml(showName)}</strong>
+            ${onlineHtml}
+          </div>
+          ${localRemark && localRemark !== origName ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">原昵称：${escapeHtml(origName)}</div>` : ''}
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
+            账号 ID：<code class="mono" id="fd-account-no">${escapeHtml(peerNo)}</code>
+            ${rel?.other_username ? `<span style="margin-left:10px;color:var(--text-muted);">登录名：<code class="mono">@${escapeHtml(rel.other_username)}</code></span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="friend-detail-grid">
+        <div class="friend-detail-row">
+          <span class="friend-detail-label">本地备注</span>
+          <span class="friend-detail-val">${localRemark ? escapeHtml(localRemark) : '<span style="color:var(--text-muted);">未设置</span>'}</span>
+        </div>
+        <div class="friend-detail-row">
+          <span class="friend-detail-label">个性签名</span>
+          <span class="friend-detail-val" id="fd-signature">${rel?.other_signature ? escapeHtml(rel.other_signature) : '<span style="color:var(--text-muted);">这个人很懒，还没有填写签名</span>'}</span>
+        </div>
+        <div class="friend-detail-row">
+          <span class="friend-detail-label">个人简介</span>
+          <span class="friend-detail-val" id="fd-bio" style="white-space:pre-wrap;">${rel?.other_bio ? escapeHtml(rel.other_bio) : '<span style="color:var(--text-muted);">暂无简介</span>'}</span>
+        </div>
+        ${rel?.established_at ? `
+          <div class="friend-detail-row">
+            <span class="friend-detail-label">成为好友</span>
+            <span class="friend-detail-val">${escapeHtml(formatDateTimeFull(rel.established_at))}</span>
+          </div>
+        ` : ''}
+      </div>
+      <div class="row-flex" style="margin-top:16px;flex-wrap:wrap;justify-content:flex-end;">
+        <button class="btn btn-sm" id="btn-fd-copy-id">${ICONS.copy} 复制 ID (${escapeHtml(peerNo)})</button>
+        <button class="btn btn-sm" id="btn-fd-remark">${ICONS.edit} 改备注</button>
+        <button class="btn btn-sm" id="btn-fd-moments">查看朋友圈</button>
+        <button class="btn btn-sm" id="btn-fd-report">举报</button>
+        <button class="btn btn-danger btn-sm" id="btn-fd-block">屏蔽</button>
+        <button class="btn btn-primary btn-sm" id="btn-fd-send-msg">${ICONS.chat} 发消息</button>
+      </div>
+    </div>
+  `, (root) => {
+    hydrateImages()
+    root.querySelector('#btn-fd-close').onclick = closeModal
+    root.querySelector('#btn-fd-copy-id').onclick = () => copyText(peerNo, '好友账号 ID')
+    root.querySelector('#btn-fd-remark').onclick = () => {
+      closeModal()
+      openEditRemarkModal(peerId)
+    }
+    root.querySelector('#btn-fd-moments').onclick = () => {
+      closeModal()
+      openUserMomentsModal(peerId)
+    }
+    root.querySelector('#btn-fd-report').onclick = () => {
+      closeModal()
+      openReportModal({ resourceType: 'account', resourceId: peerId })
+    }
+    root.querySelector('#btn-fd-block').onclick = async () => {
+      try {
+        await desktopApi.blockAccount(acc.access_token, peerId)
+        closeModal()
+        showToast('已屏蔽该好友', 'success')
+        await refreshNavData('contacts')
+      } catch (err) {
+        handleError(err, '屏蔽失败')
+      }
+    }
+    root.querySelector('#btn-fd-send-msg').onclick = async () => {
+      closeModal()
+      await openDirectChatWithPeer(peerId)
+    }
+  })
 }
 
 function openStartDirectModal(presetAccountId = '') {
@@ -2840,12 +3166,11 @@ function openReportModal({ resourceType, resourceId, conversationId = null }) {
 
 async function sendChatImageFile(file) {
   const acc = currentAccount()
-  if (!acc || !file || !state.selectedConvId) return
+  if (!acc || !file || (!state.selectedConvId && !state.pendingDirectPeerId)) return
   try {
     showToast('正在上传图片…', 'info')
     const uploaded = await desktopApi.uploadImage(acc.access_token, file)
-    await desktopApi.sendConversationMessage(acc.access_token, state.selectedConvId, { mediaId: uploaded.media_id })
-    await selectConversation(state.selectedConvId)
+    await dispatchChatPayload({ mediaId: uploaded.media_id })
     showToast('图片发送成功', 'success')
   } catch (err) {
     handleError(err, '发送图片失败')
@@ -2853,7 +3178,7 @@ async function sendChatImageFile(file) {
 }
 
 function confirmAndSendImage(file) {
-  if (!file || !state.selectedConvId) return
+  if (!file || (!state.selectedConvId && !state.pendingDirectPeerId)) return
   const previewUrl = URL.createObjectURL(file)
   openModal(`
     <h3 style="margin:0 0 12px;">确认发送图片</h3>
@@ -2880,12 +3205,11 @@ function confirmAndSendImage(file) {
 
 async function sendVoiceBytes(wavBytes, durationMs) {
   const acc = currentAccount()
-  if (!acc || !state.selectedConvId) return
+  if (!acc || (!state.selectedConvId && !state.pendingDirectPeerId)) return
   try {
     showToast('正在上传语音…', 'info')
     const uploaded = await desktopApi.uploadVoice(acc.access_token, wavBytes, durationMs)
-    await desktopApi.sendConversationMessage(acc.access_token, state.selectedConvId, { mediaId: uploaded.media_id })
-    await selectConversation(state.selectedConvId)
+    await dispatchChatPayload({ mediaId: uploaded.media_id })
     showToast('语音发送成功', 'success')
   } catch (err) {
     handleError(err, '发送语音失败')
@@ -3354,13 +3678,25 @@ function bindWorkspaceEvents() {
     if (drawerPin) drawerPin.onclick = () => toggleConvPref('pinnedConvs', state.selectedConvId)
     const drawerMute = document.getElementById('btn-drawer-mute')
     if (drawerMute) drawerMute.onclick = () => toggleConvPref('mutedConvs', state.selectedConvId)
+    const drawerFriendDetail = document.getElementById('btn-drawer-friend-detail')
+    if (drawerFriendDetail) {
+      drawerFriendDetail.onclick = () => openFriendDetailModal(drawerFriendDetail.getAttribute('data-acc-id'))
+    }
     const drawerUserMoments = document.getElementById('btn-drawer-user-moments')
     if (drawerUserMoments) {
       drawerUserMoments.onclick = () => openUserMomentsModal(drawerUserMoments.getAttribute('data-acc-id'))
     }
     const drawerCopyPeer = document.getElementById('btn-drawer-copy-peer')
     if (drawerCopyPeer) {
-      drawerCopyPeer.onclick = () => copyText(drawerCopyPeer.getAttribute('data-acc-id'), '对方账号 ID')
+      drawerCopyPeer.onclick = () => copyText(shortAccountId(drawerCopyPeer.getAttribute('data-acc-id')), '对方账号 ID')
+    }
+    const pendingFriendDetail = document.getElementById('btn-pending-friend-detail')
+    if (pendingFriendDetail) {
+      pendingFriendDetail.onclick = () => openFriendDetailModal(pendingFriendDetail.getAttribute('data-peer-id'))
+    }
+    const pendingUserMoments = document.getElementById('btn-pending-user-moments')
+    if (pendingUserMoments) {
+      pendingUserMoments.onclick = () => openUserMomentsModal(pendingUserMoments.getAttribute('data-peer-id'))
     }
     const drawerGrpMgr = document.getElementById('btn-drawer-open-grp-mgr')
     if (drawerGrpMgr) {
@@ -3470,26 +3806,23 @@ function bindWorkspaceEvents() {
 
     const sendBtn = document.getElementById('btn-send-msg')
     const inputEl = document.getElementById('chat-input')
+    const activeDraftKey = state.selectedConvId || (state.pendingDirectPeerId ? `peer:${state.pendingDirectPeerId}` : '')
     const doSendText = async () => {
       if (!inputEl) return
       const text = inputEl.value.trim()
-      if (!text || !state.selectedConvId) return
+      if (!text || (!state.selectedConvId && !state.pendingDirectPeerId)) return
       sendBtn.disabled = true
       try {
-        const quotedId = state.quotingMessage?.message_id || null
-        await desktopApi.sendConversationMessage(acc.access_token, state.selectedConvId, {
-          content: text,
-          quotedMessageId: quotedId,
-        })
+        const quotedId = state.selectedConvId ? (state.quotingMessage?.message_id || null) : null
         inputEl.value = ''
-        if (state.prefs.chatDrafts) {
-          delete state.prefs.chatDrafts[state.selectedConvId]
+        if (state.prefs.chatDrafts && activeDraftKey) {
+          delete state.prefs.chatDrafts[activeDraftKey]
           persistPrefs()
         }
         state.quotingMessage = null
         state.showEmojiPicker = false
         state.mentionQuery = null
-        await selectConversation(state.selectedConvId)
+        await dispatchChatPayload({ content: text, quotedMessageId: quotedId })
       } catch (err) {
         handleError(err, '发送失败')
       } finally {
@@ -3502,9 +3835,11 @@ function bindWorkspaceEvents() {
       inputEl.oninput = () => {
         const val = inputEl.value
         if (!state.prefs.chatDrafts) state.prefs.chatDrafts = {}
-        if (val) state.prefs.chatDrafts[state.selectedConvId] = val
-        else delete state.prefs.chatDrafts[state.selectedConvId]
-        persistPrefs()
+        if (activeDraftKey) {
+          if (val) state.prefs.chatDrafts[activeDraftKey] = val
+          else delete state.prefs.chatDrafts[activeDraftKey]
+          persistPrefs()
+        }
 
         const conv = state.conversations.find((c) => c.conversation_id === state.selectedConvId)
         if (conv && conv.type === 'group') {
@@ -3587,7 +3922,7 @@ function bindWorkspaceEvents() {
         const nextVal = inputEl.value ? `${inputEl.value} ${txt}` : txt
         inputEl.value = nextVal
         if (!state.prefs.chatDrafts) state.prefs.chatDrafts = {}
-        state.prefs.chatDrafts[state.selectedConvId] = nextVal
+        if (activeDraftKey) state.prefs.chatDrafts[activeDraftKey] = nextVal
         persistPrefs()
         state.showQuickReply = false
         render()
@@ -3597,11 +3932,10 @@ function bindWorkspaceEvents() {
     document.querySelectorAll('.btn-send-quick-reply').forEach((btn) => {
       btn.onclick = async () => {
         const txt = btn.getAttribute('data-qr-text') || ''
-        if (!txt || !state.selectedConvId) return
+        if (!txt || (!state.selectedConvId && !state.pendingDirectPeerId)) return
         try {
-          await desktopApi.sendConversationMessage(acc.access_token, state.selectedConvId, { content: txt })
           state.showQuickReply = false
-          await selectConversation(state.selectedConvId)
+          await dispatchChatPayload({ content: txt })
         } catch (err) {
           handleError(err, '发送常用语失败')
         }
@@ -3656,7 +3990,7 @@ function bindWorkspaceEvents() {
         const nextVal = inputEl.value.slice(0, start) + em + inputEl.value.slice(end)
         inputEl.value = nextVal
         if (!state.prefs.chatDrafts) state.prefs.chatDrafts = {}
-        state.prefs.chatDrafts[state.selectedConvId] = nextVal
+        if (activeDraftKey) state.prefs.chatDrafts[activeDraftKey] = nextVal
         const recents = (state.prefs.recentEmojis || []).filter((x) => x !== em)
         recents.unshift(em)
         state.prefs.recentEmojis = recents.slice(0, 16)
@@ -3960,12 +4294,13 @@ function bindWorkspaceEvents() {
   }
 
   if (state.nav === 'contacts') {
-    document.getElementById('btn-copy-my-id').onclick = () => copyText(acc.account_id, '我的账号 ID')
+    const myNo = shortAccountId(acc.account_id)
+    document.getElementById('btn-copy-my-id').onclick = () => copyText(myNo, '我的账号 ID')
     const copyInviteBtn = document.getElementById('btn-copy-invite-card')
     if (copyInviteBtn) {
       copyInviteBtn.onclick = () => {
         const myName = state.profile?.display_name || acc.display_name || acc.username
-        copyText(`【星语 openchat 加好友名片】\n服务器：${window.location.origin}\n昵称：${myName}\n账号 ID：${acc.account_id}`, '加好友名片')
+        copyText(`【星语 openchat 加好友名片】\n服务器：${window.location.origin}\n昵称：${myName}\n账号 ID：${myNo}`, '加好友名片')
       }
     }
     const contactSearchEl = document.getElementById('contact-search-input')
@@ -4028,7 +4363,10 @@ function bindWorkspaceEvents() {
     }
 
     document.querySelectorAll('.btn-dm-friend').forEach((btn) => {
-      btn.onclick = () => openStartDirectModal(btn.getAttribute('data-peer-id'))
+      btn.onclick = () => openDirectChatWithPeer(btn.getAttribute('data-peer-id'))
+    })
+    document.querySelectorAll('.btn-friend-detail').forEach((el) => {
+      el.onclick = () => openFriendDetailModal(el.getAttribute('data-peer-id'))
     })
     document.querySelectorAll('.btn-view-user-moments').forEach((btn) => {
       btn.onclick = () => openUserMomentsModal(btn.getAttribute('data-peer-id'))
@@ -4459,7 +4797,11 @@ function bindWorkspaceEvents() {
     }
     const copySettingsAccIdBtn = document.getElementById('btn-copy-settings-acc-id')
     if (copySettingsAccIdBtn) {
-      copySettingsAccIdBtn.onclick = () => copyText(acc.account_id || '', '账号 ID')
+      copySettingsAccIdBtn.onclick = () => copyText(shortAccountId(acc.account_id || ''), '账号 ID')
+    }
+    const copySettingsAccUuidBtn = document.getElementById('btn-copy-settings-acc-uuid')
+    if (copySettingsAccUuidBtn) {
+      copySettingsAccUuidBtn.onclick = () => copyText(acc.account_id || '', '技术标识 UUID')
     }
     const issueCredBtn = document.getElementById('btn-issue-agent-cred')
     if (issueCredBtn) {
