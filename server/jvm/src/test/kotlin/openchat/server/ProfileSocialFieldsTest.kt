@@ -122,6 +122,11 @@ class ProfileSocialFieldsTest {
                 db, appResolver, WriteIdempotencyService(db), ApiRequestAuditWriter(),
                 rateLimiter, ResourceProtectionBus(), 1800, 5, true,
             )
+            val agentResolver = CallerAuthResolver(credentials, sessions, agentOnly = true)
+            val agentPipeline = WritePipeline(
+                db, agentResolver, WriteIdempotencyService(db), ApiRequestAuditWriter(),
+                rateLimiter, ResourceProtectionBus(), 1800, 5, true,
+            )
             val relations = RelationService(db)
             val requests = RelationRequestService(db)
             val profiles = AccountProfileService(db)
@@ -136,8 +141,11 @@ class ProfileSocialFieldsTest {
                 routing {
                     authAppV1(db, registration, limits, hashParams)
                     accountProfileAppV1(appPipeline, rateLimiter, appResolver, profiles, media)
+                    accountProfileAgentV1(agentPipeline, rateLimiter, agentResolver, profiles, media)
                     mediaAppV1(appPipeline, rateLimiter, appResolver, media, mediaLimits, true, null)
+                    mediaAgentV1(agentPipeline, rateLimiter, agentResolver, media, mediaLimits, true, null)
                     relationAppV1(appPipeline, rateLimiter, appResolver, relations, requests, accounts, profiles)
+                    relationAgentV1(agentPipeline, rateLimiter, agentResolver, relations, requests, accounts, profiles)
                 }
             }
             return test.createClient { }
@@ -335,5 +343,176 @@ class ProfileSocialFieldsTest {
         (meAfterClear["cover_media_id"] == null || meAfterClear["cover_media_id"] == JsonNull) shouldBe true
         (meAfterClear["birthday"] == null || meAfterClear["birthday"] == JsonNull) shouldBe true
         (meAfterClear["tags"] == null || meAfterClear["tags"] == JsonNull) shouldBe true
+    }
+
+    @Test
+    fun `agent credential can upload media, update or clear all 11 profile fields, and read friend social profile`() = testApplication {
+        val h = Harness()
+        val client = h.install(this)
+
+        suspend fun registerHuman(name: String, username: String): Pair<String, String> {
+            val res = client.post("/api/app/v1/auth/registrations") {
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Request-Id", UuidV7.generate())
+                header("X-Openchat-Idempotency-Key", "reg-agent-$username")
+                contentType(ContentType.Application.Json)
+                setBody("""{"display_name":"$name","username":"$username","password":"Password1234","device_id":"dev-$username"}""")
+            }
+            res.status shouldBe HttpStatusCode.OK
+            val data = json.parseToJsonElement(res.bodyAsText()).jsonObject["data"]!!.jsonObject
+            return data["account_id"]!!.jsonPrimitive.content to
+                data["device_session"]!!.jsonObject["access_token"]!!.jsonPrimitive.content
+        }
+
+        suspend fun uploadTinyPngViaAgent(agentToken: String): String {
+            val tinyPng = byteArrayOf(
+                0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                0x08, 0x02, 0x00, 0x00, 0x00, 0x90.toByte(), 0x77, 0x53, 0xDE.toByte(),
+                0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54,
+                0x08, 0xD7.toByte(), 0x63, 0xF8.toByte(), 0xCF.toByte(), 0xC0.toByte(), 0x00, 0x00, 0x03, 0x01, 0x01, 0x00,
+                0x18, 0xDD.toByte(), 0x8D.toByte(), 0xB0.toByte(),
+                0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+                0xAE.toByte(), 0x42, 0x60, 0x82.toByte(),
+            )
+            val upReq = client.post("/api/agent/v1/media/uploads") {
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Request-Id", UuidV7.generate())
+                header("X-Openchat-Idempotency-Key", UuidV7.generate())
+                header("Authorization", "Bearer $agentToken")
+                contentType(ContentType.Application.Json)
+                setBody("""{"media_type":"image","format":"png","byte_size":${tinyPng.size},"width":1,"height":1}""")
+            }
+            upReq.status shouldBe HttpStatusCode.OK
+            val mediaId = json.parseToJsonElement(upReq.bodyAsText()).jsonObject["data"]!!
+                .jsonObject["media_id"]!!.jsonPrimitive.content
+            val putRes = client.post("/api/agent/v1/media/uploads/$mediaId/content") {
+                header("X-Openchat-Api-Version", "v1")
+                header("X-Openchat-Request-Id", UuidV7.generate())
+                header("X-Openchat-Idempotency-Key", UuidV7.generate())
+                header("Authorization", "Bearer $agentToken")
+                contentType(ContentType.Image.PNG)
+                setBody(tinyPng)
+            }
+            putRes.status shouldBe HttpStatusCode.OK
+            return mediaId
+        }
+
+        val (aliceId, aliceSession) = registerHuman("惊鸿", "agent_alice_edit")
+        val (bobId, bobSession) = registerHuman("小李", "agent_bob_view")
+        val aliceAgentToken = h.credentials.issue(
+            accountId = aliceId,
+            maxPerAccount = 5,
+            ttlSeconds = 86400L,
+        ).token
+        val bobAgentToken = h.credentials.issue(
+            accountId = bobId,
+            maxPerAccount = 5,
+            ttlSeconds = 86400L,
+        ).token
+
+        val avatarId = uploadTinyPngViaAgent(aliceAgentToken)
+        val coverId = uploadTinyPngViaAgent(aliceAgentToken)
+
+        // Agent 一次修改全部 11 项个人资料字段
+        val patchAllRes = client.patch("/api/agent/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header("Authorization", "Bearer $aliceAgentToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """
+                {
+                  "display_name": "惊鸿-Agent修改",
+                  "avatar_media_id": "$avatarId",
+                  "cover_media_id": "$coverId",
+                  "gender": "male",
+                  "birthday": "1998-05-20",
+                  "region": "杭州 · 西湖",
+                  "occupation": "AI 助手工程",
+                  "website": "https://bot.openchat.example.com",
+                  "tags": ["开源", "自动化", "OpenChat"],
+                  "signature": "Agent 全字段签名",
+                  "bio": "Agent 可改全量个人主页简介"
+                }
+                """.trimIndent(),
+            )
+        }
+        patchAllRes.status shouldBe HttpStatusCode.OK
+        val allData = json.parseToJsonElement(patchAllRes.bodyAsText()).jsonObject["data"]!!.jsonObject
+        allData["display_name"]?.jsonPrimitive?.content shouldBe "惊鸿-Agent修改"
+        allData["avatar_media_id"]?.jsonPrimitive?.content shouldBe avatarId
+        allData["cover_media_id"]?.jsonPrimitive?.content shouldBe coverId
+        allData["gender"]?.jsonPrimitive?.content shouldBe "male"
+        allData["birthday"]?.jsonPrimitive?.content shouldBe "1998-05-20"
+        allData["region"]?.jsonPrimitive?.content shouldBe "杭州 · 西湖"
+        allData["occupation"]?.jsonPrimitive?.content shouldBe "AI 助手工程"
+        allData["website"]?.jsonPrimitive?.content shouldBe "https://bot.openchat.example.com"
+        allData["tags"]!!.jsonArray.map { it.jsonPrimitive.content } shouldBe listOf("开源", "自动化", "OpenChat")
+        allData["signature"]?.jsonPrimitive?.content shouldBe "Agent 全字段签名"
+        allData["bio"]?.jsonPrimitive?.content shouldBe "Agent 可改全量个人主页简介"
+
+        // 建立好友关系后，好友 Agent 可在 /api/agent/v1/relations 与封面媒体端完整读取
+        val reqRes = client.post("/api/app/v1/relations/requests") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header("Authorization", "Bearer $bobSession")
+            contentType(ContentType.Application.Json)
+            setBody("""{"recipient_account_id":"$aliceId"}""")
+        }
+        reqRes.status shouldBe HttpStatusCode.OK
+        val reqId = json.parseToJsonElement(reqRes.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["request_id"]!!.jsonPrimitive.content
+        client.post("/api/app/v1/relations/requests/$reqId/acceptance") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header("Authorization", "Bearer $aliceSession")
+        }.status shouldBe HttpStatusCode.OK
+
+        val bobRelRes = client.get("/api/agent/v1/relations") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("Authorization", "Bearer $bobAgentToken")
+        }
+        bobRelRes.status shouldBe HttpStatusCode.OK
+        val peerObj = json.parseToJsonElement(bobRelRes.bodyAsText()).jsonObject["data"]!!
+            .jsonObject["items"]!!.jsonArray.first().jsonObject
+        peerObj["other_display_name"]?.jsonPrimitive?.content shouldBe "惊鸿-Agent修改"
+        peerObj["other_cover_media_id"]?.jsonPrimitive?.content shouldBe coverId
+        peerObj["other_region"]?.jsonPrimitive?.content shouldBe "杭州 · 西湖"
+        peerObj["other_tags"]!!.jsonArray.map { it.jsonPrimitive.content } shouldBe listOf("开源", "自动化", "OpenChat")
+
+        client.get("/api/agent/v1/media/$coverId/content") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("Authorization", "Bearer $bobAgentToken")
+        }.status shouldBe HttpStatusCode.OK
+
+        // Agent 显式传 null / [] 清空全部可空字段
+        val clearRes = client.patch("/api/agent/v1/accounts/me/profile") {
+            header("X-Openchat-Api-Version", "v1")
+            header("X-Openchat-Request-Id", UuidV7.generate())
+            header("X-Openchat-Idempotency-Key", UuidV7.generate())
+            header("Authorization", "Bearer $aliceAgentToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"avatar_media_id":null,"cover_media_id":null,"gender":"unspecified","birthday":null,"region":null,"occupation":null,"website":null,"tags":[],"signature":null,"bio":null}""")
+        }
+        clearRes.status shouldBe HttpStatusCode.OK
+        val cleared = json.parseToJsonElement(clearRes.bodyAsText()).jsonObject["data"]!!.jsonObject
+        cleared["display_name"]?.jsonPrimitive?.content shouldBe "惊鸿-Agent修改"
+        cleared["gender"]?.jsonPrimitive?.content shouldBe "unspecified"
+        (cleared["avatar_media_id"] == null || cleared["avatar_media_id"] == JsonNull) shouldBe true
+        (cleared["cover_media_id"] == null || cleared["cover_media_id"] == JsonNull) shouldBe true
+        (cleared["birthday"] == null || cleared["birthday"] == JsonNull) shouldBe true
+        (cleared["region"] == null || cleared["region"] == JsonNull) shouldBe true
+        (cleared["occupation"] == null || cleared["occupation"] == JsonNull) shouldBe true
+        (cleared["website"] == null || cleared["website"] == JsonNull) shouldBe true
+        (cleared["tags"] == null || cleared["tags"] == JsonNull) shouldBe true
+        (cleared["signature"] == null || cleared["signature"] == JsonNull) shouldBe true
+        (cleared["bio"] == null || cleared["bio"] == JsonNull) shouldBe true
     }
 }
