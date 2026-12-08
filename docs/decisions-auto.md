@@ -6915,3 +6915,20 @@
   - 安卓端：`WeChatUiKitTest` 先红编译失败 → 独立局部 Android SDK 子 shell 全量重跑 `:server:android:testDebugUnitTest :client:android:testDebugUnitTest :app:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL**（注：首次并行跑时 `ApiClientTimeoutTest` 偶发 1 次协程取消时序抖动，全量 `--rerun-tasks` 重跑后全部通过）；随后 `:app:android:clean :app:android:assembleDebug` **BUILD SUCCESSFUL**，新包 `app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948B8F07091DE4CBB737D07A56EA61D178165239E77AA8331ABC9663C302AC`）经 `apksigner verify` 与 `aapt2 dump badging`（`chat.openchat.app`, `0.1.0`）校验通过；
   - 服务端重打包与真浏览器实测：`:server:jvm:jar` 构建成功（`openchat-server.jar`，`35,651,647` 字节），在隔离目录与端口 `18119` 运行 `e2e-desktop-cdp.mjs` 实测通过（`ok=true`、`xssBlocked=true`、`mobileVerdict` 含 `railHeight=54`、`visibleRailCount=6`、`maxBtnOverflow=0`、`wrappedBtn=false`、`chatHeaderHeight=56`、`chatEntered=true`、`listHiddenInChat=true`、`railHiddenInChat=true`、`backBtnVisible=true`、`chatExited=true`、`listRestoredAfterBack=true`、`profileScrollWidth=360`、`settingsScrollWidth=360` 及 `/console/` 360px 零水平溢出）；
   - 全仓门禁 `openchatctl dev check`：第 **1–12 阶段全部 `[PASS]`**（依赖方向 clean、CK-01 `189 defs/41 errors/66 events/151 routes`、CK-12/03/04/11/02 `183` 文件、CK-07 `151` 路由、JVM 全部模块测试 60 tasks OK + Python unit **1016 / 0**、integration **0 / 0**、contract **23 / 0**、CK-10 `151` 路由/`75` CLI、CK-08 `757` 文件 + 前端 AST lint 清零、CK-13 `1163` 文件零命中）；第 **13 阶段 `[CK-14]`** 因仓库存在今日推送产生的 3 个预发布 tag（`v0.1.0-rc.1`/`v0.1.0-rc.5`/`v0.1.0-rc.6`）违反 R72 报退出码 4，已登记 **`B-006`** 并依硬约束 #3 将全部已验证改动洁净提交至特性分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`（暂缓合回 `develop`，不执行 `git push`）。
+
+## D-A-561：全面核查待上传打包产物、清除服务端 JAR 旧前端资产残留并校验四端产物（零契约/零迁移，2026-12-09）
+
+- **打包审计发现**：
+  1. `server/jvm/build.gradle.kts` 的 `syncWebConsole` 原使用 Gradle `Copy` 任务，每次 `npm run build` 产生新哈希文件名后未删除 `server/jvm/build/web-console/console/assets/` 中的旧 Vite 产物，导致 `openchat-server.jar` 内 `console/assets/` 累积到 `35` 个历史 JS/CSS 文件（体积膨胀约 `736 KB`）；
+  2. 本地各模块目录残留旧瘦 JAR（`jvm.jar`、`server.jar`、`client.jar`），且需对所有拟上传产物执行入口类、APK DEX 类标记、签名、真实启动与 `tools/release/checksums.py` SHA-256 一致性复核；
+  3. 同时确认远端/本机存在 `v0.1.0-rc.1`～`v0.1.0-rc.6` 预发布 tag（本地 `rc.1`/`rc.5`/`rc.6` 已登记于 `B-006`），`openchatctl privacy publish-check` 第四道人工确认清单与 GitHub CLI 上传均待外部授权/操作，本轮严守规则不擅自删除 tag、不合回 `develop`、不执行 `git push`。
+- **决定与修复（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. 先红后绿守卫与修复：`tests/unit/test_release_metadata.py` 新增 `PackagingHygieneTest`，断言 `server/jvm/build.gradle.kts` 使用 `tasks.register<Sync>("syncWebConsole")` 并在每次前端重建时自动清除过期资产（先红 1 FAIL / 22 → 修改为 `Sync` 后 22/22 OK）；
+  2. 干净重打包并逐包深度审计四件待上传产物：
+     - Web 端：`npm.cmd run build`（`index-C7pAc7Cp.css` + `index-DBd6fwz8.js`，built in `1.38s`）、`npm.cmd run lint`（AST/security 8 规则 clean）、`npm.cmd test`（**17 / 17 PASS**）；
+     - 服务端与中继 JAR（已避开宿主机正在运行的既有服务进程句柄锁定，并完成中继两模块干净重建）：
+       - `server/jvm/build/libs/openchat-server.jar`（`34,915,204` 字节，SHA-256 `2f953a91ab5f7f4e5920027a8bb4832f6bcef2b8ae80f87d0ea8fe3800bccf7d`）：`Main-Class: openchat.server.MainKt`，`console/assets/` 已精准收口为仅最新 **2** 项且 `console/app/*` 与磁盘 100% 字节一致，`sensitive=0`；
+       - `relay/server/build/libs/openchat-relay-server.jar`（`15,976,307` 字节，SHA-256 `97d4d9aa440fe23aa55c185bfdc9f61e18260a8de6c507fdf4343f4aa45cefa8`）：`Main-Class: openchat.relay.RelayMainKt`，`entries=9809`，`sensitive=0`；
+       - `relay/client/build/libs/openchat-relay-client.jar`（`8,052,482` 字节，SHA-256 前缀 `347af3d49fdc1700…8d5968b`，完整见仓外 `SHA256SUMS`）：`Main-Class: openchat.relay.client.RelayClientMainKt`，`entries=4624`，`sensitive=0`；
+     - 安卓 Debug APK：`app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948b8f07091de4cbb737d07a56ea61d178165239e77aa8331abc9663c302ac`）：`chat.openchat.app` (`0.1.0`)，DEX 字节含全部 6 项 D-A-560 新 UI 类标记，`sensitive=0`，`apksigner verify` 与 `aapt2 dump badging` 通过；
+  3. 隔离端口 `18120` 冒烟实测：`meta=200`、`console=200`、`app=200`、`appjs=200`、`js=200`、`css=200` 且 `hasBack=True`（临时进程已停止并清理目录）；仓外待上传汇总目录同步生成 4 件产物及 `SHA256SUMS` 并经 `tools/release/checksums.py --verify` 校验 `OK`。

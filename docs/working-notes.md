@@ -14535,3 +14535,15 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - 安卓端 `:server:android:testDebugUnitTest` + `:client:android:testDebugUnitTest` + `:app:android:testDebugUnitTest` 全量 `--rerun-tasks` 通过，`:app:android:clean :app:android:assembleDebug` + `apksigner` / `aapt2` 通过。
   - `openchatctl dev check` 1–12 阶段全 `[PASS]`（JVM 全模块 + Python unit `1016/0`、integration `0/0`、contract `23/0`、CK-10 `151/75`、CK-08 `757` 文件、CK-13 `1163` 文件零命中）；第 13 阶段 CK-14 因 `v0.1.0-rc.1`/`v0.1.0-rc.5`/`v0.1.0-rc.6` 报退出码 4（已登记 `docs/blockers.md` **B-006**）。
 - **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；当前分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`；未解决阻塞 `B-004`（真机缺失）与 `B-006`（待清理 `-rc.*` 标签或变更 R72 后重跑 `python -m openchatctl dev check` 并 `--no-ff` 合回 `develop`）。
+
+### D-A-561 待上传打包产物全面检查、Sync 修复与四件产物校验（零契约/零迁移，2026-12-09）
+
+- **交付物**：
+  - `server/jvm/build.gradle.kts` & `tests/unit/test_release_metadata.py`：`syncWebConsole` 由 `Copy` 升级为 `Sync` 并补充 `PackagingHygieneTest`（先红 1 FAIL → 22/22 OK），根治 `openchat-server.jar` 内旧 Vite 资产堆积问题。
+  - 重新打包并核验的四件待上传产物（仓外上传汇总目录同步生成并校验 `SHA256SUMS`）：
+    - `server/jvm/build/libs/openchat-server.jar`（`34,915,204` 字节，SHA-256 `2f953a91ab5f7f4e5920027a8bb4832f6bcef2b8ae80f87d0ea8fe3800bccf7d`）
+    - `relay/server/build/libs/openchat-relay-server.jar`（`15,976,307` 字节，SHA-256 `97d4d9aa440fe23aa55c185bfdc9f61e18260a8de6c507fdf4343f4aa45cefa8`）
+    - `relay/client/build/libs/openchat-relay-client.jar`（`8,052,482` 字节，SHA-256 前缀 `347af3d49fdc1700…8d5968b`，完整见仓外 `SHA256SUMS`）
+    - `app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948b8f07091de4cbb737d07a56ea61d178165239e77aa8331abc9663c302ac`）
+- **验证与合规**：Web `build`（1.38s）/ `lint`（clean）/ `test`（17/17 PASS）；隔离 `18120` 冒烟 `meta=200 console=200 app=200 appjs=200 js=200 css=200 hasBack=True`；四件产物敏感路径零命中（`sensitive=0`）；`checksums.py --verify` OK。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；当前分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`；未解决阻塞 `B-004`（真机缺失）与 `B-006`（`v0.1.0-rc.*` 标签导致 CK-14 失败，暂缓合回 `develop`，未 `git push`）。
