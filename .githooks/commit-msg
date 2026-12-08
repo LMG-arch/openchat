@@ -11,7 +11,17 @@ first=$(head -n 1 "$msgfile")
 #    内容闸对合并提交同样生效（合并信息也是元数据载体），故放在豁免判断之前。
 #    Fail-closed: 解释器不可用即拒绝提交（R67 禁止全局关闭扫描）。
 py=""
-PYTHONPATH="$PWD/tools/openchatctl;D:/work/toolchain/pylib${PYTHONPATH:+;$PYTHONPATH}"
+case "$(uname -s 2>/dev/null || echo unknown)" in
+  MINGW*|MSYS*|CYGWIN*)
+    _sep=";"
+    _root="$(pwd -W 2>/dev/null || printf '%s' "$PWD")"
+    PYTHONPATH="${_root}/tools/openchatctl${_sep}D:/work/toolchain/pylib${PYTHONPATH:+${_sep}${PYTHONPATH}}"
+    ;;
+  *)
+    _sep=":"
+    PYTHONPATH="$PWD/tools/openchatctl${PYTHONPATH:+${_sep}${PYTHONPATH}}"
+    ;;
+esac
 export PYTHONPATH
 for cand in "${OPENCHATCTL_PYTHON:-}" "D:/tools/python313/python.exe" python3 python; do
   if [ -n "$cand" ] && "$cand" -c "import yaml" >/dev/null 2>&1; then
