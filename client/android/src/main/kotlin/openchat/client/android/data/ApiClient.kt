@@ -51,8 +51,12 @@ import openchat.contracts.model.MediaAssetView
 import openchat.contracts.model.MediaUploadRequest
 import openchat.contracts.model.MessageHistoryPage
 import openchat.contracts.model.MomentAudienceSpec
+import openchat.contracts.model.MomentCommentRequest
+import openchat.contracts.model.MomentCommentView
 import openchat.contracts.model.MomentDraftSaveRequest
 import openchat.contracts.model.MomentDraftView
+import openchat.contracts.model.MomentLikeRequest
+import openchat.contracts.model.MomentLikeView
 import openchat.contracts.model.MomentListPage
 import openchat.contracts.model.MomentPublishRequest
 import openchat.contracts.model.MomentView
@@ -60,7 +64,9 @@ import openchat.contracts.model.ReadPosition
 import openchat.contracts.model.ReadPositionRequest
 import openchat.contracts.model.RelationList
 import openchat.contracts.model.RelationRequestCreateRequest
+import openchat.contracts.model.RelationRequestList
 import openchat.contracts.model.RelationRequestView
+import openchat.contracts.model.SendMessageRequest
 import openchat.contracts.model.SendMessageResult
 import openchat.contracts.model.ServerMetadata
 import openchat.contracts.model.UpdateAccountProfileRequest
@@ -688,6 +694,119 @@ class OpenchatApiClient(
         accessToken: String,
     ): ApiResult<AccountDeletionView> =
         call(baseUrl, HttpMethod.Get, "/api/app/v1/accounts/deletion", accessToken)
+
+    // ---------------------------------------------------------------- moments interactions & parity helpers
+
+    suspend fun likeMoment(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+        idempotencyKey: String,
+    ): ApiResult<MomentLikeView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/interactions/likes",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(MomentLikeRequest.serializer(), MomentLikeRequest(momentId = momentId)),
+        )
+
+    suspend fun unlikeMoment(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/interactions/likes/$momentId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun commentMoment(
+        baseUrl: String,
+        accessToken: String,
+        momentId: String,
+        content: String,
+        idempotencyKey: String,
+    ): ApiResult<MomentCommentView> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/interactions/comments",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(
+                MomentCommentRequest.serializer(),
+                MomentCommentRequest(momentId = momentId, content = content),
+            ),
+        )
+
+    suspend fun deleteMomentComment(
+        baseUrl: String,
+        accessToken: String,
+        commentId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/interactions/comments/$commentId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun relationRequests(
+        baseUrl: String,
+        accessToken: String,
+    ): ApiResult<RelationRequestList> =
+        call(baseUrl, HttpMethod.Get, "/api/app/v1/relations/requests", accessToken)
+
+    suspend fun sendDirectMessage(
+        baseUrl: String,
+        accessToken: String,
+        request: SendMessageRequest,
+        idempotencyKey: String,
+    ): ApiResult<SendMessageResult> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Post,
+            path = "/api/app/v1/messages",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+            body = json.encodeToString(SendMessageRequest.serializer(), request),
+        )
+
+    suspend fun recallMessage(
+        baseUrl: String,
+        accessToken: String,
+        messageId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/messages/$messageId",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
+
+    suspend fun deleteMessageForSelf(
+        baseUrl: String,
+        accessToken: String,
+        messageId: String,
+        idempotencyKey: String,
+    ): ApiResult<JsonElement> =
+        call(
+            baseUrl = baseUrl,
+            method = HttpMethod.Delete,
+            path = "/api/app/v1/messages/$messageId/self_view",
+            token = accessToken,
+            idempotencyKey = idempotencyKey,
+        )
 
     private suspend inline fun <reified T> call(
         baseUrl: String,

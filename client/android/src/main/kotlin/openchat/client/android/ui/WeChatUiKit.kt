@@ -1,6 +1,9 @@
 package openchat.client.android.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,22 +23,46 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import openchat.client.android.ui.theme.LocalThemeDefinition
 import openchat.client.android.ui.theme.ThemeAppearance
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * WeChat / QQ inspired visual tokens layered on top of OpenchatTheme's
@@ -59,6 +86,15 @@ internal object ImColors {
     fun cardBg(): Color = if (isDark()) Color(0xFF1E1E1E) else Color(0xFFFFFFFF)
 
     @Composable
+    fun momentsBg(): Color = if (isDark()) Color(0xFF161616) else Color(0xFFFFFFFF)
+
+    @Composable
+    fun momentsCommentBg(): Color = if (isDark()) Color(0xFF232323) else Color(0xFFF7F7F7)
+
+    @Composable
+    fun weChatLinkBlue(): Color = if (isDark()) Color(0xFF7D90A9) else Color(0xFF576B95)
+
+    @Composable
     fun topBarBg(): Color = if (isDark()) Color(0xFF161616) else Color(0xFFEDEDED)
 
     @Composable
@@ -71,7 +107,7 @@ internal object ImColors {
     fun textPrimary(): Color = if (isDark()) Color(0xFFF2F2F2) else Color(0xFF191919)
 
     @Composable
-    fun textSecondary(): Color = if (isDark()) Color(0xFF9A9A9A) else Color(0xFF7F7F7F)
+    fun textSecondary(): Color = if (isDark()) Color(0xFF9A9A9A) else Color(0xFF888888)
 
     @Composable
     fun selfBubble(): Color = if (isDark()) Color(0xFF2B6E46) else Color(0xFF95EC69)
@@ -81,9 +117,10 @@ internal object ImColors {
 
     @Composable
     fun peerBubble(): Color = if (isDark()) Color(0xFF262626) else Color(0xFFFFFFFF)
+}
 
-    @Composable
-    fun inputBg(): Color = if (isDark()) Color(0xFF262626) else Color(0xFFFFFFFF)
+internal val LocalMediaLoader = staticCompositionLocalOf<suspend (String) -> ImageBitmap?> {
+    { null }
 }
 
 private val AvatarPalette = listOf(
@@ -113,13 +150,38 @@ internal fun shortAccountId(accountId: String): String {
     return if (clean.length > 16) "${clean.take(8)}…${clean.takeLast(4)}" else clean
 }
 
+internal fun formatRelativeTime(iso: String): String {
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16).replace("T", " ")
+    val now = Instant.now()
+    val diff = Duration.between(instant, now)
+    val mins = diff.toMinutes()
+    if (mins < 1) return "刚刚"
+    if (mins < 60) return "${mins}分钟前"
+    val hours = diff.toHours()
+    val zone = ZoneId.systemDefault()
+    val localTime = instant.atZone(zone)
+    val localNow = now.atZone(zone)
+    if (hours < 24 && localTime.toLocalDate() == localNow.toLocalDate()) {
+        return "${hours}小时前"
+    }
+    if (localTime.toLocalDate() == localNow.toLocalDate().minusDays(1)) {
+        return "昨天 " + localTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+    }
+    return if (localTime.year == localNow.year) {
+        localTime.format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+    } else {
+        localTime.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+    }
+}
+
 @Composable
 internal fun WeChatAvatar(
     seed: String,
     label: String,
     size: Dp = 44.dp,
-    cornerRadius: Dp = 8.dp,
+    cornerRadius: Dp = 6.dp,
     badgeCount: String? = null,
+    borderColor: Color? = null,
 ) {
     val color = AvatarPalette[abs(seed.hashCode()) % AvatarPalette.size]
     val initial = label.trim().let { text ->
@@ -129,11 +191,13 @@ internal fun WeChatAvatar(
             else -> text.take(1).uppercase()
         }
     }
+    val shape = RoundedCornerShape(cornerRadius)
     Box(modifier = Modifier.size(size)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(cornerRadius))
+                .clip(shape)
+                .then(if (borderColor != null) Modifier.border(2.dp, borderColor, shape) else Modifier)
                 .background(color),
             contentAlignment = Alignment.Center,
         ) {
@@ -161,6 +225,197 @@ internal fun WeChatAvatar(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun RemoteMediaThumbnail(
+    mediaId: String,
+    modifier: Modifier = Modifier,
+) {
+    val loader = LocalMediaLoader.current
+    var bitmap by remember(mediaId) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(mediaId) { mutableStateOf(false) }
+
+    LaunchedEffect(mediaId) {
+        val loaded = withContext(Dispatchers.IO) { runCatching { loader(mediaId) }.getOrNull() }
+        if (loaded != null) {
+            bitmap = loaded
+        } else {
+            failed = true
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(ImColors.momentsCommentBg()),
+        contentAlignment = Alignment.Center,
+    ) {
+        val img = bitmap
+        if (img != null) {
+            Image(
+                bitmap = img,
+                contentDescription = "动态图片",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = if (failed) "图片" else "…",
+                fontSize = 12.sp,
+                color = ImColors.textSecondary(),
+            )
+        }
+    }
+}
+
+/**
+ * WeChat Moments starry cover header (matching WeChat Moments cover + overlapping avatar).
+ */
+@Composable
+internal fun WeChatMomentsCover(
+    displayName: String,
+    accountId: String,
+    onRefresh: () -> Unit,
+    onCompose: () -> Unit,
+) {
+    val feedBg = ImColors.momentsBg()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(feedBg)
+            .height(272.dp),
+    ) {
+        // Starry night cover image (244dp tall, leaving 28dp below for avatar overlap)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(244.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF070B1A),
+                            Color(0xFF131E3A),
+                            Color(0xFF1E2B48),
+                            Color(0xFF0E131F),
+                        ),
+                    ),
+                ),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                // Subtle diagonal star trails & twinkling stars
+                for (i in 0 until 55) {
+                    val sx = ((i * 73 + 19) % 100) / 100f * w
+                    val sy = ((i * 41 + 11) % 85) / 100f * h
+                    val r = if (i % 7 == 0) 2.2f else if (i % 3 == 0) 1.5f else 1.0f
+                    val alpha = if (i % 5 == 0) 0.85f else 0.45f
+                    drawCircle(
+                        color = Color.White.copy(alpha = alpha),
+                        radius = r,
+                        center = Offset(sx, sy),
+                    )
+                    if (i % 6 == 0) {
+                        drawLine(
+                            color = Color(0xFFBFD9FF).copy(alpha = 0.22f),
+                            start = Offset(sx, sy),
+                            end = Offset(sx - 26f, sy + 18f),
+                            strokeWidth = 1.2f,
+                        )
+                    }
+                }
+                // Delicate crescent moon at top right
+                val moonCenter = Offset(w * 0.79f, h * 0.26f)
+                drawCircle(color = Color(0xFFEAF2FF).copy(alpha = 0.78f), radius = 14f, center = moonCenter)
+                drawCircle(color = Color(0xFF111B35), radius = 12.5f, center = Offset(moonCenter.x - 5f, moonCenter.y - 2f))
+            }
+
+            // Overlaid top controls (status bar padded)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "朋友圈",
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onRefresh),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onCompose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WeChatCameraIcon(tint = Color.White, size = 24.dp)
+                }
+            }
+        }
+
+        // Overlapping user name + 68dp rounded avatar at bottom-right
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = displayName,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 26.dp),
+            )
+            WeChatAvatar(
+                seed = accountId,
+                label = displayName,
+                size = 66.dp,
+                cornerRadius = 8.dp,
+                borderColor = feedBg,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WeChatCameraIcon(tint: Color, size: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        // Camera body
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.10f, h * 0.28f),
+            size = Size(w * 0.80f, h * 0.56f),
+            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+        )
+        // Top viewfinder bump
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.34f, h * 0.16f),
+            size = Size(w * 0.32f, h * 0.16f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        // Lens cutout ring
+        drawCircle(
+            color = Color(0xFF111B35),
+            radius = w * 0.17f,
+            center = Offset(w * 0.50f, h * 0.56f),
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.09f,
+            center = Offset(w * 0.50f, h * 0.56f),
+        )
     }
 }
 
@@ -315,16 +570,125 @@ internal fun WeChatMenuRow(
 }
 
 @Composable
+internal fun WeChatNavIcon(tabIndex: Int, selected: Boolean, tint: Color) {
+    val stroke = Stroke(width = 3.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    Canvas(modifier = Modifier.size(23.dp)) {
+        val w = size.width
+        val h = size.height
+        when (tabIndex) {
+            0 -> { // Speech bubble (消息)
+                val oval = Size(w * 0.86f, h * 0.72f)
+                val topLeft = Offset(w * 0.07f, h * 0.08f)
+                val tail = Path().apply {
+                    moveTo(w * 0.24f, h * 0.74f)
+                    lineTo(w * 0.14f, h * 0.92f)
+                    lineTo(w * 0.42f, h * 0.78f)
+                    close()
+                }
+                if (selected) {
+                    drawOval(color = tint, topLeft = topLeft, size = oval)
+                    drawPath(path = tail, color = tint)
+                    drawCircle(color = Color.White, radius = w * 0.055f, center = Offset(w * 0.37f, h * 0.44f))
+                    drawCircle(color = Color.White, radius = w * 0.055f, center = Offset(w * 0.63f, h * 0.44f))
+                } else {
+                    drawOval(color = tint, topLeft = topLeft, size = oval, style = stroke)
+                    drawPath(path = tail, color = tint, style = stroke)
+                }
+            }
+            1 -> { // Contacts book (通讯录)
+                val headCenter = Offset(w * 0.50f, h * 0.30f)
+                val headR = w * 0.18f
+                val body = Path().apply {
+                    moveTo(w * 0.16f, h * 0.86f)
+                    quadraticTo(w * 0.16f, h * 0.56f, w * 0.50f, h * 0.56f)
+                    quadraticTo(w * 0.84f, h * 0.56f, w * 0.84f, h * 0.86f)
+                    close()
+                }
+                if (selected) {
+                    drawCircle(color = tint, radius = headR, center = headCenter)
+                    drawPath(path = body, color = tint)
+                } else {
+                    drawCircle(color = tint, radius = headR, center = headCenter, style = stroke)
+                    drawPath(path = body, color = tint, style = stroke)
+                }
+            }
+            2 -> { // Moments iris ring (动态 / 朋友圈)
+                val c = Offset(w * 0.50f, h * 0.50f)
+                val r = w * 0.41f
+                if (selected) {
+                    drawCircle(color = tint, radius = r, center = c)
+                    drawCircle(color = Color.White, radius = r * 0.34f, center = c)
+                    for (k in 0 until 6) {
+                        val rad = (k * 60.0) * PI / 180.0
+                        val sx = c.x + (r * 0.34f * cos(rad)).toFloat()
+                        val sy = c.y + (r * 0.34f * sin(rad)).toFloat()
+                        val ex = c.x + (r * 0.96f * cos(rad + 0.38)).toFloat()
+                        val ey = c.y + (r * 0.96f * sin(rad + 0.38)).toFloat()
+                        drawLine(color = Color.White, start = Offset(sx, sy), end = Offset(ex, ey), strokeWidth = 2.6f)
+                    }
+                } else {
+                    drawCircle(color = tint, radius = r, center = c, style = stroke)
+                    drawCircle(color = tint, radius = r * 0.32f, center = c, style = stroke)
+                    for (k in 0 until 6) {
+                        val rad = (k * 60.0) * PI / 180.0
+                        val sx = c.x + (r * 0.32f * cos(rad)).toFloat()
+                        val sy = c.y + (r * 0.32f * sin(rad)).toFloat()
+                        val ex = c.x + (r * 0.96f * cos(rad + 0.38)).toFloat()
+                        val ey = c.y + (r * 0.96f * sin(rad + 0.38)).toFloat()
+                        drawLine(color = tint, start = Offset(sx, sy), end = Offset(ex, ey), strokeWidth = 2.4f)
+                    }
+                }
+            }
+            else -> { // Me profile (我)
+                val rect = Size(w * 0.78f, h * 0.78f)
+                val tl = Offset(w * 0.11f, h * 0.11f)
+                if (selected) {
+                    drawRoundRect(color = tint, topLeft = tl, size = rect, cornerRadius = CornerRadius(w * 0.22f, w * 0.22f))
+                    drawCircle(color = Color.White, radius = w * 0.13f, center = Offset(w * 0.50f, h * 0.38f))
+                    drawArc(
+                        color = Color.White,
+                        startAngle = 200f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.26f, h * 0.54f),
+                        size = Size(w * 0.48f, h * 0.36f),
+                        style = Stroke(width = 3.8f, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = tl,
+                        size = rect,
+                        cornerRadius = CornerRadius(w * 0.22f, w * 0.22f),
+                        style = stroke,
+                    )
+                    drawCircle(color = tint, radius = w * 0.12f, center = Offset(w * 0.50f, h * 0.38f), style = stroke)
+                    drawArc(
+                        color = tint,
+                        startAngle = 200f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.27f, h * 0.55f),
+                        size = Size(w * 0.46f, h * 0.32f),
+                        style = stroke,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun WeChatBottomNavBar(
     selectedTab: Int,
     unreadTotal: Int,
     onSelect: (Int) -> Unit,
 ) {
     val tabs = listOf(
-        Triple("消息", "聊", unreadTotal.takeIf { it > 0 }?.let { if (it > 99) "99+" else "$it" }),
-        Triple("通讯录", "友", null),
-        Triple("动态", "圈", null),
-        Triple("我", "我", null),
+        Pair("消息", unreadTotal.takeIf { it > 0 }?.let { if (it > 99) "99+" else "$it" }),
+        Pair("通讯录", null),
+        Pair("朋友圈", null),
+        Pair("我", null),
     )
     Surface(
         color = ImColors.bottomBarBg(),
@@ -339,7 +703,7 @@ internal fun WeChatBottomNavBar(
                     .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                tabs.forEachIndexed { index, (label, glyph, badge) ->
+                tabs.forEachIndexed { index, (label, badge) ->
                     val selected = index == selectedTab
                     val tint = if (selected) ImColors.WeChatGreen else ImColors.textSecondary()
                     Box(
@@ -351,26 +715,10 @@ internal fun WeChatBottomNavBar(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Box {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(
-                                            if (selected) ImColors.WeChatGreen.copy(alpha = 0.14f)
-                                            else Color.Transparent,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = glyph,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = tint,
-                                    )
-                                }
+                                WeChatNavIcon(tabIndex = index, selected = selected, tint = tint)
                                 if (badge != null) {
                                     Box(
                                         modifier = Modifier
@@ -390,7 +738,7 @@ internal fun WeChatBottomNavBar(
                             }
                             Text(
                                 text = label,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = tint,
                             )
