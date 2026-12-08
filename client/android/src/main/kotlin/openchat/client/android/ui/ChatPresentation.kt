@@ -43,6 +43,8 @@ data class ChatLine(
     val mediaKind: String? = null,
     /** Sender account id, used to distinguish speakers in group chats. */
     val senderAccountId: String = "",
+    /** ISO-8601 server creation timestamp, when available. */
+    val createdAt: String? = null,
 )
 
 const val RECALLED_TEXT = "已撤回"
@@ -97,6 +99,7 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
         mediaId = view.media?.mediaId,
         mediaKind = view.media?.let { view.type },
         senderAccountId = view.senderAccountId,
+        createdAt = view.createdAt,
     )
 }
 
