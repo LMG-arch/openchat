@@ -688,7 +688,7 @@ async function main() {
       multiServerResult = { ...multiVerdict, consoleBackHref, returnedUser }
     }
 
-    // 验证 360×780 安卓手机窄屏视口：底栏精简为 <= 6 项、不拥挤换行、服务端切服入口在聊天顶栏可用
+    // 验证 360×780 安卓手机窄屏视口：底栏精简为 <= 6 项、单屏列表↔对话切换、顶栏单行及控制中心响应式零溢出
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 360,
       height: 780,
@@ -722,6 +722,40 @@ async function main() {
       }
       const mobileModalOpened = Boolean(document.getElementById('srv-url-input'))
       document.getElementById('btn-srv-modal-close')?.click()
+      await new Promise((r) => setTimeout(r, 80))
+
+      // 点击会话进入手机全屏对话态，验证列表/底栏隐藏、返回按钮与单行顶栏高度
+      const firstConv = document.querySelector('.list-item.conv-item')
+      firstConv?.click()
+      for (let i = 0; i < 30; i++) {
+        if (document.querySelector('.content-area.mobile-chat-open') && document.getElementById('btn-mobile-chat-back')) break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const chatEntered = Boolean(document.querySelector('.content-area.mobile-chat-open'))
+      const listHiddenInChat = getComputedStyle(document.getElementById('chat-list-pane')).display === 'none'
+      const railHiddenInChat = getComputedStyle(document.querySelector('.nav-rail')).display === 'none'
+      const backBtn = document.getElementById('btn-mobile-chat-back')
+      const backBtnVisible = backBtn ? getComputedStyle(backBtn).display !== 'none' : false
+      const chatHeaderHeight = Math.round(document.querySelector('#chat-main-pane .pane-header')?.getBoundingClientRect().height || 0)
+
+      // 点击返回恢复会话列表与底栏
+      backBtn?.click()
+      for (let i = 0; i < 30; i++) {
+        if (!document.querySelector('.content-area.mobile-chat-open') && getComputedStyle(document.querySelector('.nav-rail')).display !== 'none') break
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      const chatExited = !document.querySelector('.content-area.mobile-chat-open')
+      const listRestoredAfterBack = getComputedStyle(document.getElementById('chat-list-pane')).display !== 'none'
+
+      // 验证个人主页与设置页在 360px 窄屏无水平溢出
+      document.querySelector('.rail-btn[data-nav="profile"]')?.click()
+      await new Promise((r) => setTimeout(r, 120))
+      const profileScrollWidth = document.documentElement.scrollWidth
+
+      document.querySelector('.rail-btn[data-nav="settings"]')?.click()
+      await new Promise((r) => setTimeout(r, 120))
+      const settingsScrollWidth = document.documentElement.scrollWidth
+
       return {
         railHeight: Math.round(railRect?.height || 0),
         visibleRailCount: visibleRailBtns.length,
@@ -731,8 +765,27 @@ async function main() {
         consoleRailHidden,
         mobileTopVisible,
         mobileModalOpened,
+        chatEntered,
+        listHiddenInChat,
+        railHiddenInChat,
+        backBtnVisible,
+        chatHeaderHeight,
+        chatExited,
+        listRestoredAfterBack,
+        profileScrollWidth,
+        settingsScrollWidth,
       }
     })()`)
+
+    // 同时在 360×780 下校验 Web 管理控制中心 /console/ 响应式布局无水平溢出
+    await cdp.send('Page.navigate', { url: `${baseUrl}/console/` })
+    let mobileConsoleReady = false
+    for (let i = 0; i < 40; i++) {
+      mobileConsoleReady = await cdp.evalJs(`Boolean(document.querySelector('.shell, .topbar, main, h1'))`)
+      if (mobileConsoleReady) break
+      await new Promise((r) => setTimeout(r, 80))
+    }
+    const mobileConsoleScrollWidth = await cdp.evalJs(`document.documentElement.scrollWidth`)
     await cdp.send('Emulation.clearDeviceMetricsOverride')
 
     assert.ok(mobileVerdict.visibleRailCount <= 6, `手机底栏可见按钮数应 <= 6，实际：${mobileVerdict.visibleRailCount}`)
@@ -743,6 +796,17 @@ async function main() {
     assert.equal(mobileVerdict.consoleRailHidden, true, '桌面端左栏「控制台」按钮在手机端必须隐藏以免拥挤')
     assert.equal(mobileVerdict.mobileTopVisible, true, '手机端会话顶栏切服入口按钮必须可见')
     assert.equal(mobileVerdict.mobileModalOpened, true, '手机端点击顶栏切服按钮必须打开切换服务器弹窗')
+    assert.equal(mobileVerdict.chatEntered, true, '手机端点击会话必须进入全屏对话态')
+    assert.equal(mobileVerdict.listHiddenInChat, true, '手机端进入对话后列表区应隐藏')
+    assert.equal(mobileVerdict.railHiddenInChat, true, '手机端进入对话后底栏应隐藏')
+    assert.equal(mobileVerdict.backBtnVisible, true, '手机端对话顶栏返回按钮必须可见')
+    assert.ok(mobileVerdict.chatHeaderHeight > 0 && mobileVerdict.chatHeaderHeight <= 76, `手机端对话顶栏高度应 <= 76px，实际：${mobileVerdict.chatHeaderHeight}`)
+    assert.equal(mobileVerdict.chatExited, true, '点击返回按钮后应退出全屏对话态')
+    assert.equal(mobileVerdict.listRestoredAfterBack, true, '返回后会话列表应恢复可见')
+    assert.ok(mobileVerdict.profileScrollWidth <= 362, `个人主页 360px 视口不得水平溢出，scrollWidth=${mobileVerdict.profileScrollWidth}`)
+    assert.ok(mobileVerdict.settingsScrollWidth <= 362, `设置页 360px 视口不得水平溢出，scrollWidth=${mobileVerdict.settingsScrollWidth}`)
+    assert.equal(mobileConsoleReady, true, '手机端访问 /console/ 页面必须正常渲染')
+    assert.ok(mobileConsoleScrollWidth <= 362, `控制中心 360px 视口不得水平溢出，scrollWidth=${mobileConsoleScrollWidth}`)
 
     const pageExceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown')
     assert.equal(pageExceptions.length, 0, `页面抛出异常：${JSON.stringify(pageExceptions)}`)

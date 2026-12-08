@@ -269,5 +269,12 @@ class ReadmeStatusTest(unittest.TestCase):
         self.assertNotIn("当前处于实施阶段 P0", text)
 
 
+class PackagingHygieneTest(unittest.TestCase):
+    def test_sync_web_console_uses_sync_task_to_purge_stale_assets(self):
+        gradle_text = read("server/jvm/build.gradle.kts")
+        self.assertIn('tasks.register<Sync>("syncWebConsole")', gradle_text)
+        self.assertNotIn('tasks.register<Copy>("syncWebConsole")', gradle_text)
+
+
 if __name__ == "__main__":
     unittest.main()

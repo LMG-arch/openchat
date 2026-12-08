@@ -183,6 +183,7 @@ html, body {
 
 #app {
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   display: flex;
@@ -1935,19 +1936,27 @@ mark.hl {
   .desktop-shell {
     flex-direction: column-reverse;
   }
+  .desktop-shell.mobile-chat-open > .nav-rail {
+    display: none;
+  }
   .nav-rail {
     width: 100%;
     height: auto;
     flex-direction: row;
     justify-content: space-around;
-    padding: 4px 4px max(4px, env(safe-area-inset-bottom, 4px));
+    padding: 5px 6px max(6px, env(safe-area-inset-bottom, 6px));
     gap: 2px;
     flex-shrink: 0;
     border-right: none;
     border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
   }
   .rail-avatar-wrap,
   .rail-spacer,
+  .desktop-only-action,
+  #btn-toggle-send-mode,
   #btn-rail-switch-server,
   #btn-rail-open-console,
   #btn-rail-theme,
@@ -1962,8 +1971,13 @@ mark.hl {
     gap: 2px;
     font-size: 10.5px;
     line-height: 1.15;
+    border-radius: 10px;
     white-space: nowrap;
     overflow: hidden;
+  }
+  .rail-btn.active {
+    background: var(--rail-active-bg);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   }
   .rail-btn .och-icon {
     width: 18px;
@@ -1990,9 +2004,42 @@ mark.hl {
     width: 100% !important;
     max-width: none;
     min-width: 0;
-    max-height: 36vh;
+    flex: 1;
+    max-height: none;
     border-right: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: none;
+  }
+  .content-area:not(.mobile-chat-open) .main-pane {
+    display: none;
+  }
+  .content-area.mobile-chat-open .list-pane {
+    display: none;
+  }
+  .content-area.mobile-chat-open .main-pane {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+  }
+  .pane-header {
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .pane-header > .row-flex:first-child {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .pane-header > .row-flex:last-child {
+    flex-wrap: nowrap;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .pane-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .resize-handle {
     display: none;
@@ -2000,17 +2047,45 @@ mark.hl {
   .main-pane {
     min-height: 0;
   }
+  .chat-messages {
+    padding: 12px 10px;
+  }
+  .composer-box {
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom, 10px));
+  }
+  .composer-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .composer-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .emoji-popover,
+  .quick-reply-popover,
+  .mention-popover {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+  }
   .page-scroll {
     padding: 12px;
   }
   .card {
     padding: 14px;
+    border-radius: 14px;
+  }
+  .auth-shell {
+    padding: 14px;
   }
   .auth-card {
-    padding: 20px;
+    padding: 20px 18px;
+    border-radius: 18px;
   }
   .msg-row {
-    max-width: 90%;
+    max-width: 88%;
   }
   .msg-actions {
     opacity: 0.92;
@@ -2019,9 +2094,50 @@ mark.hl {
     position: fixed;
     right: 0;
     top: 0;
-    bottom: 52px;
+    bottom: 0;
+    width: min(320px, 88vw);
     z-index: 1400;
     box-shadow: var(--shadow);
+  }
+  .modal-backdrop {
+    padding: 12px;
+    align-items: flex-end;
+  }
+  .modal-card {
+    max-width: 100%;
+    max-height: 88dvh;
+    overflow-y: auto;
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .friend-detail-card {
+    min-width: 0;
+    width: 100%;
+  }
+  .contact-sig-preview {
+    max-width: 100%;
+  }
+  .moment-media-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .moment-media-grid img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+  .profile-photo-wall {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .profile-hero-body {
+    padding: 0 14px 16px;
+  }
+  .profile-hero-avatar {
+    width: 70px;
+    height: 70px;
+    border-radius: 18px;
   }
   .storage-stat-grid,
   .history-gallery-grid {
@@ -2674,18 +2790,29 @@ mark.hl {
   .settings-layout {
     grid-template-columns: 1fr;
     padding: 12px;
+    gap: 12px;
   }
   .settings-sidebar {
     position: static;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 8px;
   }
-  .settings-sidebar-title {
-    width: 100%;
+  .settings-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-sidebar-title,
+  .settings-nav-desc {
+    display: none;
   }
   .settings-nav-btn {
     width: auto;
-    flex: 1 1 140px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 7px 13px;
   }
   .ep-form-grid {
     grid-template-columns: 1fr;

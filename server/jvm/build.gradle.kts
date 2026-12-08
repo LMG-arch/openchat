@@ -37,7 +37,7 @@ dependencies {
 // 打包前由 syncWebConsole 拷入 build/web-console/console 并挂为 main resources，
 // 使资源位于 classpath「console」包下，经 ConsoleRoutes 在 /console 服务。
 // 未执行 vite build 时该目录缺失，syncWebConsole 以 onlyIf 跳过，不影响 JVM 构建与测试（测试用夹具）。
-val syncWebConsole = tasks.register<Copy>("syncWebConsole") {
+val syncWebConsole = tasks.register<Sync>("syncWebConsole") {
     from(rootProject.file("web/console/dist"))
     into(layout.buildDirectory.dir("web-console/console"))
     onlyIf { rootProject.file("web/console/dist").exists() }
