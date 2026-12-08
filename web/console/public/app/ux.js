@@ -467,6 +467,7 @@ export const ICONS = {
   bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 15),
   edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>', 14),
   user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', 21),
+  back: svg('<polyline points="15 18 9 12 15 6"/>', 19),
   server: svg('<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/>', 20),
   console: svg('<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>', 20),
 }
@@ -959,4 +960,15 @@ export function serverScopedPrefsKey(accountId, serverKey = LOCAL_SERVER_KEY) {
 export function buildServerConsoleUrl(baseUrl = '') {
   const norm = normalizeServerUrl(baseUrl)
   return norm ? `${norm}/console/` : '/console/'
+}
+
+export function isMobileViewport(width) {
+  const w = Number(width)
+  return Number.isFinite(w) && w > 0 && w <= 768
+}
+
+export function resolveMobileChatPaneMode({ isMobile = false, nav = 'chats', hasActiveChat = false, mobileChatOpen = false } = {}) {
+  if (nav !== 'chats') return 'page'
+  if (!isMobile) return 'split'
+  return hasActiveChat && mobileChatOpen ? 'chat' : 'list'
 }

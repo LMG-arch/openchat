@@ -271,4 +271,21 @@ code { background: #eef2f6; border-radius: 4px; padding: 1px 6px; font-size: 12.
 .retry-row button { background: #13987f; color: #fff; border: 0; border-radius: 6px; padding: 7px 18px; font-size: 14px; cursor: pointer; }
 .retry-row button:hover { background: #0f7e69; }
 .retry-hint { font-size: 12px; color: #5a6b7f; }
+
+@media (max-width: 820px) {
+  .layout { flex-direction: column; }
+  .sidebar { width: 100%; padding: 12px 14px; }
+  .brand-row { margin-bottom: 10px; }
+  .nav { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { white-space: nowrap; flex-shrink: 0; padding: 7px 12px; font-size: 13px; }
+  .sidebar-quick { margin-top: 10px; flex-direction: row; }
+  .quick-app-link { flex: 1; padding: 7px 8px; font-size: 12px; }
+  .sidebar-session { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .btn-logout-mini { margin-top: 0; width: auto; }
+  .sidebar-note { display: none; }
+  .content { padding: 14px 12px 24px; }
+  .kv { grid-template-columns: 1fr; row-gap: 4px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
 </style>

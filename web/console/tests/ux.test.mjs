@@ -17,10 +17,12 @@ import {
   formatFileSize,
   formatGenderLabel,
   hashPin,
+  isMobileViewport,
   loadSavedServers,
   loadUserPrefs,
   normalizeServerUrl,
   parseWavDurationMs,
+  resolveMobileChatPaneMode,
   sanitizeExternalUrl,
   saveSavedServers,
   saveUserPrefs,
@@ -351,4 +353,33 @@ test('多服务器地址规范化、列表持久化、账号与偏好按服务�
   assert.equal(serverScopedPrefsKey('acc-1', 'local'), 'acc-1')
   assert.equal(serverScopedPrefsKey('acc-1', 'http://127.0.0.1:18117'), 'http://127.0.0.1:18117::acc-1')
   assert.equal(serverScopedPrefsKey('', 'local'), '')
+})
+
+test('isMobileViewport 与 resolveMobileChatPaneMode 正确判定手机单屏聊天模式并具备返回 SVG 图标', () => {
+  assert.equal(isMobileViewport(360), true)
+  assert.equal(isMobileViewport(768), true)
+  assert.equal(isMobileViewport(769), false)
+  assert.equal(isMobileViewport(1280), false)
+
+  assert.equal(
+    resolveMobileChatPaneMode({ isMobile: false, nav: 'chats', hasActiveChat: true, mobileChatOpen: false }),
+    'split',
+  )
+  assert.equal(
+    resolveMobileChatPaneMode({ isMobile: true, nav: 'chats', hasActiveChat: false, mobileChatOpen: false }),
+    'list',
+  )
+  assert.equal(
+    resolveMobileChatPaneMode({ isMobile: true, nav: 'chats', hasActiveChat: true, mobileChatOpen: false }),
+    'list',
+  )
+  assert.equal(
+    resolveMobileChatPaneMode({ isMobile: true, nav: 'chats', hasActiveChat: true, mobileChatOpen: true }),
+    'chat',
+  )
+  assert.equal(
+    resolveMobileChatPaneMode({ isMobile: true, nav: 'moments', hasActiveChat: true, mobileChatOpen: true }),
+    'page',
+  )
+  assert.ok(typeof ICONS.back === 'string' && ICONS.back.startsWith('<svg '), '必须提供纯 SVG 返回图标 ICONS.back')
 })

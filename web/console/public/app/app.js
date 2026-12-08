@@ -32,6 +32,8 @@ import {
   deriveAgeAndZodiac,
   sanitizeExternalUrl,
   collectMomentActivityAlerts,
+  isMobileViewport,
+  resolveMobileChatPaneMode,
 } from '/console/app/ux.js'
 
 const ACCOUNTS_KEY = 'openchat.desktop.accounts.v1'
@@ -72,6 +74,7 @@ const state = {
   convFilter: '',
   selectedConvId: '',
   pendingDirectPeerId: '',
+  mobileChatOpen: false,
   messages: [],
   msgNextCursor: null,
   msgHasMore: false,
@@ -443,6 +446,7 @@ function resetSessionWorkspaceState() {
   state.convFilter = ''
   state.selectedConvId = ''
   state.pendingDirectPeerId = ''
+  state.mobileChatOpen = false
   state.messages = []
   state.msgNextCursor = null
   state.msgHasMore = false
@@ -623,6 +627,7 @@ async function openDirectChatWithPeer(peerId) {
   } else {
     state.selectedConvId = ''
     state.pendingDirectPeerId = peerId
+    state.mobileChatOpen = true
     state.messages = []
     state.msgHasMore = false
     state.msgNextCursor = null
@@ -1119,6 +1124,9 @@ async function selectConversation(conversationId, doRender = true, limit = 30) {
   }
   state.pendingDirectPeerId = ''
   state.selectedConvId = conversationId
+  if (doRender) {
+    state.mobileChatOpen = true
+  }
   try {
     const page = await desktopApi.getConversationMessagesPage(acc.access_token, conversationId, { limit })
     const items = page?.data?.items || []
@@ -1526,6 +1534,7 @@ function renderChatMainPane() {
       <div class="main-pane" id="chat-main-pane" data-pending-peer-id="${escapeHtml(peerId)}">
         <div class="pane-header">
           <div class="row-flex" style="min-width:0;">
+            <button class="btn btn-icon mobile-only-btn" id="btn-mobile-chat-back" title="返回会话列表">${ICONS.back}</button>
             ${renderAvatarHtml({ seed: peerId, label: peerName, mediaId: peerAvatarId, size: 'sm' })}
             <div style="min-width:0;">
               <div class="pane-title" id="chat-pane-title">${escapeHtml(peerName)}</div>
@@ -1696,6 +1705,7 @@ function renderChatMainPane() {
     <div class="main-pane" id="chat-main-pane">
       <div class="pane-header">
         <div class="row-flex" style="min-width:0;">
+          <button class="btn btn-icon mobile-only-btn" id="btn-mobile-chat-back" title="返回会话列表">${ICONS.back}</button>
           ${renderAvatarHtml({ seed: convSeed, label: convTitle, mediaId: convAvatarId, size: 'sm' })}
           <div style="min-width:0;">
             <div class="pane-title" id="chat-pane-title">${isPinned ? '📌 ' : ''}${escapeHtml(convTitle)} ${isMuted ? '🔕' : ''}</div>
@@ -1703,11 +1713,11 @@ function renderChatMainPane() {
           </div>
         </div>
         <div class="row-flex">
-          <button class="btn btn-sm" id="btn-chat-history" title="分类记录与图片画廊">${ICONS.history} 记录</button>
-          <button class="btn btn-sm ${state.multiSelectMode ? 'btn-primary' : ''}" id="btn-toggle-multiselect">${ICONS.checkSquare} ${state.multiSelectMode ? '退出多选' : '多选'}</button>
-          <button class="btn btn-sm ${isPinned ? 'btn-primary' : ''}" id="btn-conv-pin">${ICONS.pin} ${isPinned ? '已置顶' : '置顶'}</button>
-          <button class="btn btn-sm ${isMuted ? 'btn-primary' : ''}" id="btn-conv-mute">${ICONS.mute} ${isMuted ? '已静音' : '免打扰'}</button>
-          ${conv.type === 'group' ? `<button class="btn btn-sm" id="btn-chat-group-manage">${ICONS.group} 群管理</button>` : ''}
+          <button class="btn btn-sm desktop-only-action" id="btn-chat-history" title="分类记录与图片画廊">${ICONS.history} 记录</button>
+          <button class="btn btn-sm desktop-only-action ${state.multiSelectMode ? 'btn-primary' : ''}" id="btn-toggle-multiselect">${ICONS.checkSquare} ${state.multiSelectMode ? '退出多选' : '多选'}</button>
+          <button class="btn btn-sm desktop-only-action ${isPinned ? 'btn-primary' : ''}" id="btn-conv-pin">${ICONS.pin} ${isPinned ? '已置顶' : '置顶'}</button>
+          <button class="btn btn-sm desktop-only-action ${isMuted ? 'btn-primary' : ''}" id="btn-conv-mute">${ICONS.mute} ${isMuted ? '已静音' : '免打扰'}</button>
+          ${conv.type === 'group' ? `<button class="btn btn-sm desktop-only-action" id="btn-chat-group-manage">${ICONS.group} 群管理</button>` : ''}
           <button class="btn btn-sm ${state.showChatDrawer ? 'btn-primary' : ''}" id="btn-toggle-drawer">${ICONS.info} 详情</button>
           <button class="btn btn-icon" id="btn-refresh-chat" title="刷新当前会话">${ICONS.refresh}</button>
         </div>
@@ -2829,6 +2839,18 @@ function renderSettingsView() {
   `
 }
 
+function syncMobileChatClass() {
+  const mode = resolveMobileChatPaneMode({
+    isMobile: isMobileViewport(typeof window !== 'undefined' ? window.innerWidth : 1280),
+    nav: state.nav,
+    hasActiveChat: !!(state.selectedConvId || state.pendingDirectPeerId),
+    mobileChatOpen: state.mobileChatOpen,
+  })
+  const open = mode === 'chat'
+  document.querySelector('.desktop-shell')?.classList.toggle('mobile-chat-open', open)
+  document.getElementById('content-area')?.classList.toggle('mobile-chat-open', open)
+}
+
 function renderMainWorkspace() {
   const acc = currentAccount()
   if (!acc) {
@@ -2840,6 +2862,7 @@ function renderMainWorkspace() {
     render()
     return
   }
+  syncMobileChatClass()
   const offlineHtml = state.offline ? `<div class="offline-banner">与服务器连接中断，正在自动重连…</div>` : ''
   let innerHtml = ''
   if (state.nav === 'chats') {
@@ -3048,6 +3071,10 @@ function render() {
     btn.onclick = () => {
       state.showAvatarMenu = false
       const target = btn.getAttribute('data-nav')
+      if (target === 'chats') {
+        state.mobileChatOpen = false
+        state.showChatDrawer = false
+      }
       state.nav = target
       refreshNavData(target)
     }
@@ -4502,6 +4529,14 @@ function bindWorkspaceEvents() {
   if (!acc) return
 
   if (state.nav === 'chats') {
+    const mobileChatBack = document.getElementById('btn-mobile-chat-back')
+    if (mobileChatBack) {
+      mobileChatBack.onclick = () => {
+        state.mobileChatOpen = false
+        state.showChatDrawer = false
+        renderMainWorkspace()
+      }
+    }
     const mobileSwitchSrv = document.getElementById('btn-mobile-switch-server')
     if (mobileSwitchSrv) mobileSwitchSrv.onclick = () => openServerSwitcherModal()
     const newDm = document.getElementById('btn-new-dm')
@@ -6256,6 +6291,10 @@ document.addEventListener('keydown', (e) => {
     if (state.showChatDrawer) { state.showChatDrawer = false; changed = true }
     if (changed) renderPreservingFocus()
   }
+})
+
+window.addEventListener('resize', () => {
+  syncMobileChatClass()
 })
 
 async function bootstrap() {

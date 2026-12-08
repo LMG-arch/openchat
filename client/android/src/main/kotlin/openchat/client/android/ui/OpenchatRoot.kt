@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -171,12 +174,31 @@ private fun ServerSelectionScreen(vm: AppViewModel, state: AppState) {
     ) {
         WeChatCard {
             val runningText = if (state.localServerRunning) "（手机服务器运行中）" else ""
-            Text(
-                "当前运行模式：${state.runModePlan.mode.label}$runningText",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ImColors.textPrimary(),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "当前运行模式：${state.runModePlan.mode.label}$runningText",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ImColors.textPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    color = if (state.localServerRunning) ImColors.accentSoft() else ImColors.momentsCommentBg(),
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        if (state.localServerRunning) "运行中" else "就绪",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (state.localServerRunning) ImColors.WeChatGreen else ImColors.textSecondary(),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { vm.go(AppScreen.ModeSelection) },
@@ -302,6 +324,35 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
     val busy = state.auth is UiState.Loading
 
     PageColumn(title = if (registerMode) "注册账号" else "登录星语", onBack = { vm.back() }) {
+        Surface(
+            color = ImColors.cardBg(),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.5.dp, ImColors.cardBorder()),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OpenchatBrandLogo(size = 46.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        if (registerMode) "创建星语账号" else "欢迎回到星语",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ImColors.textPrimary(),
+                    )
+                    Text(
+                        "端到端即时通讯与桌面/手机协同客户端",
+                        fontSize = 12.sp,
+                        color = ImColors.textSecondary(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
         val server = state.selectedServer
             ?: state.servers.let { if (it is UiState.Content) it.value.lastOrNull() else null }
         if (server != null) {
@@ -310,7 +361,7 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    WeChatAvatar(seed = server.serverId, label = server.displayName, size = 40.dp, cornerRadius = 8.dp)
+                    WeChatAvatar(seed = server.serverId, label = server.displayName, size = 40.dp, cornerRadius = 10.dp)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             server.displayName,
@@ -326,27 +377,61 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Surface(color = ImColors.accentSoft(), shape = RoundedCornerShape(999.dp)) {
+                        Text(
+                            "当前服务器",
+                            fontSize = 11.sp,
+                            color = ImColors.WeChatGreen,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }
         WeChatCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = { registerMode = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (!registerMode) ImColors.WeChatGreen else ImColors.momentsCommentBg(),
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) { Text("登录", color = if (!registerMode) Color.White else ImColors.textPrimary()) }
-                Button(
-                    onClick = { registerMode = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (registerMode) ImColors.WeChatGreen else ImColors.momentsCommentBg(),
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) { Text("注册", color = if (registerMode) Color.White else ImColors.textPrimary()) }
+            Surface(
+                color = ImColors.momentsCommentBg(),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                ) {
+                    Button(
+                        onClick = { registerMode = false },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (!registerMode) ImColors.WeChatGreen else Color.Transparent,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            "登录",
+                            color = if (!registerMode) Color.White else ImColors.textSecondary(),
+                            fontWeight = if (!registerMode) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                    Button(
+                        onClick = { registerMode = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (registerMode) ImColors.WeChatGreen else Color.Transparent,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            "注册",
+                            color = if (registerMode) Color.White else ImColors.textSecondary(),
+                            fontWeight = if (registerMode) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
             }
             if (registerMode) {
                 OutlinedTextField(
@@ -388,8 +473,15 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
                     (!registerMode || displayName.isNotBlank()),
                 colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (busy) "请稍候…" else if (registerMode) "注册并登录" else "登录", color = Color.White) }
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+            ) {
+                Text(
+                    if (busy) "请稍候…" else if (registerMode) "注册并登录" else "登录",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
 
         MessageBanner(state.auth)
@@ -521,7 +613,8 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
         PageColumn(title = "星语") {
             Surface(
                 color = ImColors.cardBg(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(0.5.dp, ImColors.cardBorder()),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -529,15 +622,15 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    WeChatAvatar(seed = "openchat", label = "星", size = 64.dp, cornerRadius = 16.dp)
-                    Text("欢迎使用星语", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ImColors.textPrimary())
+                    OpenchatBrandLogo(size = 64.dp)
+                    Text("欢迎使用星语", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ImColors.textPrimary())
                     Text("请先选择服务器并登录账号", fontSize = 13.sp, color = ImColors.textSecondary())
                     Button(
                         onClick = { vm.go(AppScreen.Auth) },
                         colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("去登录", color = Color.White) }
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) { Text("去登录", color = Color.White, fontWeight = FontWeight.SemiBold) }
                     OutlinedButton(
                         onClick = { vm.go(AppScreen.ServerSelection) },
                         shape = RoundedCornerShape(10.dp),
@@ -762,6 +855,7 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                 title = "新的朋友",
                 subtitle = "发起或处理好友申请",
                 showDivider = true,
+                iconKind = ImMenuIconKind.ADD_FRIEND,
                 onClick = { vm.go(AppScreen.RelationRequests) },
             )
             WeChatMenuRow(
@@ -770,6 +864,7 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                 title = "群聊",
                 subtitle = "查看与管理混合群聊",
                 showDivider = false,
+                iconKind = ImMenuIconKind.GROUP,
                 onClick = { vm.go(AppScreen.Groups) },
             )
         }
@@ -851,11 +946,18 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(
-                                    if (relation.otherOnline == true) "在线" else "好友",
-                                    fontSize = 11.sp,
-                                    color = if (relation.otherOnline == true) ImColors.WeChatGreen else ImColors.textSecondary(),
-                                )
+                                Surface(
+                                    color = if (relation.otherOnline == true) ImColors.accentSoft() else ImColors.momentsCommentBg(),
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        if (relation.otherOnline == true) "在线" else "好友",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (relation.otherOnline == true) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (relation.otherOnline == true) ImColors.WeChatGreen else ImColors.textSecondary(),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                             if (expanded) {
                                 Row(
@@ -926,6 +1028,7 @@ private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSum
             accountId = self,
             avatarMediaId = selfProfile.avatarMediaId,
             coverMediaId = selfProfile.coverMediaId,
+            signature = selfProfile.signature,
             onRefresh = { vm.loadMoments() },
             onCompose = { vm.openMomentComposer() },
         )
@@ -982,14 +1085,19 @@ private fun HomeMeTab(
             .verticalScroll(rememberScrollState()),
     ) {
         // WeChat-style profile header card (synced with GET /accounts/me/profile)
+        Spacer(Modifier.height(10.dp))
         Surface(
             color = ImColors.cardBg(),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(0.5.dp, ImColors.cardBorder()),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .clickable { vm.go(AppScreen.ProfileEdit) },
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -997,7 +1105,7 @@ private fun HomeMeTab(
                     seed = active.key.accountId,
                     label = selfProfile.displayName,
                     size = 62.dp,
-                    cornerRadius = 10.dp,
+                    cornerRadius = 12.dp,
                     avatarMediaId = selfProfile.avatarMediaId,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1009,11 +1117,17 @@ private fun HomeMeTab(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        "星语号：${selfProfile.accountNo}",
-                        fontSize = 13.sp,
-                        color = ImColors.textSecondary(),
-                    )
+                    Surface(
+                        color = ImColors.momentsCommentBg(),
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(
+                            "星语号：${selfProfile.accountNo}",
+                            fontSize = 11.sp,
+                            color = ImColors.textSecondary(),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                     selfProfile.signature?.let { sig ->
                         Text(
                             sig,
@@ -1024,7 +1138,17 @@ private fun HomeMeTab(
                         )
                     }
                 }
-                Text("编辑 ›", fontSize = 13.sp, color = ImColors.textSecondary())
+                Surface(
+                    color = ImColors.momentsCommentBg(),
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        "编辑 ›",
+                        fontSize = 12.sp,
+                        color = ImColors.textSecondary(),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
@@ -1035,12 +1159,14 @@ private fun HomeMeTab(
                 iconText = "资",
                 iconBg = ImColors.QqBlue,
                 title = "我的资料",
+                iconKind = ImMenuIconKind.PROFILE,
                 onClick = { vm.go(AppScreen.Profile) },
             )
             WeChatMenuRow(
                 iconText = "态",
                 iconBg = ImColors.WeChatGreen,
                 title = "在线状态",
+                iconKind = ImMenuIconKind.STATUS,
                 onClick = { vm.go(AppScreen.AccountStatus) },
             )
             WeChatMenuRow(
@@ -1049,6 +1175,7 @@ private fun HomeMeTab(
                 title = "Agent 凭证",
                 subtitle = "管理接入本账号的外部 Agent",
                 showDivider = false,
+                iconKind = ImMenuIconKind.AGENT,
                 onClick = { vm.go(AppScreen.AgentCredential) },
             )
         }
@@ -1062,6 +1189,7 @@ private fun HomeMeTab(
                 title = "服务器与账号切换",
                 subtitle = activeSrv?.let { "${it.displayName} · ${it.baseUrl}" }
                     ?: shortAccountId(active.key.serverId),
+                iconKind = ImMenuIconKind.SERVER,
                 onClick = { vm.go(AppScreen.AccountSwitch) },
             )
             WeChatMenuRow(
@@ -1070,6 +1198,7 @@ private fun HomeMeTab(
                 title = "运行模式 / 手机服务器",
                 subtitle = state.runModePlan.mode.label +
                     if (state.localServerRunning) " · 运行中" else "",
+                iconKind = ImMenuIconKind.PHONE_SERVER,
                 onClick = {
                     if (state.runModePlan.startsLocalServer || state.localServerRunning) {
                         vm.go(AppScreen.ServerHost)
@@ -1083,6 +1212,7 @@ private fun HomeMeTab(
                 iconBg = Color(0xFF00A870),
                 title = "主题外观",
                 showDivider = false,
+                iconKind = ImMenuIconKind.THEME,
                 onClick = { vm.go(AppScreen.Theme) },
             )
         }
@@ -1095,6 +1225,7 @@ private fun HomeMeTab(
                 iconBg = ImColors.DangerRed,
                 title = "注销账号",
                 showDivider = false,
+                iconKind = ImMenuIconKind.DELETE,
                 onClick = { vm.go(AppScreen.AccountDeletion) },
             )
         }
@@ -2141,8 +2272,37 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ImageOutbox(vm, state, onPick = requestPick)
-                        VoiceBar(vm, state, onRecord = requestVoice)
+                        if (showTools && state.pickedImages.isEmpty() && state.voice is VoiceRecordingState.Idle) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                ImToolTile(
+                                    iconText = "图",
+                                    title = "选择图片",
+                                    iconBg = ImColors.QqBlue,
+                                    enabled = !state.uploadingImages,
+                                    onClick = requestPick,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ImToolTile(
+                                    iconText = "声",
+                                    title = "按住说话",
+                                    iconBg = ImColors.WeChatGreen,
+                                    enabled = !state.voiceSending,
+                                    onClick = requestVoice,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            state.pickerNotice?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall)
+                            }
+                            MessageBanner(state.imageAction)
+                            MessageBanner(state.voiceAction)
+                        } else {
+                            ImageOutbox(vm, state, onPick = requestPick)
+                            VoiceBar(vm, state, onRecord = requestVoice)
+                        }
                     }
                 }
             }
@@ -2330,6 +2490,7 @@ private fun ChatRow(
             Surface(
                 color = bubbleBg,
                 shape = bubbleShape,
+                border = if (line.mine) null else BorderStroke(0.5.dp, ImColors.cardBorder()),
                 modifier = Modifier.clickable(enabled = !line.recalled) {
                     showMsgActions = !showMsgActions
                 },
@@ -2355,7 +2516,10 @@ private fun ChatRow(
                     if (line.mediaKind == "image" && mediaId != null && !line.recalled) {
                         RemoteMediaThumbnail(
                             mediaId = mediaId,
-                            modifier = Modifier.width(180.dp).height(140.dp),
+                            modifier = Modifier
+                                .width(180.dp)
+                                .height(140.dp)
+                                .clip(RoundedCornerShape(10.dp)),
                             previewable = true,
                         )
                     } else {
@@ -2455,8 +2619,9 @@ private fun ChatRow(
 @Composable
 private fun VoicePlaybackRow(mediaId: String, state: AppState, onToggle: (String) -> Unit) {
     val playback = state.voicePlayback
+    val playing = playback is VoicePlaybackState.Playing && playback.mediaId == mediaId
     val label = when {
-        playback is VoicePlaybackState.Playing && playback.mediaId == mediaId ->
+        playing ->
             "暂停 ${formatVoiceDuration(playback.positionMs)} / ${formatVoiceDuration(playback.durationMs)}"
         playback is VoicePlaybackState.Paused && playback.mediaId == mediaId ->
             "继续 ${formatVoiceDuration(playback.positionMs)}"
@@ -2465,10 +2630,29 @@ private fun VoicePlaybackRow(mediaId: String, state: AppState, onToggle: (String
             if (duration == null) "播放语音" else "播放语音 ${formatVoiceDuration(duration)}"
         }
     }
-    OutlinedButton(
-        onClick = { onToggle(mediaId) },
-        shape = RoundedCornerShape(8.dp),
-    ) { Text(label, fontSize = 13.sp) }
+    val tint = if (playing) ImColors.WeChatGreen else ImColors.textPrimary()
+    Surface(
+        color = if (playing) ImColors.accentSoft() else ImColors.momentsCommentBg(),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(0.5.dp, if (playing) ImColors.WeChatGreen.copy(alpha = 0.55f) else ImColors.cardBorder()),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onToggle(mediaId) },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ImVoiceWaveIcon(tint = tint, playing = playing, size = 18.dp)
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                color = tint,
+            )
+        }
+    }
     if (playback is VoicePlaybackState.Failed && playback.mediaId == mediaId) {
         Text("播放失败：${playback.message}", fontSize = 11.sp, color = ImColors.DangerRed)
     }
@@ -3470,12 +3654,33 @@ private fun ModeSelectionScreen(vm: AppViewModel, state: AppState) {
         AppRunMode.entries.forEach { mode ->
             val selected = mode == state.runModePlan.mode
             WeChatCard {
-                Text(
-                    mode.label,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ImColors.textPrimary(),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        mode.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ImColors.textPrimary(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Surface(
+                            color = ImColors.accentSoft(),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                "当前模式",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = ImColors.WeChatGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
                 Text(mode.description, fontSize = 13.sp, color = ImColors.textSecondary())
                 Button(
                     onClick = { startActions.getValue(mode)() },

@@ -1,5 +1,6 @@
 package openchat.client.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -122,22 +124,38 @@ internal object ImColors {
 
     @Composable
     fun peerBubble(): Color = if (isDark()) Color(0xFF262626) else Color(0xFFFFFFFF)
+
+    @Composable
+    fun cardBorder(): Color = if (isDark()) Color(0xFF2E3238) else Color(0xFFE3E6EA)
+
+    @Composable
+    fun accentSoft(): Color = WeChatGreen.copy(alpha = if (isDark()) 0.18f else 0.11f)
+
+    @Composable
+    fun brandGradient(): Brush = Brush.linearGradient(
+        colors = listOf(Color(0xFF07C160), Color(0xFF13987F)),
+    )
 }
 
 internal val LocalMediaLoader = staticCompositionLocalOf<suspend (String) -> ImageBitmap?> {
     { null }
 }
 
-private val AvatarPalette = listOf(
-    Color(0xFF07C160),
-    Color(0xFF1677FF),
-    Color(0xFF10AEFF),
-    Color(0xFFFA9D3B),
-    Color(0xFF6467F0),
-    Color(0xFF2782D7),
-    Color(0xFFE65C5C),
-    Color(0xFF00A870),
+private val AvatarGradientPalette = listOf(
+    Color(0xFF13987F) to Color(0xFF0B6E5C),
+    Color(0xFF3B82F6) to Color(0xFF1D4ED8),
+    Color(0xFF06B6D4) to Color(0xFF0E7490),
+    Color(0xFFF59E0B) to Color(0xFFD97706),
+    Color(0xFF8B5CF6) to Color(0xFF6D28D9),
+    Color(0xFFEC4899) to Color(0xFFBE185D),
+    Color(0xFFEF4444) to Color(0xFFDC2626),
+    Color(0xFF10B981) to Color(0xFF047857),
 )
+
+internal fun avatarGradientFor(seed: String): Pair<Color, Color> {
+    val clean = seed.ifBlank { "openchat" }
+    return AvatarGradientPalette[abs(clean.hashCode()) % AvatarGradientPalette.size]
+}
 
 private val UuidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -215,7 +233,7 @@ internal fun WeChatAvatar(
             bitmap = withContext(Dispatchers.IO) { runCatching { loader(avatarMediaId) }.getOrNull() }
         }
     }
-    val color = AvatarPalette[abs(seed.hashCode()) % AvatarPalette.size]
+    val grad = avatarGradientFor(seed)
     val initial = label.trim().let { text ->
         when {
             text.isEmpty() -> "星"
@@ -230,7 +248,7 @@ internal fun WeChatAvatar(
                 .fillMaxSize()
                 .clip(shape)
                 .then(if (borderColor != null) Modifier.border(2.dp, borderColor, shape) else Modifier)
-                .background(color),
+                .background(Brush.linearGradient(listOf(grad.first, grad.second))),
             contentAlignment = Alignment.Center,
         ) {
             val img = bitmap
@@ -256,7 +274,7 @@ internal fun WeChatAvatar(
                     .align(Alignment.BottomEnd)
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(ImColors.cardBg())
                     .padding(2.dp)
                     .clip(CircleShape)
                     .background(ImColors.WeChatGreen),
@@ -374,6 +392,7 @@ internal fun WeChatMomentsCover(
     accountId: String,
     avatarMediaId: String? = null,
     coverMediaId: String? = null,
+    signature: String? = null,
     onRefresh: () -> Unit,
     onCompose: () -> Unit,
 ) {
@@ -459,6 +478,11 @@ internal fun WeChatMomentsCover(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent),
+                        ),
+                    )
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -490,18 +514,31 @@ internal fun WeChatMomentsCover(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = displayName,
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+            Column(
+                horizontalAlignment = Alignment.End,
                 modifier = Modifier.padding(bottom = 26.dp),
-            )
+            ) {
+                Text(
+                    text = displayName,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!signature.isNullOrBlank()) {
+                    Text(
+                        text = signature,
+                        color = Color.White.copy(alpha = 0.82f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             WeChatAvatar(
                 seed = accountId,
                 label = displayName,
                 size = 66.dp,
-                cornerRadius = 8.dp,
+                cornerRadius = 10.dp,
                 borderColor = feedBg,
                 avatarMediaId = avatarMediaId,
             )
@@ -563,6 +600,7 @@ internal fun WeChatTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
+                    val backColor = ImColors.textPrimary()
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -570,12 +608,18 @@ internal fun WeChatTopBar(
                             .clickable(onClick = onBack),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "‹",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = ImColors.textPrimary(),
-                        )
+                        Canvas(modifier = Modifier.size(18.dp)) {
+                            val p = Path().apply {
+                                moveTo(size.width * 0.65f, size.height * 0.18f)
+                                lineTo(size.width * 0.30f, size.height * 0.50f)
+                                lineTo(size.width * 0.65f, size.height * 0.82f)
+                            }
+                            drawPath(
+                                path = p,
+                                color = backColor,
+                                style = Stroke(width = 4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                 }
@@ -616,6 +660,8 @@ internal fun WeChatSectionCard(
 ) {
     Surface(
         color = ImColors.cardBg(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.5.dp, ImColors.cardBorder()),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(content = content)
@@ -629,7 +675,8 @@ internal fun WeChatCard(
 ) {
     Surface(
         color = ImColors.cardBg(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.5.dp, ImColors.cardBorder()),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -734,6 +781,225 @@ internal fun WeChatSearchBar(
     }
 }
 
+internal enum class ImMenuIconKind {
+    ADD_FRIEND,
+    GROUP,
+    PROFILE,
+    STATUS,
+    AGENT,
+    SERVER,
+    PHONE_SERVER,
+    THEME,
+    DELETE,
+}
+
+@Composable
+internal fun ImMenuIcon(
+    kind: ImMenuIconKind,
+    tint: Color = Color.White,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (kind) {
+            ImMenuIconKind.ADD_FRIEND -> {
+                drawCircle(color = tint, radius = w * 0.17f, center = Offset(w * 0.40f, h * 0.34f), style = stroke)
+                val arc = Path().apply {
+                    moveTo(w * 0.14f, h * 0.82f)
+                    quadraticTo(w * 0.14f, h * 0.56f, w * 0.40f, h * 0.56f)
+                    quadraticTo(w * 0.66f, h * 0.56f, w * 0.66f, h * 0.82f)
+                }
+                drawPath(path = arc, color = tint, style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.78f, h * 0.32f), end = Offset(w * 0.78f, h * 0.56f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.66f, h * 0.44f), end = Offset(w * 0.90f, h * 0.44f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+            ImMenuIconKind.GROUP -> {
+                drawCircle(color = tint, radius = w * 0.15f, center = Offset(w * 0.36f, h * 0.35f), style = stroke)
+                drawCircle(color = tint, radius = w * 0.12f, center = Offset(w * 0.68f, h * 0.38f), style = stroke)
+                val leftBody = Path().apply {
+                    moveTo(w * 0.12f, h * 0.82f)
+                    quadraticTo(w * 0.12f, h * 0.56f, w * 0.36f, h * 0.56f)
+                    quadraticTo(w * 0.60f, h * 0.56f, w * 0.60f, h * 0.82f)
+                }
+                val rightBody = Path().apply {
+                    moveTo(w * 0.64f, h * 0.58f)
+                    quadraticTo(w * 0.86f, h * 0.58f, w * 0.88f, h * 0.82f)
+                }
+                drawPath(path = leftBody, color = tint, style = stroke)
+                drawPath(path = rightBody, color = tint, style = stroke)
+            }
+            ImMenuIconKind.PROFILE -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.20f),
+                    size = Size(w * 0.76f, h * 0.60f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke,
+                )
+                drawCircle(color = tint, radius = w * 0.10f, center = Offset(w * 0.34f, h * 0.48f), style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.54f, h * 0.40f), end = Offset(w * 0.76f, h * 0.40f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.54f, h * 0.58f), end = Offset(w * 0.72f, h * 0.58f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+            ImMenuIconKind.STATUS -> {
+                drawCircle(color = tint, radius = w * 0.15f, center = Offset(w * 0.50f, h * 0.50f))
+                drawCircle(color = tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+            }
+            ImMenuIconKind.AGENT -> {
+                val star = Path().apply {
+                    moveTo(w * 0.50f, h * 0.12f)
+                    quadraticTo(w * 0.54f, h * 0.46f, w * 0.88f, h * 0.50f)
+                    quadraticTo(w * 0.54f, h * 0.54f, w * 0.50f, h * 0.88f)
+                    quadraticTo(w * 0.46f, h * 0.54f, w * 0.12f, h * 0.50f)
+                    quadraticTo(w * 0.46f, h * 0.46f, w * 0.50f, h * 0.12f)
+                    close()
+                }
+                drawPath(path = star, color = tint, style = stroke)
+            }
+            ImMenuIconKind.SERVER -> {
+                drawRoundRect(color = tint, topLeft = Offset(w * 0.14f, h * 0.18f), size = Size(w * 0.72f, h * 0.26f), cornerRadius = CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
+                drawRoundRect(color = tint, topLeft = Offset(w * 0.14f, h * 0.56f), size = Size(w * 0.72f, h * 0.26f), cornerRadius = CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
+                drawCircle(color = tint, radius = w * 0.045f, center = Offset(w * 0.28f, h * 0.31f))
+                drawCircle(color = tint, radius = w * 0.045f, center = Offset(w * 0.28f, h * 0.69f))
+            }
+            ImMenuIconKind.PHONE_SERVER -> {
+                drawRoundRect(color = tint, topLeft = Offset(w * 0.26f, h * 0.12f), size = Size(w * 0.48f, h * 0.76f), cornerRadius = CornerRadius(w * 0.12f, w * 0.12f), style = stroke)
+                drawCircle(color = tint, radius = w * 0.05f, center = Offset(w * 0.50f, h * 0.74f))
+                drawLine(color = tint, start = Offset(w * 0.40f, h * 0.34f), end = Offset(w * 0.60f, h * 0.34f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(color = tint, start = Offset(w * 0.40f, h * 0.48f), end = Offset(w * 0.60f, h * 0.48f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+            ImMenuIconKind.THEME -> {
+                drawCircle(color = tint, radius = w * 0.18f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                for (k in 0 until 8) {
+                    val rad = (k * 45.0) * PI / 180.0
+                    val sx = w * 0.50f + (w * 0.29f * cos(rad)).toFloat()
+                    val sy = h * 0.50f + (h * 0.29f * sin(rad)).toFloat()
+                    val ex = w * 0.50f + (w * 0.38f * cos(rad)).toFloat()
+                    val ey = h * 0.50f + (h * 0.38f * sin(rad)).toFloat()
+                    drawLine(color = tint, start = Offset(sx, sy), end = Offset(ex, ey), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                }
+            }
+            ImMenuIconKind.DELETE -> {
+                val shield = Path().apply {
+                    moveTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.82f, h * 0.28f)
+                    lineTo(w * 0.80f, h * 0.54f)
+                    quadraticTo(w * 0.76f, h * 0.76f, w * 0.50f, h * 0.88f)
+                    quadraticTo(w * 0.24f, h * 0.76f, w * 0.20f, h * 0.54f)
+                    lineTo(w * 0.18f, h * 0.28f)
+                    close()
+                }
+                drawPath(path = shield, color = tint, style = stroke)
+                drawLine(color = tint, start = Offset(w * 0.50f, h * 0.38f), end = Offset(w * 0.50f, h * 0.56f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawCircle(color = tint, radius = w * 0.045f, center = Offset(w * 0.50f, h * 0.67f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OpenchatBrandLogo(size: Dp = 56.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.28f))
+            .background(Brush.linearGradient(listOf(Color(0xFF13987F), Color(0xFF07C160)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(size * 0.62f)) {
+            val w = this.size.width
+            val h = this.size.height
+            drawOval(color = Color.White.copy(alpha = 0.94f), topLeft = Offset(w * 0.06f, h * 0.12f), size = Size(w * 0.76f, h * 0.64f))
+            val tail = Path().apply {
+                moveTo(w * 0.22f, h * 0.68f)
+                lineTo(w * 0.12f, h * 0.90f)
+                lineTo(w * 0.40f, h * 0.72f)
+                close()
+            }
+            drawPath(path = tail, color = Color.White.copy(alpha = 0.94f))
+            drawCircle(color = Color(0xFF13987F), radius = w * 0.065f, center = Offset(w * 0.30f, h * 0.44f))
+            drawCircle(color = Color(0xFF13987F), radius = w * 0.065f, center = Offset(w * 0.44f, h * 0.44f))
+            drawCircle(color = Color(0xFF13987F), radius = w * 0.065f, center = Offset(w * 0.58f, h * 0.44f))
+        }
+    }
+}
+
+@Composable
+internal fun ImVoiceWaveIcon(tint: Color, playing: Boolean, size: Dp = 18.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round)
+        drawCircle(color = tint, radius = w * 0.08f, center = Offset(w * 0.24f, h * 0.50f))
+        drawArc(
+            color = tint,
+            startAngle = -45f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(w * 0.16f, h * 0.26f),
+            size = Size(w * 0.46f, h * 0.48f),
+            style = stroke,
+        )
+        drawArc(
+            color = tint.copy(alpha = if (playing) 1f else 0.72f),
+            startAngle = -50f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = Offset(w * 0.16f, h * 0.12f),
+            size = Size(w * 0.74f, h * 0.76f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+internal fun ImToolTile(
+    iconText: String,
+    title: String,
+    iconBg: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = ImColors.cardBg(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.5.dp, ImColors.cardBorder()),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (enabled) iconBg.copy(alpha = 0.14f) else ImColors.divider()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = iconText,
+                    color = if (enabled) iconBg else ImColors.textSecondary(),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                color = if (enabled) ImColors.textPrimary() else ImColors.textSecondary(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun WeChatMenuRow(
     iconText: String,
@@ -741,6 +1007,7 @@ internal fun WeChatMenuRow(
     title: String,
     subtitle: String? = null,
     showDivider: Boolean = true,
+    iconKind: ImMenuIconKind? = null,
     onClick: () -> Unit,
 ) {
     Column(
@@ -758,22 +1025,31 @@ internal fun WeChatMenuRow(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(iconBg),
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(iconBg, iconBg.copy(alpha = 0.84f)),
+                        ),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = iconText,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                if (iconKind != null) {
+                    ImMenuIcon(kind = iconKind, tint = Color.White, size = 18.dp)
+                } else {
+                    Text(
+                        text = iconText,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
                     color = ImColors.textPrimary(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -935,7 +1211,7 @@ internal fun WeChatBottomNavBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .height(56.dp),
+                    .height(58.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEachIndexed { index, (label, badge) ->
@@ -950,14 +1226,21 @@ internal fun WeChatBottomNavBar(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Box {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) ImColors.accentSoft() else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 WeChatNavIcon(tabIndex = index, selected = selected, tint = tint)
                                 if (badge != null) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
+                                            .offset(x = 8.dp, y = (-3).dp)
                                             .clip(CircleShape)
                                             .background(ImColors.DangerRed)
                                             .padding(horizontal = 4.dp),

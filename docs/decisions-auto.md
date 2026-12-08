@@ -6890,3 +6890,28 @@
   - 先红后绿：`ServerRecordGuardTest`（+2 项）、`GatewayErrorHintTest`（+1 项）先红 3 FAIL → 转绿；`tests/unit/test_windows_quickstart_scripts.py`（+1 项）先红 1 FAIL → 转绿 **9 / 9 OK**（含全 `.ps1` UTF-8 BOM 与 PS 5.1 语法校验）；
   - 独立局部 Android 子 shell 运行 `:server:android:testDebugUnitTest`（**136 / 0**）、`:client:android:testDebugUnitTest`（**440 / 0**）、`:app:android:testDebugUnitTest` 与 `:app:android:clean :app:android:assembleDebug` 全部 `BUILD SUCCESSFUL`；新 APK（`20,350,182` 字节，SHA-256 `96833C3446D969CE2D782ACB864B15C83423744C1F7724CBD72D21CDD4D56508`）通过 `apksigner verify` 与 `aapt2 dump badging`；
   - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1016 / 0**、CT **23 / 0**、183 生成物 / 151 路由 / 75 CLI、`CK-08` **755** 代码文件 + 前端 AST lint 清零、`CK-13` **1161** 文件零命中、`CK-14` OK）。
+
+## D-A-560：全面项目审查与原生安卓端 / 网页端手机页面 UI 系统美化（零契约/零迁移，2026-12-08）
+
+- **全面审查结论**：
+  - 核查仓库当前 19 模块依赖边界、`docs/known-issues.md`、网页端（`web/console/public/app/` 与 `web/console/src/`）及原生安卓端（`client/android`、`app/android`）：零契约与零数据库迁移前提下，识别两类高频体验短板：
+    1. **网页端手机页面体验未闭合**：`<=768px` 下聊天界面仍将对话列表与聊天正文上下并列展示，缺全屏列表↔对话单屏切换、安全区适配、毛玻璃底栏与贴底圆角弹窗；控制中心 `App.vue` 缺少移动端头部/导航堆叠适配；
+    2. **原生安卓端视觉密度与组件精度可升级**：部分页面（`AuthScreen`、`HomeScreen` 未登录欢迎页、`HomeContactsTab`、`HomeMeTab`、`ChatScreen`、语音播放条与状态页）仍使用纯汉字方框图标、缺少品牌徽标、分隔描边与工具网格瓷砖，同时需严格保留 `ServerHostPresentationWiringTest` 对 `serverHostFactsFor` / `serverRunStatusFor` 的静态接线约束，且不得触动 `ModerationPage.vue` 与 `app.css` 版权声明。
+- **决定与实施（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. **网页端手机页面与控制中心美化**：
+     - `web/console/public/app/index.html`：viewport 增加 `viewport-fit=cover`；
+     - `web/console/public/app/ux.js`：新增 `ICONS.back` 返回 SVG 图标并导出纯函数 `isMobileViewport`、`resolveMobileChatPaneMode`；
+     - `web/console/public/app/app.js`：新增 `state.mobileChatOpen`、`syncMobileChatClass()`、`#btn-mobile-chat-back` 返回逻辑、次要顶栏按钮 `.desktop-only-action` 隐藏与 `resize` 自适应；冷启动默认加载不强制挤占手机首屏会话列表；
+     - `web/console/public/app/app.css`：保留文件头 Apache-2.0 版权声明，使用 `100dvh`、手机端列表↔对话全屏切换、毛玻璃底栏、横向滚动工具栏、贴底圆角弹窗抽屉、3 列图片网格及横滑设置分类栏；
+     - `web/console/src/App.vue`：增加 `@media (max-width: 820px)` 控制中心响应式适配；
+     - `web/console/tests/ux.test.mjs` & `web/console/tests/e2e-desktop-cdp.mjs`：先红后绿补充 `isMobileViewport`/`resolveMobileChatPaneMode`/`ICONS.back` 断言，并在 `360×780` 移动视口扩展列表↔对话切换、返回恢复、单行顶栏高度及 `/console/` 零水平溢出实测。
+  2. **原生安卓端 UI 组件与根界面升级**：
+     - `client/android/src/main/kotlin/openchat/client/android/ui/WeChatUiKit.kt`：扩展 `ImColors`（`cardBorder` / `accentSoft` / `brandGradient`）、`avatarGradientFor` 双色渐变头像、`WeChatMomentsCover`（支持个性签名与顶部渐暗保护）、Canvas 绘制返回箭头 `WeChatTopBar`、圆角描边 `WeChatCard`/`WeChatSectionCard`、9 类矢量菜单图标 `ImMenuIconKind`/`ImMenuIcon`、`OpenchatBrandLogo`、`ImVoiceWaveIcon`、`ImToolTile` 与药丸光晕 `WeChatBottomNavBar`；
+     - `client/android/src/main/kotlin/openchat/client/android/ui/PageStateHost.kt`：新增圆形矢量状态图标 `StateGlyph`；
+     - `client/android/src/main/kotlin/openchat/client/android/ui/OpenchatRoot.kt`：接入 `OpenchatBrandLogo`、分段登录/注册胶囊、好友在线态胶囊、`WeChatMomentsCover` 个性签名传入、`HomeMeTab` 全 7 项 `ImMenuIconKind` 矢量图标、聊天 `ImToolTile` 两列工具网格、对方气泡描边、图片 `10.dp` 圆角及带 `ImVoiceWaveIcon` 语音条（严格保持 `serverHostFactsFor` / `serverRunStatusFor` 原有接线）；
+     - 新增先红后绿单测 `client/android/src/test/kotlin/openchat/client/android/ui/WeChatUiKitTest.kt`。
+- **验证与打包产物**：
+  - Web 端：`npm.cmd test` 先红后绿 **17 / 17 PASS**、`npm.cmd run lint` **OK（3 files / 8 AST rules clean）**、`npm.cmd run build` 通过（`built in 2.22s`）；
+  - 安卓端：`WeChatUiKitTest` 先红编译失败 → 独立局部 Android SDK 子 shell 全量重跑 `:server:android:testDebugUnitTest :client:android:testDebugUnitTest :app:android:testDebugUnitTest --rerun-tasks` **BUILD SUCCESSFUL**（注：首次并行跑时 `ApiClientTimeoutTest` 偶发 1 次协程取消时序抖动，全量 `--rerun-tasks` 重跑后全部通过）；随后 `:app:android:clean :app:android:assembleDebug` **BUILD SUCCESSFUL**，新包 `app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948B8F07091DE4CBB737D07A56EA61D178165239E77AA8331ABC9663C302AC`）经 `apksigner verify` 与 `aapt2 dump badging`（`chat.openchat.app`, `0.1.0`）校验通过；
+  - 服务端重打包与真浏览器实测：`:server:jvm:jar` 构建成功（`openchat-server.jar`，`35,651,647` 字节），在隔离目录与端口 `18119` 运行 `e2e-desktop-cdp.mjs` 实测通过（`ok=true`、`xssBlocked=true`、`mobileVerdict` 含 `railHeight=54`、`visibleRailCount=6`、`maxBtnOverflow=0`、`wrappedBtn=false`、`chatHeaderHeight=56`、`chatEntered=true`、`listHiddenInChat=true`、`railHiddenInChat=true`、`backBtnVisible=true`、`chatExited=true`、`listRestoredAfterBack=true`、`profileScrollWidth=360`、`settingsScrollWidth=360` 及 `/console/` 360px 零水平溢出）；
+  - 全仓门禁 `openchatctl dev check`：第 **1–12 阶段全部 `[PASS]`**（依赖方向 clean、CK-01 `189 defs/41 errors/66 events/151 routes`、CK-12/03/04/11/02 `183` 文件、CK-07 `151` 路由、JVM 全部模块测试 60 tasks OK + Python unit **1016 / 0**、integration **0 / 0**、contract **23 / 0**、CK-10 `151` 路由/`75` CLI、CK-08 `757` 文件 + 前端 AST lint 清零、CK-13 `1163` 文件零命中）；第 **13 阶段 `[CK-14]`** 因仓库存在今日推送产生的 3 个预发布 tag（`v0.1.0-rc.1`/`v0.1.0-rc.5`/`v0.1.0-rc.6`）违反 R72 报退出码 4，已登记 **`B-006`** 并依硬约束 #3 将全部已验证改动洁净提交至特性分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`（暂缓合回 `develop`，不执行 `git push`）。

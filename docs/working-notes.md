@@ -14522,3 +14522,16 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `client/android/.../{AppViewModel.kt,ApiClient.kt,OpenchatRoot.kt,AndroidManifest.xml}` 与 `app/android/src/main/AndroidManifest.xml`：新增 `normalizeServerBaseUrl`（支持裁剪误粘入的 `/console` / `/console/app` 后缀）且 `addServer` 始终保留客户端探活成功的地址（不再被服务端默认 `meta.baseUrl=http://127.0.0.1:18080` 覆写）；`ApiClient.formatNetworkFailure` 携带实际目标地址与中文连接诊断指引；`AuthScreen` 显示 `server.baseUrl`；启用 `android:usesCleartextTraffic="true"`。新增判据于 `ServerRecordGuardTest.kt`（+2）与 `GatewayErrorHintTest.kt`（+1）。
   - `deploy/windows/start-tunnel.ps1` 与 `tests/unit/test_windows_quickstart_scripts.py`：`Test-PublicUrlAlive` 默认 `12s` 超时 + `2` 次重试防免费档限速误杀；Worker 统一单循环持续捕捉域名热轮换并刷新 `tunnel.json`；`Show-TunnelBanner` 补齐 `localhost.run` 轮换/限速提示与稳态建议；保持 UTF-8 BOM。
 - **验证与交接**：先红后绿：`ServerRecordGuardTest`/`GatewayErrorHintTest` 3 FAIL → `:server:android:testDebugUnitTest`（136/0）、`:client:android:testDebugUnitTest`（440/0）、`:app:android:testDebugUnitTest` 与 `:app:android:clean :app:android:assembleDebug` `BUILD SUCCESSFUL`（APK `20,350,182` 字节，SHA-256 `96833C3446D969CE2D782ACB864B15C83423744C1F7724CBD72D21CDD4D56508`，`apksigner verify` 与 `aapt2` 通过）；`test_windows_quickstart_scripts.py` 先红 1 FAIL → 9/9 OK；完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 全模块 + Python unit **1016 / 0**、CT **23 / 0**、`CK-08` 755 文件 + 前端 AST lint、`CK-13` 1161 文件零命中、`CK-14` OK）。**下一任务编号仍为 T-P8-02**（B-004 真机缺失，维持缺席不伪造）。
+
+### D-A-560 全面审查与原生安卓端 / 网页端手机页面 UI 系统美化（零契约/零迁移，2026-12-08）
+
+- **分支与交付状态**：工作保存在分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`（因 `B-006` 暂缓合回 `develop`，未执行 `git push`）。
+- **主要交付物**：
+  - 网页端聊天客户端与控制台：`web/console/public/app/{index.html,ux.js,app.js,app.css}`、`web/console/src/App.vue`、`web/console/tests/{ux.test.mjs,e2e-desktop-cdp.mjs}`（保留 `ModerationPage.vue` 与 `app.css` 版权声明）。
+  - 原生安卓端：`client/android/src/main/kotlin/openchat/client/android/ui/{WeChatUiKit.kt,PageStateHost.kt,OpenchatRoot.kt}` 与 `client/android/src/test/kotlin/openchat/client/android/ui/WeChatUiKitTest.kt`（保留 `ServerHostPresentationWiringTest` 原有接线）。
+  - 重新打包产物：`app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948B8F07091DE4CBB737D07A56EA61D178165239E77AA8331ABC9663C302AC`）与 `server/jvm/build/libs/openchat-server.jar`（`35,651,647` 字节）。
+- **实测与门禁结果**：
+  - 前端 `npm.cmd test`（17/17 PASS）、`npm.cmd run lint`（8 AST/security rules clean）、`npm.cmd run build`（2.22s）通过；隔离 `18119` 实例 Edge CDP `360×780` 手机实测 `ok=true`（`railHeight=54`、`visibleRailCount=6`、`chatHeaderHeight=56`、`chatEntered/chatExited=true`、`profileScrollWidth=360`、`settingsScrollWidth=360`、`/console/` 无水平溢出）。
+  - 安卓端 `:server:android:testDebugUnitTest` + `:client:android:testDebugUnitTest` + `:app:android:testDebugUnitTest` 全量 `--rerun-tasks` 通过，`:app:android:clean :app:android:assembleDebug` + `apksigner` / `aapt2` 通过。
+  - `openchatctl dev check` 1–12 阶段全 `[PASS]`（JVM 全模块 + Python unit `1016/0`、integration `0/0`、contract `23/0`、CK-10 `151/75`、CK-08 `757` 文件、CK-13 `1163` 文件零命中）；第 13 阶段 CK-14 因 `v0.1.0-rc.1`/`v0.1.0-rc.5`/`v0.1.0-rc.6` 报退出码 4（已登记 `docs/blockers.md` **B-006**）。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；当前分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`；未解决阻塞 `B-004`（真机缺失）与 `B-006`（待清理 `-rc.*` 标签或变更 R72 后重跑 `python -m openchatctl dev check` 并 `--no-ff` 合回 `develop`）。
