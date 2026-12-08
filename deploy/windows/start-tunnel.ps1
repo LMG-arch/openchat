@@ -26,11 +26,18 @@ function Resolve-CloudflaredExe {
     $cmd = Get-Command "cloudflared.exe" -ErrorAction SilentlyContinue
     if (-not $cmd) { $cmd = Get-Command "cloudflared" -ErrorAction SilentlyContinue }
     if ($cmd) { return $cmd.Source }
-    foreach ($p in @(
-        "D:\work\toolchain\cloudflared\cloudflared.exe",
-        "D:\tools\cloudflared\cloudflared.exe"
-    )) {
-        if (Test-Path -LiteralPath $p) { return $p }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($env:USERPROFILE) {
+        $candidates.Add((Join-Path $env:USERPROFILE "tools\cloudflared.exe"))
+        $candidates.Add((Join-Path $env:USERPROFILE "tools\cloudflared\cloudflared.exe"))
+    }
+    if ($env:LOCALAPPDATA) {
+        $candidates.Add((Join-Path $env:LOCALAPPDATA "cloudflared\cloudflared.exe"))
+    }
+    $candidates.Add("D:\work\toolchain\cloudflared\cloudflared.exe")
+    $candidates.Add("D:\tools\cloudflared\cloudflared.exe")
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path -LiteralPath $p)) { return $p }
     }
     return $null
 }
@@ -309,7 +316,7 @@ if ($Worker) {
                 if (-not [string]::IsNullOrWhiteSpace($CloudflareToken)) {
                     $argLine = "tunnel --no-autoupdate run --token `"$CloudflareToken`""
                 } else {
-                    $argLine = "tunnel --no-autoupdate --url http://127.0.0.1:$EffectivePort"
+                    $argLine = "tunnel --no-autoupdate --config nul --protocol http2 --url http://127.0.0.1:$EffectivePort"
                 }
             } elseif ($provider -eq "localhost.run") {
                 $exePath = $sshExe
