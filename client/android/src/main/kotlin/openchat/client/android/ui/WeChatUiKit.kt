@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -155,10 +158,23 @@ internal fun formatAccountNo(accountNo: String?, accountId: String): String {
     return if (no.isNotEmpty()) no else shortAccountId(accountId)
 }
 
+internal fun formatDateTime(iso: String): String {
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16).replace("T", " ")
+    val zone = ZoneId.systemDefault()
+    val localTime = instant.atZone(zone)
+    val localNow = Instant.now().atZone(zone)
+    return if (localTime.year == localNow.year) {
+        localTime.format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+    } else {
+        localTime.format(DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
+    }
+}
+
 internal fun formatRelativeTime(iso: String): String {
     val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16).replace("T", " ")
     val now = Instant.now()
     val diff = Duration.between(instant, now)
+    if (diff.isNegative) return formatDateTime(iso)
     val mins = diff.toMinutes()
     if (mins < 1) return "刚刚"
     if (mins < 60) return "${mins}分钟前"
@@ -560,6 +576,118 @@ internal fun WeChatSectionCard(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(content = content)
+    }
+}
+
+@Composable
+internal fun WeChatCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        color = ImColors.cardBg(),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun WeChatSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = ImColors.textSecondary(),
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+internal fun WeChatSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String = "搜索",
+    modifier: Modifier = Modifier,
+) {
+    val iconColor = ImColors.textSecondary()
+    Surface(
+        color = ImColors.cardBg(),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Canvas(modifier = Modifier.size(16.dp)) {
+                val r = size.minDimension * 0.34f
+                val c = Offset(size.width * 0.42f, size.height * 0.42f)
+                drawCircle(
+                    color = iconColor,
+                    radius = r,
+                    center = c,
+                    style = Stroke(width = 2.4f),
+                )
+                drawLine(
+                    color = iconColor,
+                    start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
+                    end = Offset(size.width * 0.88f, size.height * 0.88f),
+                    strokeWidth = 2.6f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 14.sp,
+                        color = ImColors.textSecondary(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 14.sp,
+                        color = ImColors.textPrimary(),
+                    ),
+                    cursorBrush = SolidColor(ImColors.WeChatGreen),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(ImColors.divider())
+                        .clickable { onQueryChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "×",
+                        fontSize = 13.sp,
+                        color = ImColors.textSecondary(),
+                    )
+                }
+            }
+        }
     }
 }
 

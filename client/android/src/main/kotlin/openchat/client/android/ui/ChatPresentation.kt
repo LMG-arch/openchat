@@ -41,6 +41,8 @@ data class ChatLine(
     val mediaId: String? = null,
     /** Registered media kind: "image" / "voice" (MessageView.type). */
     val mediaKind: String? = null,
+    /** Sender account id, used to distinguish speakers in group chats. */
+    val senderAccountId: String = "",
 )
 
 const val RECALLED_TEXT = "已撤回"
@@ -94,6 +96,7 @@ fun presentMessage(view: MessageView, selfAccountId: String): ChatLine {
         },
         mediaId = view.media?.mediaId,
         mediaKind = view.media?.let { view.type },
+        senderAccountId = view.senderAccountId,
     )
 }
 
@@ -160,6 +163,7 @@ fun mergeOutgoing(
                 deliveryLabel = deliveryLabel(it.delivery),
                 mediaId = it.mediaId,
                 mediaKind = it.mediaKind,
+                senderAccountId = selfAccountId,
             )
         }
     return serverLines + pendingLines

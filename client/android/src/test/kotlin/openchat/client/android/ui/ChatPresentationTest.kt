@@ -222,4 +222,24 @@ class ChatPresentationTest {
         unreadBadge(3) shouldBe "3"
         unreadBadge(200) shouldBe "99+"
     }
+
+    @Test
+    fun `group messages preserve distinct senderAccountId for speaker attribution`() {
+        val alice = presentMessage(message("m-a", 1, sender = "acc-alice", content = "hi"), selfAccountId = "acc-self")
+        val bob = presentMessage(message("m-b", 2, sender = "acc-bob", content = "hey"), selfAccountId = "acc-self")
+        val self = presentMessage(message("m-s", 3, sender = "acc-self", content = "yo"), selfAccountId = "acc-self")
+
+        alice.senderAccountId shouldBe "acc-alice"
+        alice.mine shouldBe false
+        bob.senderAccountId shouldBe "acc-bob"
+        bob.mine shouldBe false
+        self.senderAccountId shouldBe "acc-self"
+        self.mine shouldBe true
+    }
+
+    @Test
+    fun `future timestamp does not format as just now`() {
+        val future = java.time.Instant.now().plusSeconds(3600 * 48).toString()
+        formatRelativeTime(future).shouldNotContain("刚刚")
+    }
 }
