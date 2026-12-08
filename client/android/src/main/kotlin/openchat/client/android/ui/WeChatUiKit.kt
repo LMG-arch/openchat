@@ -150,6 +150,11 @@ internal fun shortAccountId(accountId: String): String {
     return if (clean.length > 16) "${clean.take(8)}…${clean.takeLast(4)}" else clean
 }
 
+internal fun formatAccountNo(accountNo: String?, accountId: String): String {
+    val no = accountNo?.trim().orEmpty()
+    return if (no.isNotEmpty()) no else shortAccountId(accountId)
+}
+
 internal fun formatRelativeTime(iso: String): String {
     val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso.take(16).replace("T", " ")
     val now = Instant.now()
@@ -182,7 +187,16 @@ internal fun WeChatAvatar(
     cornerRadius: Dp = 6.dp,
     badgeCount: String? = null,
     borderColor: Color? = null,
+    avatarMediaId: String? = null,
+    online: Boolean? = null,
 ) {
+    val loader = LocalMediaLoader.current
+    var bitmap by remember(avatarMediaId) { mutableStateOf<ImageBitmap?>(null) }
+    if (!avatarMediaId.isNullOrBlank()) {
+        LaunchedEffect(avatarMediaId) {
+            bitmap = withContext(Dispatchers.IO) { runCatching { loader(avatarMediaId) }.getOrNull() }
+        }
+    }
     val color = AvatarPalette[abs(seed.hashCode()) % AvatarPalette.size]
     val initial = label.trim().let { text ->
         when {
@@ -201,11 +215,33 @@ internal fun WeChatAvatar(
                 .background(color),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = initial,
-                color = Color.White,
-                fontSize = (size.value * 0.42f).sp,
-                fontWeight = FontWeight.SemiBold,
+            val img = bitmap
+            if (img != null) {
+                Image(
+                    bitmap = img,
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = initial,
+                    color = Color.White,
+                    fontSize = (size.value * 0.42f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        if (online == true) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(ImColors.WeChatGreen),
             )
         }
         if (!badgeCount.isNullOrBlank()) {
@@ -277,17 +313,25 @@ internal fun RemoteMediaThumbnail(
 internal fun WeChatMomentsCover(
     displayName: String,
     accountId: String,
+    avatarMediaId: String? = null,
+    coverMediaId: String? = null,
     onRefresh: () -> Unit,
     onCompose: () -> Unit,
 ) {
     val feedBg = ImColors.momentsBg()
+    val loader = LocalMediaLoader.current
+    var coverBmp by remember(coverMediaId) { mutableStateOf<ImageBitmap?>(null) }
+    if (!coverMediaId.isNullOrBlank()) {
+        LaunchedEffect(coverMediaId) {
+            coverBmp = withContext(Dispatchers.IO) { runCatching { loader(coverMediaId) }.getOrNull() }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(feedBg)
             .height(272.dp),
     ) {
-        // Starry night cover image (244dp tall, leaving 28dp below for avatar overlap)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,36 +347,56 @@ internal fun WeChatMomentsCover(
                     ),
                 ),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                // Subtle diagonal star trails & twinkling stars
-                for (i in 0 until 55) {
-                    val sx = ((i * 73 + 19) % 100) / 100f * w
-                    val sy = ((i * 41 + 11) % 85) / 100f * h
-                    val r = if (i % 7 == 0) 2.2f else if (i % 3 == 0) 1.5f else 1.0f
-                    val alpha = if (i % 5 == 0) 0.85f else 0.45f
-                    drawCircle(
-                        color = Color.White.copy(alpha = alpha),
-                        radius = r,
-                        center = Offset(sx, sy),
-                    )
-                    if (i % 6 == 0) {
-                        drawLine(
-                            color = Color(0xFFBFD9FF).copy(alpha = 0.22f),
-                            start = Offset(sx, sy),
-                            end = Offset(sx - 26f, sy + 18f),
-                            strokeWidth = 1.2f,
+            val img = coverBmp
+            if (img != null) {
+                Image(
+                    bitmap = img,
+                    contentDescription = "朋友圈封面",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.25f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.45f),
+                                ),
+                            ),
+                        ),
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    for (i in 0 until 55) {
+                        val sx = ((i * 73 + 19) % 100) / 100f * w
+                        val sy = ((i * 41 + 11) % 85) / 100f * h
+                        val r = if (i % 7 == 0) 2.2f else if (i % 3 == 0) 1.5f else 1.0f
+                        val alpha = if (i % 5 == 0) 0.85f else 0.45f
+                        drawCircle(
+                            color = Color.White.copy(alpha = alpha),
+                            radius = r,
+                            center = Offset(sx, sy),
                         )
+                        if (i % 6 == 0) {
+                            drawLine(
+                                color = Color(0xFFBFD9FF).copy(alpha = 0.22f),
+                                start = Offset(sx, sy),
+                                end = Offset(sx - 26f, sy + 18f),
+                                strokeWidth = 1.2f,
+                            )
+                        }
                     }
+                    val moonCenter = Offset(w * 0.79f, h * 0.26f)
+                    drawCircle(color = Color(0xFFEAF2FF).copy(alpha = 0.78f), radius = 14f, center = moonCenter)
+                    drawCircle(color = Color(0xFF111B35), radius = 12.5f, center = Offset(moonCenter.x - 5f, moonCenter.y - 2f))
                 }
-                // Delicate crescent moon at top right
-                val moonCenter = Offset(w * 0.79f, h * 0.26f)
-                drawCircle(color = Color(0xFFEAF2FF).copy(alpha = 0.78f), radius = 14f, center = moonCenter)
-                drawCircle(color = Color(0xFF111B35), radius = 12.5f, center = Offset(moonCenter.x - 5f, moonCenter.y - 2f))
             }
 
-            // Overlaid top controls (status bar padded)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -360,7 +424,6 @@ internal fun WeChatMomentsCover(
             }
         }
 
-        // Overlapping user name + 68dp rounded avatar at bottom-right
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -381,6 +444,7 @@ internal fun WeChatMomentsCover(
                 size = 66.dp,
                 cornerRadius = 8.dp,
                 borderColor = feedBg,
+                avatarMediaId = avatarMediaId,
             )
         }
     }

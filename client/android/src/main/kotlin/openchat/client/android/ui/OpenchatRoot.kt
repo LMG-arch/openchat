@@ -336,6 +336,68 @@ private fun AuthScreen(vm: AppViewModel, state: AppState) {
     }
 }
 
+// ------------------------------------------------------------------ synced identity resolvers
+
+private data class ResolvedSelf(
+    val displayName: String,
+    val accountNo: String,
+    val avatarMediaId: String?,
+    val coverMediaId: String?,
+    val signature: String?,
+)
+
+private data class ResolvedPeer(
+    val title: String,
+    val subtitle: String?,
+    val avatarMediaId: String?,
+    val online: Boolean?,
+)
+
+private fun resolveSelf(state: AppState, active: AccountSummary): ResolvedSelf {
+    val prof = (state.profile as? UiState.Content)?.value
+    val name = friendlyAccountTitle(prof?.displayName ?: active.displayName, active.key.accountId)
+    val no = formatAccountNo(prof?.accountNo, active.key.accountId)
+    return ResolvedSelf(
+        displayName = name,
+        accountNo = no,
+        avatarMediaId = prof?.avatarMediaId,
+        coverMediaId = prof?.coverMediaId,
+        signature = prof?.signature?.takeIf { it.isNotBlank() },
+    )
+}
+
+private fun resolvePeer(
+    state: AppState,
+    summary: openchat.contracts.model.ConversationSummary,
+): ResolvedPeer {
+    val groups = (state.groups as? UiState.Content)?.value.orEmpty()
+    groups.firstOrNull { it.conversationId == summary.conversationId }?.let { g ->
+        return ResolvedPeer(
+            title = g.name.ifBlank { "群聊" },
+            subtitle = "群聊 · ${g.activeMemberCount}人",
+            avatarMediaId = null,
+            online = null,
+        )
+    }
+    val relations = (state.relations as? UiState.Content)?.value.orEmpty()
+    relations.firstOrNull { it.otherAccountId == summary.counterpartAccountId }?.let { rel ->
+        val name = friendlyAccountTitle(rel.otherDisplayName, rel.otherAccountId)
+        return ResolvedPeer(
+            title = name,
+            subtitle = if (rel.otherOnline == true) "在线" else rel.otherAccountNo?.let { "星语号：$it" },
+            avatarMediaId = rel.otherAvatarMediaId,
+            online = rel.otherOnline,
+        )
+    }
+    val raw = summary.counterpartAccountId.ifBlank { summary.conversationId }
+    return ResolvedPeer(
+        title = friendlyAccountTitle(raw, raw),
+        subtitle = null,
+        avatarMediaId = null,
+        online = null,
+    )
+}
+
 // ------------------------------------------------------------------ home (WeChat / QQ 4-Tab Shell)
 
 @Composable
@@ -380,11 +442,20 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
+    // Preload profile + relations + groups + conversations on login so names,
+    // incremental account_no (e.g. 01/02), avatars and online dots stay 100% in sync with PC.
+    LaunchedEffect(active.key) {
+        if (state.profile == null) vm.loadProfile()
+        if (state.relations == null) vm.loadRelations()
+        if (state.groups == null) vm.loadGroups()
+        if (state.conversations == null) vm.loadConversations()
+    }
     LaunchedEffect(active.key, selectedTab) {
         when (selectedTab) {
             0 -> if (state.conversations == null) vm.loadConversations()
             1 -> if (state.relations == null) vm.loadRelations()
             2 -> if (state.moments == null) vm.loadMoments()
+            3 -> if (state.profile == null) vm.loadProfile()
         }
     }
 
@@ -477,6 +548,7 @@ private fun HomeMessagesTab(vm: AppViewModel, state: AppState) {
                 items.forEachIndexed { idx, summary ->
                     ConversationRow(
                         summary = summary,
+                        peer = resolvePeer(state, summary),
                         showDivider = idx < items.lastIndex,
                         onClick = { vm.openChat(summary) },
                     )
@@ -572,12 +644,18 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            WeChatAvatar(seed = relation.otherAccountId, label = name, size = 42.dp)
+                            WeChatAvatar(
+                                seed = relation.otherAccountId,
+                                label = name,
+                                size = 42.dp,
+                                avatarMediaId = relation.otherAvatarMediaId,
+                                online = relation.otherOnline,
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = ImColors.textPrimary())
                                 Text(
                                     relation.otherSignature?.takeIf { it.isNotBlank() }
-                                        ?: "星语号：${shortAccountId(relation.otherAccountId)}",
+                                        ?: "星语号：${formatAccountNo(relation.otherAccountNo, relation.otherAccountId)}",
                                     fontSize = 12.sp,
                                     color = ImColors.textSecondary(),
                                     maxLines = 1,
@@ -644,7 +722,9 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
 @Composable
 private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSummary) {
     val self = active.key.accountId
-    val selfTitle = friendlyAccountTitle(active.displayName, active.key.accountId)
+    val selfProfile = resolveSelf(state, active)
+    val relationsMap = (state.relations as? UiState.Content)?.value
+        ?.associateBy { it.otherAccountId }.orEmpty()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -652,8 +732,10 @@ private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSum
             .verticalScroll(rememberScrollState()),
     ) {
         WeChatMomentsCover(
-            displayName = selfTitle,
+            displayName = selfProfile.displayName,
             accountId = self,
+            avatarMediaId = selfProfile.avatarMediaId,
+            coverMediaId = selfProfile.coverMediaId,
             onRefresh = { vm.loadMoments() },
             onCompose = { vm.openMomentComposer() },
         )
@@ -667,9 +749,15 @@ private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSum
             onRetry = { vm.loadMoments() },
         ) { items ->
             items.forEach { moment ->
+                val avatarId = if (moment.authorAccountId == self) {
+                    selfProfile.avatarMediaId
+                } else {
+                    relationsMap[moment.authorAccountId]?.otherAvatarMediaId
+                }
                 MomentCard(
                     moment = moment,
                     selfAccountId = self,
+                    authorAvatarMediaId = avatarId,
                     onOpen = { vm.openMomentDetail(moment) },
                     onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
                     onRefresh = { vm.loadMoments() },
@@ -697,13 +785,13 @@ private fun HomeMeTab(
     active: AccountSummary,
     activeSrv: ServerProfile?,
 ) {
-    val displayTitle = friendlyAccountTitle(active.displayName, active.key.accountId)
+    val selfProfile = resolveSelf(state, active)
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        // WeChat-style profile header card
+        // WeChat-style profile header card (synced with GET /accounts/me/profile)
         Surface(
             color = ImColors.cardBg(),
             modifier = Modifier
@@ -717,13 +805,14 @@ private fun HomeMeTab(
             ) {
                 WeChatAvatar(
                     seed = active.key.accountId,
-                    label = displayTitle,
-                    size = 60.dp,
+                    label = selfProfile.displayName,
+                    size = 62.dp,
                     cornerRadius = 10.dp,
+                    avatarMediaId = selfProfile.avatarMediaId,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        displayTitle,
+                        selfProfile.displayName,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = ImColors.textPrimary(),
@@ -731,10 +820,19 @@ private fun HomeMeTab(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "星语号：${shortAccountId(active.key.accountId)}",
+                        "星语号：${selfProfile.accountNo}",
                         fontSize = 13.sp,
                         color = ImColors.textSecondary(),
                     )
+                    selfProfile.signature?.let { sig ->
+                        Text(
+                            sig,
+                            fontSize = 12.sp,
+                            color = ImColors.textSecondary(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text("编辑 ›", fontSize = 13.sp, color = ImColors.textSecondary())
             }
@@ -832,7 +930,7 @@ private fun HomeMeTab(
                 )
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(36.dp))
     }
 }
 
@@ -910,11 +1008,39 @@ private fun ProfileScreen(vm: AppViewModel, state: AppState) {
 
 @Composable
 private fun ProfileBody(value: AccountProfileView) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(bottom = 4.dp),
+        ) {
+            WeChatAvatar(
+                seed = value.accountId,
+                label = value.displayName,
+                avatarMediaId = value.avatarMediaId,
+                size = 56.dp,
+                cornerRadius = 8.dp,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = friendlyAccountTitle(value.displayName, value.accountId),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "星语号：${formatAccountNo(value.accountNo, value.accountId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ImColors.textSecondary(),
+                )
+            }
+        }
         LabeledValue("显示名", value.displayName)
+        LabeledValue("星语号", formatAccountNo(value.accountNo, value.accountId))
+        if (!value.username.isNullOrBlank()) {
+            LabeledValue("用户名", value.username!!)
+        }
         LabeledValue("个性签名", value.signature ?: "—")
         LabeledValue("简介", value.bio ?: "—")
-        LabeledValue("头像媒体", value.avatarMediaId ?: "未设置")
         LabeledValue("资料版本", value.profileVersion.toString())
         LabeledValue("更新时间", value.updatedAt)
     }
@@ -995,26 +1121,109 @@ private fun AgentCredentialScreen(state: AppState) {
 
 @Composable
 private fun RelationRequestsScreen(vm: AppViewModel, state: AppState) {
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    val selfId = state.activeAccount?.key?.accountId
     var recipient by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     var requestId by rememberSaveable { mutableStateOf("") }
+    var pendingRequests by remember {
+        mutableStateOf<List<openchat.contracts.model.RelationRequestView>>(emptyList())
+    }
+    var requestsLoaded by remember { mutableStateOf(false) }
     val busy = state.relationAction is UiState.Loading
 
-    PageColumn(title = "好友申请与关系") {
-        val relations = state.relations
-        if (relations == null) {
-            Text("正在进入…")
-            return@PageColumn
+    LaunchedEffect(selfId, state.relationAction) {
+        if (bridge != null && selfId != null) {
+            pendingRequests = bridge.loadRelationRequests()
+            requestsLoaded = true
         }
-        PageStateHost(state = relations, emptyText = "还没有好友关系", onRetry = { vm.loadRelations() }) { items ->
-            items.forEach { RelationRow(it) }
+    }
+
+    PageColumn(title = "新的朋友与好友管理") {
+        if (requestsLoaded && pendingRequests.isNotEmpty()) {
+            Text("待处理申请（${pendingRequests.size}）", style = MaterialTheme.typography.titleSmall)
+            pendingRequests.forEach { req ->
+                val incoming = req.recipientAccountId == selfId
+                val peerName = if (incoming) {
+                    friendlyAccountTitle(req.requesterDisplayName, req.requesterAccountId)
+                } else {
+                    friendlyAccountTitle(req.recipientDisplayName, req.recipientAccountId)
+                }
+                val peerNo = if (incoming) {
+                    formatAccountNo(req.requesterAccountNo, req.requesterAccountId)
+                } else {
+                    formatAccountNo(req.recipientAccountNo, req.recipientAccountId)
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        WeChatAvatar(
+                            seed = if (incoming) req.requesterAccountId else req.recipientAccountId,
+                            label = peerName,
+                            size = 42.dp,
+                            cornerRadius = 6.dp,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(peerName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "星语号：$peerNo",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ImColors.textSecondary(),
+                            )
+                            if (!req.message.isNullOrBlank()) {
+                                Text(
+                                    "附言：${req.message}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ImColors.textSecondary(),
+                                )
+                            }
+                        }
+                        if (incoming && req.status == openchat.contracts.model.RelationRequestStatus.PENDING) {
+                            Button(
+                                onClick = {
+                                    vm.acceptRelationRequest(req.requestId)
+                                    scope.launch {
+                                        if (bridge != null) {
+                                            pendingRequests = bridge.loadRelationRequests()
+                                        }
+                                    }
+                                },
+                                enabled = !busy,
+                                colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
+                            ) { Text("同意") }
+                        } else {
+                            Text(
+                                text = when (req.status) {
+                                    openchat.contracts.model.RelationRequestStatus.PENDING -> "已发送"
+                                    openchat.contracts.model.RelationRequestStatus.ACCEPTED -> "已同意"
+                                    openchat.contracts.model.RelationRequestStatus.REJECTED -> "已拒绝"
+                                    openchat.contracts.model.RelationRequestStatus.CANCELLED -> "已取消"
+                                    openchat.contracts.model.RelationRequestStatus.EXPIRED -> "已过期"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ImColors.textSecondary(),
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
         }
-        HorizontalDivider()
-        Text("发起好友申请", style = MaterialTheme.typography.titleSmall)
+
+        Text("添加好友", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = recipient,
             onValueChange = { recipient = it },
-            label = { Text("对方账号 ID") },
+            label = { Text("对方星语号 / 账号 ID") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1028,9 +1237,22 @@ private fun RelationRequestsScreen(vm: AppViewModel, state: AppState) {
             onClick = { vm.sendRelationRequest(recipient.trim(), message.trim()) },
             enabled = !busy && recipient.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
         ) { Text("发送申请") }
 
-        Text("接受好友申请", style = MaterialTheme.typography.titleSmall)
+        HorizontalDivider()
+        Text("我的好友", style = MaterialTheme.typography.titleSmall)
+        val relations = state.relations
+        if (relations == null) {
+            Text("正在进入…")
+        } else {
+            PageStateHost(state = relations, emptyText = "还没有好友关系", onRetry = { vm.loadRelations() }) { items ->
+                items.forEach { RelationRow(it) }
+            }
+        }
+
+        HorizontalDivider()
+        Text("按申请 ID 手动接受", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = requestId,
             onValueChange = { requestId = it },
@@ -1051,11 +1273,32 @@ private fun RelationRequestsScreen(vm: AppViewModel, state: AppState) {
 
 @Composable
 private fun RelationRow(relation: RelationView) {
+    val name = friendlyAccountTitle(relation.otherDisplayName, relation.otherAccountId)
+    val shortNo = formatAccountNo(relation.otherAccountNo, relation.otherAccountId)
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(relation.otherDisplayName ?: relation.otherAccountId, style = MaterialTheme.typography.titleSmall)
-            Text(relation.otherAccountId, style = MaterialTheme.typography.bodySmall)
-            Text("状态：${relation.status}", style = MaterialTheme.typography.bodySmall)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WeChatAvatar(
+                seed = relation.otherAccountId,
+                label = name,
+                avatarMediaId = relation.otherAvatarMediaId,
+                online = relation.otherOnline,
+                size = 40.dp,
+                cornerRadius = 6.dp,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "星语号：$shortNo · ${if (relation.otherOnline == true) "在线" else "离线"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ImColors.textSecondary(),
+                )
+            }
         }
     }
 }
@@ -1144,7 +1387,10 @@ private fun ConversationsScreen(vm: AppViewModel, state: AppState) {
             onRetry = { vm.loadConversations() },
         ) { items ->
             items.forEach { summary ->
-                ConversationRow(summary) { vm.openChat(summary) }
+                ConversationRow(
+                    summary = summary,
+                    peer = resolvePeer(state, summary),
+                ) { vm.openChat(summary) }
             }
             if (state.conversationHasMore) {
                 OutlinedButton(
@@ -1161,12 +1407,14 @@ private fun ConversationsScreen(vm: AppViewModel, state: AppState) {
 @Composable
 private fun ConversationRow(
     summary: openchat.contracts.model.ConversationSummary,
+    peer: ResolvedPeer? = null,
     showDivider: Boolean = true,
     onClick: () -> Unit,
 ) {
     val rawName = summary.counterpartAccountId.ifBlank { summary.conversationId }
-    val displayName = friendlyAccountTitle(rawName, rawName)
+    val displayName = peer?.title ?: friendlyAccountTitle(rawName, rawName)
     val badge = unreadBadge(summary.unreadCount)
+    val timeText = summary.lastMessageAt?.takeIf { it.isNotBlank() }?.let { formatRelativeTime(it) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1181,23 +1429,40 @@ private fun ConversationRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             WeChatAvatar(
-                seed = summary.conversationId,
+                seed = summary.counterpartAccountId.ifBlank { summary.conversationId },
                 label = displayName,
                 size = 48.dp,
                 badgeCount = badge,
+                avatarMediaId = peer?.avatarMediaId,
+                online = peer?.online,
             )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = displayName,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = ImColors.textPrimary(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = displayName,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ImColors.textPrimary(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (timeText != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = timeText,
+                            fontSize = 11.sp,
+                            color = ImColors.textSecondary(),
+                        )
+                    }
+                }
                 Text(
                     text = summary.lastMessageContent?.takeIf { it.isNotBlank() } ?: "（暂无消息）",
                     fontSize = 13.sp,
@@ -1276,10 +1541,9 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
         }
     }
     var showTools by rememberSaveable { mutableStateOf(false) }
-    val friendlyTitle = conversation?.let {
-        val raw = it.counterpartAccountId.ifBlank { it.conversationId }
-        friendlyAccountTitle(raw, raw)
-    } ?: "聊天"
+    val peer = conversation?.let { resolvePeer(state, it) }
+    val friendlyTitle = peer?.title ?: "聊天"
+    val selfProfile = state.activeAccount?.let { resolveSelf(state, it) }
 
     Column(
         modifier = Modifier
@@ -1288,6 +1552,7 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
     ) {
         WeChatTopBar(
             title = friendlyTitle,
+            subtitle = peer?.subtitle,
             onBack = { vm.back() },
             actions = {
                 TextButton(onClick = { vm.loadMessages() }) {
@@ -1343,9 +1608,9 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                                 ChatRow(
                                     line = line,
                                     peerTitle = friendlyTitle,
-                                    selfTitle = state.activeAccount?.let {
-                                        friendlyAccountTitle(it.displayName, it.key.accountId)
-                                    } ?: "我",
+                                    peerAvatarMediaId = peer?.avatarMediaId,
+                                    selfTitle = selfProfile?.displayName ?: "我",
+                                    selfAvatarMediaId = selfProfile?.avatarMediaId,
                                     onRetry = { vm.retryMessage(line.messageId) },
                                     state = state,
                                     onToggleVoice = { mediaId -> vm.toggleVoicePlayback(mediaId) },
@@ -1531,7 +1796,9 @@ private fun uploadLabel(state: UploadState?): String = when (state) {
 private fun ChatRow(
     line: ChatLine,
     peerTitle: String,
+    peerAvatarMediaId: String? = null,
     selfTitle: String,
+    selfAvatarMediaId: String? = null,
     onRetry: () -> Unit,
     state: AppState,
     onToggleVoice: (String) -> Unit,
@@ -1554,7 +1821,13 @@ private fun ChatRow(
         verticalAlignment = Alignment.Top,
     ) {
         if (!line.mine) {
-            WeChatAvatar(seed = peerTitle, label = peerTitle, size = 38.dp, cornerRadius = 6.dp)
+            WeChatAvatar(
+                seed = peerTitle,
+                label = peerTitle,
+                size = 38.dp,
+                cornerRadius = 6.dp,
+                avatarMediaId = peerAvatarMediaId,
+            )
             Spacer(Modifier.width(8.dp))
         }
         Column(
@@ -1667,7 +1940,13 @@ private fun ChatRow(
         }
         if (line.mine) {
             Spacer(Modifier.width(8.dp))
-            WeChatAvatar(seed = selfTitle, label = selfTitle, size = 38.dp, cornerRadius = 6.dp)
+            WeChatAvatar(
+                seed = selfTitle,
+                label = selfTitle,
+                size = 38.dp,
+                cornerRadius = 6.dp,
+                avatarMediaId = selfAvatarMediaId,
+            )
         }
     }
 }
@@ -1978,6 +2257,7 @@ private fun PersonalSpaceScreen(vm: AppViewModel, state: AppState) {
 private fun MomentCard(
     moment: MomentView,
     selfAccountId: String?,
+    authorAvatarMediaId: String? = null,
     onOpen: () -> Unit,
     onOpenSpace: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
@@ -2015,6 +2295,7 @@ private fun MomentCard(
                 WeChatAvatar(
                     seed = moment.authorAccountId,
                     label = authorName,
+                    avatarMediaId = authorAvatarMediaId,
                     size = 42.dp,
                     cornerRadius = 6.dp,
                 )
