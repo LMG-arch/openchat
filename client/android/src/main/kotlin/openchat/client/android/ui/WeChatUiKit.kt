@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import openchat.client.android.ui.theme.LocalThemeDefinition
@@ -284,10 +286,12 @@ internal fun WeChatAvatar(
 internal fun RemoteMediaThumbnail(
     mediaId: String,
     modifier: Modifier = Modifier,
+    previewable: Boolean = false,
 ) {
     val loader = LocalMediaLoader.current
     var bitmap by remember(mediaId) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(mediaId) { mutableStateOf(false) }
+    var showPreview by remember(mediaId) { mutableStateOf(false) }
 
     LaunchedEffect(mediaId) {
         val loaded = withContext(Dispatchers.IO) { runCatching { loader(mediaId) }.getOrNull() }
@@ -298,17 +302,24 @@ internal fun RemoteMediaThumbnail(
         }
     }
 
+    val img = bitmap
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(ImColors.momentsCommentBg()),
+            .background(ImColors.momentsCommentBg())
+            .then(
+                if (previewable && img != null) {
+                    Modifier.clickable { showPreview = true }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        val img = bitmap
         if (img != null) {
             Image(
                 bitmap = img,
-                contentDescription = "动态图片",
+                contentDescription = "图片",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -318,6 +329,38 @@ internal fun RemoteMediaThumbnail(
                 fontSize = 12.sp,
                 color = ImColors.textSecondary(),
             )
+        }
+    }
+
+    if (showPreview && img != null) {
+        Dialog(
+            onDismissRequest = { showPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { showPreview = false }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = img,
+                    contentDescription = "图片预览",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Text(
+                    text = "轻触关闭",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                )
+            }
         }
     }
 }

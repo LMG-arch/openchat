@@ -7,6 +7,11 @@ import kotlinx.coroutines.withContext
 import openchat.client.android.AppContainer
 import openchat.client.android.core.ApiResult
 import openchat.client.android.media.AndroidImageIntake
+import openchat.client.android.media.PickedImage
+import openchat.contracts.model.MediaFormat
+import openchat.contracts.model.MediaStatus
+import openchat.contracts.model.MediaType
+import openchat.contracts.model.MediaUploadRequest
 import openchat.contracts.model.RelationRequestView
 import openchat.contracts.model.SendMessageRequest
 import java.util.UUID
@@ -105,6 +110,38 @@ internal class ImFeatureBridge(private val container: AppContainer) {
         when (val res = container.api.sendDirectMessage(baseUrl, token, req, "dm-${UUID.randomUUID()}")) {
             is ApiResult.Success -> null
             is ApiResult.Failure -> res.error.message
+        }
+    }
+
+    suspend fun uploadPickedImage(picked: PickedImage): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val (baseUrl, token) = activeCredentials() ?: return@withContext (null to "会话未激活")
+        val req = MediaUploadRequest(
+            mediaType = MediaType.IMAGE,
+            format = picked.format ?: MediaFormat.JPEG,
+            byteSize = picked.bytes.size.toLong(),
+            width = picked.width.toLong(),
+            height = picked.height.toLong(),
+        )
+        val pending = when (
+            val res = container.api.requestMediaUpload(baseUrl, token, req, "upl-req-${UUID.randomUUID()}")
+        ) {
+            is ApiResult.Success -> res.value
+            is ApiResult.Failure -> return@withContext (null to res.error.message)
+        }
+        if (pending.status == MediaStatus.AVAILABLE) {
+            return@withContext (pending.mediaId to null)
+        }
+        when (
+            val done = container.api.uploadMediaContent(
+                baseUrl,
+                token,
+                pending.mediaId,
+                picked.bytes,
+                "upl-bin-${UUID.randomUUID()}",
+            )
+        ) {
+            is ApiResult.Success -> done.value.mediaId to null
+            is ApiResult.Failure -> null to done.error.message
         }
     }
 }

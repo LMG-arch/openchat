@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1262,11 +1263,69 @@ private fun ProfileBody(value: AccountProfileView) {
 @Composable
 private fun ProfileEditScreen(vm: AppViewModel, state: AppState) {
     val draft = state.profileDraft
+    val context = LocalContext.current
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    val activeAccountId = state.activeAccount?.key?.accountId.orEmpty()
+    var uploadingAvatar by remember { mutableStateOf(false) }
+    var avatarFeedback by remember { mutableStateOf<String?>(null) }
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null || bridge == null) return@rememberLauncherForActivityResult
+        when (val intake = AndroidImageIntake.prepare(context, uri)) {
+            is AndroidImageIntake.Result.Rejected -> avatarFeedback = intake.message
+            is AndroidImageIntake.Result.Picked -> {
+                uploadingAvatar = true
+                avatarFeedback = null
+                scope.launch {
+                    val (mediaId, err) = bridge.uploadPickedImage(intake.image)
+                    uploadingAvatar = false
+                    if (mediaId != null) {
+                        vm.editDraft(draft.copy(avatarMediaId = mediaId))
+                        avatarFeedback = "头像已上传，点击「保存」生效"
+                    } else {
+                        avatarFeedback = "头像上传失败：${err ?: "未知错误"}"
+                    }
+                }
+            }
+        }
+    }
+
     PageColumn(title = "编辑资料", onBack = { vm.back() }) {
         if (state.draftRecovered) {
             Text("已恢复上次未提交的草稿", fontSize = 12.sp, color = ImColors.textSecondary())
         }
         WeChatCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                WeChatAvatar(
+                    seed = activeAccountId.ifBlank { draft.displayName },
+                    label = draft.displayName.ifBlank { "我" },
+                    avatarMediaId = draft.avatarMediaId,
+                    size = 56.dp,
+                    cornerRadius = 10.dp,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        enabled = !uploadingAvatar && !state.submitting,
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text(if (uploadingAvatar) "头像上传中…" else "从相册更换头像") }
+                    avatarFeedback?.let {
+                        Text(
+                            it,
+                            fontSize = 12.sp,
+                            color = if (it.contains("失败")) ImColors.DangerRed else ImColors.WeChatGreen,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = ImColors.divider())
             OutlinedTextField(
                 value = draft.displayName,
                 onValueChange = { vm.editDraft(draft.copy(displayName = it)) },
@@ -1290,17 +1349,9 @@ private fun ProfileEditScreen(vm: AppViewModel, state: AppState) {
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = draft.avatarMediaId.orEmpty(),
-                onValueChange = { vm.editDraft(draft.copy(avatarMediaId = it.ifBlank { null })) },
-                label = { Text("头像媒体 ID（可留空）") },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
             Button(
                 onClick = { vm.submitProfile() },
-                enabled = !state.submitting && draft.displayName.isNotBlank(),
+                enabled = !state.submitting && !uploadingAvatar && draft.displayName.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -2052,10 +2103,22 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = { showTools = !showTools },
-                        shape = RoundedCornerShape(8.dp),
-                    ) { Text(if (showTools) "×" else "+", fontSize = 16.sp) }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ImColors.cardBg())
+                            .border(1.dp, ImColors.divider(), RoundedCornerShape(10.dp))
+                            .clickable { showTools = !showTools },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (showTools) "×" else "+",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = ImColors.textPrimary(),
+                        )
+                    }
                     OutlinedTextField(
                         value = state.chatDraft,
                         onValueChange = { vm.editChatDraft(it) },
@@ -2293,6 +2356,7 @@ private fun ChatRow(
                         RemoteMediaThumbnail(
                             mediaId = mediaId,
                             modifier = Modifier.width(180.dp).height(140.dp),
+                            previewable = true,
                         )
                     } else {
                         Text(line.content, fontSize = 15.sp, color = bubbleText)
@@ -2401,9 +2465,12 @@ private fun VoicePlaybackRow(mediaId: String, state: AppState, onToggle: (String
             if (duration == null) "播放语音" else "播放语音 ${formatVoiceDuration(duration)}"
         }
     }
-    OutlinedButton(onClick = { onToggle(mediaId) }) { Text(label) }
+    OutlinedButton(
+        onClick = { onToggle(mediaId) },
+        shape = RoundedCornerShape(8.dp),
+    ) { Text(label, fontSize = 13.sp) }
     if (playback is VoicePlaybackState.Failed && playback.mediaId == mediaId) {
-        Text("播放失败：${playback.message}", style = MaterialTheme.typography.labelSmall)
+        Text("播放失败：${playback.message}", fontSize = 11.sp, color = ImColors.DangerRed)
     }
 }
 
@@ -2422,6 +2489,7 @@ private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
                 OutlinedButton(
                     onClick = onRecord,
                     enabled = !state.voiceSending,
+                    shape = RoundedCornerShape(8.dp),
                 ) { Text("按住说话") }
             }
             is VoiceRecordingState.Recording -> {
@@ -2432,12 +2500,20 @@ private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
                     Text(
                         "录音中 ${formatVoiceDuration(voice.elapsedMs)} / " +
                             formatVoiceDuration(60_000),
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        color = ImColors.textPrimary(),
                     )
-                    Button(onClick = { vm.stopVoiceRecording() }) { Text("停止") }
-                    OutlinedButton(onClick = { vm.cancelVoiceRecording() }) { Text("取消") }
+                    Button(
+                        onClick = { vm.stopVoiceRecording() },
+                        colors = ButtonDefaults.buttonColors(containerColor = ImColors.DangerRed),
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("停止", color = Color.White) }
+                    OutlinedButton(
+                        onClick = { vm.cancelVoiceRecording() },
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("取消") }
                 }
-                Text("上限 1:00，到点自动停止", style = MaterialTheme.typography.labelSmall)
+                Text("上限 1:00，到点自动停止", fontSize = 11.sp, color = ImColors.textSecondary())
             }
             is VoiceRecordingState.Ready -> {
                 Row(
@@ -2446,20 +2522,25 @@ private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
                 ) {
                     Text(
                         "已录音 ${formatVoiceDuration(voice.durationMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        color = ImColors.textPrimary(),
                     )
                     Button(
                         onClick = { vm.sendRecordedVoice() },
                         enabled = !state.voiceSending,
+                        colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
+                        shape = RoundedCornerShape(8.dp),
                     ) {
                         Text(
                             if (state.voiceSending) "发送中…" else "发送语音",
+                            color = Color.White,
                         )
                     }
                     OutlinedButton(
                         onClick = { vm.cancelVoiceRecording() },
                         enabled = !state.voiceSending,
-                    ) { Text("删除") }
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("删除", color = ImColors.DangerRed) }
                 }
             }
             is VoiceRecordingState.TooShort -> {
@@ -2469,9 +2550,10 @@ private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
                 ) {
                     Text(
                         "录音过短（${formatVoiceDuration(voice.elapsedMs)}），未上传",
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        color = ImColors.textSecondary(),
                     )
-                    OutlinedButton(onClick = onRecord) { Text("重新录音") }
+                    OutlinedButton(onClick = onRecord, shape = RoundedCornerShape(8.dp)) { Text("重新录音") }
                 }
             }
             is VoiceRecordingState.Failed -> {
@@ -2479,16 +2561,19 @@ private fun VoiceBar(vm: AppViewModel, state: AppState, onRecord: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(voice.failure.message, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { vm.resetVoiceResult() }) { Text("知道了") }
+                    Text(voice.failure.message, fontSize = 13.sp, color = ImColors.DangerRed)
+                    OutlinedButton(
+                        onClick = { vm.resetVoiceResult() },
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("知道了") }
                 }
             }
         }
         state.voiceUpload?.let {
-            Text(voiceUploadLabel(it), style = MaterialTheme.typography.labelSmall)
+            Text(voiceUploadLabel(it), fontSize = 11.sp, color = ImColors.textSecondary())
         }
         state.microphoneNotice?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall)
+            Text(it, fontSize = 11.sp, color = ImColors.textSecondary())
         }
         MessageBanner(state.voiceAction)
     }
@@ -2595,6 +2680,44 @@ private fun MomentDetailScreen(vm: AppViewModel, state: AppState) {
 @Composable
 private fun MomentComposerScreen(vm: AppViewModel, state: AppState) {
     val composer = state.composer
+    val context = LocalContext.current
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    var uploadingMedia by remember { mutableStateOf(false) }
+    var mediaFeedback by remember { mutableStateOf<String?>(null) }
+    val momentImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9),
+    ) { uris ->
+        if (uris.isEmpty() || bridge == null) return@rememberLauncherForActivityResult
+        uploadingMedia = true
+        mediaFeedback = null
+        scope.launch {
+            var added = 0
+            var lastErr: String? = null
+            for (uri in uris) {
+                when (val intake = AndroidImageIntake.prepare(context, uri)) {
+                    is AndroidImageIntake.Result.Rejected -> lastErr = intake.message
+                    is AndroidImageIntake.Result.Picked -> {
+                        val (mediaId, err) = bridge.uploadPickedImage(intake.image)
+                        if (mediaId != null) {
+                            vm.addMomentImage(mediaId)
+                            added++
+                        } else {
+                            lastErr = err
+                        }
+                    }
+                }
+            }
+            uploadingMedia = false
+            mediaFeedback = when {
+                lastErr != null && added > 0 -> "已添加 $added 张图片，部分失败：$lastErr"
+                lastErr != null -> "图片上传失败：$lastErr"
+                added > 0 -> "已添加 $added 张图片"
+                else -> null
+            }
+        }
+    }
+
     PageColumn(title = "发布动态", onBack = { vm.back() }) {
         WeChatCard {
             OutlinedTextField(
@@ -2612,9 +2735,24 @@ private fun MomentComposerScreen(vm: AppViewModel, state: AppState) {
             )
         }
 
-        if (composer.mediaIds.isNotEmpty()) {
-            WeChatSectionLabel("图片（顺序即展示顺序）")
-            WeChatCard {
+        WeChatSectionLabel("配图（${composer.mediaIds.size}/9，顺序即展示顺序）")
+        WeChatCard {
+            OutlinedButton(
+                onClick = {
+                    momentImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                enabled = !uploadingMedia && !state.composerBusy && composer.mediaIds.size < 9,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (uploadingMedia) "图片上传中…" else "+ 从相册添加图片") }
+            mediaFeedback?.let {
+                Text(
+                    it,
+                    fontSize = 12.sp,
+                    color = if (it.contains("失败")) ImColors.DangerRed else ImColors.WeChatGreen,
+                )
+            }
+            if (composer.mediaIds.isNotEmpty()) {
                 composer.mediaIds.forEachIndexed { index, mediaId ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2624,6 +2762,7 @@ private fun MomentComposerScreen(vm: AppViewModel, state: AppState) {
                         RemoteMediaThumbnail(
                             mediaId = mediaId,
                             modifier = Modifier.size(44.dp),
+                            previewable = true,
                         )
                         Text(
                             "图片 ${index + 1}",
@@ -3085,6 +3224,7 @@ private fun MomentBody(state: AppState, moment: MomentView) {
                     modifier = Modifier
                         .width(220.dp)
                         .height(176.dp),
+                    previewable = true,
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3094,6 +3234,7 @@ private fun MomentBody(state: AppState, moment: MomentView) {
                                 RemoteMediaThumbnail(
                                     mediaId = item.mediaId,
                                     modifier = Modifier.size(92.dp),
+                                    previewable = true,
                                 )
                             }
                         }

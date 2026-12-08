@@ -3443,6 +3443,13 @@ class AppViewModel(
         persistComposerDraft()
     }
 
+    fun addMomentImage(mediaId: String) {
+        composerLocalEdited = true
+        momentPublishKey = null
+        _state.update { it.copy(composer = it.composer.addImage(mediaId).first, composerError = null) }
+        persistComposerDraft()
+    }
+
     fun removeMomentImage(mediaId: String) {
         composerLocalEdited = true
         momentPublishKey = null
