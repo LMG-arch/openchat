@@ -40,13 +40,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,33 +105,39 @@ fun OpenchatRoot(container: AppContainer) {
     // session kept the active account and live connection.
     val vm = container.viewModel
     val state by vm.state.collectAsStateWithLifecycle()
+    val bridge = remember(container) { ImFeatureBridge(container) }
 
     BackHandler(
         enabled = state.screen != AppScreen.ModeSelection,
     ) { vm.back() }
 
-    when (state.screen) {
-        AppScreen.ModeSelection -> ModeSelectionScreen(vm, state)
-        AppScreen.ServerHost -> ServerHostScreen(vm, state)
-        AppScreen.ServerSelection -> ServerSelectionScreen(vm, state)
-        AppScreen.Auth -> AuthScreen(vm, state)
-        AppScreen.Home -> HomeScreen(vm, state)
-        AppScreen.Profile -> ProfileScreen(vm, state)
-        AppScreen.ProfileEdit -> ProfileEditScreen(vm, state)
-        AppScreen.AgentCredential -> AgentCredentialScreen(state)
-        AppScreen.RelationRequests -> RelationRequestsScreen(vm, state)
-        AppScreen.AccountSwitch -> AccountSwitchScreen(vm, state)
-        AppScreen.Conversations -> ConversationsScreen(vm, state)
-        AppScreen.Chat -> ChatScreen(vm, state)
-        AppScreen.Moments -> MomentsScreen(vm, state)
-        AppScreen.MomentDetail -> MomentDetailScreen(vm, state)
-        AppScreen.MomentComposer -> MomentComposerScreen(vm, state)
-        AppScreen.PersonalSpace -> PersonalSpaceScreen(vm, state)
-        AppScreen.Groups -> GroupsScreen(vm, state)
-        AppScreen.GroupManagement -> GroupManagementScreen(vm, state)
-        AppScreen.AccountStatus -> AccountStatusScreen(vm, state)
-        AppScreen.AccountDeletion -> AccountDeletionScreen(vm, state)
-        AppScreen.Theme -> ThemeScreen(container.themePreferences)
+    CompositionLocalProvider(
+        LocalImBridge provides bridge,
+        LocalMediaLoader provides bridge::loadMediaBitmap,
+    ) {
+        when (state.screen) {
+            AppScreen.ModeSelection -> ModeSelectionScreen(vm, state)
+            AppScreen.ServerHost -> ServerHostScreen(vm, state)
+            AppScreen.ServerSelection -> ServerSelectionScreen(vm, state)
+            AppScreen.Auth -> AuthScreen(vm, state)
+            AppScreen.Home -> HomeScreen(vm, state)
+            AppScreen.Profile -> ProfileScreen(vm, state)
+            AppScreen.ProfileEdit -> ProfileEditScreen(vm, state)
+            AppScreen.AgentCredential -> AgentCredentialScreen(state)
+            AppScreen.RelationRequests -> RelationRequestsScreen(vm, state)
+            AppScreen.AccountSwitch -> AccountSwitchScreen(vm, state)
+            AppScreen.Conversations -> ConversationsScreen(vm, state)
+            AppScreen.Chat -> ChatScreen(vm, state)
+            AppScreen.Moments -> MomentsScreen(vm, state)
+            AppScreen.MomentDetail -> MomentDetailScreen(vm, state)
+            AppScreen.MomentComposer -> MomentComposerScreen(vm, state)
+            AppScreen.PersonalSpace -> PersonalSpaceScreen(vm, state)
+            AppScreen.Groups -> GroupsScreen(vm, state)
+            AppScreen.GroupManagement -> GroupManagementScreen(vm, state)
+            AppScreen.AccountStatus -> AccountStatusScreen(vm, state)
+            AppScreen.AccountDeletion -> AccountDeletionScreen(vm, state)
+            AppScreen.Theme -> ThemeScreen(container.themePreferences)
+        }
     }
 }
 
@@ -391,50 +400,44 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ImColors.pageBg()),
+            .background(if (selectedTab == 2) ImColors.momentsBg() else ImColors.pageBg()),
     ) {
-        WeChatTopBar(
-            title = topTitle,
-            subtitle = if (selectedTab == 0 && activeSrv != null) activeSrv.displayName else null,
-            actions = {
-                when (selectedTab) {
-                    0 -> {
-                        TextButton(onClick = { vm.loadConversations() }) {
-                            Text("刷新", color = ImColors.textPrimary(), fontSize = 13.sp)
+        if (selectedTab != 2) {
+            WeChatTopBar(
+                title = topTitle,
+                subtitle = if (selectedTab == 0 && activeSrv != null) activeSrv.displayName else null,
+                actions = {
+                    when (selectedTab) {
+                        0 -> {
+                            TextButton(onClick = { vm.loadConversations() }) {
+                                Text("刷新", color = ImColors.textPrimary(), fontSize = 13.sp)
+                            }
+                            TextButton(onClick = { vm.go(AppScreen.Groups) }) {
+                                Text("+ 群聊", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                        TextButton(onClick = { vm.go(AppScreen.Groups) }) {
-                            Text("+ 群聊", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        1 -> {
+                            TextButton(onClick = { vm.go(AppScreen.RelationRequests) }) {
+                                Text("+ 添加好友", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                    }
-                    1 -> {
-                        TextButton(onClick = { vm.go(AppScreen.RelationRequests) }) {
-                            Text("+ 添加好友", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    2 -> {
-                        TextButton(onClick = { vm.loadMoments() }) {
-                            Text("刷新", color = ImColors.textPrimary(), fontSize = 13.sp)
-                        }
-                        TextButton(onClick = { vm.openMomentComposer() }) {
-                            Text("发布", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    else -> {
-                        if (state.runModePlan.startsLocalServer || state.localServerRunning) {
-                            TextButton(onClick = { vm.go(AppScreen.ServerHost) }) {
-                                Text("手机服", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        else -> {
+                            if (state.runModePlan.startsLocalServer || state.localServerRunning) {
+                                TextButton(onClick = { vm.go(AppScreen.ServerHost) }) {
+                                    Text("手机服", color = ImColors.WeChatGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab) {
                 0 -> HomeMessagesTab(vm, state)
                 1 -> HomeContactsTab(vm, state)
-                2 -> HomeMomentsTab(vm, state)
+                2 -> HomeMomentsTab(vm, state, active)
                 else -> HomeMeTab(vm, state, active, activeSrv)
             }
         }
@@ -498,6 +501,11 @@ private fun HomeMessagesTab(vm: AppViewModel, state: AppState) {
 
 @Composable
 private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    var expandedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var quickStatus by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -520,6 +528,11 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                 showDivider = false,
                 onClick = { vm.go(AppScreen.Groups) },
             )
+        }
+        quickStatus?.let { msg ->
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(msg, fontSize = 12.sp, color = ImColors.WeChatGreen)
+            }
         }
         Spacer(Modifier.height(10.dp))
         Text(
@@ -544,7 +557,14 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
             WeChatSectionCard {
                 items.forEachIndexed { idx, relation ->
                     val name = friendlyAccountTitle(relation.otherDisplayName, relation.otherAccountId)
-                    Column(Modifier.fillMaxWidth()) {
+                    val expanded = expandedAccountId == relation.otherAccountId
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                expandedAccountId = if (expanded) null else relation.otherAccountId
+                            },
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -556,16 +576,56 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = ImColors.textPrimary())
                                 Text(
-                                    "ID: ${shortAccountId(relation.otherAccountId)}",
+                                    relation.otherSignature?.takeIf { it.isNotBlank() }
+                                        ?: "星语号：${shortAccountId(relation.otherAccountId)}",
                                     fontSize = 12.sp,
                                     color = ImColors.textSecondary(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Text(
-                                "${relation.status}",
+                                if (relation.otherOnline == true) "在线" else "好友",
                                 fontSize = 11.sp,
-                                color = ImColors.WeChatGreen,
+                                color = if (relation.otherOnline == true) ImColors.WeChatGreen else ImColors.textSecondary(),
                             )
+                        }
+                        if (expanded) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(ImColors.momentsCommentBg())
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val existing = (state.conversations as? UiState.Content)?.value
+                                            ?.firstOrNull { it.counterpartAccountId == relation.otherAccountId }
+                                        if (existing != null) {
+                                            vm.openChat(existing)
+                                        } else if (bridge != null) {
+                                            scope.launch {
+                                                val err = bridge.sendDirectText(relation.otherAccountId, "你好")
+                                                if (err == null) {
+                                                    vm.loadConversations()
+                                                    quickStatus = "已向 $name 发起会话，可在消息页查看"
+                                                } else {
+                                                    quickStatus = "发起会话失败：$err"
+                                                }
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("发消息", color = Color.White, fontSize = 13.sp) }
+                                OutlinedButton(
+                                    onClick = { vm.openPersonalSpace(relation.otherAccountId) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("个人空间", fontSize = 13.sp) }
+                            }
                         }
                         if (idx < items.lastIndex) {
                             HorizontalDivider(
@@ -582,44 +642,50 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
 }
 
 @Composable
-private fun HomeMomentsTab(vm: AppViewModel, state: AppState) {
-    val self = state.activeAccount?.key?.accountId
+private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSummary) {
+    val self = active.key.accountId
+    val selfTitle = friendlyAccountTitle(active.displayName, active.key.accountId)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .background(ImColors.momentsBg())
+            .verticalScroll(rememberScrollState()),
     ) {
+        WeChatMomentsCover(
+            displayName = selfTitle,
+            accountId = self,
+            onRefresh = { vm.loadMoments() },
+            onCompose = { vm.openMomentComposer() },
+        )
         state.momentAction?.let {
-            Box(Modifier.padding(horizontal = 12.dp)) { MessageBanner(it) }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { MessageBanner(it) }
         }
         PageStateHost(
             state = state.moments ?: UiState.Loading,
             modifier = Modifier.fillMaxWidth(),
-            emptyText = "还没有可见的动态，点右上角「发布」分享一条吧",
+            emptyText = "还没有动态，点右上角相机分享一条吧",
             onRetry = { vm.loadMoments() },
         ) { items ->
             items.forEach { moment ->
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    MomentCard(
-                        moment = moment,
-                        selfAccountId = self,
-                        onOpen = { vm.openMomentDetail(moment) },
-                        onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
-                    )
-                }
+                MomentCard(
+                    moment = moment,
+                    selfAccountId = self,
+                    onOpen = { vm.openMomentDetail(moment) },
+                    onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
+                    onRefresh = { vm.loadMoments() },
+                )
             }
             if (state.momentHasMore) {
-                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
                     TextButton(
                         onClick = { vm.loadMoments(loadMore = true) },
                         enabled = !state.momentsLoadingMore,
                     ) {
-                        Text(if (state.momentsLoadingMore) "加载中…" else "加载更多动态", color = ImColors.QqBlue)
+                        Text(if (state.momentsLoadingMore) "加载中…" else "加载更多动态", color = ImColors.weChatLinkBlue())
                     }
                 }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -1283,6 +1349,7 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                                     onRetry = { vm.retryMessage(line.messageId) },
                                     state = state,
                                     onToggleVoice = { mediaId -> vm.toggleVoicePlayback(mediaId) },
+                                    onRefresh = { vm.loadMessages() },
                                 )
                             }
                         }
@@ -1468,7 +1535,11 @@ private fun ChatRow(
     onRetry: () -> Unit,
     state: AppState,
     onToggleVoice: (String) -> Unit,
+    onRefresh: (() -> Unit)? = null,
 ) {
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    var showMsgActions by remember(line.messageId) { mutableStateOf(false) }
     val bubbleBg = if (line.mine) ImColors.selfBubble() else ImColors.peerBubble()
     val bubbleText = if (line.mine) ImColors.selfBubbleText() else ImColors.textPrimary()
     val bubbleShape = if (line.mine) {
@@ -1494,6 +1565,9 @@ private fun ChatRow(
             Surface(
                 color = bubbleBg,
                 shape = bubbleShape,
+                modifier = Modifier.clickable(enabled = !line.recalled) {
+                    showMsgActions = !showMsgActions
+                },
             ) {
                 Column(
                     Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1512,10 +1586,55 @@ private fun ChatRow(
                             )
                         }
                     }
-                    Text(line.content, fontSize = 15.sp, color = bubbleText)
                     val mediaId = line.mediaId
+                    if (line.mediaKind == "image" && mediaId != null && !line.recalled) {
+                        RemoteMediaThumbnail(
+                            mediaId = mediaId,
+                            modifier = Modifier.width(180.dp).height(140.dp),
+                        )
+                    } else {
+                        Text(line.content, fontSize = 15.sp, color = bubbleText)
+                    }
                     if (line.mediaKind == "voice" && mediaId != null && !line.recalled) {
                         VoicePlaybackRow(mediaId, state, onToggleVoice)
+                    }
+                }
+            }
+            if (showMsgActions && !line.recalled && bridge != null) {
+                Surface(
+                    color = Color(0xFF4C4C4C),
+                    shape = RoundedCornerShape(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (line.mine) {
+                            Text(
+                                "撤回",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable {
+                                    showMsgActions = false
+                                    scope.launch {
+                                        bridge.recallMessage(line.messageId)
+                                        onRefresh?.invoke()
+                                    }
+                                },
+                            )
+                        }
+                        Text(
+                            "删除",
+                            color = Color(0xFFFFB4B4),
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable {
+                                showMsgActions = false
+                                scope.launch {
+                                    bridge.deleteMessageForSelf(line.messageId)
+                                    onRefresh?.invoke()
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -1861,37 +1980,277 @@ private fun MomentCard(
     selfAccountId: String?,
     onOpen: () -> Unit,
     onOpenSpace: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    var showMenu by remember(moment.momentId) { mutableStateOf(false) }
+    var showCommentInput by remember(moment.momentId) { mutableStateOf(false) }
+    var commentDraft by remember(moment.momentId) { mutableStateOf("") }
+    var busy by remember(moment.momentId) { mutableStateOf(false) }
+    var feedback by remember(moment.momentId) { mutableStateOf<String?>(null) }
+
+    val authorName = if (MomentFeed.isAuthor(moment, selfAccountId)) {
+        moment.authorDisplayName?.takeIf { it.isNotBlank() && !isRawUuid(it) } ?: "我"
+    } else {
+        friendlyAccountTitle(moment.authorDisplayName, moment.authorAccountId)
+    }
+    val likedByMe = moment.likedByMe == true || moment.likes.any { it.accountId == selfAccountId }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ImColors.momentsBg()),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(
-                if (MomentFeed.isAuthor(moment, selfAccountId)) "我" else moment.authorAccountId,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                moment.content.ifBlank { "（无正文）" },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            val media = MomentFeed.mediaSummary(moment)
-            Text(
-                listOfNotNull(
-                    media.takeIf { it.isNotEmpty() },
-                    MomentFeed.audienceLabel(moment),
-                    sourceLabel(moment.source),
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(moment.createdAt, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpen) { Text("详情") }
-                if (onOpenSpace != null) {
-                    OutlinedButton(onClick = onOpenSpace) { Text("个人空间") }
+            Box(
+                modifier = if (onOpenSpace != null) Modifier.clickable(onClick = onOpenSpace) else Modifier,
+            ) {
+                WeChatAvatar(
+                    seed = moment.authorAccountId,
+                    label = authorName,
+                    size = 42.dp,
+                    cornerRadius = 6.dp,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // WeChat blue author name
+                Text(
+                    text = authorName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ImColors.weChatLinkBlue(),
+                    modifier = if (onOpenSpace != null) Modifier.clickable(onClick = onOpenSpace) else Modifier,
+                )
+
+                // Post body
+                if (moment.content.isNotBlank()) {
+                    Text(
+                        text = moment.content,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        color = ImColors.textPrimary(),
+                    )
+                }
+
+                // Real photos (single large photo or 3-column WeChat photo grid)
+                if (moment.media.isNotEmpty()) {
+                    if (moment.media.size == 1) {
+                        RemoteMediaThumbnail(
+                            mediaId = moment.media.first().mediaId,
+                            modifier = Modifier
+                                .width(200.dp)
+                                .height(160.dp)
+                                .clickable(onClick = onOpen),
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            moment.media.chunked(3).forEach { rowMedia ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    rowMedia.forEach { item ->
+                                        RemoteMediaThumbnail(
+                                            mediaId = item.mediaId,
+                                            modifier = Modifier
+                                                .size(86.dp)
+                                                .clickable(onClick = onOpen),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom meta row: relative time on left + classic WeChat "··" pill on right
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val sourceTag = if (moment.source?.name?.equals("AGENT", ignoreCase = true) == true) " · AI Agent" else ""
+                    Text(
+                        text = formatRelativeTime(moment.createdAt) + sourceTag,
+                        fontSize = 12.sp,
+                        color = ImColors.textSecondary(),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showMenu) {
+                            Surface(
+                                color = Color(0xFF4C4C4C),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (likedByMe) "取消赞" else "♡ 赞",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable(enabled = !busy) {
+                                            showMenu = false
+                                            if (bridge != null) {
+                                                busy = true
+                                                scope.launch {
+                                                    feedback = bridge.toggleLike(moment.momentId, likedByMe)
+                                                    busy = false
+                                                    onRefresh?.invoke()
+                                                }
+                                            }
+                                        },
+                                    )
+                                    Text(
+                                        text = "评论",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable {
+                                            showMenu = false
+                                            showCommentInput = !showCommentInput
+                                        },
+                                    )
+                                    Text(
+                                        text = "详情",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable {
+                                            showMenu = false
+                                            onOpen()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            color = ImColors.momentsCommentBg(),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(20.dp)
+                                .clickable { showMenu = !showMenu },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "••",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ImColors.weChatLinkBlue(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                feedback?.let {
+                    Text(it, fontSize = 11.sp, color = ImColors.DangerRed)
+                }
+
+                // Inline comment composer
+                if (showCommentInput) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = commentDraft,
+                            onValueChange = { commentDraft = it },
+                            placeholder = { Text("评论…", fontSize = 13.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                if (bridge != null && commentDraft.isNotBlank()) {
+                                    busy = true
+                                    scope.launch {
+                                        val err = bridge.postComment(moment.momentId, commentDraft)
+                                        busy = false
+                                        if (err == null) {
+                                            commentDraft = ""
+                                            showCommentInput = false
+                                            feedback = null
+                                            onRefresh?.invoke()
+                                        } else {
+                                            feedback = err
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !busy && commentDraft.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
+                            shape = RoundedCornerShape(8.dp),
+                        ) { Text("发送", color = Color.White, fontSize = 12.sp) }
+                    }
+                }
+
+                // WeChat-style gray likes & comments block
+                val hasLikes = moment.likes.isNotEmpty() || (moment.likeCount ?: 0L) > 0L
+                val hasComments = moment.comments.isNotEmpty()
+                if (hasLikes || hasComments) {
+                    Surface(
+                        color = ImColors.momentsCommentBg(),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (hasLikes) {
+                                val likerText = if (moment.likes.isNotEmpty()) {
+                                    moment.likes.joinToString("，") {
+                                        friendlyAccountTitle(it.displayName, it.accountId)
+                                    }
+                                } else {
+                                    "${moment.likeCount} 人觉得很赞"
+                                }
+                                Text(
+                                    text = "♡ $likerText",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = ImColors.weChatLinkBlue(),
+                                )
+                            }
+                            if (hasLikes && hasComments) {
+                                HorizontalDivider(thickness = 0.5.dp, color = ImColors.divider())
+                            }
+                            moment.comments.forEach { cmt ->
+                                val cmtAuthor = friendlyAccountTitle(cmt.authorDisplayName, cmt.authorAccountId)
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = "$cmtAuthor：",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ImColors.weChatLinkBlue(),
+                                    )
+                                    Text(
+                                        text = cmt.content,
+                                        fontSize = 13.sp,
+                                        color = ImColors.textPrimary(),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = ImColors.divider())
     }
 }
 
