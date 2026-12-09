@@ -135,6 +135,31 @@ class RegistrationDomainServiceTest {
     }
 
     @Test
+    fun `failed human registration on duplicate username rolls back and leaves zero orphan accounts`() {
+        openDb().use { db ->
+            val registration = service(db)
+            registration.registerHuman("原账号", "alice_unique", "correct-horse-battery", hashParams)
+            fun countAccounts(): Int = db.connection.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM account").use { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+            countAccounts() shouldBe 1
+
+            shouldThrow<openchat.core.auth.UsernameTakenException> {
+                registration.registerHuman("重复账号", "alice_unique", "other-password-123", hashParams)
+            }
+            countAccounts() shouldBe 1
+
+            shouldThrow<IllegalArgumentException> {
+                registration.registerHuman("空口令账号", "bob_empty_pass", "", hashParams)
+            }
+            countAccounts() shouldBe 1
+        }
+    }
+
+    @Test
     fun `self registered account never gains admin capability`() {
         openDb().use { db ->
             val registration = service(db)

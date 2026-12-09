@@ -208,15 +208,12 @@ class AccountProfileService(private val db: SqliteDatabase) {
             throw AccountFieldException("source 取值非法（契约登记枚举）: $source")
         }
         displayName?.let { if (it.isBlank()) throw AccountFieldException("display_name 不能为空（OCH-1007）") }
-        val current = byId(accountId)
-        if (expectedRowVersion != null && expectedRowVersion != current.rowVersion) {
-            throw ProfileVersionConflictException(
-                "资料并发冲突：期望 row_version=$expectedRowVersion，实际=${current.rowVersion}")
-        }
-        val connection = db.connection
-        val previousAutoCommit = connection.autoCommit
-        connection.autoCommit = false
-        try {
+        return db.transaction { connection ->
+            val current = byId(accountId)
+            if (expectedRowVersion != null && expectedRowVersion != current.rowVersion) {
+                throw ProfileVersionConflictException(
+                    "资料并发冲突：期望 row_version=$expectedRowVersion，实际=${current.rowVersion}")
+            }
             connection.prepareStatement(
                 "UPDATE account_profile SET " +
                     "display_name = ?, avatar_media_id = ?, signature = ?, bio = ?, " +
@@ -233,14 +230,8 @@ class AccountProfileService(private val db: SqliteDatabase) {
                 statement.setString(8, accountId)
                 statement.executeUpdate()
             }
-            connection.commit()
-        } catch (exc: SQLException) {
-            connection.rollback()
-            throw exc
-        } finally {
-            connection.autoCommit = previousAutoCommit
+            byId(accountId)
         }
-        return byId(accountId)
     }
 
     /**

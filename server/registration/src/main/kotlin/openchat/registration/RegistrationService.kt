@@ -56,15 +56,17 @@ class RegistrationService(
         actorType: ActorType = ActorType.HUMAN,
         now: String = UtcClock.now(),
     ): HumanRegistrationOutcome {
-        // 输入校验前置：账号创建与密码凭据必须一次成功，不留半注册状态
+        // 输入校验前置：账号创建与密码凭据在同事务内原子生效，失败整体回滚不留孤儿账号
         require(displayName.isNotBlank()) { "displayName 不能为空（OCH-1007）" }
-        val account = accounts.create(actorType, openchat.core.account.RegisterChannel.HUMAN, displayName, now = now)
-        val passwordCredential = openchat.core.auth.PasswordCredentialService(db)
-            .create(account.accountId, username, password, hashParams, now = now)
-        return HumanRegistrationOutcome(
-            accountId = account.accountId,
-            username = passwordCredential.username,
-        )
+        return db.transaction {
+            val account = accounts.create(actorType, openchat.core.account.RegisterChannel.HUMAN, displayName, now = now)
+            val passwordCredential = openchat.core.auth.PasswordCredentialService(db)
+                .create(account.accountId, username, password, hashParams, now = now)
+            HumanRegistrationOutcome(
+                accountId = account.accountId,
+                username = passwordCredential.username,
+            )
+        }
     }
 
     /**

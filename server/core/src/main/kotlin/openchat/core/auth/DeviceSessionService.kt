@@ -56,28 +56,38 @@ class DeviceSessionService(private val db: SqliteDatabase) {
      * 会话有效期不延长（到期必须重新认证，CFG-07）。
      */
     fun refresh(refreshToken: String, now: String = UtcClock.now()): IssuedDeviceSession {
-        val current = findByRefreshToken(refreshToken)
-            ?: throw InvalidCredentialsException("刷新令牌无效")
-        if (current.revokedAt != null) throw SessionRevokedException(current.sessionId)
-        if (now > current.expiresAt) throw SessionExpiredException(current.sessionId)
-        requireAccountNotBanned(db, current.accountId)
-        val accessToken = newToken()
-        val newRefreshToken = newToken()
-        db.connection.prepareStatement(
-            "UPDATE device_session SET access_token_hash = ?, refresh_token_hash = ?, " +
-                "updated_at = ?, row_version = row_version + 1 WHERE session_id = ?",
-        ).use { statement ->
-            statement.setString(1, sha256Hex(accessToken))
-            statement.setString(2, sha256Hex(newRefreshToken))
-            statement.setString(3, now)
-            statement.setString(4, current.sessionId)
-            statement.executeUpdate()
+        val refreshHash = sha256Hex(refreshToken)
+        return db.transaction { connection ->
+            val current = byHash("refresh_token_hash", refreshHash)
+                ?: throw InvalidCredentialsException("刷新令牌无效")
+            if (current.revokedAt != null) throw SessionRevokedException(current.sessionId)
+            if (now > current.expiresAt) throw SessionExpiredException(current.sessionId)
+            requireAccountNotBanned(db, current.accountId)
+            val accessToken = newToken()
+            val newRefreshToken = newToken()
+            val updated = connection.prepareStatement(
+                "UPDATE device_session SET access_token_hash = ?, refresh_token_hash = ?, " +
+                    "updated_at = ?, row_version = row_version + 1 " +
+                    "WHERE session_id = ? AND refresh_token_hash = ? AND revoked_at IS NULL",
+            ).use { statement ->
+                statement.setString(1, sha256Hex(accessToken))
+                statement.setString(2, sha256Hex(newRefreshToken))
+                statement.setString(3, now)
+                statement.setString(4, current.sessionId)
+                statement.setString(5, refreshHash)
+                statement.executeUpdate()
+            }
+            if (updated == 0) {
+                val latest = byId(current.sessionId)
+                if (latest.revokedAt != null) throw SessionRevokedException(current.sessionId)
+                throw InvalidCredentialsException("刷新令牌已轮换失效")
+            }
+            IssuedDeviceSession(
+                session = byId(current.sessionId),
+                accessToken = accessToken,
+                refreshToken = newRefreshToken,
+            )
         }
-        return IssuedDeviceSession(
-            session = byId(current.sessionId),
-            accessToken = accessToken,
-            refreshToken = newRefreshToken,
-        )
     }
 
     /** 访问令牌校验：撤销（OCH-2003）、过期（OCH-2002）分别显式拒绝。 */

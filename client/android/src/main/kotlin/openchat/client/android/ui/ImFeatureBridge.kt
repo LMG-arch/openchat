@@ -36,12 +36,14 @@ internal class ImFeatureBridge(private val container: AppContainer) {
     }
 
     suspend fun loadMediaBitmap(mediaId: String): ImageBitmap? = withContext(Dispatchers.IO) {
-        synchronized(imageCache) { imageCache[mediaId] }?.let { return@withContext it }
+        val active = container.sessions.activeAccount ?: return@withContext null
         val (baseUrl, token) = activeCredentials() ?: return@withContext null
+        val cacheKey = "${active.key.serverId}|${active.key.accountId}|$mediaId"
+        synchronized(imageCache) { imageCache[cacheKey] }?.let { return@withContext it }
         when (val res = container.api.downloadMediaContent(baseUrl, token, mediaId)) {
             is ApiResult.Success -> {
                 val bmp = AndroidImageIntake.thumbnail(res.value) ?: return@withContext null
-                synchronized(imageCache) { imageCache[mediaId] = bmp }
+                synchronized(imageCache) { imageCache[cacheKey] = bmp }
                 bmp
             }
             is ApiResult.Failure -> null

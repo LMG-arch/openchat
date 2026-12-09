@@ -32,6 +32,7 @@ import openchat.persistence.UuidV7
 import openchat.registration.RegistrationPolicy
 import openchat.registration.RegistrationService
 import org.slf4j.LoggerFactory
+import java.util.concurrent.CancellationException
 
 private val AUTH_ACCESS_LOG = LoggerFactory.getLogger("openchat.server.access")
 
@@ -125,7 +126,7 @@ private fun Route.authV1(
                     val now = UtcClock.now()
                     val endpoint = "POST $apiPath/auth/registrations"
                     val view = try {
-                        db.withConnectionLock {
+                        db.transaction {
                             val outcome = registration.registerHuman(
                                 displayName = body.displayName,
                                 username = body.username,
@@ -155,6 +156,7 @@ private fun Route.authV1(
                             )
                         }
                     } catch (exc: Throwable) {
+                        if (exc is CancellationException) throw exc
                         recordFailureAuditQuietly(
                             db,
                             audit,
@@ -215,6 +217,7 @@ private fun Route.authV1(
                             )
                         }
                     } catch (exc: Throwable) {
+                        if (exc is CancellationException) throw exc
                         recordFailureAuditQuietly(
                             db,
                             audit,
@@ -290,6 +293,7 @@ private fun Route.authV1(
                             )
                         }
                     } catch (exc: Throwable) {
+                        if (exc is CancellationException) throw exc
                         recordFailureAuditQuietly(
                             db,
                             audit,

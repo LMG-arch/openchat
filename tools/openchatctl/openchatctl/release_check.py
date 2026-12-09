@@ -39,7 +39,7 @@ BRANCH_PATTERNS = [
     re.compile(r"^hotfix/v\d+\.\d+\.\d+-[a-z0-9-]+$"),
 ]
 COMMIT_MESSAGE_RE = re.compile(r"^(T-P[0-8]-\d{2}: .+|init:.+)")
-TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+TAG_RE = re.compile(r"^v\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$")
 
 
 def check_branch_name(branch: str) -> str | None:
