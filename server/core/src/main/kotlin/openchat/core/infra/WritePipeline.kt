@@ -12,6 +12,7 @@ import openchat.persistence.SqliteDatabase
 import openchat.persistence.UtcClock
 import openchat.persistence.UuidV7
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import kotlin.concurrent.withLock
 
 /**
@@ -207,6 +208,7 @@ class WritePipeline(
                     )
                     db.transaction { audit.recordReplay(it, record) }
                 } catch (exc: Throwable) {
+                    if (exc is CancellationException) throw exc
                     System.err.println(
                         "[write-pipeline] replay audit write failed request_id=$requestId " +
                             "endpoint=${request.endpoint}",
@@ -305,6 +307,7 @@ class WritePipeline(
                 result to serverSeq
             }
         } catch (exc: Throwable) {
+            if (exc is CancellationException) throw exc
             // ---- 第 8 步（失败路径）：事务已回滚，无部分可见状态；失败仍留一行审计 ----
             val carried = carriedErrorCode(exc)
             val code = carried ?: OchErrorCode.OCH_7002
@@ -385,6 +388,7 @@ class WritePipeline(
         try {
             audit(caller, requestId, request, code.code, idempotencyKey, serverSeq = null, occurredAt = occurredAt)
         } catch (auditFailure: Throwable) {
+            if (auditFailure is CancellationException) throw auditFailure
             System.err.println(
                 "[write-pipeline] failure audit write failed request_id=$requestId " +
                     "endpoint=${request.endpoint} result=${code.code}",
