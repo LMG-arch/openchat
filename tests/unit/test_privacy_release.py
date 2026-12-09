@@ -80,8 +80,9 @@ class ReleaseCheckRuleTest(unittest.TestCase):
             self.assertIsNotNone(release_check.check_commit_message(bad), bad)
 
     def test_tags_must_be_semver(self):
-        self.assertIsNone(release_check.check_tag("v1.0.0"))
-        for bad in ("1.0.0", "v1.0", "v1.0.0-beta", "release-1"):
+        for good in ("v1.0.0", "v0.1.0-rc.1", "v0.1.0-rc.12"):
+            self.assertIsNone(release_check.check_tag(good), good)
+        for bad in ("1.0.0", "v1.0", "v1.0.0-beta", "v1.0.0-rc", "v1.0.0-rc.0", "release-1"):
             self.assertIsNotNone(release_check.check_tag(bad), bad)
 
 

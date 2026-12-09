@@ -226,6 +226,21 @@ class AuthDomainServiceTest {
     }
 
     @Test
+    fun `rate limiter peek clamps remaining to zero after limit is exceeded`() {
+        val limiter = openchat.core.infra.RateLimiter(limitPerMinute = 2)
+        val now = 1_700_000_000_000L
+        limiter.consume("caller-1", now).allowed shouldBe true
+        limiter.consume("caller-1", now).allowed shouldBe true
+        val rejected = limiter.consume("caller-1", now)
+        rejected.allowed shouldBe false
+        rejected.remaining shouldBe 0L
+
+        val peeked = limiter.peek("caller-1", now)
+        peeked.allowed shouldBe false
+        peeked.remaining shouldBe 0L
+    }
+
+    @Test
     fun `issue rejects blank device id and non-positive ttl`() {
         openDb().use { db ->
             val sessions = DeviceSessionService(db)

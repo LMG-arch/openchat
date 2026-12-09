@@ -235,7 +235,14 @@ export async function createVoiceRecorder() {
   }
 }
 
+let activeContextMenuCleanup = null
+
 export function hideContextMenu() {
+  if (activeContextMenuCleanup) {
+    const cleanup = activeContextMenuCleanup
+    activeContextMenuCleanup = null
+    cleanup()
+  }
   const prev = document.getElementById('och-ctx-menu')
   if (prev) prev.remove()
 }
@@ -273,21 +280,30 @@ export function showContextMenu(x, y, items) {
 
   const onClose = () => {
     hideContextMenu()
-    document.removeEventListener('click', onClose)
-    document.removeEventListener('keydown', onEsc)
   }
   const onEsc = (ev) => {
     if (ev.key === 'Escape') onClose()
   }
-  setTimeout(() => {
+  const timerId = setTimeout(() => {
     document.addEventListener('click', onClose)
     document.addEventListener('keydown', onEsc)
   }, 0)
+  activeContextMenuCleanup = () => {
+    clearTimeout(timerId)
+    document.removeEventListener('click', onClose)
+    document.removeEventListener('keydown', onEsc)
+  }
 }
 
+let activeLightboxClose = null
+
 export function openImageLightbox(imgUrl, title = '图片预览') {
-  const prev = document.getElementById('och-lightbox')
-  if (prev) prev.remove()
+  if (activeLightboxClose) {
+    activeLightboxClose()
+  } else {
+    const prev = document.getElementById('och-lightbox')
+    if (prev) prev.remove()
+  }
   if (!imgUrl) return
 
   let scale = 1
@@ -323,8 +339,10 @@ export function openImageLightbox(imgUrl, title = '图片预览') {
   }
   const close = () => {
     document.removeEventListener('keydown', onEsc)
+    if (activeLightboxClose === close) activeLightboxClose = null
     box.remove()
   }
+  activeLightboxClose = close
   const onEsc = (e) => {
     if (e.key === 'Escape') close()
   }

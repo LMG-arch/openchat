@@ -1499,11 +1499,15 @@ class AppViewModel(
                         abandonLateAuth(key, view.sessionId)
                         return@launch
                     }
+                    val active = sessions.activeAccount ?: run {
+                        abandonLateAuth(key, view.sessionId)
+                        return@launch
+                    }
                     _state.update {
                         it.copy(
-                            auth = UiState.Content(sessions.activeAccount!!),
+                            auth = UiState.Content(active),
                             accounts = registry.accounts(),
-                            activeAccount = sessions.activeAccount,
+                            activeAccount = active,
                             screen = AppScreen.Home,
                             actionMessage = UiState.Content("登录成功"),
                         )
@@ -1655,12 +1659,17 @@ class AppViewModel(
                         abandonLateAuth(key, session?.sessionId)
                         return@launch
                     }
+                    val active = sessions.activeAccount
+                    if (session != null && active == null) {
+                        abandonLateAuth(key, session.sessionId)
+                        return@launch
+                    }
                     _state.update {
-                        if (session != null) {
+                        if (session != null && active != null) {
                             it.copy(
-                                auth = UiState.Content(sessions.activeAccount!!),
+                                auth = UiState.Content(active),
                                 accounts = registry.accounts(),
-                                activeAccount = sessions.activeAccount,
+                                activeAccount = active,
                                 screen = AppScreen.Home,
                                 actionMessage = UiState.Content("注册成功"),
                             )
@@ -1668,7 +1677,7 @@ class AppViewModel(
                             it.copy(
                                 auth = UiState.Failure("服务器未签发设备会话，请登录后继续"),
                                 accounts = registry.accounts(),
-                                activeAccount = sessions.activeAccount,
+                                activeAccount = active,
                                 screen = AppScreen.Auth,
                                 actionMessage = UiState.Content("注册成功，请登录"),
                             )

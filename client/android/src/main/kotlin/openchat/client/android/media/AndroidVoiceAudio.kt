@@ -142,6 +142,7 @@ class AndroidVoicePlayer(private val context: Context) : VoicePlayerPort {
             return false
         }
         handler.post {
+            releaseActivePlayer()
             var created: MediaPlayer? = null
             try {
                 val mediaPlayer = MediaPlayer()

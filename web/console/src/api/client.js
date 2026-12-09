@@ -101,7 +101,7 @@ export async function request(path, options = {}) {
         body.error.message || `请求失败（${code}）`,
         {
           retryable: body.error.retryable === true,
-          retryAfterSeconds: body.error.retryAfterSeconds ?? null,
+          retryAfterSeconds: body.error.retry_after_seconds ?? body.error.retryAfterSeconds ?? null,
           status: response.status,
         },
       )

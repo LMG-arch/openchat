@@ -30,16 +30,12 @@ class AccountService(private val db: SqliteDatabase) {
         if (source !in SOURCE_ENUM) {
             throw AccountFieldException("source 取值非法（契约登记枚举）: $source")
         }
-        val connection = db.connection
-        val previousAutoCommit = connection.autoCommit
-        connection.autoCommit = false
-        try {
+        return db.transaction { connection ->
             insertAccount(connection, accountId, actorType, registerChannel, now)
             // 资料行与在线状态行和账号同事务创建：账号自诞生起即有可展示身份与初始 offline 状态。
             insertProfile(connection, accountId, displayName, source, now)
             insertPresence(connection, accountId, now)
-            connection.commit()
-            return Account(
+            Account(
                 accountId = accountId,
                 actorType = actorType,
                 status = AccountStatus.ACTIVE,
@@ -48,11 +44,6 @@ class AccountService(private val db: SqliteDatabase) {
                 updatedAt = now,
                 rowVersion = 1,
             )
-        } catch (exc: SQLException) {
-            connection.rollback()
-            throw exc
-        } finally {
-            connection.autoCommit = previousAutoCommit
         }
     }
 

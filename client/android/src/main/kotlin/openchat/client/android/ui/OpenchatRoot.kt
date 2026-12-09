@@ -1413,7 +1413,7 @@ private fun ProfileEditScreen(vm: AppViewModel, state: AppState) {
                     val (mediaId, err) = bridge.uploadPickedImage(intake.image)
                     uploadingAvatar = false
                     if (mediaId != null) {
-                        vm.editDraft(draft.copy(avatarMediaId = mediaId))
+                        vm.editDraft(vm.state.value.profileDraft.copy(avatarMediaId = mediaId))
                         avatarFeedback = "头像已上传，点击「保存」生效"
                     } else {
                         avatarFeedback = "头像上传失败：${err ?: "未知错误"}"

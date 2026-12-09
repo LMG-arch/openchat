@@ -35,6 +35,9 @@ class RateLimiter(private val limitPerMinute: Int) {
     /** 消耗一个配额；超限拒绝并返回重置剩余时间。**允许的请求也计入窗口**（消耗即计数）。 */
     fun consume(callerKey: String, nowMillis: Long, windowMillis: Long = 60_000L): Decision {
         val start = nowMillis - (nowMillis % windowMillis)
+        if (windows.size > EVICT_THRESHOLD) {
+            windows.entries.removeIf { it.value.startMillis < start }
+        }
         var decision: Decision? = null
         windows.compute(callerKey) { _, current ->
             val window = if (current == null || current.startMillis != start) Window(start, 0) else current
@@ -67,8 +70,12 @@ class RateLimiter(private val limitPerMinute: Int) {
         return Decision(
             allowed = used < limitPerMinute,
             limit = limitPerMinute.toLong(),
-            remaining = (limitPerMinute - used).toLong(),
+            remaining = (limitPerMinute - used).coerceAtLeast(0).toLong(),
             resetAfterSeconds = null,
         )
+    }
+
+    companion object {
+        private const val EVICT_THRESHOLD = 1024
     }
 }
