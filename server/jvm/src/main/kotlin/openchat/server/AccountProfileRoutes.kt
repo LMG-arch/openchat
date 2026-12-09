@@ -5,6 +5,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -93,6 +94,8 @@ private fun Route.accountProfileV1(
             try {
                 val rawText = try {
                     call.receiveText()
+                } catch (exc: CancellationException) {
+                    throw exc
                 } catch (_: Exception) {
                     throw RouteInputException("请求体缺失或不可读", OchErrorCode.OCH_1001)
                 }

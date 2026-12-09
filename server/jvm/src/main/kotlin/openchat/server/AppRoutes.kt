@@ -9,6 +9,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import openchat.contracts.ApiVersions
@@ -92,6 +93,7 @@ internal class ReadPageParams(
 
 /** 输入门统一出口（版本门之后的 pre-stage 失败同样映射为稳定错误响应）。 */
 internal suspend fun ApplicationCall.respondMappedError(exc: Throwable) {
+    if (exc is CancellationException) throw exc
     val code = carriedErrorCode(exc) ?: OchErrorCode.OCH_7002
     // 手册 2.5：已登记码回显领域语义，未登记码回显稳定文案，不泄露内部细节；
     // 资源保护触发（OCH-5xxx，媒体路由 413 面）时 meta.rate_limit 回填（手册 2.10 / T-P5-03）
@@ -121,6 +123,8 @@ private fun requireMessageId(call: ApplicationCall): String {
 internal suspend fun <T : Any> parseJsonBody(call: ApplicationCall, serializer: KSerializer<T>): T {
     val text = try {
         call.receiveText()
+    } catch (exc: CancellationException) {
+        throw exc
     } catch (_: Exception) {
         throw RouteInputException("请求体缺失或不可读", OchErrorCode.OCH_1001)
     }

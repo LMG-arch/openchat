@@ -8,6 +8,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import openchat.contracts.error.OchErrorCode
 import openchat.contracts.model.AdminAccountAuthDetail
@@ -431,6 +432,7 @@ private suspend fun <T> executeAdminControlWrite(
             serializer,
         )
     } catch (exc: Throwable) {
+        if (exc is CancellationException) throw exc
         if (principal != null) {
             recordFailureAuditQuietly(
                 db,
