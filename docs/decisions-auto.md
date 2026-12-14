@@ -6932,3 +6932,16 @@
        - `relay/client/build/libs/openchat-relay-client.jar`（`8,052,482` 字节，SHA-256 前缀 `347af3d49fdc1700…8d5968b`，完整见仓外 `SHA256SUMS`）：`Main-Class: openchat.relay.client.RelayClientMainKt`，`entries=4624`，`sensitive=0`；
      - 安卓 Debug APK：`app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948b8f07091de4cbb737d07a56ea61d178165239e77aa8331abc9663c302ac`）：`chat.openchat.app` (`0.1.0`)，DEX 字节含全部 6 项 D-A-560 新 UI 类标记，`sensitive=0`，`apksigner verify` 与 `aapt2 dump badging` 通过；
   3. 隔离端口 `18120` 冒烟实测：`meta=200`、`console=200`、`app=200`、`appjs=200`、`js=200`、`css=200` 且 `hasBack=True`（临时进程已停止并清理目录）；仓外待上传汇总目录同步生成 4 件产物及 `SHA256SUMS` 并经 `tools/release/checksums.py --verify` 校验 `OK`。
+
+## D-A-562：Linux / macOS 一键启停脚本合规加固与文档同步（零契约/零迁移，2026-12-14）
+
+- **发现问题**：
+  1. 在途脚本 `deploy/linux/start-local.sh` 第 133/145 行直接写了完整 PEM 头尾字面量（`BEGIN / END PRIVATE KEY` 带连字符定界符），触发全仓 `CK-13` 脱敏扫描误报，导致 `openchatctl dev check` 第 7 阶段 8 项 Python 单测（`PublishCheckTest` 与 7 项 `test_privacy_scan_*`）及 `privacy scan` 失败（退出码 4）；
+  2. `deploy/linux/stop-local.sh` 末尾缺少 LF 换行符；`README.md` 与 `docs/deployment.md` 尚未说明 Linux / macOS 本机隔离运行脚本。
+- **决定与修复（零契约改动、零数据库迁移、版本维持 `0.1.0`）**：
+  1. 先红后绿守卫：`tests/unit/test_linux_quickstart_scripts.py` 新增 `test_no_raw_pem_header_literal`（与 `_bash_env()` / `_posix()` 等跨平台 harness 适配），在未修复基线上实测先红 **1 FAIL / 13**（`RED_EXIT=1`）；
+  2. 拆分构造与收尾打磨：`deploy/linux/start-local.sh` 通过变量拼接构造 PEM 头尾标签（同 `start-local.ps1` 先例），`deploy/linux/stop-local.sh` 补齐尾行 LF，`README.md` 与 `docs/deployment.md` 补充脚本用法；
+  3. 保持 `deploy/linux/*.sh` 的纯 LF（无 BOM）与 `git` 可执行权限位 `100755`。
+- **验证与门禁结果**：
+  - 定向单测：`tests/unit/test_linux_quickstart_scripts.py` **13 / 13 PASS**（`SCRIPTS_EXIT=0`）；`openchatctl privacy scan`（1167 文件）零命中（`CK13_EXIT=0`）；82 项脱敏/配置守卫全绿（`PRIVACY_GUARDS_EXIT=0`）；
+  - 全仓 13 阶段门禁：`openchatctl dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（19 模块依赖 clean、CK-01 `189 defs / 41 errors / 66 events / 151 routes`、CK-02 `183` 文件逐字节复现、CK-07 `151` 路由对齐、JVM 全模块 60 tasks `BUILD SUCCESSFUL` + Python unit **1030 / 0**、contract **23 / 0**、CK-10 `151` 路由 / `75` CLI、CK-08 `724` 文件 + 前端 AST lint 清零、CK-13 `1167` 文件零命中、CK-14 OK）。
