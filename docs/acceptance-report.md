@@ -1,7 +1,7 @@
 # 全量验收报告（T-P8-03，AC-01—AC-40 含 AC-01A）
 
 - 判据来源：冻结规划书 v1.0.2 第 9.2 节「AC-01—AC-40 映射」（41 项编号），验收要点**一字不改、不放宽**。
-- 生成日期：2026-11-16；**2026-11-21 复评补记**：B-002 已解除、9 项 Android 授权补做任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）已完成，客户端判据由 Android 单测与 `assembleDebug` 证据回填；真机面仍受 B-004 阻塞，不写成通过。**2026-12-03 终态复核补记（D-A-528）**：经 D-A-522 至 D-A-527 全仓并发/资源/Web 控制台/中继与 JVM 服务端加固后，41 项 AC 结论维持 **27 通过 / 14 部分通过 / 0 缺席**（一字不改、不放宽判据，真机面仍受 B-004 缺席不伪造），自动化验证覆盖数同步更新为最新实测值（Android 567 / 0、Python 990 / 0、契约 23 / 0）。对应任务：T-P8-03（计划书 7.9 第 413 行，DoD「41 项逐条有结果与证据」）。
+- 生成日期：2026-11-16；**2026-11-21 复评补记**：B-002 已解除、9 项 Android 授权补做任务（T-P1-09 / T-P2-11 / T-P3-02 / T-P3-03 / T-P4-06 / T-P5-07 / T-P6-10 / T-P7-02 / T-P7-03）已完成，客户端判据由 Android 单测与 `assembleDebug` 证据回填；真机面仍受 B-004 阻塞，不写成通过。**2026-12-03 终态复核补记（D-A-528）与 2026-12-14 同步复核（D-A-564）**：41 项 AC 结论维持 **27 通过 / 14 部分通过 / 0 缺席**（一字不改、不放宽判据，真机面仍受 B-004 缺席不伪造），自动化验证覆盖数同步更新为最新实测值（Android 582 / 0、Python 1030 / 0、契约 23 / 0、183 生成物）。对应任务：T-P8-03（计划书 7.9 第 413 行，DoD「41 项逐条有结果与证据」）。
 - 结果取值定义：
   - **通过**：本机可执行的全部判据均有可复跑的自动化证据，且无未登记的功能缺口。
   - **部分通过**：服务端 / 契约面或 Android 客户端单测面有自动化证据，但真机 / 实机行为因 **B-004** 未执行，或存在已登记的接口 / 功能缺口（逐行注明）。
@@ -13,14 +13,14 @@
 | 项 | 实际执行 | 结果 |
 |---|---|---|
 | JVM 全模块单元 / 集成测试 | `gradle test`（core / persistence-sqlite / contracts / group / governance / backup / server-jvm / relay / adapters / mock-agent） | 全绿（`dev check` 阶段 7） |
-| Python 单元守卫 | `tests/unit/`（含文档 / 契约 / 安全覆盖 / Web 控制台守卫） | 全绿（990 项 / 0 失败，2026-12-03 D-A-528 复核） |
-| 契约测试 CT-01—CT-21 | `tests/contract/` | 全绿（23 项 / 0 失败，144 生成物逐字节复现） |
+| Python 单元守卫 | `tests/unit/`（含文档 / 契约 / 安全覆盖 / Web 控制台守卫） | 全绿（1030 项 / 0 失败，2026-12-14 D-A-564 复核） |
+| 契约测试 CT-01—CT-21 | `tests/contract/` | 全绿（23 项 / 0 失败，183 生成物逐字节复现） |
 | 安全覆盖追溯 | `tests/security/` | 全绿 |
 | 故障注入 | `tests/faults/` | 全绿 |
 | 集成层 | `tests/integration/` | 空层（计划书 DoD 允许空层通过；真实集成交由各模块 Kotlin 测试承担） |
 | 端到端 | `tests/e2e/` | 空层；真实 E2E 以 `server/jvm` 内的 `MockAgentLoopE2ETest` / `AgentSelfRegistrationE2ETest`（真实外部进程 + 真实 TCP）承担 |
 | 13 阶段门禁 | `openchatctl dev check` | **ALL 13 STAGES GREEN / EXIT=0** |
-| Android 客户端 / 内嵌服务器单测与打包 | `:client:android` / `:server:android` / `:app:android` 的 `testDebugUnitTest`；`:app:android:assembleDebug` | 全绿（431 + 134 + 2 = 567 项 / 0 失败，2026-12-03 D-A-528 实测 `da528-full.log`；原补做收口 233 项）；单一 APK `android-debug.apk`（19.28 MB）`BUILD SUCCESSFUL`（局部 SDK 环境变量子 shell，未写全局环境） |
+| Android 客户端 / 内嵌服务器单测与打包 | `:client:android` / `:server:android` / `:app:android` 的 `testDebugUnitTest`；`:app:android:assembleDebug` | 全绿（444 + 136 + 2 = 582 项 / 0 失败，2026-12-14 D-A-564 实测；原补做收口 233 项）；单一 APK `android-debug.apk`（`BUILD SUCCESSFUL`，局部 SDK 环境变量子 shell，未写全局环境） |
 
 ## 2. 汇总
 
@@ -35,7 +35,7 @@
 
 | AC | 验收要点（计划书 9.2 原文简写） | 结果 | 证据（可复跑） | 缺席 / 缺口说明 |
 |---|---|---|---|---|
-| AC-01 | 选服务器、注册登录、头像签名、换设备恢复 | 部分通过 | `P6TestSuiteTest`（双通道注册等价）、`AgentSelfRegistrationE2ETest`（真实 HTTP 注册 / 登录）、`MetadataRoutesTest`（服务器元信息）、`AccountScopingTest`（多服务器 / 多账号命名空间、切换前关闭旧连接、会话持久化）、`UiStateTest`（六态无空白页） | 注册 / 登录 / 选服务器已按 B-003 裁决走 API 侧等价复评，Android 客户端（T-P1-09）已从零实现并有单测；**头像签名资料 HTTP 面未登记**（D-A-124 最小集不含 profile 路由）；换设备 / 真机 E2E 未执行（**B-004**，随 T-P8-02） |
+| AC-01 | 选服务器、注册登录、头像签名、换设备恢复 | 部分通过 | `P6TestSuiteTest`（双通道注册等价）、`AgentSelfRegistrationE2ETest`（真实 HTTP 注册 / 登录）、`MetadataRoutesTest`（服务器元信息）、`AccountScopingTest`（多服务器 / 多账号命名空间、切换前关闭旧连接、会话持久化）、`UiStateTest`（六态无空白页）、`AccountProfileTest`（资料 HTTP 面） | 注册 / 登录 / 选服务器已按 B-003 裁决走 API 侧等价复评，Android 客户端（T-P1-09）已从零实现并有单测；头像签名资料 HTTP 面已于后续 CHG-022 / CHG-034 登记实现；换设备 / 真机 E2E 未执行（**B-004**，随 T-P8-02） |
 | AC-01A | 多设备消息 / 撤回 / 删除标记 / 已读一致，不串数据 | 部分通过 | `ReadPositionSyncDomainServiceTest`（已读位置服务端唯一事实源）、`MessageLifecycleDomainServiceTest`（撤回 / 仅自己删除 / 同步变更流）、`AppRoutesTest`（HTTP 面）、`ChatPresentationTest`（已读推进 / 撤回不显示原文 / 分页合并 / 发送态）、`AccountScopingTest`（跨账号读取显式失败） | 服务端一致性判据完整，客户端展示层与账号隔离有单测；多设备真机 E2E 未执行（**B-004**，随 T-P8-02） |
 | AC-02 | 任意账号凭 ID / 二维码 / 邀请申请好友，接收方或 Agent 处理 | 部分通过 | `RelationDomainServiceTest`、`AccountDiscoveryServiceTest`（ID / 邀请材料 / 二维码内容解析同源）、`P6TestSuiteTest`（关系申请 / 接受双侧对称 + 幂等）、`GroupConsoleTest`（邀请 / 接受状态机） | 按 B-003 裁决走 API 侧等价复评；二维码 / 邀请解析在域层已实现并有测试，但**未登记 HTTP 路由、客户端无扫码入口**（白名单硬门禁下不实现未登记接口）；真机 E2E 未执行（**B-004**，随 T-P8-02） |
 | AC-03 | 外部模拟 Agent 独立于 App 收事件并文字回复 | 通过 | `MockAgentLoopE2ETest`（真实 `java -jar` 外部进程、Webhook HTTPS + WS 双通道、回复落历史 source=agent） | — |
@@ -43,7 +43,7 @@
 | AC-05 | 录音、取消、发送、播放、转写成功 / 失败状态明确 | 部分通过 | `TranscriptionServiceTest`（附录 E 五态 / 失败不破坏原媒体）、`MessageMediaDomainTest`（语音消息与引用）、`VoiceRecordingTest`（60 秒自停 / 取消 / 时长 / 单条播放 / 失败重发幂等） | 转写状态机服务端判据通过，客户端录音 / 取消 / 播放状态机有单测；真机麦克风与播放未执行（**B-004**，随 T-P8-02） |
 | AC-06 | 图文动态选受众，重启仍在，非受众直接资源 ID 也不可读 | 部分通过 | `MomentAccessGuardTest`、`MomentRoutesTest`、`MomentInterfaceContractTest`（受众越权同形拒绝 / 收窄立即失效）、`MomentCompositionTest`（正文 / 图片 / 受众校验）、`MomentDraftStoreTest`（草稿按账号持久化与恢复）、`MomentFeedTest`（发布后立即入流 / 分页合并） | 服务端受众与直接资源 ID 判据通过，客户端草稿恢复有单测；真实杀进程重启未执行（**B-004**，随 T-P8-02） |
 | AC-07 | 真人与 Agent 撤回 / 删除 / 搜索 / 引用 / 复制 / 转发对等 | 通过 | `MessageLifecycleDomainServiceTest`、`AgentRoutesTest`、`OpenInterfaceContractTest`（CT-21 差分） | — |
-| AC-08 | Agent 改绑定账号头像签名，App 同步；CFG-34 开启时显示来源，关闭时审计仍写入 | 部分通过 | `DualControlCoexistenceTest`（CFG-34 两态 + 审计列照写）、`OneClickDisableE2ETest`、`PermissionMatrixTest`（资料写仅本人 / 绑定 Agent） | 资料写授权与来源 / 审计判据有证据；**资料 HTTP 面未登记**（白名单硬门禁下不实现），App 同步展示无法实机验证（**B-004**，随 T-P8-02） |
+| AC-08 | Agent 改绑定账号头像签名，App 同步；CFG-34 开启时显示来源，关闭时审计仍写入 | 部分通过 | `DualControlCoexistenceTest`（CFG-34 两态 + 审计列照写）、`OneClickDisableE2ETest`、`PermissionMatrixTest`（资料写仅本人 / 绑定 Agent）、`ProfileSocialFieldsTest`（Agent 全资料字段写读） | 资料写授权、来源/审计判据及 HTTP 面（CHG-022 / CHG-034）已齐备；App 实机同步展示无法实机验证（**B-004**，随 T-P8-02） |
 | AC-09 | Agent 发布绑定账号图文动态，作者归属明确 | 通过 | `MomentAgentRoutesTest`（作者归属恒取凭证绑定账号）、`MomentInterfaceContractTest` | — |
 | AC-10 | 任何凭证不得改他号资料 / 冒用 / 读无关会话 | 通过 | `SecurityTest`、`SecurityDomainTest`、`PermissionMatrixTest`、`test_sec_coverage`（23 条 SEC 逐条映射） | — |
 | AC-11 | 重复消息 / 动态 / 事件投递无重复业务结果 | 通过 | `WriteConcurrencyDualControlTest`（同键并发只写一次）、`CrossChannelDeliveryPolicyTest`、`MomentInterfaceContractTest`（发布 / 互动幂等重放） | — |
@@ -82,12 +82,12 @@
 | 缺口 | 影响 AC | 处理 |
 |---|---|---|
 | 真机 / 实机执行缺失（B-004） | AC-14 / 23 / 24 / 25 / 26 的实机段，以及 AC-01 / 01A / 02 / 04 / 05 / 06 / 08 / 12 / 22 / 26 的客户端实机回归；T-P8-02 第 15 节性能 / 电量 / 弱网指标 | 9 项 Android 补做任务已完成（JVM 单测 233 项全过 + 单一 APK `assembleDebug` 成功），代码面不再缺席；实机行为与指标维持缺席登记、不写成通过，设备可用后随 T-P8-02 补测 |
-| 资料（头像 / 签名）HTTP 面未登记 | AC-01 / AC-08 的开放接口段 | 白名单硬门禁下未登记即不实现；D-A-124 最小集按 AC-34 判据路径取舍。若后续需要开放接口，按 additive 契约登记后再实现，不在本报告放宽判据 |
+| 资料（头像 / 签名）HTTP 面（已清偿） | AC-01 / AC-08 的开放接口段 | 早期 D-A-124 最小集暂缺，后续已通过 CHG-022 与 CHG-034 additive 契约登记并交付 `GET/PATCH /api/{app,agent}/v1/accounts/me/profile`（`AccountProfileTest` / `ProfileSocialFieldsTest`），见 `docs/known-issues.md` KI-007 |
 | 关系事件 7 类已登记但领域层未发射（D-A-126） | 不影响上表 AC 判据（无 AC 依赖关系事件投递） | 已登记在 `docs/decisions-auto.md`；涉及关系事件投递的任务必须先补发射 |
 | 跨机器双实例无法本地机械检测（D-A-156） | AC-29 的跨机段 | 由规格「原实例必须停用」运维约束 + 退役拒绝启动 + 同机认领锁承担，已在 P7 门禁如实登记 |
 
 ## 5. 结论
 
 - 41 项编号逐条有结果与证据（27 通过 / 14 部分通过 / 0 缺席），无一项把「未执行」写成「通过」，未修改任何 AC 条文与判据。
-- **B-002（Android SDK / 客户端）已解除**：9 项授权补做任务完成，原先 3 项整体缺席的 Android 判据（AC-14 / 24 / 25）转为部分通过并附单测证据。剩余部分通过项归因于 **B-004（真机）** 的实机执行缺席，以及一处已登记的资料 HTTP 面缺口（白名单硬门禁下不实现未登记接口）。
+- **B-002（Android SDK / 客户端）已解除**：9 项授权补做任务完成，原先 3 项整体缺席的 Android 判据（AC-14 / 24 / 25）转为部分通过并附单测证据；资料 HTTP 面亦已于 CHG-022 / CHG-034 补齐。剩余部分通过项主要归因于 **B-004（真机）** 的实机执行缺席（及 AC-02 二维码扫码 HTTP 路由未登记）。
 - 本报告与 `docs/01-progress.md` 的 P8 门禁记录互为索引；机械化一致性由 `tests/unit/test_acceptance_report.py` 守卫（41 项不缺不重、结果取值合法、证据指向真实存在的测试类 / 文件、缺席与部分通过必须点名原因与下游任务、禁止悬置措辞）。

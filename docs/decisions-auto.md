@@ -6957,3 +6957,14 @@
   3. 使用 `Icon.createWithResource(this, ...)` 替换过时构造器，并为 `ObservedStateFlow` 补充 `@OptIn(ExperimentalForInheritanceCoroutinesApi::class)`。
 - **验证与打包产物**：
   - 全量 `--rerun-tasks` 验证 `:server:android:testDebugUnitTest`（**136 / 0**）、`:client:android:testDebugUnitTest`（**444 / 0**）、`:app:android:testDebugUnitTest`（**2 / 0**）与 `:app:android:assembleDebug`（`BUILD SUCCESSFUL`，102 tasks 零 `w:` 编译警告，`ANDROID_RERUN_EXIT=0`）。
+
+## D-A-564：对齐滞后文档台账与仓库分支/日志卫生清理（零契约/零代码迁移，2026-12-14）
+
+- **发现问题**：
+  1. `docs/acceptance-report.md` 仍停留在 2026-12-03 基线计数（Android 567/0、Python 990/0、144 生成物），且 AC-01 / AC-08 仍残留「头像签名资料 HTTP 面未登记（D-A-124）」旧描述（实际已由 `CHG-022` / `CHG-034` 交付）；`docs/release.md` 第 95 行仍写「Android APK 因 B-002 无产物」；
+  2. `docs/01-progress.md`、`docs/working-notes.md` 缺 `D-A-560/561` 合回（`d3d3a1a`）、协程取消传播修复（`460476c`）、`B-006` 解除与全栈审计修复（`2b73422`）及 `D-A-563`（`59bb00e`）的合并哈希串联；
+  3. 本地残留 5 个已合入 `develop` 的特性分支及根目录 19 份历史排查日志 / `.dc8.sh` 未清理文件。
+- **决定与实施**：
+  1. 同步更新 `docs/acceptance-report.md` 最新实测基线（Android 582/0、Python 1030/0、CT 23/0、183 生成物）与 AC-01/AC-08 资料路由已落地说明（仍维持 27 通过 / 14 部分通过 / 0 缺席、不放宽 B-004 判据）；
+  2. 更新 `docs/release.md` 第 6 节为 B-002 已解除且 Debug APK 已可构建验签的客观现状（保留 `B-002` 与 `OPENCHAT_KEYSTORE_PATH` 锚点）；
+  3. 回填 `docs/01-progress.md` / `docs/working-notes.md` 中 `d3d3a1a`、`460476c`、`2b73422`、`59bb00e` 合并哈希并记录本轮清理；安全删除 5 个已合入本地分支及根目录 19 份历史日志。

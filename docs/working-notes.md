@@ -14565,4 +14565,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
   - `client/android/src/test/kotlin/openchat/client/android/ui/MediaSendJobCancellationTest.kt`：提取 `awaitCancelledAndSettled` 联合等待取消标记与状态落定，消除并发 `--rerun-tasks` 下抢跑读到 `SENDING` 的竞态。
   - `server/android/src/main/kotlin/openchat/server/android/service/OpenchatServerService.kt` & `client/android/src/test/kotlin/openchat/client/android/ui/ModeSwitchServerTest.kt`：用 `Icon.createWithResource` 替换已弃用 `Notification.Action.Builder(Int)` 构造器并补充 `@OptIn(ExperimentalForInheritanceCoroutinesApi::class)`，清零 Android 编译警告。
 - **验证**：全量 `--rerun-tasks` 通过 `:server:android`（136/0）、`:client:android`（444/0）、`:app:android`（2/0）与 `:app:android:assembleDebug`（零 `w:` 警告）；负向变异 `AppViewModel.kt:2502` 实测 `NEG_MUTATION_EXIT=1` 并还原复测通过。
-- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；下一候选：Todo #4 对齐滞后进度/验收/发布文档并清理历史分支与根目录临时日志。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；合并提交 **`59bb00e`**（先前 `d3d3a1a`/`460476c`/`2b73422` 亦已合回 `develop`）。
+
+### D-A-564 对齐滞后文档台账与仓库分支/日志卫生清理（零契约/零代码迁移，2026-12-14）
+
+- **交付物**：
+  - `docs/acceptance-report.md` & `docs/release.md`：更新最新自动化测试计数（Android 582/0、Python 1030/0、183 生成物）、补充 `CHG-022`/`CHG-034` 资料 HTTP 面已补齐说明，并修正 B-002 已解除后的 APK 构建状态（不放宽 B-004 判据）。
+  - `docs/01-progress.md` & `docs/decisions-auto.md` & `docs/working-notes.md`：回填 `d3d3a1a`、`460476c`、`2b73422`、`59bb00e` 合并哈希并记录 D-A-564。
+  - 仓库卫生清理：安全删除 5 个已合并本地分支及根目录 19 份历史排查日志 / `.dc8.sh`。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；后续如需正式发布 `v0.1.0`，请按 `docs/release.md` 第 5 节固化 `CHANGELOG.md`、签名并合回 `main`。

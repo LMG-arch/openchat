@@ -92,8 +92,7 @@ python tools/release/checksums.py --verify SHA256SUMS
 
 - 服务端 jar 可构建并已用于三端部署（`docs/deployment.md`）；**本机未执行签名**，
   发布页应公布校验和并说明签名状态。
-- Android APK 因 **B-002（Android SDK 缺失）** 无产物；签名流程已按上表定义，
-  解除 B-002 后按流程执行，**不伪造签名包**。
+- Android APK 打包链路已打通（**B-002** 已于 2026-11-21 解除）：可由 `:app:android:assembleDebug` 构建单一包并经 `apksigner verify` 验签；正式发布版签名仍须按上表提供构建机签名环境变量，**本机未执行正式发布签名**，不伪造正式签名包。
 - 仓库扫描：零跟踪的 `*.jks` / `*.keystore` / `*.p12` / `*.pem` 文件，零私钥明文。
 
 ## 7. 相关文档
