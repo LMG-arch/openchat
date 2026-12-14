@@ -131,6 +131,8 @@ sudo systemctl status openchat --no-pager
 - `ProtectSystem=strict` + `ReadWritePaths=/var/lib/openchat /var/lib/openchat-backups`
   —— 仅数据根与备份目录可写；`ReadOnlyPaths=/etc/openchat` 让私钥只读。
 
+本机测试或无 root 环境可直接运行 `deploy/linux/start-local.sh`（支持 `--port`、`--run-dir`、`--console-only`、`--no-browser`）在仓外隔离目录初始化 `data`、`secrets`、`openchat.env` 与 EC P-256 身份私钥并后台拉起服务，停止使用 `deploy/linux/stop-local.sh`。
+
 ## 3. Windows（服务）
 
 ```powershell

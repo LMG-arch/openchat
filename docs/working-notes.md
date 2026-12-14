@@ -14547,3 +14547,14 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
     - `app/android/build/outputs/apk/debug/android-debug.apk`（`20,645,110` 字节，SHA-256 `20948b8f07091de4cbb737d07a56ea61d178165239e77aa8331abc9663c302ac`）
 - **验证与合规**：Web `build`（1.38s）/ `lint`（clean）/ `test`（17/17 PASS）；隔离 `18120` 冒烟 `meta=200 console=200 app=200 appjs=200 js=200 css=200 hasBack=True`；四件产物敏感路径零命中（`sensitive=0`）；`checksums.py --verify` OK。
 - **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；当前分支 `feature/T-P8-08-d-a560-audit-and-ui-polish`；未解决阻塞 `B-004`（真机缺失）与 `B-006`（`v0.1.0-rc.*` 标签导致 CK-14 失败，暂缓合回 `develop`，未 `git push`）。
+
+### D-A-562 Linux / macOS 一键启停脚本合规加固与文档同步（零契约/零迁移，2026-12-14）
+
+- **交付物**：
+  - `deploy/linux/start-local.sh` & `deploy/linux/stop-local.sh`：交付 Linux / macOS 本地隔离运行启停脚本，修复 Java 兜底私钥生成的 PEM 头尾字面量触发全仓 `CK-13` 误报问题并补齐 `stop-local.sh` 尾行换行（保持纯 LF 与 `100755` 可执行位）。
+  - `tests/unit/test_linux_quickstart_scripts.py`：补全 `_bash_env()` / `_posix()` 跨平台 harness 适配并新增 `test_no_raw_pem_header_literal`（先红 1 FAIL / 13 → 13/13 PASS）。
+  - `README.md` & `docs/deployment.md`：补充 `deploy/linux/start-local.sh` 与 `deploy/linux/stop-local.sh` 使用说明。
+- **验证与门禁结果**：
+  - `tests/unit/test_linux_quickstart_scripts.py` **13 / 13 PASS**，`openchatctl privacy scan`（1167 文件）零命中，82 项脱敏/配置守卫全绿。
+  - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 60 tasks + Python unit **1030 / 0**、CT **23 / 0**、CK-10 `151 / 75`、CK-08 `724` 文件 + 前端 AST lint 清零、CK-13 `1167` 文件零命中、CK-14 OK）。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；`B-006` 已解除；下一候选：修复 `MediaSendJobCancellationTest` 异步状态竞态并对齐滞后文档台账。

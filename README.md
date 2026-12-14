@@ -56,7 +56,7 @@ docker compose up -d
 ./gradlew :server:jvm:jar
 ```
 
-- **Linux（systemd）**：部署 `deploy/linux/openchat.service`，执行 `systemctl enable --now openchat`。
+- **Linux（systemd 与一键脚本）**：系统服务部署使用 `deploy/linux/openchat.service` 并执行 `systemctl enable --now openchat`；日常本机/无 root 隔离运行可使用 `deploy/linux/start-local.sh` 与 `deploy/linux/stop-local.sh`（自动初始化隔离运行目录、私钥、环境变量与管理员账号，并拉起统一 Web 平台）。
 - **Windows（服务与一键脚本）**：运行 `powershell -File deploy/windows/install-service.ps1` 安装为系统服务；日常本机运行与公网穿透可直接使用根目录快捷脚本 `start-openchat-pc.bat`、`start-openchat-tunnel.bat`、`stop-openchat-pc.bat`、`stop-openchat-tunnel.bat`、`view-openchat-logs.bat`。
 
 ### 核心配置与健康检查
