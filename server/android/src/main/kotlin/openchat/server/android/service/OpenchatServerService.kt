@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -389,7 +390,7 @@ class OpenchatServerService : Service() {
         when (model.action) {
             ServerNotificationAction.STOP -> builder.addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_pause,
+                    Icon.createWithResource(this, android.R.drawable.ic_media_pause),
                     "停止",
                     actionPendingIntent(ACTION_STOP, REQUEST_STOP),
                 ).build(),
@@ -397,7 +398,7 @@ class OpenchatServerService : Service() {
 
             ServerNotificationAction.RESTART -> builder.addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_play,
+                    Icon.createWithResource(this, android.R.drawable.ic_media_play),
                     "重新启动",
                     actionPendingIntent(ACTION_RESTART, REQUEST_RESTART),
                 ).build(),

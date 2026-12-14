@@ -6945,3 +6945,15 @@
 - **验证与门禁结果**：
   - 定向单测：`tests/unit/test_linux_quickstart_scripts.py` **13 / 13 PASS**（`SCRIPTS_EXIT=0`）；`openchatctl privacy scan`（1167 文件）零命中（`CK13_EXIT=0`）；82 项脱敏/配置守卫全绿（`PRIVACY_GUARDS_EXIT=0`）；
   - 全仓 13 阶段门禁：`openchatctl dev check` **ALL 13 STAGES GREEN / `EXIT=0`**（19 模块依赖 clean、CK-01 `189 defs / 41 errors / 66 events / 151 routes`、CK-02 `183` 文件逐字节复现、CK-07 `151` 路由对齐、JVM 全模块 60 tasks `BUILD SUCCESSFUL` + Python unit **1030 / 0**、contract **23 / 0**、CK-10 `151` 路由 / `75` CLI、CK-08 `724` 文件 + 前端 AST lint 清零、CK-13 `1167` 文件零命中、CK-14 OK）。
+
+## D-A-563：修复 Android 发送取消测试异步竞态与编译警告（零契约/零迁移，2026-12-14）
+
+- **发现问题**：
+  1. `client/android/src/test/kotlin/openchat/client/android/ui/MediaSendJobCancellationTest.kt` 第 286/307 行在触发取消后仅轮询 `while (!sender.cancelled) delay(10)` 即直接断言 `vm.state.value.outgoing` 为 `FAILED`，但 `BlockingSendGateway` 是在 `throw CancellationException` 回传 `AppViewModel` 协程 `catch` 块执行 `markOutgoingFailed()` 之前置位 `sender.cancelled`，高并发 `--rerun-tasks` 时偶发抢在状态回写前读取到 `SENDING` 而报错（444 项中 1 项失败）；
+  2. `server/android/src/main/kotlin/openchat/server/android/service/OpenchatServerService.kt:391,399` 调用已弃用 `Notification.Action.Builder(Int, ...)` 构造器、`client/android/src/test/kotlin/openchat/client/android/ui/ModeSwitchServerTest.kt:769` 继承 `StateFlow` 缺实验性 OptIn 注解，产生 3 条 Kotlin 编译警告。
+- **决定与修复（零契约改动、零数据库迁移）**：
+  1. 提取辅助方法 `awaitCancelledAndSettled(sender, vm)`，在 5 秒超时内联合等待 `sender.cancelled` 与 `!vm.state.value.sending && vm.state.value.outgoing.none { it.delivery == OutgoingDelivery.SENDING }`；
+  2. 负向变异自证：临时注释 `AppViewModel.kt:2502` 的 `markOutgoingFailed(pending.localId)` 后重跑 `MediaSendJobCancellationTest`，确定性触发 `TimeoutCancellationException` 失败（`NEG_MUTATION_EXIT=1`），证实无虚假放行后经 `Rollback` 完整还原；
+  3. 使用 `Icon.createWithResource(this, ...)` 替换过时构造器，并为 `ObservedStateFlow` 补充 `@OptIn(ExperimentalForInheritanceCoroutinesApi::class)`。
+- **验证与打包产物**：
+  - 全量 `--rerun-tasks` 验证 `:server:android:testDebugUnitTest`（**136 / 0**）、`:client:android:testDebugUnitTest`（**444 / 0**）、`:app:android:testDebugUnitTest`（**2 / 0**）与 `:app:android:assembleDebug`（`BUILD SUCCESSFUL`，102 tasks 零 `w:` 编译警告，`ANDROID_RERUN_EXIT=0`）。

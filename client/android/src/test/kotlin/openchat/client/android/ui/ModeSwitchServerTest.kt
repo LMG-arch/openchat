@@ -6,6 +6,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -766,6 +767,7 @@ class ModeSwitchServerTest {
         override fun keysWithPrefix(prefix: String): List<String> = delegate.keysWithPrefix(prefix)
     }
 
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
     private class ObservedStateFlow(initial: Boolean) : StateFlow<Boolean> {
         private val delegate = MutableStateFlow(initial)
         val collectors = java.util.concurrent.atomic.AtomicInteger()
