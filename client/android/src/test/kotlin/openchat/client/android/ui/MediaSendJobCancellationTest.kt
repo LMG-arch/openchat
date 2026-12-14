@@ -283,7 +283,7 @@ class MediaSendJobCancellationTest {
 
         vm.back() shouldBe AppScreen.Conversations
 
-        withTimeout(5_000) { while (!sender.cancelled) delay(10) }
+        awaitCancelledAndSettled(sender, vm)
         val rows = vm.state.value.outgoing.filter { it.conversationId == conversation.conversationId }
         rows.size shouldBe 1
         rows.single().delivery shouldBe OutgoingDelivery.FAILED
@@ -304,13 +304,26 @@ class MediaSendJobCancellationTest {
 
         vm.go(AppScreen.Home)
 
-        withTimeout(5_000) { while (!sender.cancelled) delay(10) }
+        awaitCancelledAndSettled(sender, vm)
         val rows = vm.state.value.outgoing.filter { it.conversationId == conversation.conversationId }
         rows.size shouldBe 1
         rows.single().delivery shouldBe OutgoingDelivery.FAILED
         rows.single().serverMessageId shouldBe null
         vm.state.value.outgoing.none { it.delivery == OutgoingDelivery.SENDING } shouldBe true
         vm.state.value.sending shouldBe false
+    }
+
+    /** 等待发送网关已取消且 AppViewModel 的 catch/finally 已把 SENDING 状态落定。 */
+    private suspend fun awaitCancelledAndSettled(sender: BlockingSendGateway, vm: AppViewModel) {
+        withTimeout(5_000) {
+            while (
+                !sender.cancelled ||
+                vm.state.value.sending ||
+                vm.state.value.outgoing.any { it.delivery == OutgoingDelivery.SENDING }
+            ) {
+                delay(10)
+            }
+        }
     }
 
     private suspend fun startReadyVoice(vm: AppViewModel) {

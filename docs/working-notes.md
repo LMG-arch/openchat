@@ -14557,4 +14557,12 @@ NIT-1（观察项，非现存缺陷）— AppViewModel imageUploadJob/voiceUploa
 - **验证与门禁结果**：
   - `tests/unit/test_linux_quickstart_scripts.py` **13 / 13 PASS**，`openchatctl privacy scan`（1167 文件）零命中，82 项脱敏/配置守卫全绿。
   - 完整 `openchatctl dev check` **ALL 13 STAGES GREEN / EXIT=0**（JVM 60 tasks + Python unit **1030 / 0**、CT **23 / 0**、CK-10 `151 / 75`、CK-08 `724` 文件 + 前端 AST lint 清零、CK-13 `1167` 文件零命中、CK-14 OK）。
-- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；`B-006` 已解除；下一候选：修复 `MediaSendJobCancellationTest` 异步状态竞态并对齐滞后文档台账。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；`B-006` 已解除；合并提交 **`682ddf2`**。
+
+### D-A-563 修复 Android 发送取消测试异步竞态与编译警告（零契约/零迁移，2026-12-14）
+
+- **交付物**：
+  - `client/android/src/test/kotlin/openchat/client/android/ui/MediaSendJobCancellationTest.kt`：提取 `awaitCancelledAndSettled` 联合等待取消标记与状态落定，消除并发 `--rerun-tasks` 下抢跑读到 `SENDING` 的竞态。
+  - `server/android/src/main/kotlin/openchat/server/android/service/OpenchatServerService.kt` & `client/android/src/test/kotlin/openchat/client/android/ui/ModeSwitchServerTest.kt`：用 `Icon.createWithResource` 替换已弃用 `Notification.Action.Builder(Int)` 构造器并补充 `@OptIn(ExperimentalForInheritanceCoroutinesApi::class)`，清零 Android 编译警告。
+- **验证**：全量 `--rerun-tasks` 通过 `:server:android`（136/0）、`:client:android`（444/0）、`:app:android`（2/0）与 `:app:android:assembleDebug`（零 `w:` 警告）；负向变异 `AppViewModel.kt:2502` 实测 `NEG_MUTATION_EXIT=1` 并还原复测通过。
+- **续接要点**：下一任务编号仍为 **T-P8-02**（受 `B-004` 阻塞）；下一候选：Todo #4 对齐滞后进度/验收/发布文档并清理历史分支与根目录临时日志。
