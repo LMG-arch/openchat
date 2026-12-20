@@ -29,12 +29,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +67,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -120,6 +128,7 @@ fun OpenchatRoot(container: AppContainer) {
     CompositionLocalProvider(
         LocalImBridge provides bridge,
         LocalMediaLoader provides bridge::loadMediaBitmap,
+        LocalFullMediaLoader provides bridge::loadFullMediaBitmap,
     ) {
         when (state.screen) {
             AppScreen.ModeSelection -> ModeSelectionScreen(vm, state)
@@ -728,9 +737,11 @@ private fun HomeScreen(vm: AppViewModel, state: AppState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeMessagesTab(vm: AppViewModel, state: AppState) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var refreshing by remember { mutableStateOf(false) }
     val actionMsg = state.actionMessage
     val isRestoreNotice = (actionMsg as? UiState.Content)?.value?.toString()?.contains("已恢复上次登录") == true
     var showRestoreNotice by remember(actionMsg) { mutableStateOf(true) }
@@ -740,85 +751,116 @@ private fun HomeMessagesTab(vm: AppViewModel, state: AppState) {
             showRestoreNotice = false
         }
     }
+    LaunchedEffect(state.conversations) {
+        if (refreshing && state.conversations !is UiState.Loading) {
+            refreshing = false
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            vm.loadConversations()
+        },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ImColors.topBarBg())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            WeChatSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = "搜索联系人、群聊或聊天记录",
-            )
-        }
-        AnimatedVisibility(
-            visible = actionMsg != null && (!isRestoreNotice || showRestoreNotice),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            if (actionMsg != null) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { MessageBanner(actionMsg) }
-            }
-        }
         val list = state.conversations
-        if (list == null) {
-            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("正在同步消息…", color = ImColors.textSecondary(), fontSize = 14.sp)
-            }
-            return
-        }
-        PageStateHost(
-            state = list,
-            emptyText = "暂无聊天消息，去通讯录找好友聊一句吧",
-            onRetry = { vm.loadConversations() },
-            modifier = Modifier.fillMaxWidth(),
-        ) { items ->
-            val q = searchQuery.trim()
-            val resolvedPairs = items.map { it to resolvePeer(state, it) }
-            val filtered = if (q.isEmpty()) {
-                resolvedPairs
-            } else {
-                resolvedPairs.filter { (summary, peer) ->
+        val q = searchQuery.trim()
+        val contentItems = (list as? UiState.Content)?.value
+        val filtered = remember(contentItems, q, state.relations, state.groups) {
+            contentItems?.map { it to resolvePeer(state, it) }?.let { pairs ->
+                if (q.isEmpty()) pairs else pairs.filter { (summary, peer) ->
                     peer.title.contains(q, ignoreCase = true) ||
                         (peer.subtitle?.contains(q, ignoreCase = true) == true) ||
                         (summary.lastMessageContent?.contains(q, ignoreCase = true) == true)
                 }
             }
-            if (filtered.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text("未找到与「$q」匹配的会话", color = ImColors.textSecondary(), fontSize = 14.sp)
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item(key = "msg_search_bar") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ImColors.topBarBg())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    WeChatSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "搜索联系人、群聊或聊天记录",
+                    )
+                }
+            }
+            item(key = "msg_action_banner") {
+                AnimatedVisibility(
+                    visible = actionMsg != null && (!isRestoreNotice || showRestoreNotice),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    if (actionMsg != null) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { MessageBanner(actionMsg) }
+                    }
+                }
+            }
+            if (list == null) {
+                item(key = "msg_syncing") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text("正在同步消息…", color = ImColors.textSecondary(), fontSize = 14.sp)
+                    }
+                }
+            } else if (filtered != null) {
+                if (filtered.isEmpty()) {
+                    item(key = "msg_filtered_empty") {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (q.isEmpty()) "暂无聊天消息，去通讯录找好友聊一句吧" else "未找到与「$q」匹配的会话",
+                                color = ImColors.textSecondary(),
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(filtered, key = { _, pair -> pair.first.conversationId }) { idx, (summary, peer) ->
+                        Surface(
+                            color = ImColors.cardBg(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ConversationRow(
+                                summary = summary,
+                                peer = peer,
+                                showDivider = idx < filtered.lastIndex,
+                                onClick = { vm.openChat(summary) },
+                            )
+                        }
+                    }
+                }
+                if (state.conversationHasMore && q.isEmpty()) {
+                    item(key = "msg_load_more") {
+                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            TextButton(
+                                onClick = { vm.loadConversations(loadMore = true) },
+                                enabled = !state.conversationsLoadingMore,
+                            ) {
+                                Text(
+                                    if (state.conversationsLoadingMore) "加载中…" else "加载更多会话",
+                                    color = ImColors.QqBlue,
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
-                WeChatSectionCard {
-                    filtered.forEachIndexed { idx, (summary, peer) ->
-                        ConversationRow(
-                            summary = summary,
-                            peer = peer,
-                            showDivider = idx < filtered.lastIndex,
-                            onClick = { vm.openChat(summary) },
-                        )
-                    }
+                item(key = "msg_state_host") {
+                    PageStateHost(
+                        state = list,
+                        emptyText = "暂无聊天消息，去通讯录找好友聊一句吧",
+                        onRetry = { vm.loadConversations() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {}
                 }
             }
-            if (state.conversationHasMore && q.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { vm.loadConversations(loadMore = true) },
-                        enabled = !state.conversationsLoadingMore,
-                    ) {
-                        Text(
-                            if (state.conversationsLoadingMore) "加载中…" else "加载更多会话",
-                            color = ImColors.QqBlue,
-                        )
-                    }
-                }
-            }
+            item(key = "msg_bottom_pad") { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
@@ -1011,62 +1053,96 @@ private fun HomeContactsTab(vm: AppViewModel, state: AppState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeMomentsTab(vm: AppViewModel, state: AppState, active: AccountSummary) {
     val self = active.key.accountId
     val selfProfile = resolveSelf(state, active)
     val relationsMap = (state.relations as? UiState.Content)?.value
         ?.associateBy { it.otherAccountId }.orEmpty()
-    Column(
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(state.moments) {
+        if (refreshing && state.moments !is UiState.Loading) {
+            refreshing = false
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            vm.loadMoments()
+        },
         modifier = Modifier
             .fillMaxSize()
-            .background(ImColors.momentsBg())
-            .verticalScroll(rememberScrollState()),
+            .background(ImColors.momentsBg()),
     ) {
-        WeChatMomentsCover(
-            displayName = selfProfile.displayName,
-            accountId = self,
-            avatarMediaId = selfProfile.avatarMediaId,
-            coverMediaId = selfProfile.coverMediaId,
-            signature = selfProfile.signature,
-            onRefresh = { vm.loadMoments() },
-            onCompose = { vm.openMomentComposer() },
-        )
-        state.momentAction?.let {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { MessageBanner(it) }
-        }
-        PageStateHost(
-            state = state.moments ?: UiState.Loading,
-            modifier = Modifier.fillMaxWidth(),
-            emptyText = "还没有动态，点右上角相机分享一条吧",
-            onRetry = { vm.loadMoments() },
-        ) { items ->
-            items.forEach { moment ->
-                val avatarId = if (moment.authorAccountId == self) {
-                    selfProfile.avatarMediaId
-                } else {
-                    relationsMap[moment.authorAccountId]?.otherAvatarMediaId
-                }
-                MomentCard(
-                    moment = moment,
-                    selfAccountId = self,
-                    authorAvatarMediaId = avatarId,
-                    onOpen = { vm.openMomentDetail(moment) },
-                    onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
+        val momentsState = state.moments ?: UiState.Loading
+        val momentItems = (momentsState as? UiState.Content)?.value
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item(key = "moments_cover") {
+                WeChatMomentsCover(
+                    displayName = selfProfile.displayName,
+                    accountId = self,
+                    avatarMediaId = selfProfile.avatarMediaId,
+                    coverMediaId = selfProfile.coverMediaId,
+                    signature = selfProfile.signature,
                     onRefresh = { vm.loadMoments() },
+                    onCompose = { vm.openMomentComposer() },
                 )
             }
-            if (state.momentHasMore) {
-                Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { vm.loadMoments(loadMore = true) },
-                        enabled = !state.momentsLoadingMore,
-                    ) {
-                        Text(if (state.momentsLoadingMore) "加载中…" else "加载更多动态", color = ImColors.weChatLinkBlue())
-                    }
+            state.momentAction?.let { act ->
+                item(key = "moments_action_banner") {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { MessageBanner(act) }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            if (momentItems != null) {
+                if (momentItems.isEmpty()) {
+                    item(key = "moments_empty") {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Text("还没有动态，点右上角相机分享一条吧", color = ImColors.textSecondary(), fontSize = 14.sp)
+                        }
+                    }
+                } else {
+                    items(momentItems, key = { it.momentId }) { moment ->
+                        val avatarId = if (moment.authorAccountId == self) {
+                            selfProfile.avatarMediaId
+                        } else {
+                            relationsMap[moment.authorAccountId]?.otherAvatarMediaId
+                        }
+                        MomentCard(
+                            moment = moment,
+                            selfAccountId = self,
+                            authorAvatarMediaId = avatarId,
+                            onOpen = { vm.openMomentDetail(moment) },
+                            onOpenSpace = { vm.openPersonalSpace(moment.authorAccountId) },
+                            onRefresh = { vm.loadMoments() },
+                        )
+                    }
+                }
+                if (state.momentHasMore) {
+                    item(key = "moments_load_more") {
+                        Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
+                            TextButton(
+                                onClick = { vm.loadMoments(loadMore = true) },
+                                enabled = !state.momentsLoadingMore,
+                            ) {
+                                Text(if (state.momentsLoadingMore) "加载中…" else "加载更多动态", color = ImColors.weChatLinkBlue())
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(key = "moments_state_host") {
+                    PageStateHost(
+                        state = momentsState,
+                        modifier = Modifier.fillMaxWidth(),
+                        emptyText = "还没有动态，点右上角相机分享一条吧",
+                        onRetry = { vm.loadMoments() },
+                    ) {}
+                }
+            }
+            item(key = "moments_bottom_pad") { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -2093,28 +2169,20 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
             (state.groups as? UiState.Content)?.value.orEmpty()
                 .any { it.conversationId == conversation.conversationId }
         )
-    val scrollState = rememberScrollState()
+    val bridge = LocalImBridge.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val lines = chatLines(state)
     val lastMessageId = lines.lastOrNull()?.messageId
-    var needsBottomScroll by remember(conversation?.conversationId) { mutableStateOf(true) }
-    var prevMaxValue by remember(conversation?.conversationId) { mutableIntStateOf(0) }
+    var replyTarget by remember(conversation?.conversationId) { mutableStateOf<Pair<String, String>?>(null) }
+    var quoteSending by remember { mutableStateOf(false) }
+    var quoteError by remember(conversation?.conversationId) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(conversation?.conversationId, lastMessageId) {
-        if (lastMessageId != null) {
-            needsBottomScroll = true
-            if (scrollState.maxValue > 0) {
-                scrollState.scrollTo(scrollState.maxValue)
-            }
+    LaunchedEffect(conversation?.conversationId, lastMessageId, showTools) {
+        if (lines.isNotEmpty()) {
+            val targetIdx = lines.lastIndex + (if (state.messageHasMore) 1 else 0)
+            listState.scrollToItem(targetIdx)
         }
-    }
-    LaunchedEffect(needsBottomScroll, scrollState.maxValue, showTools) {
-        val maxVal = scrollState.maxValue
-        val wasNearBottom = prevMaxValue > 0 && (prevMaxValue - scrollState.value) <= 140
-        if (lastMessageId != null && maxVal > 0 && (needsBottomScroll || (maxVal > prevMaxValue && wasNearBottom))) {
-            scrollState.scrollTo(maxVal)
-            needsBottomScroll = false
-        }
-        prevMaxValue = maxVal
     }
 
     Column(
@@ -2138,32 +2206,36 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
             }
             return
         }
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (state.messageHasMore) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { vm.loadMessages(loadMore = true) },
-                        enabled = !state.messagesLoadingMore,
-                    ) {
-                        Text(
-                            if (state.messagesLoadingMore) "加载中…" else "加载更早消息",
-                            color = ImColors.QqBlue,
-                            fontSize = 13.sp,
-                        )
+                item(key = "chat_load_more") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(
+                            onClick = { vm.loadMessages(loadMore = true) },
+                            enabled = !state.messagesLoadingMore,
+                        ) {
+                            Text(
+                                if (state.messagesLoadingMore) "加载中…" else "加载更早消息",
+                                color = ImColors.QqBlue,
+                                fontSize = 13.sp,
+                            )
+                        }
                     }
                 }
             }
             val messages = state.messages
             if (messages == null) {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("正在进入…", color = ImColors.textSecondary())
+                item(key = "chat_entering") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text("正在进入…", color = ImColors.textSecondary())
+                    }
                 }
             } else {
                 when (messages) {
@@ -2171,11 +2243,13 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                     is openchat.client.android.core.UiState.Empty,
                     -> {
                         if (lines.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                Text("还没有消息，发送第一条吧", color = ImColors.textSecondary(), fontSize = 14.sp)
+                            item(key = "chat_empty") {
+                                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                    Text("还没有消息，发送第一条吧", color = ImColors.textSecondary(), fontSize = 14.sp)
+                                }
                             }
                         } else {
-                            lines.forEach { line ->
+                            items(lines, key = { it.messageId }) { line ->
                                 val senderResolved = if (!line.mine && isGroupChat && line.senderAccountId.isNotBlank()) {
                                     resolveAccount(state, line.senderAccountId)
                                 } else {
@@ -2185,6 +2259,11 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                                     line.mine -> state.activeAccount?.key?.accountId ?: (selfProfile?.displayName ?: "我")
                                     line.senderAccountId.isNotBlank() -> line.senderAccountId
                                     else -> conversation.counterpartAccountId.ifBlank { friendlyTitle }
+                                }
+                                val speakerTitle = if (line.mine) {
+                                    selfProfile?.displayName ?: "我"
+                                } else {
+                                    senderResolved?.displayName ?: friendlyTitle
                                 }
                                 ChatRow(
                                     line = line,
@@ -2199,15 +2278,30 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                                     state = state,
                                     onToggleVoice = { mediaId -> vm.toggleVoicePlayback(mediaId) },
                                     onRefresh = { vm.loadMessages() },
+                                    onQuote = if (!isGroupChat && conversation.counterpartAccountId.isNotBlank() && !line.recalled) {
+                                        {
+                                            val preview = when (line.mediaKind) {
+                                                "image" -> "[图片]"
+                                                "voice" -> "[语音]"
+                                                else -> line.content.trim().take(36)
+                                            }
+                                            replyTarget = line.messageId to "$speakerTitle：$preview"
+                                            quoteError = null
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
                     }
-                    else -> PageStateHost(
-                        state = messages,
-                        emptyText = "还没有消息，发送第一条吧",
-                        onRetry = { vm.loadMessages() },
-                    ) {}
+                    else -> item(key = "chat_state_host") {
+                        PageStateHost(
+                            state = messages,
+                            emptyText = "还没有消息，发送第一条吧",
+                            onRetry = { vm.loadMessages() },
+                        ) {}
+                    }
                 }
             }
         }
@@ -2226,6 +2320,45 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                 HorizontalDivider(thickness = 0.5.dp, color = ImColors.divider())
                 state.chatAction?.let {
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { MessageBanner(it) }
+                }
+                quoteError?.let { err ->
+                    Text(
+                        text = err,
+                        color = ImColors.DangerRed,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+                }
+                replyTarget?.let { (_, preview) ->
+                    Surface(
+                        color = ImColors.cardBg(),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.5.dp, ImColors.cardBorder()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "引用 $preview",
+                                fontSize = 12.sp,
+                                color = ImColors.textSecondary(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "×",
+                                fontSize = 15.sp,
+                                color = ImColors.textSecondary(),
+                                modifier = Modifier.clickable { replyTarget = null },
+                            )
+                        }
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2259,11 +2392,34 @@ private fun ChatScreen(vm: AppViewModel, state: AppState) {
                         modifier = Modifier.weight(1f),
                     )
                     Button(
-                        onClick = { vm.sendMessage() },
-                        enabled = !state.sending && state.chatDraft.isNotBlank(),
+                        onClick = {
+                            val activeQuote = replyTarget
+                            val toId = conversation.counterpartAccountId
+                            if (activeQuote != null && bridge != null && toId.isNotBlank()) {
+                                val text = state.chatDraft.trim()
+                                if (text.isNotEmpty()) {
+                                    quoteSending = true
+                                    quoteError = null
+                                    scope.launch {
+                                        val err = bridge.sendQuotedDirectText(toId, text, activeQuote.first)
+                                        quoteSending = false
+                                        if (err == null) {
+                                            replyTarget = null
+                                            vm.editChatDraft("")
+                                            vm.loadMessages()
+                                        } else {
+                                            quoteError = err
+                                        }
+                                    }
+                                }
+                            } else {
+                                vm.sendMessage()
+                            }
+                        },
+                        enabled = !state.sending && !quoteSending && state.chatDraft.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = ImColors.WeChatGreen),
                         shape = RoundedCornerShape(8.dp),
-                    ) { Text(if (state.sending) "…" else "发送", color = Color.White) }
+                    ) { Text(if (state.sending || quoteSending) "…" else "发送", color = Color.White) }
                 }
                 if (showTools || state.pickedImages.isNotEmpty() || state.voice !is VoiceRecordingState.Idle) {
                     Column(
@@ -2445,10 +2601,13 @@ private fun ChatRow(
     state: AppState,
     onToggleVoice: (String) -> Unit,
     onRefresh: (() -> Unit)? = null,
+    onQuote: (() -> Unit)? = null,
 ) {
     val bridge = LocalImBridge.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var showMsgActions by remember(line.messageId) { mutableStateOf(false) }
+    var copiedNotice by remember(line.messageId) { mutableStateOf(false) }
     val bubbleBg = if (line.mine) ImColors.selfBubble() else ImColors.peerBubble()
     val bubbleText = if (line.mine) ImColors.selfBubbleText() else ImColors.textPrimary()
     val bubbleShape = if (line.mine) {
@@ -2539,6 +2698,33 @@ private fun ChatRow(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (line.mediaKind != "image" && line.mediaKind != "voice" && line.content.isNotBlank()) {
+                            Text(
+                                "复制",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable {
+                                    clipboard.setText(AnnotatedString(line.content))
+                                    showMsgActions = false
+                                    copiedNotice = true
+                                    scope.launch {
+                                        delay(1500L)
+                                        copiedNotice = false
+                                    }
+                                },
+                            )
+                        }
+                        if (onQuote != null) {
+                            Text(
+                                "引用",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable {
+                                    showMsgActions = false
+                                    onQuote()
+                                },
+                            )
+                        }
                         if (line.mine) {
                             Text(
                                 "撤回",
@@ -2567,6 +2753,9 @@ private fun ChatRow(
                         )
                     }
                 }
+            }
+            if (copiedNotice) {
+                Text("已复制", fontSize = 10.sp, color = ImColors.WeChatGreen)
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

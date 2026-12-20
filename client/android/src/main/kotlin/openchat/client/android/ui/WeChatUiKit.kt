@@ -141,6 +141,10 @@ internal val LocalMediaLoader = staticCompositionLocalOf<suspend (String) -> Ima
     { null }
 }
 
+internal val LocalFullMediaLoader = staticCompositionLocalOf<suspend (String) -> ImageBitmap?> {
+    { null }
+}
+
 private val AvatarGradientPalette = listOf(
     Color(0xFF13987F) to Color(0xFF0B6E5C),
     Color(0xFF3B82F6) to Color(0xFF1D4ED8),
@@ -351,6 +355,13 @@ internal fun RemoteMediaThumbnail(
     }
 
     if (showPreview && img != null) {
+        val fullLoader = LocalFullMediaLoader.current
+        var fullBitmap by remember(mediaId) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(mediaId, showPreview) {
+            if (showPreview && fullBitmap == null) {
+                fullBitmap = withContext(Dispatchers.IO) { runCatching { fullLoader(mediaId) }.getOrNull() }
+            }
+        }
         Dialog(
             onDismissRequest = { showPreview = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -364,7 +375,7 @@ internal fun RemoteMediaThumbnail(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    bitmap = img,
+                    bitmap = fullBitmap ?: img,
                     contentDescription = "图片预览",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
